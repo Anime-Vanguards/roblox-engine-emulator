@@ -36,6 +36,8 @@ let command = "node tools/physics/run.mjs";
 const guide = [
 	`${command} run                    Score all captured scenarios`,
 	`${command} run --solver both      Compare both solvers on the same scenarios`,
+	`${command} run --canary           Score a 60-scene stratified probe set in the foreground`,
+	`${command} run --sweep-env REE_A=1,REE_B=1+REE_C=2   Score one exe under each switch set, compared with the base`,
 	`${command} capture                Capture missing or stale scenarios twice`,
 	`${command} explain group/name     Print the first difference side by side`,
 	`${command} perf                   Time the performance scenarios`,
@@ -63,7 +65,8 @@ export function options(argv) {
 		const arg = argv[i];
 		if (!arg.startsWith("--")) { opts.names.push(arg); continue; }
 		const key = arg.slice(2);
-		if (["perf", "capture", "ci", "pending", "help", "decimal", "ree-only", "birth-witness", "no-birth-witness", "independent-clock"].includes(key)) opts[key] = true;
+		if (key === "sweep-env" && argv[i + 1] && !argv[i + 1].startsWith("--")) { (opts.sweepEnv ??= []).push(argv[++i]); continue; }
+		if (["perf", "capture", "ci", "pending", "help", "decimal", "ree-only", "birth-witness", "no-birth-witness", "independent-clock", "fg", "canary"].includes(key)) opts[key] = true;
 		else if (["takes", "workers", "ree", "json", "explain", "out", "previous", "explained", "body", "resume", "import-timing", "birth-ticks", "creation-residue", "solver", "solver-setting", "streaming", "stepping", "touches-use-collision-groups", "fluid-forces", "solver-trace"].includes(key) && argv[i + 1] && !argv[i + 1].startsWith("--")) opts[key] = argv[++i];
 		else throw new Error(`Invalid or incomplete option ${arg}. Run ${command} help for the accepted options.`);
 	}
@@ -116,6 +119,13 @@ export function options(argv) {
 		if (opts.solver !== "nextgen") throw new Error("Startup settings require --solver nextgen.");
 		opts.startup = { setting: opts["solver-setting"], radius: opts.streaming, method: opts.stepping, touchGroups: opts["touches-use-collision-groups"], fluid: opts["fluid-forces"] };
 	}
+	const scoring = !opts.capture && !opts.perf && !opts.clock && !opts.restore && !opts.compact && !opts.bodies && !opts.explain && !opts.help;
+	if (opts.canary && (!scoring || opts.ci)) throw new Error(`Use ${command} run --canary [--solver nextgen] for the stratified probe set.`);
+	if (opts.sweepEnv) {
+		if (!scoring || opts.ci || opts.out || opts.previous || opts.solver === "both")
+			throw new Error(`Use ${command} run [names] --sweep-env REE_A=1,REE_B=1+REE_C=2 [--solver nextgen] [--json file]; a sweep writes no scoreboard.`);
+		opts.sweep = sweepMatrix(opts.sweepEnv);
+	}
 	opts.solver ??= opts.ci && supportsNextgen(reePath(opts)) ? "both" : "legacy";
 	if (opts.solver === "both" && (opts.capture || opts.clock || opts.perf || opts.restore || opts.bodies || opts.explain || opts.compact)) throw new Error("Use --solver both with run or --ci.");
 	if (opts.solver !== "legacy" && opts.solver !== "nextgen" && opts.restore) throw new Error("--solver " + opts.solver + " supports capture, clock, compact, run, explain and perf.");
@@ -139,6 +149,181 @@ function selected(all, names) {
 
 export function timingSelection(items, named) {
 	return named ? items : items.filter(s => s.tags.has("perf"));
+}
+
+// --sweep-env: the REE_* switch sets to score one exe under. Commas separate sets, `+` joins switches within a set, a
+// bare name means NAME=1 and NAME= unsets it; the option can repeat. The first arm is always the caller's own
+// environment ("base"), which the others are compared with.
+const SWEEP_RESERVED = new Set(["REE_BIN", "REE_PHYSICS", "REE_PHYSICS_SOLVER"]);
+export function sweepMatrix(specs) {
+	const arms = [{ label: "base", env: {} }];
+	for (const set of specs.flatMap(spec => spec.split(",")).map(s => s.trim()).filter(Boolean)) {
+		const env = {};
+		for (const part of set.split("+").map(s => s.trim()).filter(Boolean)) {
+			const [name, ...rest] = part.split("=");
+			if (!/^REE_[A-Z0-9_]+$/.test(name) || SWEEP_RESERVED.has(name))
+				throw new Error(`--sweep-env takes REE_* switches (not ${name || part}${SWEEP_RESERVED.has(name) ? ", which the harness sets" : ""}), e.g. REE_A=1,REE_B=1+REE_C=2`);
+			env[name] = rest.length ? rest.join("=") : "1";
+		}
+		const label = Object.entries(env).map(([k, v]) => k + "=" + v).join("+");
+		if (label && !arms.some(a => a.label === label)) arms.push({ label, env });
+	}
+	if (arms.length < 2) throw new Error("--sweep-env needs at least one REE_* switch set");
+	return arms;
+}
+
+// --canary: a small probe set, `size` scenes stratified over the scenario groups (each group's share of the corpus,
+// at least one), skipping the timing workloads. Within a group it alternates scenes the board or known.json counts
+// as matched (they catch regressions) with known gaps and the rest (they catch improvements), in a fixed hash order.
+export function canarySelection(items, { matched = new Set(), gaps = new Set(), untaken = new Set() } = {}, size = 60) {
+	const pool = items.filter(s => !s.tags.has("perf") && !/^perf(-baseline)?\//.test(s.name) && !untaken.has(s.name));
+	const groups = new Map();
+	for (const s of pool) {
+		const g = s.name.split("/")[0];
+		if (!groups.has(g)) groups.set(g, []);
+		groups.get(g).push(s);
+	}
+	const byHash = list => list.sort((a, b) => digest(a.name).localeCompare(digest(b.name)));
+	const queues = new Map([...groups].map(([g, list]) => {
+		const lanes = [byHash(list.filter(s => matched.has(s.name))), byHash(list.filter(s => !matched.has(s.name) && gaps.has(s.name))), byHash(list.filter(s => !matched.has(s.name) && !gaps.has(s.name)))];
+		const order = [];
+		while (lanes.some(l => l.length)) for (const lane of lanes) if (lane.length) order.push(lane.shift());
+		return [g, order];
+	}));
+	const quota = new Map([...groups].map(([g, list]) => [g, Math.max(1, Math.floor(size * list.length / Math.max(1, pool.length)))]));
+	const largest = () => [...groups.keys()].sort((a, b) => groups.get(b).length - groups.get(a).length || a.localeCompare(b));
+	let total = [...quota.values()].reduce((a, b) => a + b, 0);
+	for (const g of largest()) { while (total > size && quota.get(g) > 1) { quota.set(g, quota.get(g) - 1); total--; } }
+	for (let grew = true; total < size && grew; ) {
+		grew = false;
+		for (const g of largest()) if (total < size && quota.get(g) < groups.get(g).length) { quota.set(g, quota.get(g) + 1); total++; grew = true; }
+	}
+	const chosen = new Set([...queues].flatMap(([g, order]) => order.slice(0, quota.get(g))));
+	return items.filter(s => chosen.has(s));
+}
+
+// Why an interactive scoring run stays in the foreground, or null when it detaches. Gates and the merge train (their
+// GATE_* environment, or AV_MERGETRAIN=1), CI, tests/physics.rs (--ci), runs already inside an agent job
+// (AV_AGENT_JOB) and anything that reads --json or checks --previous always wait for their scores.
+export function foregroundReason(opts, env = process.env, { scenes = Infinity } = {}) {
+	if (env.AV_ASYNC_SCORE === "0") return "AV_ASYNC_SCORE=0";
+	if (opts.fg) return "--fg";
+	if (opts.ci) return "--ci";
+	if (opts.json) return "--json";
+	if (opts.previous || opts.explained) return "a regression check";
+	if (opts.canary) return "--canary";
+	if (opts.capture || opts.perf || opts.clock || opts.restore || opts.compact || opts.bodies || opts.explain || opts.help) return "not a scoring run";
+	if (env.CI || env.GITHUB_ACTIONS) return "CI";
+	if (env.AV_MERGETRAIN === "1" || env.GATE_WT || env.GATE_OUT || env.GATE_PHYSICS_WT) return "merge train or gate";
+	if (env.AV_AGENT_JOB) return "already an agent job";
+	if (![env.AV_AGENT_ID, env.T3CODE_THREAD_ID, env.CLAUDE_CODE_SESSION_ID].some(Boolean)) return "not an agent session";
+	if (scenes <= 20) return `${scenes} scenes`;
+	return null;
+}
+
+function agentJobPath() {
+	if (process.env.REE_PHYSICS_AGENT_JOB) return process.env.REE_PHYSICS_AGENT_JOB;
+	for (let dir = here; ; dir = path.dirname(dir)) {
+		const folder = path.join(dir, ".tools");
+		const found = fs.existsSync(folder) && fs.readdirSync(folder).map(name => path.join(folder, name, "tools", "agent-job.mjs")).find(f => fs.existsSync(f));
+		if (found) return found;
+		if (dir === path.dirname(dir)) return null;
+	}
+}
+
+// Starts this run again with --fg as a detached agent job and prints where its log and result land, plus the
+// zero-build task the agent's tracks give it meanwhile. Returns false (run in the foreground) when it cannot.
+async function detachRun(argv, opts) {
+	if (foregroundReason(opts, process.env)) return false;
+	const scenes = opts.names.length ? selected(await scenariosAsync(), opts.names).length : Infinity;
+	if (foregroundReason(opts, process.env, { scenes })) return false;
+	const agentJob = agentJobPath();
+	if (!agentJob) return false;
+	const stamp = new Date().toISOString().replace(/[:.]/g, "-");
+	const log = path.join(os.tmpdir(), "ree-physics-runs", `${stamp}-${process.pid}.log`), exit = log + ".exit.json";
+	// agent-job's `run` starts the job outside this shell, prints its start line (stderr) and the agent's next task
+	// (stdout), then waits; this process relays those lines and leaves, and the job runs on.
+	const child = spawn(process.execPath, [agentJob, "run", "--log", log, "--", process.execPath, fileURLToPath(import.meta.url), ...argv, "--fg"],
+		{ cwd: process.cwd(), detached: true, stdio: ["ignore", "pipe", "pipe"], windowsHide: true });
+	let out = "", err = "", ended = null;
+	child.stdout.on("data", d => { out += d; });
+	child.stderr.on("data", d => { err += d; });
+	child.on("close", code => { ended = code ?? 1; });
+	child.on("error", error => { err += error.message; ended = 1; });
+	const deadline = Date.now() + 30_000;
+	while (ended === null && !/agent-job: started/.test(err) && Date.now() < deadline) await new Promise(r => setTimeout(r, 50));
+	if (!/agent-job: started detached/.test(err)) {
+		// Not started outside this shell (or not at all): follow it here to the end, as a foreground run would.
+		console.error(`Scoring in the foreground through agent-job: ${err.trim().split("\n")[0] || "no start line"}`);
+		child.stdout.pipe(process.stdout);
+		child.stderr.pipe(process.stderr);
+		process.stdout.write(out);
+		while (ended === null) await new Promise(r => setTimeout(r, 200));
+		process.exitCode = ended;
+		return true;
+	}
+	await new Promise(r => setTimeout(r, 500)); // (the start lines follow the start line at once)
+	const quote = s => `"${s}"`;
+	console.log(`Scoring ${Number.isFinite(scenes) ? scenes : "the whole corpus of"} scenes as a detached job; --fg or AV_ASYNC_SCORE=0 keeps a run in the foreground.`);
+	console.log(`  log: ${log}`);
+	console.log(`  wait: node ${quote(agentJob)} wait --exit ${quote(exit)}   status: node ${quote(agentJob)} status --exit ${quote(exit)}`);
+	const lines = out.split(/\r?\n/).filter(Boolean);
+	for (const line of lines.length ? lines : [`DETACHED job=${path.basename(log)}. Work on something else meanwhile; check the status command after each unit of work.`]) console.log(line);
+	child.stdout.destroy();
+	child.stderr.destroy();
+	child.unref();
+	return true;
+}
+
+const statusRank = Object.fromEntries(statuses.map((s, i) => [s, i]));
+
+// --sweep-env: scores the selection once per switch set with the same exe (each arm a --fg --json run in this
+// process), then prints each arm's totals and the scenes whose outcome moved against the base arm.
+async function sweep(argv, opts) {
+	const skip = new Set(["--sweep-env", "--json"]);
+	const base = argv.filter((arg, i) => !skip.has(arg) && !skip.has(argv[i - 1]) && arg !== "--fg");
+	const dir = fs.mkdtempSync(path.join(os.tmpdir(), "ree-physics-sweep-"));
+	const arms = [];
+	let exitCode = 0;
+	try {
+		for (const [i, arm] of opts.sweep.entries()) {
+			console.log(`== sweep arm ${i + 1}/${opts.sweep.length}: ${arm.label}`);
+			const before = Object.fromEntries(Object.keys(arm.env).map(k => [k, process.env[k]]));
+			for (const [k, v] of Object.entries(arm.env)) { if (v === "") delete process.env[k]; else process.env[k] = v; }
+			const file = path.join(dir, i + ".json"), started = Date.now();
+			process.exitCode = 0;
+			try { await main([...base, "--fg", "--json", file]); }
+			finally { for (const [k, v] of Object.entries(before)) { if (v === undefined) delete process.env[k]; else process.env[k] = v; } }
+			exitCode ||= process.exitCode ?? 0;
+			const report = read(file);
+			arms.push({ ...arm, seconds: (Date.now() - started) / 1000, build: report.build, totals: report.totals, rows: report.rows });
+		}
+	} finally {
+		fs.rmSync(dir, { recursive: true, force: true });
+	}
+	if (new Set(arms.map(a => a.build)).size > 1) throw new Error("The sweep's arms ran different ree builds.");
+	const result = sweepTable(arms);
+	for (const line of result.lines) console.log(line);
+	if (opts.json) atomic(path.resolve(opts.json), JSON.stringify({ solver: opts.solver, studio, build: arms[0]?.build, arms: result.arms }) + "\n");
+	process.exitCode = exitCode;
+}
+
+export function sweepTable(arms) {
+	const baseRows = new Map(arms[0].rows.map(r => [r.name, r.status]));
+	const width = Math.max(4, ...arms.map(a => a.label.length));
+	const lines = [`Sweep over one ree build (${String(arms[0].build).slice(0, 12)}), ${arms[0].rows.length} scenes, ${arms.length} arms:`,
+		`${"arm".padEnd(width)}  exact  within  diverged  error  better  worse    time`];
+	const out = [];
+	for (const arm of arms) {
+		const moved = arm.rows.map(r => ({ name: r.name, from: baseRows.get(r.name), to: r.status })).filter(m => m.from && m.from !== m.to);
+		const better = moved.filter(m => statusRank[m.to] > statusRank[m.from]), worse = moved.filter(m => statusRank[m.to] < statusRank[m.from]);
+		const t = arm.totals;
+		lines.push(`${arm.label.padEnd(width)}  ${String(t.exact).padStart(5)}  ${String(t["within-spread"]).padStart(6)}  ${String(t.diverged).padStart(8)}  ${String(t.error).padStart(5)}  ${(arm === arms[0] ? "-" : String(better.length)).padStart(6)}  ${(arm === arms[0] ? "-" : String(worse.length)).padStart(5)}  ${arm.seconds.toFixed(0).padStart(4)} s`);
+		out.push({ label: arm.label, env: arm.env, seconds: arm.seconds, totals: t, better, worse });
+	}
+	for (const arm of out.slice(1)) for (const [kind, list] of [["better", arm.better], ["worse", arm.worse]]) if (list.length)
+		lines.push(`${arm.label} ${kind}: ${list.slice(0, 12).map(m => `${m.name} (${m.from}→${m.to})`).join(", ")}${list.length > 12 ? `, and ${list.length - 12} more` : ""}`);
+	return { lines, arms: out };
 }
 
 function capture(items, opts, scratch) {
@@ -888,7 +1073,10 @@ function explain(r) {
 
 export async function main(argv) {
 	const opts = options(argv);
+	// (a published board is a copy, so it comes before detaching; a sweep's arms pass --fg --json and never reuse one)
 	if (reusePublishedBoard(argv, opts)) return;
+	if (await detachRun(argv, opts)) return;
+	if (opts.sweep) return sweep(argv, opts);
 	if (opts.solver === "both") return pairedBoards(argv, opts);
 	useSolver(opts.solver, opts.startup);
 	const key = solver.key ?? solver.name;
@@ -934,6 +1122,17 @@ export async function main(argv) {
 	if (!items) {
 		all = await scenariosAsync();
 		items = selected(all, requested);
+	}
+	if (opts.canary) {
+		const known = readKnown(), board = path.join(boardRoot, "scoreboard.json");
+		const boardRows = fs.existsSync(board) ? read(board).rows : [];
+		// (scenes the solver's board lacks, or scored without truth, have no capture to compare with)
+		const taken = new Set(boardRows.filter(r => !/^(missing|stale) truth/.test(r.error ?? "")).map(r => r.name));
+		items = canarySelection(items, { matched: new Set([...known.matched, ...boardRows.filter(r => passes(r.status)).map(r => r.name)]),
+			gaps: new Set(Object.keys(known.gaps ?? {})), untaken: new Set(taken.size ? items.filter(s => !taken.has(s.name)).map(s => s.name) : []) });
+		opts.names = items.map(s => s.name); // (a probe set never writes the project scoreboard)
+		opts.canaryStarted = Date.now();
+		console.log(`Canary: ${items.length} scenes from ${new Set(items.map(s => s.name.split("/")[0])).size} groups.`);
 	}
 	// The whole NextGen corpus is checked in for the parity page, and scoring it takes longer than CI's tests. --ci scores
 	// the scenes the regression gate guards (known matches and gaps, and the ones the committed board matched); the corpus
@@ -1176,6 +1375,7 @@ export async function main(argv) {
 		}
 		if (worst?.timeCoverage === "partial" && !opts.explain) console.log(partialMotionSummary(worst));
 		console.log(referenceSummary(rows));
+		if (opts.canary) console.log(`Canary scored ${rows.length} scenes in ${((Date.now() - opts.canaryStarted) / 1000).toFixed(1)} s.`);
 		if (opts.explain) explain(rows[0]);
 		if (opts.json) atomic(path.resolve(opts.json), JSON.stringify(report) + "\n");
 		const incompleteProject = writeScoreboard && path.resolve(opts.out || boardRoot) === boardRoot && rows.some(r => r.reference?.coverage === "unavailable");
