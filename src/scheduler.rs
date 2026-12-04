@@ -802,16 +802,16 @@ impl Scheduler {
             scheduler.frozen_clock = false;
         }
         // RUR_CLOCK=<file.json> replays a recorded Studio frame clock instead of the ideal one
-        if let Ok(path) = std::env::var("RUR_CLOCK") {
-            if !path.is_empty() {
-                match std::fs::read_to_string(&path).map_err(|e| e.to_string()).and_then(|text| super::lune_json::decode(&text)) {
-                    // (lua::start seeds math.random from random_seed afterwards, as Configure does)
-                    Ok(clock) => {
-                        scheduler.use_recorded_clock(Some(&clock));
-                        scheduler.reseed_pending = false;
-                    }
-                    Err(error) => eprintln!("rur: RUR_CLOCK {path}: {error}"),
+        if let Ok(path) = std::env::var("RUR_CLOCK")
+            && !path.is_empty()
+        {
+            match std::fs::read_to_string(&path).map_err(|e| e.to_string()).and_then(|text| super::lune_json::decode(&text)) {
+                // (lua::start seeds math.random from random_seed afterwards, as Configure does)
+                Ok(clock) => {
+                    scheduler.use_recorded_clock(Some(&clock));
+                    scheduler.reseed_pending = false;
                 }
+                Err(error) => eprintln!("rur: RUR_CLOCK {path}: {error}"),
             }
         }
         scheduler
@@ -1470,6 +1470,16 @@ impl Scheduler {
         let delay = self.legacy_delay(duration);
         let started = self.call_time();
         self.schedule(true, kind, delay, thread, Vec::new(), started);
+    }
+
+    /// A thread of the engine's own Luau parked until the next frame's start, with the legacy resumptions and the full deferred
+    /// flush after them, so the events its work there fires reach their handlers before that frame's task.wait threads resume, as
+    /// the engine's own steps do (server.luau's character load: a server script waiting for the joining player's character
+    /// with task.wait sees it after its CharacterAdded handlers ran; Studio 0.747, two takes:
+    /// tools/parity/probes/loopback/character_appearance_offline.luau)
+    pub(crate) fn schedule_frame_start(&mut self, thread: LuaThread) {
+        let started = self.frame_time();
+        self.schedule(true, TimerKind::LegacyWait, 0.0, thread, Vec::new(), started);
     }
 
     pub fn next_timer_due(&self) -> Option<f64> {
@@ -2764,10 +2774,10 @@ fn run_timers_in(lua: &Lua, engine: &Rc<Engine>, legacy: bool, limit: Option<f64
         // legacy phase resumed that calls task.delay(0) is resumed in this frame's phase, tools/parity frame_phases)
         let phase = if legacy { state.sched.frame_time() } else { state.sched.call_time() };
         let mut until = phase + 1e-9;
-        if let Some(limit) = limit {
-            if limit + 1e-9 < until {
-                until = limit + 1e-9;
-            }
+        if let Some(limit) = limit
+            && limit + 1e-9 < until
+        {
+            until = limit + 1e-9;
         }
         let cutoff = state.sched.timer_sequence;
         let has_answers = legacy && !state.sched.child_answers.is_empty();
@@ -3697,7 +3707,7 @@ pub(crate) fn share_frames(each: &dyn Fn(&mut EngineVisit<'_>), duration: Option
         min_stretch = min_stretch.min(sched.stretch);
         lead = lead.max(sched.stretch).max(sched.carry - target);
     });
-    if !on_work || !(lead > min_stretch + 1e-9) {
+    if !on_work || !matches!(lead.partial_cmp(&(min_stretch + 1e-9)), Some(std::cmp::Ordering::Greater)) {
         return;
     }
     each(&mut |engine| {
@@ -3793,7 +3803,7 @@ pub fn step_display_duration(lua: &Lua, engine: &Rc<Engine>, duration: f64) -> L
         if state.sched.recorded.is_some() {
             return Err(LuaError::runtime("recorded clocks require fixed-step replay"));
         }
-        if state.sched.captured || !(duration > 0.0) {
+        if state.sched.captured || !matches!(duration.partial_cmp(&0.0), Some(std::cmp::Ordering::Greater)) {
             return Ok(0);
         }
     }

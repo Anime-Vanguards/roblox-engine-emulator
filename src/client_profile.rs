@@ -297,6 +297,10 @@ pub struct ClientProfile {
     pub social: Option<Arc<Map<String, Json>>>,
     /// The data stores' and memory stores' starting contents (a server's), as the profile gives them
     pub data: Option<Arc<Map<String, Json>>>,
+    /// What Roblox's web answers the client and its server: group infos by id (`groups`), avatars by user id (`avatars`, a
+    /// HumanoidDescription's values) and the experience's config (`config`). Unset, they answer as a client that cannot reach
+    /// the web does (measured: the request fails to connect)
+    pub web: Option<Arc<Map<String, Json>>>,
     /// Whether the client gets Roblox's default player scripts (player_scripts.rs): unset, a loopback run that boots the
     /// place's own scripts gets them and any other run does not
     pub player_scripts: Option<bool>,
@@ -482,7 +486,7 @@ fn stored(value: &Json, name: &str, most: usize) -> Result<(), String> {
     Ok(())
 }
 
-pub const SECTIONS: [&str; 10] = ["identity", "device", "settings", "localization", "policy", "ownership", "social", "game", "data", "playerScripts"];
+pub const SECTIONS: [&str; 11] = ["identity", "device", "settings", "localization", "policy", "ownership", "social", "game", "data", "web", "playerScripts"];
 const IDENTITY: [&str; 8] = ["name", "displayName", "userId", "accountAge", "membershipType", "hasVerifiedBadge", "verified", "followUserId"];
 const DEVICE: [&str; 9] = ["kind", "inputs", "preferredInput", "lastInputType", "tenFootInterface", "viewport", "camera", "topbarInset", "networkPing"];
 const INPUTS: [&str; 7] = ["keyboard", "mouse", "touch", "gamepad", "accelerometer", "gyroscope", "vr"];
@@ -495,6 +499,7 @@ const FRIEND: [&str; 6] = ["userId", "name", "displayName", "online", "presence"
 const GAME: [&str; 9] = ["placeId", "gameId", "creatorId", "creatorType", "jobId", "placeVersion", "privateServerId", "privateServerOwnerId", "streamingTargetRadius"];
 const DATA: [&str; 4] = ["dataStores", "orderedDataStores", "globalDataStore", "memoryStores"];
 const MEMORY: [&str; 3] = ["hashMaps", "sortedMaps", "queues"];
+const WEB: [&str; 3] = ["groups", "avatars", "config"];
 
 /// Every field of the format, as `section.field` (and `section.field.sub` inside device.inputs, social and data): what the
 /// schema file lists (a test keeps the two the same)
@@ -509,6 +514,7 @@ pub fn fields() -> Vec<String> {
         ("social", &SOCIAL[..]),
         ("game", &GAME[..]),
         ("data", &DATA[..]),
+        ("web", &WEB[..]),
     ] {
         list.extend(names.iter().map(|name| format!("{section}.{name}")));
     }
@@ -781,6 +787,26 @@ impl ClientProfile {
             }
             profile.data = Some(Arc::new(map.clone()));
         }
+        if let Some(value) = root.get("web") {
+            let map = object(value, "web")?;
+            known(map, "web", &WEB)?;
+            // (group infos and avatars by their whole-number ids, each an object of the values the web answers)
+            for section in ["groups", "avatars"] {
+                if let Some(entries) = map.get(section) {
+                    let path = format!("web.{section}");
+                    for (key, entry) in object(entries, &path)? {
+                        if !key.parse::<f64>().is_ok_and(|id| id.fract() == 0.0 && id >= 0.0) {
+                            return Err(format!("{path}: expected whole-number ids as keys, got \"{key}\""));
+                        }
+                        object(entry, &format!("{path}.{key}"))?;
+                    }
+                }
+            }
+            if let Some(config) = map.get("config") {
+                object(config, "web.config")?;
+            }
+            profile.web = Some(Arc::new(map.clone()));
+        }
         profile.player_scripts = boolean(root, "", "playerScripts")?;
         Ok(profile)
     }
@@ -881,6 +907,9 @@ impl ClientProfile {
         if let Some(data) = &self.data {
             section("data", (**data).clone());
         }
+        if let Some(web) = &self.web {
+            section("web", (**web).clone());
+        }
         if let Some(flag) = self.player_scripts {
             root.insert("playerScripts".into(), Json::Bool(flag));
         }
@@ -923,6 +952,7 @@ impl ClientProfile {
             || self.ownership.is_some()
             || self.social.is_some()
             || self.data.is_some()
+            || self.web.is_some()
             || self.identity.verified.is_some()
             || self.identity.has_verified_badge.is_some()
             || self.device.network_ping.is_some()

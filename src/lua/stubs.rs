@@ -433,6 +433,33 @@ pub fn load(lua: &Lua, engine: &Rc<Engine>) -> LuaResult<()> {
             Ok(())
         })?,
     )?;
+    // InsertService:LoadAsset / LoadAssetVersion and AssetService:LoadAssetAsync on a server (server.luau): the asset's root
+    // instances as the asset worker downloads it (project/model_assets.rs load_asset), else nil and why
+    let e = engine.clone();
+    r.set(
+        "LoadAssetFile",
+        super::lua_fn(lua, move |lua, (kind, id): (String, f64)| {
+            #[cfg(feature = "bundles")]
+            let loaded = crate::project::model_assets::load_asset(&e, &kind, id);
+            #[cfg(not(feature = "bundles"))]
+            let loaded: Result<Vec<InstanceId>, String> = {
+                let _ = (&e, &kind, id);
+                Err("this build downloads no assets".into())
+            };
+            match loaded {
+                Ok(roots) => {
+                    let list = lua.create_table()?;
+                    for (index, root) in roots.into_iter().enumerate() {
+                        list.raw_set(index + 1, crate::lua::instance_value(lua, &e, root)?)?;
+                    }
+                    Ok((LuaValue::Table(list), LuaValue::Nil))
+                }
+                Err(why) => Ok((LuaValue::Nil, LuaValue::String(lua.create_string(&why)?))),
+            }
+        })?,
+    )?;
+    // R.WaitFrameStart: server.luau's character load waits for the next frame's start (lua/globals.rs wait_frame_start)
+    r.set("WaitFrameStart", super::globals::wait_frame_start(lua, engine)?)?;
     // The SpawnLocations under the Workspace, in its preorder (server.luau LoadCharacter picks among them).
     // Uses the DOM's class index instead of walking every instance in Workspace.
     let spawn_class = engine.reflection.class_id("SpawnLocation");

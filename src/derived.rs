@@ -42,11 +42,14 @@ pub struct DerivedView {
     pub write: WriteFn,
 }
 
+/// The views one source change must consider, shared ([`DerivedViews::views_for`])
+type ViewList = Rc<[Rc<DerivedView>]>;
+
 /// Views by the class that declares them, and a per-(class, source) cache of the views an
 /// instance's source change must consider (DerivedFor).
 pub struct DerivedViews {
     by_class: FxHashMap<(ClassId, NameId), Vec<Rc<DerivedView>>>,
-    cache: RefCell<FxHashMap<(ClassId, NameId), Rc<[Rc<DerivedView>]>>>,
+    cache: RefCell<FxHashMap<(ClassId, NameId), ViewList>>,
     /// Flat NameId filter: true only for the ~35 property names that are a derived source on any class.
     has_source: Vec<bool>,
     /// Shared empty slice returned without RefCell/hash lookup when `!has_source[source]`.
@@ -402,6 +405,13 @@ pub fn install(engine: &Rc<Engine>) {
     // client, Studio 0.744: either write fires BrickColor's events and then Color's, tools/parity/probes/changed.luau and
     // derived_changed.luau; ree kept the two apart, so a BrickColor write never reached the part's colour).
     color_view(&mut derive_wrapper(&mut views, &mut derive), "BasePart", "BrickColor", "Color", &reflection, part_brick_color);
+    // A BodyColors' brick colours are views of its Color3s, as a GUI object's are (measured, a 0.747 server offline: the stand-in
+    // avatar's Body Colors, its Color3s set from the description, reads Bright yellow, Bright blue and Br. yellowish green,
+    // tools/parity/probes/loopback/character_appearance_offline.luau; ree kept the two apart, so a brick colour stayed the class
+    // default, Cool yellow for the head)
+    for limb in ["Head", "Torso", "LeftArm", "RightArm", "LeftLeg", "RightLeg"] {
+        color_view(&mut derive_wrapper(&mut views, &mut derive), "BodyColors", &format!("{limb}Color"), &format!("{limb}Color3"), &reflection, nearest_brick_color);
+    }
 
     // A Sound's Pitch is its PlaybackSpeed's deprecated name, which Roblox's RbxCharacterSounds writes (measured, a 0.747 client:
     // tools/parity/probes/sound_pitch.luau): it reads PlaybackSpeed; a write of either name stores PlaybackSpeed, held to 0..20 as a
@@ -713,11 +723,9 @@ pub fn changed_views(
         let listening = view.events != ViewEvents::None
             && (changed_signal || handled(signals.and_then(|s| s.property(view.name))));
         let mut fires = listening;
-        if listening {
-            if let Some(old) = old {
-                let (a, b) = ((view.read)(Some(old).filter(|v| !v.is_nil())), (view.read)(new));
-                fires = !a.same(&b);
-            }
+        if listening && let Some(old) = old {
+            let (a, b) = ((view.read)(Some(old).filter(|v| !v.is_nil())), (view.read)(new));
+            fires = !a.same(&b);
         }
         if fires {
             match view.events {

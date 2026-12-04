@@ -440,7 +440,7 @@ fn stand_ins_report_themselves() {
         "Standins",
         r#"return function(Context)
 	local Players = game:GetService("Players")
-	local Description = Players:GetHumanoidDescriptionFromUserId(1)
+	local Description = Players:GetHumanoidDescriptionFromOutfitId(1)
 	local Model = Players:CreateHumanoidModelFromUserId(1)
 	print(Description.ClassName, Model:FindFirstChildOfClass("Humanoid") ~= nil, Players:GetNameFromUserIdAsync(123456789))
 	local Teleport = game:GetService("TeleportService")
@@ -458,7 +458,7 @@ end
         json!([
             { "member": "BadgeService.GetBadgeInfoAsync", "count": 1, "first": at(9) },
             { "member": "Players.CreateHumanoidModelFromUserId", "count": 1, "first": at(4) },
-            { "member": "Players.GetHumanoidDescriptionFromUserId", "count": 1, "first": at(3) },
+            { "member": "Players.GetHumanoidDescriptionFromOutfitId", "count": 1, "first": at(3) },
             { "member": "Players.GetNameFromUserIdAsync", "count": 1, "first": at(5) },
         ])
     );

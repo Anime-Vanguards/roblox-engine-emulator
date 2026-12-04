@@ -21,10 +21,13 @@ fn scratch(name: &str) -> PathBuf {
 
 /// The arguments of `ree run --harness <file> --mount ReplicatedStorage/Empty=<dir> --seconds 2 --mode play` and `extra`
 fn words(file: &std::path::Path, empty: &std::path::Path, extra: &[&str]) -> Vec<String> {
-    let mut words: Vec<String> = ["--harness", &file.to_string_lossy(), "--mount", &format!("ReplicatedStorage/Empty={}", empty.display()), "--seconds", "2", "--mode", "play"]
+    // (2 seconds unless `extra` names its own: the first `--seconds` is the one read)
+    let seconds = if extra.contains(&"--seconds") { None } else { Some(["--seconds", "2"]) };
+    let mut words: Vec<String> = ["--harness", &file.to_string_lossy(), "--mount", &format!("ReplicatedStorage/Empty={}", empty.display()), "--mode", "play"]
         .iter()
         .map(|s| s.to_string())
         .collect();
+    words.extend(seconds.into_iter().flatten().map(|s| s.to_string()));
     words.extend(extra.iter().map(|s| s.to_string()));
     words
 }
@@ -596,5 +599,64 @@ fn engine_luau_trace_lines_stay_where_they_were() {
             "rur.services:32 function Read\nrur.services:1147 function RegistryName\nrur.services:1192\nReplicatedStorage.RURFixtures.Traces:4\nrur.record:1\nrur.prelude:680 function CallBody\n",
             "rur.services:32 function Read\nrur.services:1455 function LogLine\nrur.services:1509\nrur.services:45\nReplicatedStorage.RURFixtures.Traces:7\nReplicatedStorage.RURFixtures.Traces:6\nrur.record:1\nrur.prelude:680 function CallBody\n",
         ]
+    );
+}
+
+/// What Roblox's web answers: with no profile `web` a server's GroupService:GetGroupInfoAsync and
+/// Players:GetHumanoidDescriptionFromUserIdAsync raise the client's connection failure 2 s on, its ConfigService:GetConfigAsync 30 s on,
+/// and a character that takes the avatar's appearance waits 121 frames for it, then is the client's stand-in avatar in the classic
+/// colours (measured with the web cut off: character_appearance_offline.luau). A profile's `web` answers in its place, 0.3 s on: a
+/// group's info as given (its Id the key's), a user's avatar as a HumanoidDescription, and that avatar is the character's appearance
+/// after the web's 11 frames (character_load.luau), and the experience's config as a ConfigSnapshot of the profile's values.
+#[test]
+fn web_answers_are_the_profiles_or_a_client_without_the_webs() {
+    let harness = r#"return function(Context)
+	local Players = game:GetService("Players")
+	Players.CharacterAutoLoads = false
+	local Player = Context.Join()
+	local function Timed(Label, F)
+		local T = time()
+		local Ok, Result = pcall(F)
+		local Shown = if typeof(Result) == "Instance" then Result.ClassName .. " " .. tostring(Result.HeadColor) .. " " .. Result.HeightScale elseif type(Result) == "table" then Result.Name .. " " .. Result.Id .. " " .. Result.Owner.Name else tostring(Result)
+		print(Label, Ok, Shown, math.round((time() - T) * 10) / 10)
+		return Ok, Result
+	end
+	Timed("group", function() return game:GetService("GroupService"):GetGroupInfoAsync(5) end)
+	Timed("avatar", function() return Players:GetHumanoidDescriptionFromUserIdAsync(Player.UserId) end)
+	local Frames = 0
+	local Counting = game:GetService("RunService").Heartbeat:Connect(function() Frames += 1 end)
+	Player:LoadCharacter()
+	Counting:Disconnect()
+	print("load", Frames, tostring(Player.Character.Head.Color), tostring(Player.Character.UpperTorso.Color), tostring(Player.Character.LeftUpperLeg.Color))
+	local Ok, Snapshot = Timed("config", function() return game:GetService("ConfigService"):GetConfigAsync() end)
+	if Ok then
+		print("config values", typeof(Snapshot), Snapshot:GetValue("Coins"), Snapshot:GetValue("Event").On, Snapshot:GetValue("Missing"), Snapshot.Error.Name, Snapshot.Outdated)
+	end
+end
+"#;
+    let offline = run_harness("web_none", harness, &["--run-context", "server", "--seconds", "40"]);
+    assert_eq!(
+        printed(&offline),
+        [
+            "group false GroupService:GetGroupInfoAsync() failed because HTTP unknown error (HttpError: ConnectFail) 2",
+            "avatar false Players:GetHumanoidDescriptionFromUserId() failed because HTTP unknown error (HttpError: ConnectFail) 2",
+            "load 121 0.960784, 0.803922, 0.188235 0.0509804, 0.411765, 0.67451 0.643137, 0.741176, 0.278431",
+            "config false ConfigService: Failed to load config 30",
+        ],
+        "{offline}"
+    );
+    let profile = r#"{"web":{"groups":{"5":{"Name":"Studio","Owner":{"Name":"Owner","Id":9},"Roles":[]}},"avatars":{"1":{"HeadColor":[1,0,0],"TorsoColor":[0,0,1],"HeightScale":1.05}},"config":{"Coins":5,"Event":{"On":true}}}}"#;
+    let answered = run_harness("web_profile", harness, &["--run-context", "server", "--seconds", "40", "--client-profile", profile]);
+    let lines = printed(&answered);
+    assert_eq!(
+        lines,
+        [
+            "group true Studio 5 Owner 0.3",
+            "avatar true HumanoidDescription 1, 0, 0 1.0499999523162842 0.3",
+            "load 11 1, 0, 0 0, 0, 1 0.639216, 0.635294, 0.647059",
+            "config true ConfigSnapshot 0.3",
+            "config values Object 5 true nil None false",
+        ],
+        "{answered}"
     );
 }

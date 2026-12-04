@@ -816,8 +816,9 @@ fn a_servers_message_out_is_queued_with_a_context_argument() {
 
 /// Players:CreateHumanoidModelFromDescription(Async) makes the measured rigs (rigs.luau; tools/parity/probes/loopback/
 /// description_rigs.luau): R6 the default R6 rig (its Head the PrimaryPart, the standard Motor6Ds, Animate and Body Colors), R15
-/// the default R15 body with its AnimationConstraint joints, both named Player; InsertService:LoadAsset raises after a frame as a
-/// failed load does; Player:LoadCharacterAsync returns nothing.
+/// the default R15 body with its AnimationConstraint joints, both named Player; InsertService:LoadAsset, LoadAssetVersion and
+/// AssetService:LoadAssetAsync of what an offline run cannot get raise as on a server that cannot reach the web (`HttpError:
+/// ConnectFail`, 2.2 s on); Player:LoadCharacterAsync returns nothing.
 #[test]
 fn a_server_makes_description_rigs_and_raises_on_load_asset() {
     let lines = run(
@@ -853,7 +854,7 @@ fn a_server_makes_description_rigs_and_raises_on_load_asset() {
         local Player = Context.Join()
         print("character", select('#', Player:LoadCharacterAsync()), Player.Character)
         "#,
-        0.2,
+        9.5,
     );
     assert!(has(&lines, "print: rig Animate,Body Colors,Head,Humanoid,HumanoidRootPart,Left Arm,Left Leg,Right Arm,Right Leg,Torso Head R6"), "{lines:?}");
     assert!(has(&lines, "print: neck Torso Head Torso 14"), "{lines:?}");
@@ -861,14 +862,15 @@ fn a_server_makes_description_rigs_and_raises_on_load_asset() {
     assert!(has(&lines, "print: r15 Player 19 15 HumanoidRootPart 2.192423105239868 0.3157655596733093"), "{lines:?}");
     // (a playing server, roblox-sim 0.747: tools/parity/probes/argument_checks_members.luau)
     assert!(has(&lines, "print: cast false Unable to cast value to Object"), "{lines:?}");
-    assert!(has(&lines, "print: load false InsertService:LoadAsset: asset 123 cannot be loaded offline true"), "{lines:?}");
-    assert!(has(&lines, "print: version false InsertService:LoadAssetVersion: asset version 456 cannot be loaded offline true"), "{lines:?}");
-    assert!(has(&lines, "print: async false AssetService:LoadAssetAsync: asset 789 cannot be loaded offline true"), "{lines:?}");
+    assert!(has(&lines, "print: load false HttpError: ConnectFail true"), "{lines:?}");
+    assert!(has(&lines, "print: version false HttpError: ConnectFail true"), "{lines:?}");
+    assert!(has(&lines, "print: async false HttpError: ConnectFail true"), "{lines:?}");
     assert!(has(&lines, "print: character 0 Player"), "{lines:?}");
 }
 
 /// A server's Player:LoadCharacter (server.luau "Characters", services/players.rs load_character; measured in roblox-sim 0.747,
-/// tools/parity/probes/loopback/character_load.luau): it waits for the avatar's appearance (11 frames), then spawns in one step,
+/// tools/parity/probes/loopback/character_load.luau): it waits for the avatar's appearance (121 frames for the request that fails
+/// with no web, character_appearance_offline.luau; 11 with the web's avatar, below), then spawns in one step,
 /// CharacterRemoving, the old character out, CharacterAdded, Character's Changed, CharacterAppearanceLoaded, then the character
 /// entering the Workspace, its scripts after StarterCharacterScripts' copies; the old one is destroyed a second on. Without the
 /// appearance it waits for nothing and that event does not fire; a StarterCharacter is copied as it is. The default R15 rig has its
@@ -942,10 +944,10 @@ fn a_server_loads_characters_in_a_spawns_order() {
         print("description", pcall(Player.LoadCharacterWithHumanoidDescription, Player, Instance.new("Part")))
         Counting:Disconnect()
         "#,
-        3.0,
+        7.0,
     );
-    assert!(has(&lines, "print: first waited 11"), "{lines:?}");
-    assert!(has(&lines, "print: second waited 11"), "{lines:?}");
+    assert!(has(&lines, "print: first waited 121"), "{lines:?}");
+    assert!(has(&lines, "print: second waited 121"), "{lines:?}");
     assert!(
         has(&lines, "print: order CharacterAdded, Character, CharacterAppearanceLoaded, in Player, CharacterRemoving, out Player, CharacterAdded, Character, CharacterAppearanceLoaded, in Player"),
         "{lines:?}"
@@ -961,13 +963,14 @@ fn a_server_loads_characters_in_a_spawns_order() {
     assert!(has(&lines, "print: starter 0 Part,Humanoid,Folder,Script,LocalScript 101.01 true"), "{lines:?}");
     assert!(has(&lines, "print: blocking false The current thread cannot call 'LoadCharacterBlocking' (lacking capability LocalUser)"), "{lines:?}");
     assert!(has(&lines, "print: description false Argument 1 is invalid: expected 'HumanoidDescription' instance type"), "{lines:?}");
-    // (the avatar's own body, accessories and clothing: only a load with the appearance reports them)
-    assert!(lines.iter().filter(|line| line.starts_with("missing: Player.LoadCharacter (the avatar's appearance: its body parts, accessories and clothing) is not emulated")).count() == 1, "{lines:?}");
+    // (an R15 avatar with no web is the client's stand-in, emulated: nothing reports itself)
+    assert!(!lines.iter().any(|line| line.starts_with("missing: Player.LoadCharacter")), "{lines:?}");
 }
 
 /// Players.CharacterAutoLoads (services/players.rs joined, humanoid_died; measured: tools/parity/probes/loopback/character_spawn.luau,
-/// character_join.luau): a joining player's character loads by itself at the third frame on, then waits the join's 36 frames for the
-/// avatar's appearance; a dead one's again RespawnTime after the death, and none with it off at the death.
+/// character_join.luau, character_appearance_offline.luau): a joining player's character loads by itself at the third frame on, then
+/// waits 125 frames for the avatar's appearance, the request a server that cannot reach the web makes and that fails, and spawns at
+/// the last one's start; a dead one's again RespawnTime after the death, and none with it off at the death.
 #[test]
 fn a_server_loads_characters_by_itself() {
     let lines = run(
@@ -979,7 +982,7 @@ fn a_server_loads_characters_by_itself() {
         print("at once", Player.Character)
         local T0 = time()
         local First = Player.CharacterAdded:Wait()
-        -- (a network step three frames on, then the join's 36 frames for the avatar's appearance)
+        -- (a network step three frames on, then 125 frames for the avatar's appearance that never comes, the spawn at the last one's start)
         print("loaded", First.Name, First.Parent, math.round((time() - T0) * 60))
         Player.CanLoadCharacterAppearance = false
         task.wait(0.2)
@@ -996,10 +999,10 @@ fn a_server_loads_characters_by_itself() {
         task.wait(1.5)
         print("off", Player.Character == Second)
         "#,
-        4.0,
+        6.0,
     );
     assert!(has(&lines, "print: at once nil"), "{lines:?}");
-    assert!(has(&lines, "print: loaded Player Workspace 39"), "{lines:?}");
+    assert!(has(&lines, "print: loaded Player Workspace 127"), "{lines:?}");
     assert!(has(&lines, "print: respawned true 61"), "{lines:?}");
     assert!(has(&lines, "print: off true"), "{lines:?}");
 }
@@ -1008,7 +1011,8 @@ fn a_server_loads_characters_by_itself() {
 /// wait for the avatar's appearance too, an argument passed over (measured, roblox-sim 0.747, a server at identity 4, two sessions: 12
 /// frames, none without the appearance); the first load makes the server's SpawnerService, which a script's Character write does not.
 /// A game script's call is refused by the guard of lua/capabilities.rs EMULATED, which holds for a Luau behaviour too
-/// (a_server_loads_characters_in_a_spawns_order).
+/// (a_server_loads_characters_in_a_spawns_order). The run's profile gives the player the web's avatar (`web.avatars`), as the
+/// measurement had it.
 #[test]
 fn code_holding_local_user_loads_characters_by_blocking() {
     let root = std::env::temp_dir().join(format!("ree-blocking-test-{}-{}", std::process::id(), std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_nanos()));
@@ -1041,7 +1045,7 @@ fn code_holding_local_user_loads_characters_by_blocking() {
         end"#,
     )
     .unwrap();
-    let args: Vec<String> = ["--harness", &root.join("Harness.luau").to_string_lossy(), "--roots", &root.join("place").to_string_lossy(), "--seconds", "1", "--mode", "play", "--run-context", "server", "--identity", "4"]
+    let args: Vec<String> = ["--harness", &root.join("Harness.luau").to_string_lossy(), "--roots", &root.join("place").to_string_lossy(), "--seconds", "1", "--mode", "play", "--run-context", "server", "--identity", "4", "--client-profile", r#"{"web":{"avatars":{"1":{}}}}"#]
         .iter()
         .map(|s| s.to_string())
         .collect();

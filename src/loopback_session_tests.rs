@@ -915,7 +915,7 @@ return {
 }
 "##,
         None,
-        &["--client-profile", r#"[{"identity":{"userId":1,"name":"A"}},{"identity":{"userId":2,"name":"B"}}]"#],
+        &["--seconds", "4", "--client-profile", r#"[{"identity":{"userId":1,"name":"A"}},{"identity":{"userId":2,"name":"B"}}]"#],
     );
     let lines = lines(&summary);
     assert!(has(&lines, "server print: at the call 0"), "{lines:?}");
@@ -1018,7 +1018,7 @@ return {
 }
 "##,
         None,
-        &["--client-profile", r#"[{"identity":{"userId":1,"name":"A"}},{"identity":{"userId":2,"name":"B"}}]"#],
+        &["--seconds", "4", "--client-profile", r#"[{"identity":{"userId":1,"name":"A"}},{"identity":{"userId":2,"name":"B"}}]"#],
     );
     let lines = lines(&summary);
     assert!(has(&lines, "server print: seen in Held activated out Held now in Backpack"), "{lines:?}");

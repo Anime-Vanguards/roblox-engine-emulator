@@ -107,9 +107,9 @@ end"#,
 }
 
 /// `ree run --run-context loopback` of the place `roots` with no harness (the place's own scripts) and `extra` arguments,
-/// finding `install`: its output lines
+/// finding `install`, for 3 seconds (the character comes 2.1 s in, offline: server.luau R.AppearanceWait): its output lines
 fn boot(roots: &Path, install: Option<&Path>, extra: &[&str]) -> Vec<String> {
-    let mut words: Vec<String> = ["--roots", &roots.to_string_lossy(), "--seconds", "1.5", "--run-context", "loopback"].iter().map(|s| s.to_string()).collect();
+    let mut words: Vec<String> = ["--roots", &roots.to_string_lossy(), "--seconds", "3", "--run-context", "loopback"].iter().map(|s| s.to_string()).collect();
     words.extend(extra.iter().map(|s| s.to_string()));
     let args = run::parse(&words, false).unwrap();
     let summary = player_scripts::tests::with_install(install.map(Path::to_path_buf), || run::run_only(&args, &Host::default()).unwrap());

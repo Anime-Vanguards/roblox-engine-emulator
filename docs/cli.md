@@ -185,6 +185,10 @@ One client profile holds everything about the emulated client and its player: id
 		"dataStores": { "PlayerData": { "global": { "Player_123": { "Coins": 500 } } } },
 		"orderedDataStores": { "Wins": { "global": { "123": 12 } } },
 		"memoryStores": { "hashMaps": { "Lobby": { "open": true } }, "sortedMaps": { "Ranks": { "123": { "value": 1, "sortKey": 5 } } }, "queues": { "Jobs": ["a"] } }
+	},
+	"web": {
+		"groups": { "5": { "Name": "Studio", "Owner": { "Id": 1, "Name": "Owner" }, "Roles": [] } },
+		"avatars": { "123": { "HeadColor": [0.64, 0.64, 0.65], "TorsoColor": [0.05, 0.41, 0.67], "BodyTypeScale": 0, "Face": 0 } }
 	}
 }
 ```
@@ -194,6 +198,8 @@ ree run --harness Probe.luau --client-profile phone --client-profile me.json
 ree run --harness Shop.luau --client-profile premium-owner --client-profile '{"identity":{"userId":42}}'
 ree run --harness Server.luau --run-context server --mode play --client-profile saved-player.json
 ```
+
+**Roblox's web** (`web`): ree reaches no web, so `GroupService:GetGroupInfoAsync`, `Players:GetHumanoidDescriptionFromUserIdAsync` and a character's appearance answer as a client that cannot reach it: the measured `HttpError: ConnectFail` errors after 2 s, and the stand-in avatar ([engine.md](engine.md#client-profile-srcclient_profilers)). `web.groups` (group infos by id) and `web.avatars` (a `HumanoidDescription`'s values by user id) answer them as the web would, 0.3 s on, and `web.config` is the experience's config a server's `ConfigService:GetConfigAsync` gets (otherwise `ConfigService: Failed to load config` after 30 s).
 
 **Roblox's default player scripts** (`playerScripts`, a boolean at the profile's top): a loopback run's server puts Roblox's `PlayerModule` (camera and character control), `PlayerScriptsLoader` and `RbxCharacterSounds` into `StarterPlayerScripts`, and a character's default `Animate` gets Roblox's code, as a play session's do ([engine.md](engine.md#default-player-scripts-srcplayer_scriptsrs)). They are Roblox's code: ree reads them at run time from the Roblox Studio install it finds (`RUR_ROBLOX_CONTENT`, as rur finds Studio's fonts), and a run with none goes on without them after one warning. Unset, a loopback run with no `--harness` (a play session: both sides boot the place's own scripts) gets them and every other run does not, a host's loopback (rur's stories) included; `true` gives them to a harness's or a host's loopback run (a harness's client starts them before its harness), `false` keeps them out of a play session. Only a loopback run takes `true`.
 

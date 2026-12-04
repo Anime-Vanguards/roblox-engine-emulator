@@ -420,7 +420,7 @@ fn load_prelude(lua: &Lua, engine: &Rc<Engine>) -> LuaResult<()> {
             let engine = lua.app_data_ref::<Rc<Engine>>().expect("engine").clone();
             Ok(match &value {
                 LuaValue::UserData(ud) => match ud.borrow::<types::LEnumItem>() {
-                    Ok(item) => LuaValue::String(lua.create_string(&*engine.reflection.enum_item_type_name(item.0))?),
+                    Ok(item) => LuaValue::String(lua.create_string(engine.reflection.enum_item_type_name(item.0))?),
                     Err(_) => LuaValue::Nil,
                 },
                 _ => LuaValue::Nil,
@@ -464,7 +464,7 @@ fn load_prelude(lua: &Lua, engine: &Rc<Engine>) -> LuaResult<()> {
     // plugin's set was not measured (prelude.luau)
     r.set("Copied", primitive(lua, engine, |lua, engine, mut args| {
         let height = match args.pop_front() {
-            Some(LuaValue::Integer(height)) => usize::try_from(i64::from(height)).unwrap_or(0),
+            Some(LuaValue::Integer(height)) => usize::try_from(height).unwrap_or(0),
             Some(LuaValue::Number(height)) if height >= 0.0 => height as usize,
             _ => 0,
         };
@@ -974,13 +974,13 @@ fn missing_child_in(lua: &Lua, engine: &Rc<Engine>, parent: InstanceId, name: &[
         };
         let scripts = starter.and_then(|s| instance::find_first_child(engine, s, Some(b"StarterPlayerScripts"), false));
         let template = scripts.and_then(|s| instance::find_first_child(engine, s, Some(name), false));
-        if let Some(template) = template {
-            if let Some(copy) = instance::clone(engine, template) {
-                let quiet = crate::scripts::Quiet::enter(&mut engine.state.borrow_mut());
-                instance::set_parent(engine, copy, Some(parent)).ok();
-                quiet.leave(&mut engine.state.borrow_mut());
-                return Ok(Some(copy));
-            }
+        if let Some(template) = template
+            && let Some(copy) = instance::clone(engine, template)
+        {
+            let quiet = crate::scripts::Quiet::enter(&mut engine.state.borrow_mut());
+            instance::set_parent(engine, copy, Some(parent)).ok();
+            quiet.leave(&mut engine.state.borrow_mut());
+            return Ok(Some(copy));
         }
         return Ok(None);
     }
@@ -1824,6 +1824,22 @@ fn _lock(lua: &Lua, ud: &LuaAnyUserData) -> LuaResult<()> {
 
 pub fn studio_only(engine: &Engine, id: InstanceId) -> bool {
     engine.state.borrow().dom.at(id).has(flags::STUDIO_ONLY)
+}
+
+/// R.WaitFrameStart for the engine's own Luau (server.luau's character load, on the stubs' R: lua/stubs.rs): the running thread
+/// parked until the next frame's start (scheduler.rs schedule_frame_start), one C function as task.wait is (its call protocol's
+/// yield is cfunction.rs's to make)
+pub(crate) fn wait_frame_start(lua: &Lua, engine: &Rc<Engine>) -> LuaResult<LuaFunction> {
+    let body = primitive(lua, engine, |lua, engine, _args| {
+        super::encode(lua, (|| {
+            let thread = lua.current_thread();
+            super::refuse_unyieldable(&thread, super::NOT_YIELDABLE)?;
+            refs::admit(engine, Hold::Wait, "wait")?;
+            engine.state.borrow_mut().sched.schedule_frame_start(thread);
+            Err(Flow::Yield)
+        })())
+    })?;
+    cfunction::over_rust(lua, "wait", cfunction::Kind::Library, body)
 }
 
 #[cfg(test)]

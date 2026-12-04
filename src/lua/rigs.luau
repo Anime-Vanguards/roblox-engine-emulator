@@ -1090,4 +1090,27 @@ function Rigs.FromDescription(Description, R6)
 	return Model
 end
 
+-- A loaded character's avatar on an R15 body (server.luau Load: the web's, a client profile's, a description's, the client's stand-in
+-- when the web cannot be reached): the body takes the description's scales and each part its colour, as CreateHumanoidModelFromDescription's
+-- does (Scale above), then the values, the description's copy and Body Colors (Rigs.Dress). Measured, a 0.747 server with the web
+-- unreachable (tools/parity/probes/loopback/character_appearance_offline.luau, two takes alike): the stand-in's parts at the blank
+-- description's scales (BodyTypeScale 0.3: the Head 1.1589776, 1.1820126, 1.1606383, HipHeight 2.1924231) in the classic colours,
+-- for a join, LoadCharacter and LoadCharacterAsync alike. A black colour is a description's unset one and leaves its parts, as there.
+local DressValues = Rigs.Dress
+function Rigs.Dress(Model, Humanoid, Description, R6)
+	if not R6 and Humanoid then
+		Scale(Model, Humanoid, Description.BodyTypeScale, Description.ProportionScale, Description.WidthScale, Description.HeightScale,
+			Description.DepthScale, Description.HeadScale)
+	end
+	DressValues(Model, Humanoid, Description, R6)
+	if not R6 then
+		for _, Limb in { "Head", "Torso", "LeftArm", "RightArm", "LeftLeg", "RightLeg" } do
+			local Color = Description[Limb .. "Color"]
+			if Color ~= BLACK then
+				ApplyColorParts(Model, Color, R15_COLOR_PARTS[Limb])
+			end
+		end
+	end
+end
+
 return Rigs

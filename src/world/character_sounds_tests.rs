@@ -242,19 +242,19 @@ return {
 	end,
 }
 "#;
-    let client = record("loopback-client", source, &[], 1.0, &["--run-context", "loopback"]);
+    let client = record("loopback-client", source, &[], 3.0, &["--run-context", "loopback"]);
     assert!(printed(&client).contains(&"client sounds Climbing,Died,GettingUp,Swimming,Jumping,Landing,Splash,FreeFalling,Running".to_string()), "{:?}", printed(&client));
     let rows = brief(&client);
-    // (Running's Playing at the Sounds' coming, stopped by the copy's FallingDown, played by Running and stopped by the frame's rule
-    // the same frame; Died's Playing: Playing writes are resumes, from TimePosition 0)
-    assert_eq!(rows, ["resume Running", "pause Running", "resume Running", "pause Running", "resume Died"], "{:?}", others(&client));
+    // (a join's character spawns at its frame's start, so the client's copy comes standing: Running's Playing at the Sounds' coming,
+    // stopped by the frame's rule the same frame; Died's Playing: Playing writes are resumes, from TimePosition 0; it plays to its end)
+    assert_eq!(rows, ["resume Running", "pause Running", "resume Died", "end Died"], "{:?}", others(&client));
     let died = client["sounds"].as_array().unwrap().iter().find(|row| row["sound"].as_str().unwrap().ends_with("Died")).unwrap();
     assert_eq!(died["timePosition"].as_f64(), Some(0.0), "{died}");
     assert_eq!(died["soundId"], "rbxasset://sounds/uuhhh.mp3", "{died}");
     assert!((died["volume"].as_f64().unwrap() - 0.65).abs() < 1e-6, "{died}");
     assert_eq!(died["emitter"]["path"], "Workspace.Player.HumanoidRootPart", "{died}");
     assert_eq!((died["rollOffMinDistance"].as_f64(), died["rollOffMaxDistance"].as_f64()), (Some(5.0), Some(150.0)), "{died}");
-    let server = record("loopback-server", source, &[], 1.0, &["--run-context", "loopback", "--record-side", "server"]);
+    let server = record("loopback-server", source, &[], 3.0, &["--run-context", "loopback", "--record-side", "server"]);
     assert!(printed(&server).contains(&"server sounds 3".to_string()), "{:?}", printed(&server));
     assert!(server["sounds"].as_array().is_none_or(|rows| rows.is_empty()), "{}", server["sounds"]);
 }

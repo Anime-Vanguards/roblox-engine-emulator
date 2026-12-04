@@ -17,8 +17,8 @@ fn scratch(name: &str) -> PathBuf {
     dir
 }
 
-/// `ree run --run-context loopback` of `harness` (and `extra` arguments) with the project `roots` (none: an empty one): its
-/// summary
+/// `ree run --run-context loopback` of `harness` (and `extra` arguments) with the project `roots` (none: an empty one), 2 seconds
+/// long unless `extra` says `--seconds`: its summary
 #[inline(never)]
 pub(crate) fn run_pair(name: &str, harness: &str, roots: Option<&Path>, extra: &[&str]) -> serde_json::Value {
     let dir = scratch(name);
@@ -27,7 +27,10 @@ pub(crate) fn run_pair(name: &str, harness: &str, roots: Option<&Path>, extra: &
     let empty = dir.join("empty");
     std::fs::create_dir_all(&empty).unwrap();
     let roots = roots.map(Path::to_path_buf).unwrap_or(empty);
-    let mut words: Vec<String> = ["--harness", &file.to_string_lossy(), "--roots", &roots.to_string_lossy(), "--seconds", "2", "--run-context", "loopback"].iter().map(|s| s.to_string()).collect();
+    let mut words: Vec<String> = ["--harness", &file.to_string_lossy(), "--roots", &roots.to_string_lossy(), "--run-context", "loopback"].iter().map(|s| s.to_string()).collect();
+    if !extra.contains(&"--seconds") {
+        words.extend(["--seconds".to_string(), "2".to_string()]);
+    }
     words.extend(extra.iter().map(|s| s.to_string()));
     let args = run::parse(&words, false).unwrap();
     let summary = run::run_only(&args, &Host::default()).unwrap();
@@ -1126,8 +1129,8 @@ fn a_place_boots_both_sides_from_its_own_scripts() {
 /// by meta files; two captures alike): the server's Server Scripts anywhere (ServerStorage and the Starter containers too) and its
 /// Legacy ones under the Workspace and ServerScriptService; the client's Client Scripts anywhere (StarterPlayerScripts' in place and
 /// as its PlayerScripts copy, StarterCharacterScripts', StarterGui's, StarterPack's), its LocalScripts under ReplicatedFirst and in
-/// PlayerScripts, ReplicatedFirst's first. Each starts once. The session's player also spawns (ree's 0.7 s and 11 frames on:
-/// services/players.rs), and its PlayerGui, Backpack and character copies of the Starter containers' scripts start then, by the
+/// PlayerScripts, ReplicatedFirst's first. Each starts once. The session's player also spawns (offline, 125 frames into its join's
+/// load: server.luau R.AppearanceWait), and its PlayerGui, Backpack and character copies of the Starter containers' scripts start then, by the
 /// same rules. The client starts them in a session's order (loopback/mod.rs load_order: the same in every capture); the server's
 /// differs between sessions of the file.
 #[test]
@@ -1158,7 +1161,7 @@ fn a_rojo_place_boots_its_run_context_scripts_where_a_session_does() {
             "ServerScriptService": {"$path": "c/ServerScriptService"}, "ServerStorage": {"$path": "c/ServerStorage"}, "Lighting": {"$path": "c/Lighting"}}}"#,
     );
     let project = root.join("default.project.json").to_string_lossy().into_owned();
-    let words: Vec<String> = ["--rojo", &project, "--seconds", "1.5", "--run-context", "loopback"].iter().map(|s| s.to_string()).collect();
+    let words: Vec<String> = ["--rojo", &project, "--seconds", "3", "--run-context", "loopback"].iter().map(|s| s.to_string()).collect();
     let args = run::parse(&words, false).unwrap();
     let summary = run::run_only(&args, &Host::default()).unwrap();
     let lines = lines(&summary);

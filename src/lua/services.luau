@@ -125,8 +125,8 @@ end)
 local function HumanoidDescription(Name) -- (an avatar is the web's: a default description stands in, and says so)
 	return function() Missing("Players", Name) return Create("HumanoidDescription") end
 end
-Method("Players", "GetHumanoidDescriptionFromUserId", HumanoidDescription("GetHumanoidDescriptionFromUserId"))
-Method("Players", "GetHumanoidDescriptionFromUserIdAsync", HumanoidDescription("GetHumanoidDescriptionFromUserIdAsync"))
+Method("Players", "GetHumanoidDescriptionFromUserId", function() return R.NoWeb("Players:GetHumanoidDescriptionFromUserId() failed because HTTP unknown error (HttpError: ConnectFail)", 2) end) -- (R.NoWeb, below)
+Method("Players", "GetHumanoidDescriptionFromUserIdAsync", function() return R.NoWeb("Players:GetHumanoidDescriptionFromUserId() failed because HTTP unknown error (HttpError: ConnectFail)", 2) end)
 Method("Players", "GetHumanoidDescriptionFromOutfitId", HumanoidDescription("GetHumanoidDescriptionFromOutfitId"))
 Method("Players", "GetHumanoidDescriptionFromOutfitIdAsync", HumanoidDescription("GetHumanoidDescriptionFromOutfitIdAsync"))
 Method("Players", "GetFriendsAsync", function()
@@ -1262,8 +1262,8 @@ end)
 Method("BadgeService", "GetBadgeInfoAsync", function()
 	Missing("BadgeService", "GetBadgeInfoAsync") return { Name = "Badge", Description = "", IconImageId = 0, IsEnabled = true }
 end)
-Method("GroupService", "GetGroupInfoAsync", function(_, GroupId)
-	Missing("GroupService", "GetGroupInfoAsync") return { Name = `Group {GroupId}`, Id = GroupId, Owner = { Name = "Owner", Id = 1 }, EmblemUrl = "", Roles = {} }
+Method("GroupService", "GetGroupInfoAsync", function()
+	return R.NoWeb("GroupService:GetGroupInfoAsync() failed because HTTP unknown error (HttpError: ConnectFail)", 2) -- (R.NoWeb, below)
 end)
 Method("GroupService", "GetGroupsAsync", function()
 	return {}
@@ -3260,6 +3260,25 @@ Method("UserSettings", "IsUserFeatureEnabled", function(_, Name)
 		error(`Flag {Text} does not exist`, 0)
 	end
 	return Enabled
+end)
+
+
+-- What Roblox's web answers when it cannot be reached: the request waits as long as a client's failed connection takes, then raises
+-- the client's error (measured, 0.747 client and server with every web request sent to a closed port, two takes alike:
+-- GroupService:GetGroupInfoAsync and Players:GetHumanoidDescriptionFromUserIdAsync 2.0 s, ConfigService:GetConfigAsync 30 s).
+-- A client profile's `web` answers in its place (profile.luau).
+R.NoWeb = function(Message, Seconds)
+	task.wait(Seconds)
+	error(Message, 0)
+end
+-- ConfigService:GetConfigAsync on a server: the experience's config is the web's, so it fails after 30 s, as a server of a place
+-- that has none (an unpublished one) fails with or without the web (measured as R.NoWeb's); a client is refused first (sides.rs)
+Method("ConfigService", "GetConfigAsync", function()
+	if R.Side == "server" then
+		return R.NoWeb("ConfigService: Failed to load config", 30)
+	end
+	Missing("ConfigService", "GetConfigAsync")
+	return nil
 end)
 
 return true

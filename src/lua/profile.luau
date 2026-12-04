@@ -370,4 +370,126 @@ Wrap("GroupService", "GetGroupsAsync", function(Stub, Self, UserId, ...)
 	return List
 end)
 
+
+-- The profile's `web` (client_profile.rs): what Roblox's web answers the client and its server. A request it has no entry for goes
+-- to the stub, which fails as a client that cannot reach the web fails (services.luau R.NoWeb); one it answers takes as long as a
+-- 0.747 client's request took with the web (0.2 to 0.3 s for a group's info and an avatar).
+local WEB_SECONDS = 0.3
+local function Web(Name)
+	local Found = R.Profile and R.Profile.web
+	return if Found then Found[Name] else nil
+end
+local function Copied(Value)
+	if type(Value) ~= "table" then
+		return Value
+	end
+	local Copy = {}
+	for Key, Item in Value do
+		Copy[Key] = Copied(Item)
+	end
+	return Copy
+end
+-- A HumanoidDescription of an avatar's values: each property by its name (a colour as { r, g, b } from 0 to 1, a number, text),
+-- then Accessories as SetAccessories takes them (an AccessoryType by its name too)
+R.DescriptionOf = function(Values)
+	local Description = R.Create("HumanoidDescription")
+	for Name, Value in Values do
+		if Name ~= "Accessories" then
+			if type(Value) == "table" and typeof(Description[Name]) == "Color3" then
+				Value = Color3.new(Value[1], Value[2], Value[3])
+			end
+			Description[Name] = Value
+		end
+	end
+	if type(Values.Accessories) == "table" then
+		local List = {}
+		for _, Item in Values.Accessories do
+			local Entry = Copied(Item)
+			if type(Entry.AccessoryType) == "string" then
+				Entry.AccessoryType = Enum.AccessoryType[Entry.AccessoryType]
+			end
+			table.insert(List, Entry)
+		end
+		Description:SetAccessories(List, true)
+	end
+	return Description
+end
+-- The avatar the web gives user UserId's player, as the profile has it (its values), or nil (server.luau's character loads)
+R.WebAvatarValues = function(Player)
+	local Avatars = Web("avatars")
+	return if Avatars then Avatars[tostring(RawGet(Player, "UserId"))] else nil
+end
+for _, Name in { "GetHumanoidDescriptionFromUserId", "GetHumanoidDescriptionFromUserIdAsync" } do
+	Wrap("Players", Name, function(Stub, Self, UserId, ...)
+		local Avatars = Web("avatars")
+		local Values = if Avatars then Avatars[tostring(R.UserArgument(UserId, 1))] else nil
+		if Values == nil then
+			return Stub(Self, UserId, ...)
+		end
+		task.wait(WEB_SECONDS)
+		return R.DescriptionOf(Values)
+	end)
+end
+-- (a group's info as the web answers it: the profile's table, a new copy each call, its Id the key's)
+Wrap("GroupService", "GetGroupInfoAsync", function(Stub, Self, GroupId, ...)
+	local Groups = Web("groups")
+	local Info = if Groups and type(GroupId) == "number" then Groups[tostring(GroupId)] else nil
+	if Info == nil then
+		return Stub(Self, GroupId, ...)
+	end
+	task.wait(WEB_SECONDS)
+	local Copy = Copied(Info)
+	Copy.Id = GroupId
+	return Copy
+end)
+
+-- (the experience's config as the web gives a server: a ConfigSnapshot of the profile's `web.config`, typeof "Object", whose
+-- GetValue answers a key's value or nil, Error None and Outdated false; nothing updates it, so UpdateAvailable and a key's
+-- GetValueChangedSignal never fire and Refresh changes nothing. A 0.747 server reached no config in any session, with the web or
+-- without, Roblox's testing values set or not (`ConfigService: Failed to load config` after 30 s), so the answer's shape is
+-- Roblox's documented one, and it comes after the web's other answers' 0.3 s)
+local function ConfigSnapshot(Values)
+	local Snapshot = newproxy(true)
+	local Meta = getmetatable(Snapshot)
+	local Changed = {}
+	local Members = {
+		Error = Enum.ConfigSnapshotErrorState.None,
+		Outdated = false,
+		UpdateAvailable = R.NewSignal("UpdateAvailable"),
+		GetValue = function(_, Key)
+			return Copied(Values[tostring(Key)])
+		end,
+		GetValueChangedSignal = function(_, Key)
+			Key = tostring(Key)
+			Changed[Key] = Changed[Key] or R.NewSignal("ValueChanged")
+			return Changed[Key]
+		end,
+		Refresh = function() end,
+	}
+	Meta.__index = function(_, Key)
+		local Value = Members[Key]
+		if Value == nil then
+			error(`{Key} is not a valid member of ConfigSnapshot`, 0)
+		end
+		return Value
+	end
+	Meta.__newindex = function(_, Key)
+		error(`{Key} cannot be assigned to`, 0)
+	end
+	R.Register(Snapshot, "Object")
+	Meta.__tostring = function()
+		return "ConfigSnapshot"
+	end
+	Meta.__metatable = "The metatable is locked"
+	return Snapshot
+end
+Wrap("ConfigService", "GetConfigAsync", function(Stub, Self, ...)
+	local Values = Web("config")
+	if Values == nil or R.Side ~= "server" then
+		return Stub(Self, ...)
+	end
+	task.wait(WEB_SECONDS)
+	return ConfigSnapshot(Values)
+end)
+
 return true

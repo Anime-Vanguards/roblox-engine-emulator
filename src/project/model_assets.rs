@@ -950,9 +950,12 @@ pub(crate) fn import_from(from: &Engine, target: &Engine, id: InstanceId, keys: 
     }
 }
 
+/// Bundles' plans by key ([`plans_from`])
+type KeyedPlans = Vec<(String, Arc<ModelPlan>)>;
+
 /// The plans of bundles `keys` from `from`'s source (fetched when it does not hold them), with the source's shape: one that cannot
 /// be loaded is warned of and left out; none while an import under way holds the source
-fn plans_from(from: &Engine, keys: &[String]) -> Option<(Vec<(String, Arc<ModelPlan>)>, BundleShape)> {
+fn plans_from(from: &Engine, keys: &[String]) -> Option<(KeyedPlans, BundleShape)> {
     let (source, project, shape) = {
         let mut state = from.state.borrow_mut();
         let assets = &mut state.project.model_assets;
@@ -1223,15 +1226,16 @@ pub fn remember(engine: &Engine) {
     }
     let mut seen = FxHashSet::default();
     let keys: Vec<&str> = assets.imported.iter().map(String::as_str).filter(|key| seen.insert(*key)).collect();
-    if let Some((path, previous)) = &assets.recent {
-        if !keys.is_empty() && !keys.iter().copied().eq(previous.iter().map(String::as_str)) {
-            let _ = crate::files::write_atomic(path, keys.join("\n").as_bytes());
-        }
+    if let Some((path, previous)) = &assets.recent
+        && !keys.is_empty()
+        && !keys.iter().copied().eq(previous.iter().map(String::as_str))
+    {
+        let _ = crate::files::write_atomic(path, keys.join("\n").as_bytes());
     }
-    if let Some((path, previous)) = &assets.scene {
-        if !previous.as_ref().is_some_and(|previous| keys.iter().copied().eq(previous.iter().map(String::as_str))) {
-            let _ = crate::files::write_atomic(path, keys.join("\n").as_bytes());
-        }
+    if let Some((path, previous)) = &assets.scene
+        && !previous.as_ref().is_some_and(|previous| keys.iter().copied().eq(previous.iter().map(String::as_str)))
+    {
+        let _ = crate::files::write_atomic(path, keys.join("\n").as_bytes());
     }
 }
 
@@ -1316,10 +1320,10 @@ fn store() -> Option<BundleStore> {
 /// Drops the kept plans of bundle files that changed or are gone (a manifest pinning a new version
 /// replaces a bundle's file: the old version's plan would be kept for nothing while the service lives).
 pub fn forget_stale_bundles() {
-    if let Some(store) = store() {
-        if let Ok(mut kept) = store.lock() {
-            kept.retain(|path, (stamp, _)| file_stamp(path) == Some(*stamp));
-        }
+    if let Some(store) = store()
+        && let Ok(mut kept) = store.lock()
+    {
+        kept.retain(|path, (stamp, _)| file_stamp(path) == Some(*stamp));
     }
 }
 
@@ -1333,10 +1337,10 @@ fn kept_plan(path: &Path) -> Option<Arc<ModelPlan>> {
 
 /// A converted bundle file, kept when the thread keeps bundles.
 fn keep(path: &Path, plan: Arc<ModelPlan>) -> Arc<ModelPlan> {
-    if let (Some(stamp), Some(store)) = (file_stamp(path), store()) {
-        if let Ok(mut kept) = store.lock() {
-            crate::alloc::long_lived(|| kept.insert(path.to_path_buf(), (stamp, plan.clone())));
-        }
+    if let (Some(stamp), Some(store)) = (file_stamp(path), store())
+        && let Ok(mut kept) = store.lock()
+    {
+        crate::alloc::long_lived(|| kept.insert(path.to_path_buf(), (stamp, plan.clone())));
     }
     plan
 }
@@ -1390,14 +1394,14 @@ fn convert_file(reflection: &Reflection, path: &Path) -> Converted {
     super::received::as_received(&mut dom);
     let plan = ModelPlan::new(reflection, &dom, dom.root().children());
     drop(dom);
-    if let (Some(key), true) = (&key, notes.is_empty()) {
-        if let Some(encoded) = plan.encode(key) {
-            write_atomic(&cache, &encoded);
-            drop(encoded);
-            // (read back in place: the plan's pages become the file's)
-            if let Some(mapped) = Mapping::open(&cache).and_then(|file| ModelPlan::decode_mapped(file, key)) {
-                return Ok((mapped, notes));
-            }
+    if let (Some(key), true) = (&key, notes.is_empty())
+        && let Some(encoded) = plan.encode(key)
+    {
+        write_atomic(&cache, &encoded);
+        drop(encoded);
+        // (read back in place: the plan's pages become the file's)
+        if let Some(mapped) = Mapping::open(&cache).and_then(|file| ModelPlan::decode_mapped(file, key)) {
+            return Ok((mapped, notes));
         }
     }
     Ok((plan, notes))
@@ -1457,7 +1461,7 @@ type Converted = Result<(ModelPlan, Vec<String>), String>;
 enum Slot {
     Queued(PathBuf),
     Running,
-    Ready(PathBuf, Converted),
+    Ready(PathBuf, Box<Converted>),
 }
 
 impl Decoding {
@@ -1497,7 +1501,7 @@ impl Decoding {
             };
             let result = convert_file(reflection, &path);
             let Ok(mut state) = self.state.lock() else { return };
-            state.slots.insert(key, Slot::Ready(path, result));
+            state.slots.insert(key, Slot::Ready(path, Box::new(result)));
             self.ready.notify_all();
         }
     }
@@ -1514,7 +1518,7 @@ impl Decoding {
                 }
                 Slot::Running => state = self.ready.wait(state).ok()?,
                 Slot::Ready(..) => match state.slots.remove(key) {
-                    Some(Slot::Ready(path, result)) => return Some((path, result)),
+                    Some(Slot::Ready(path, result)) => return Some((path, *result)),
                     _ => return None,
                 },
             }
@@ -1929,12 +1933,11 @@ impl BundleSource for AssetWorker {
     fn catalog(&mut self, project: &Path) -> Result<Vec<String>, String> {
         let manifest = self.manifest(project)?.digest.clone();
         let file = self.directory()?.join(format!("catalog-{}.json", short_digest(&serde_json::to_string(&json!([project])).unwrap_or_default())));
-        if let Some(cached) = std::fs::read(&file).ok().and_then(|bytes| serde_json::from_slice::<serde_json::Value>(&bytes).ok()) {
-            if cached["manifest"].as_str() == Some(manifest.as_str()) {
-                if let Some(bundles) = cached["bundles"].as_array() {
-                    return Ok(bundles.iter().filter_map(|v| v.as_str().map(str::to_string)).collect());
-                }
-            }
+        if let Some(cached) = std::fs::read(&file).ok().and_then(|bytes| serde_json::from_slice::<serde_json::Value>(&bytes).ok())
+            && cached["manifest"].as_str() == Some(manifest.as_str())
+            && let Some(bundles) = cached["bundles"].as_array()
+        {
+            return Ok(bundles.iter().filter_map(|v| v.as_str().map(str::to_string)).collect());
         }
         // The cache file above is keyed by the project as the caller spelled it; only the request to the worker changes
         let project = self.worker_path(project)?;
@@ -2074,6 +2077,41 @@ struct ManifestLine {
     asset: Option<(u64, Option<u64>)>,
 }
 
+/// The asset a server's `InsertService:LoadAsset(id)` (`kind` "asset"), `AssetService:LoadAssetAsync(id)` (also "asset") or
+/// `InsertService:LoadAssetVersion(versionId)` ("version") loads, as the asset worker downloads it: the model file's root
+/// instances, made parentless (server.luau puts them in the call's Model). An asset the project's manifest pins loads that
+/// version, any other its latest; a version id loads the manifest line that names it as its `AssetVersionId`. What cannot be had
+/// (no worker, an offline run, an asset the worker cannot get, a version no line names) is the error, which the call turns into
+/// what a server that cannot reach the web raises.
+pub fn load_asset(engine: &crate::Engine, kind: &str, id: f64) -> Result<Vec<crate::InstanceId>, String> {
+    if !(id.is_finite() && id >= 1.0 && id.fract() == 0.0 && id < 9.007_199_254_740_992e15) {
+        return Err(format!("asset {id}: no such asset"));
+    }
+    let id = id as u64;
+    let project = engine.options.project.as_deref();
+    let asset = if kind == "version" {
+        let project = project.ok_or_else(|| format!("asset version {id}: no project manifest names it"))?;
+        let (asset, version) = Manifest::version_of(project, id).ok_or_else(|| format!("asset version {id}: no manifest line names it"))?;
+        crate::content_id::AssetRef { id: asset, version: Some(version) }
+    } else {
+        let version = project.and_then(|project| Manifest::pinned_version(project, id));
+        crate::content_id::AssetRef { id, version }
+    };
+    let cache = crate::state_dir(&engine.options.repo).join("model-bundles");
+    // (a pinned version's file is the bundle file a manifest bundle shares; the latest is fetched again by each call)
+    let cached = cache.join(match asset.version {
+        Some(version) => format!("asset-{}-v{version}.rbxm", asset.id),
+        None => format!("asset-{}-latest.rbxm", asset.id),
+    });
+    if asset.version.is_none() || !crate::files::is_file(&cached) {
+        crate::animation::source::fetch(engine, &asset.worker_uri(), asset, &cache, &cached)?;
+    }
+    let bytes = std::fs::read(&cached).map_err(|error| format!("{}: {error}", cached.display()))?;
+    let (dom, _) = crate::project::decode_model(&bytes)?;
+    let roots = dom.root().children().to_vec();
+    Ok(crate::project::plan::convert_instances(engine, &dom, &roots, None))
+}
+
 impl Manifest {
     fn read(project: &Path) -> Result<Manifest, String> {
         let path = project.join(MANIFEST);
@@ -2090,6 +2128,29 @@ impl Manifest {
             }
         }
         Ok(Manifest { project: project.to_path_buf(), digest: short_digest(&text), entries })
+    }
+
+    /// The asset and version of the manifest line whose `AssetVersionId` is `version_id` (what `InsertService:LoadAssetVersion`
+    /// loads), read from the project's manifest file
+    fn version_of(project: &Path, version_id: u64) -> Option<(u64, u64)> {
+        Self::lines(project).find_map(|table| {
+            (number_field(&table, "AssetVersionId") == Some(version_id)).then(|| Some((number_field(&table, "AssetId")?, number_field(&table, "Version")?))).flatten()
+        })
+    }
+
+    /// The version the project's manifest pins for asset `asset` (its first line naming it with a Version)
+    fn pinned_version(project: &Path, asset: u64) -> Option<u64> {
+        Self::lines(project).find_map(|table| (number_field(&table, "AssetId") == Some(asset)).then(|| number_field(&table, "Version")).flatten())
+    }
+
+    /// The tables of the manifest's lines (`["key"] = { ... },`), none when it cannot be read
+    fn lines(project: &Path) -> impl Iterator<Item = String> {
+        let path = project.join(MANIFEST);
+        let text = std::fs::read(&path).map(|bytes| String::from_utf8_lossy(&bytes).into_owned()).unwrap_or_default();
+        text.lines()
+            .filter_map(|line| line.trim().strip_prefix("[\"").and_then(|rest| rest.split_once("\"] = ")).map(|(_, table)| table.to_string()))
+            .collect::<Vec<_>>()
+            .into_iter()
     }
 
     /// An entry's digest; the whole manifest's for an entry not on a line of its own.

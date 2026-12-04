@@ -237,6 +237,16 @@
 				}
 			}
 		},
+		"web": {
+			"description": "What Roblox's web answers the client and its server. Unset (or a request with no entry here), a request fails as on a client that cannot reach the web: GroupService:GetGroupInfoAsync and Players:GetHumanoidDescriptionFromUserIdAsync raise HttpError: ConnectFail after 2 s, ConfigService:GetConfigAsync raises after 30 s, and a character that takes the avatar's appearance gets the client's stand-in avatar",
+			"type": "object",
+			"additionalProperties": false,
+			"properties": {
+				"groups": { "description": "GroupService:GetGroupInfoAsync(id): group id -> the table the web answers (Name, Description, Owner { Name, Id }, EmblemUrl, Roles [{ Name, Rank, MemberCount }]), its Id the key", "type": "object", "propertyNames": { "pattern": "^[0-9]+$" }, "additionalProperties": { "type": "object" } },
+				"avatars": { "description": "A user's avatar, by user id: a HumanoidDescription's values by property name (a colour as [r, g, b] from 0 to 1, an asset id as a number, accessory ids as their comma-separated text) and Accessories, the list HumanoidDescription:SetAccessories takes. Players:GetHumanoidDescriptionFromUserIdAsync answers it, and the user's character takes it as its appearance", "type": "object", "propertyNames": { "pattern": "^[0-9]+$" }, "additionalProperties": { "type": "object" } },
+				"config": { "description": "The experience's config, key -> value: a server's ConfigService:GetConfigAsync answers a ConfigSnapshot whose GetValue gives these values", "type": "object" }
+			}
+		},
 		"playerScripts": { "description": "Whether the client gets Roblox's default player scripts (PlayerModule, PlayerScriptsLoader, RbxCharacterSounds and a character's Animate code), read from the Roblox Studio install (a loopback run). Unset: a loopback run that boots the place's own scripts gets them, any other run does not", "type": "boolean" }
 	}
 }

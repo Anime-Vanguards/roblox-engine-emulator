@@ -1543,37 +1543,37 @@ R.SetJoinData = function(Player, Given)
 	JoinData[Player] = Copy
 end
 
--- InsertService:LoadAsset: a run is offline, so every request fails as a failed load does on Roblox (the
--- documentation's failure mode: it raises), after the request's frame. Not emulating it returned nil,
--- which no Roblox call returns, so callers that pcall it read the nil as an asset.
+-- InsertService:LoadAsset: the asset as the asset worker downloads it, in a Model, or the failure of a server
+-- that cannot reach the web (R.LoadedAsset at the end of this file). Not emulating it returned nil, which no
+-- Roblox call returns, so callers that pcall it read the nil as an asset.
 
 Method("InsertService", "LoadAsset", function(_, AssetId)
 	-- (its argument is checked as a client checks it before this runs: lua/arguments.rs CHECKED_STAND_INS)
+	return R.LoadedAsset("asset", AssetId)
 	--
 	--
-	task.wait()
-	error(`InsertService:LoadAsset: asset {AssetId} cannot be loaded offline`, 0)
+	--
 end)
 
--- InsertService:LoadAssetVersion and AssetService:LoadAssetAsync fail the same way, after the request's
--- frame: a caller that retries a failed load (a live server's asset bundle loader) yields between tries
--- as it does on Roblox, instead of failing at once and retrying in the same frame until the C stack
--- runs out.
+-- InsertService:LoadAssetVersion and AssetService:LoadAssetAsync load the same way: a caller that retries a
+-- failed load (a live server's asset bundle loader) yields between tries as it does on Roblox, instead of
+-- failing at once and retrying in the same frame until the C stack runs out; a version loads the manifest
+-- line that names it as its AssetVersionId.
 
 Method("InsertService", "LoadAssetVersion", function(_, AssetVersionId)
 	-- (checked as LoadAsset's)
+	return R.LoadedAsset("version", AssetVersionId)
 	--
 	--
-	task.wait()
-	error(`InsertService:LoadAssetVersion: asset version {AssetVersionId} cannot be loaded offline`, 0)
+	--
 end)
 
 Method("AssetService", "LoadAssetAsync", function(_, AssetId)
 	-- (checked as LoadAsset's)
+	return R.LoadedAsset("asset", AssetId)
 	--
 	--
-	task.wait()
-	error(`AssetService:LoadAssetAsync: asset {AssetId} cannot be loaded offline`, 0)
+	--
 end)
 
 -- Remotes, the server's side: no client runs here, so FireClient and FireAllClients (to players) send nothing and InvokeClient waits
@@ -1961,20 +1961,20 @@ end
 			Charge(if Template == nil and not R6 then Cost.CharacterLoadR15 else Cost.CharacterLoadBase + Parts * Cost.CharacterLoadPart)
 		end
 		if Appearance and not R6 then
-			Frames(if Description then 1 elseif Kind == "LoadCharacterAsync" then 29 elseif Kind == "join" then JOIN_APPEARANCE else 11)
+			local Waits = R.AppearanceWait(Player, Kind, Description, JOIN_APPEARANCE) if Engines then Frames(Waits - 1) R.WaitFrameStart() else Frames(Waits) end
 			if Player.Parent ~= Players_ or (Engines and Player.Character ~= Held) then
 				return
 			end
 		end
 		Mute(true)
-		-- (the avatar's own body, accessories and clothing are its assets: offline the avatar is a blank description, and its body the
-		-- default one)
-		if Appearance and Template == nil and not R6 then
+		-- (an R15 avatar is the web's, else the client's stand-in: R.AppearanceOf; an R6 avatar's own body, accessories and clothing
+		-- are its assets, reported, and its body the default one)
+		if Appearance and Template == nil and R6 then
 			Missing("Player", "LoadCharacter (the avatar's appearance: its body parts, accessories and clothing)")
 		end
 		Model.Name = Player.Name
 		Model.Archivable = false
-		local Avatar = if Appearance then Description or Create("HumanoidDescription") else nil
+		local Avatar = if Appearance then Description or R.AppearanceOf(Player, R6) else nil
 		local UsedStarterHumanoid = false
 		if Humanoid then
 			local Starter = Template == nil and StarterPlayer:FindFirstChild("StarterHumanoid")
@@ -2090,6 +2090,62 @@ end
 	R.AutoLoad = function(Player, Joined)
 		task.spawn(Load, Player, if Joined then "join" else "auto")
 	end
+end
+
+
+-- A character's appearance, a server's loads above (Load): the avatar the web gives the player (a client profile's `web.avatars`,
+-- profile.luau R.WebAvatarValues), else what a server gives when the web cannot be reached. Measured, a 0.747 server and client with
+-- every web request sent to a closed port, two takes alike (tools/parity/probes/loopback/character_appearance_offline.luau): the
+-- avatar request fails to connect, then the character comes as the client's stand-in avatar, the default R15 body of a blank
+-- description in the classic colours (head and arms Bright yellow, torso Bright blue, legs Br. yellowish green), its
+-- CharacterAppearanceLoaded with its spawn: a joining player's 125 frames after its load starts (CharacterAdded 127 to 129 frames
+-- after PlayerAdded), a LoadCharacter's 121 frames after the call (121 to 122). With the web the waits are the earlier measurements'
+-- (a join's JoinFrames, LoadCharacter 11, LoadCharacterAsync 29; a description's 1 either way). The engine's own load (a join's,
+-- a respawn's) spawns at the start of its last frame (R.WaitFrameStart), so a script waiting for the character with task.wait
+-- finds its CharacterAdded handlers run (measured, the probe above).
+R.AppearanceWait = function(Player, Kind, Description, JoinFrames)
+	if Description then
+		return 1
+	elseif R.WebAvatarValues and R.WebAvatarValues(Player) then
+		return if Kind == "LoadCharacterAsync" then 29 elseif Kind == "join" then JoinFrames else 11
+	end
+	return if Kind == "join" then 125 else 121
+end
+R.AppearanceOf = function(Player, R6)
+	local Values = R.WebAvatarValues and R.WebAvatarValues(Player)
+	if Values then
+		return R.DescriptionOf(Values)
+	end
+	local Description = Create("HumanoidDescription")
+	if not R6 then
+		local Yellow, Blue, Green = Color3.fromRGB(245, 205, 48), Color3.fromRGB(13, 105, 172), Color3.fromRGB(164, 189, 71)
+		Description.HeadColor, Description.LeftArmColor, Description.RightArmColor = Yellow, Yellow, Yellow
+		Description.TorsoColor = Blue
+		Description.LeftLegColor, Description.RightLegColor = Green, Green
+	end
+	return Description
+end
+
+-- InsertService:LoadAsset, LoadAssetVersion and AssetService:LoadAssetAsync (above): the asset as the asset worker downloads it
+-- (R.LoadAssetFile, project/model_assets.rs load_asset), its roots in a Model named Model with no parent; the first load of an asset
+-- answers 0.5 s on and a later one of it the next frame (a 0.747 server's LoadAssetAsync then LoadAsset of a public model: 0.5 s,
+-- then at once, each a Model holding the asset, two takes alike); what ree cannot get fails as on a server that cannot reach the
+-- web, `HttpError: ConnectFail` after 2.2 s (measured, every route, two takes alike)
+local LoadedAssets = {}
+R.LoadedAsset = function(Kind, Id)
+	local Roots = R.LoadAssetFile(Kind, Id)
+	if Roots == nil then
+		task.wait(2.2)
+		error("HttpError: ConnectFail", 0)
+	end
+	local Key = Kind .. Id
+	task.wait(if LoadedAssets[Key] then nil else 0.5)
+	LoadedAssets[Key] = true
+	local Model = Create("Model")
+	for _, Root in Roots do
+		R.SetParent(Root, Model)
+	end
+	return Model
 end
 
 return true
