@@ -1489,7 +1489,7 @@ impl Physics {
         self.sources.clear_rows();
         self.gather(state, setup, frame, true);
         self.sources.notify(state, &mut self.bodies, &self.broad, frame.schedule);
-        self.sources.connect(state, &self.bodies, frame.schedule);
+        self.sources.connect(state, &self.bodies, &self.broad, frame.schedule);
         self.mechanism_rates(state, frame);
         self.sources.world_clock.reset(frame.fixed);
     }
