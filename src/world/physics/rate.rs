@@ -13,12 +13,21 @@ pub(super) struct GravitySamples {
     last_y: Option<f32>,
     predicted: bool,
     integrated: bool,
+    /// The prediction took the old weight of a mass change this frame.
+    old_weight: bool,
 }
 
 impl GravitySamples {
-    pub fn begin(&mut self) {
+    pub fn begin(&mut self, old_weight: bool) {
         self.predicted = false;
         self.integrated = false;
+        self.old_weight = old_weight;
+    }
+
+    /// FUZZ 2006: only the free-flight prediction takes the old weight, so a near body that the solver finds no
+    /// contact for keeps the solver's pose in that frame rather than publishing the prediction.
+    pub fn old_weight(&self) -> bool {
+        self.old_weight
     }
 
     fn sample(last_y: Option<f32>, started: &mut bool, current: glam::Vec3) -> glam::Vec3 {
@@ -601,6 +610,36 @@ mod tests {
             }
         }
         assert!(observed.len() >= 2);
+    }
+
+    #[test]
+    fn nextgen_a_plate_flattened_near_a_floor_does_not_fall_through_it() {
+        // FUZZ 2006: a cube carried by a moving floor shrinks 40x in mass at frame 70. Its old-weight flight reaches
+        // the floor; the solver, which steps it, finds no contact, and the prediction used to be published (y -1.21).
+        let engine = Engine::new(Options { physics: true, physics_solver: Some(PhysicsSolver::NextGeneration),
+            mode: "play".into(), run_context: RunContext::Server, ..Options::default() }).unwrap();
+        let vm = mlua::Lua::new();
+        crate::lua::start(&vm, &engine).unwrap();
+        super::super::set_test_clock(&engine, Some(0), None);
+        run(&vm, &engine, r#"
+            local floor = Instance.new("Part")
+            floor.Name, floor.Size, floor.Position, floor.Anchored, floor.Parent = "Floor", Vector3.new(48, 2, 48), Vector3.new(0, -1, 0), true, workspace
+            local body = Instance.new("Part")
+            body.Name, body.Size, body.Position, body.Parent = "Body", Vector3.new(2, 2, 2), Vector3.new(0, 1, 0), workspace
+        "#);
+        let step = || crate::scheduler::step(&vm, &engine, Some(1.0 / 60.0)).unwrap();
+        for _ in 0..5 { step(); }
+        run(&vm, &engine, "workspace.Floor.AssemblyLinearVelocity = Vector3.new(0, 0, -6)");
+        for _ in 5..70 { step(); }
+        run(&vm, &engine, r#"
+            assert(workspace:GetNumAwakeParts() == 1, "the carried cube fell asleep")
+            workspace.Body.Size = Vector3.new(2, 0.05, 2)
+        "#);
+        // ree, like main before the old-weight rule, lands it with a dip to -0.17 on its fifth frame.
+        for _ in 0..10 {
+            step();
+            run(&vm, &engine, "assert(workspace.Body.Position.Y > -0.5, workspace.Body.Position)");
+        }
     }
 
     #[test]

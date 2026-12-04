@@ -1111,12 +1111,12 @@ impl Physics {
                 m.early_half_step = !fixed && m.stride == 2 && clock.rate_change.is_some_and(|c| c.tick.saturating_sub(first) > 2);
             }
             let launch = m.early_half_step && clock.rate_change.is_some_and(|c| first < c.tick);
-            if next_generation { m.gravity_samples.begin(); }
             // Studio 0.749 (TRIAGE-O fuzz 1471, 1689, 1701, 1732: a Size or density edit on a falling part): the first step after a
             // mass change applies the old mass's gravity force over the new mass, dv = (m_old / m_new)·g·dt, and later steps the
             // new one. A one-step frame takes the whole ratio; 1701's two-step frame (3x mass at v -204) takes (r + 1)/2 of g/60.
             let mut gravity_scale = if next_generation && m.mass_before != m.mass { m.mass_before / m.mass } else { 1.0 };
             m.mass_before = m.mass;
+            if next_generation { m.gravity_samples.begin(gravity_scale != 1.0); }
             let sample_gravity = || {
                 let g = if next_generation { m.gravity_samples.predict(g) } else { g };
                 if gravity_scale == 1.0 { g } else { g * std::mem::replace(&mut gravity_scale, 1.0) }
@@ -1646,7 +1646,9 @@ impl Physics {
         for i in 0..b.awake.len() {
             let id = b.awake[i];
             let m = &mut b.meta[id];
-            let integrated = m.contact || m.constrained || m.rate_link.has_source();
+            // FUZZ 2006: a near body that took the old weight in its prediction keeps the solver's pose this frame.
+            let integrated = m.contact || m.constrained || m.rate_link.has_source()
+                || (next_generation && m.near && m.gravity_samples.old_weight());
             if next_generation && !m.held { m.gravity_samples.finish(g, integrated); }
             if m.held || integrated {
                 m.flight_end = 0;
