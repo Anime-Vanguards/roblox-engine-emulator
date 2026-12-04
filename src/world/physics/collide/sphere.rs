@@ -34,6 +34,7 @@ pub(super) fn ball_box(centre: Vec3, r: f32, box_pose: &Pose, half: Vec3, margin
 ///   with its velocity exact but 1 ulp low in y (0.112674482 against 0.11267449) when the depth is measured from the
 ///   world face: the position correction is 2e-6 relative too small. The local gap moves it by 2.06e-6, inside the
 ///   1.5e-6 to 7.1e-6 window that gives Studio's y, and frames 5 to 7 match exactly.
+///
 /// The legacy contact measures the depth and contact point from the world face.
 pub(super) fn ball_box_with(centre: Vec3, r: f32, box_pose: &Pose, half: Vec3, margin: f32, framed: bool, out: &mut Manifold) -> bool {
     let local = box_pose.rot.transpose() * (centre - box_pose.pos);
@@ -104,8 +105,8 @@ mod tests {
         // exactly when the normal is exactly 1.
         let floor = Pose { pos: Vec3::new(0.0, -1.0, 0.0), rot: Mat3::IDENTITY };
         let half = Vec3::new(200.0, 1.0, 60.0);
-        for (y, bounces) in [(1.0, true), (0.999000013, false), (0.996999979, true), (0.987500012, false), (0.970000029, true),
-            (0.998958468, true), (0.997916818, false), (0.991666913, false), (0.983333588, true)] {
+        for (y, bounces) in [(1.0, true), (0.999, false), (0.997, true), (0.9875, false), (0.97, true),
+            (0.998_958_47, true), (0.997_916_8, false), (0.991_666_9, false), (0.983_333_6, true)] {
             let mut m = Manifold::default();
             assert!(ball_box_with(Vec3::new(44.0, y, -16.0), 1.0, &floor, half, 0.0, true, &mut m));
             assert_eq!((m.normal.x, m.normal.z), (0.0, 0.0));

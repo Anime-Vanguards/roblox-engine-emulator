@@ -14,6 +14,7 @@ const ALIGNED: f64 = 1.0 - 1e-6;
 ///   Studio's body falls 0.00342 untilted on frame 1, on all four residues, like a body set exactly on a face.
 ///   Measured in f64, the deeper corners overlapped at once and tilted the body 9.9e-4 about x.
 /// - friction/ramp-threshold-*: boxes 2.4e-7 to 9.5e-7 into their ramps, whole float32 steps, make their contact at once.
+///
 /// CONTACT-O's framed ball-box test is the same rule for a ball centre (measure-contact/contact-gap), so ball contacts
 /// are left to it. The depths that stay are still measured in the world. Which body's frame Studio uses when both
 /// bodies show a face is not measured. A point stays only when every such face keeps it, which fits the cases above.
