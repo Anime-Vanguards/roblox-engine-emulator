@@ -407,7 +407,8 @@ fn nextgen_an_unloaded_contact_at_rest_keeps_its_friction_stiffness() {
 #[test]
 fn nextgen_fast_slide_rises_to_the_allowance_floor_from_the_start_of_step_overlap() {
     // A frictionless 3x1x2 box written to 30 stud/s (Roblox's solver trace, 60 and 240 Hz): each step lifts it by
-    // f·0.1·(d − a) with d its overlap at the start of the step, f = 4K/(A + 4K) = 0.950254 and a = −0.0025262.
+    // f·0.1·(d − a) with d its overlap at the start of the step, f = 4K/(A + 4K) = 0.950254 and a = −0.0025262. The
+    // resting box is on 60 Hz steps, so the write frame is one 1/60 step.
     let (vm, engine) = make(Some(PhysicsSolver::NextGeneration));
     run(&vm, &engine, r#"
         workspace.Gravity = 196.2
@@ -425,13 +426,8 @@ fn nextgen_fast_slide_rises_to_the_allowance_floor_from_the_start_of_step_overla
     frames(&vm, &engine, 1);
     run(&vm, &engine, r#"
         local y0, box = workspace:GetAttribute("Before"), workspace.Box
-        local creep, dt = -box.AssemblyLinearVelocity.Y, 1 / 240
-        local d, y = 0.5 - y0, y0
-        for _ = 1, 4 do
-            local lift = 0.950254 * 0.1 * (d - -0.0025262)
-            d += creep * dt - lift
-            y += lift - creep * dt
-        end
+        local creep = -box.AssemblyLinearVelocity.Y
+        local y = y0 + 0.950254 * 0.1 * (0.5 - y0 - -0.0025262) - creep / 60
         assert(math.abs(box.Position.Y - y) < 3e-7, string.format("%.9f against %.9f", box.Position.Y, y))
     "#);
 }
