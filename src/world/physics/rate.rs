@@ -488,6 +488,69 @@ mod tests {
     }
 
     #[test]
+    fn nextgen_anchoring_a_box_leaves_a_sleeping_neighbour_it_does_not_overlap_asleep() {
+        // Studio 0.749 probe-core-o/neighbour-wake: anchoring a sleeping box 0.04 stud from a sleeping neighbour leaves
+        // the neighbour asleep; only an overlap wakes it.
+        let engine = Engine::new(Options { physics: true, physics_solver: Some(PhysicsSolver::NextGeneration),
+            mode: "play".into(), run_context: RunContext::Server, local_player: false, ..Options::default() }).unwrap();
+        let vm = mlua::Lua::new();
+        crate::lua::start(&vm, &engine).unwrap();
+        super::super::set_test_clock(&engine, Some(0), None);
+        run(&vm, &engine, r#"
+            local post = game:GetService("RunService").PostSimulation
+            local floor = Instance.new("Part")
+            floor.Size, floor.Position, floor.Anchored, floor.Parent = Vector3.new(40, 2, 40), Vector3.new(0, -1, 0), true, workspace
+            local a, b = Instance.new("Part"), Instance.new("Part")
+            a.Size, a.Position, a.Parent = Vector3.one * 2, Vector3.new(0, 1, 0), workspace
+            b.Size, b.Position, b.Parent = Vector3.one * 2, Vector3.new(2.04, 1, 0), workspace
+            a:SetNetworkOwner(nil)
+            b:SetNetworkOwner(nil)
+            local frames = 0
+            repeat post:Wait(); frames += 1 until workspace:GetNumAwakeParts() == 0 or frames == 300
+            assert(workspace:GetNumAwakeParts() == 0, "the boxes never slept")
+            b.Anchored = true
+            post:Wait()
+            assert(workspace:GetNumAwakeParts() == 0, "anchoring B woke A")
+        "#);
+    }
+
+    #[test]
+    fn nextgen_a_thrown_ball_and_a_released_box_wake_the_sleepers_they_hit() {
+        // A ball thrown after the boxes have slept, and a box released by Anchored = false onto one, each wake the
+        // sleeping box they hit. A sleeper is a solid obstacle in ree, so a wake that waits for a visitor to sink into it
+        // never fires.
+        let engine = Engine::new(Options { physics: true, physics_solver: Some(PhysicsSolver::NextGeneration),
+            mode: "play".into(), run_context: RunContext::Server, local_player: false, ..Options::default() }).unwrap();
+        let vm = mlua::Lua::new();
+        crate::lua::start(&vm, &engine).unwrap();
+        super::super::set_test_clock(&engine, Some(0), None);
+        run(&vm, &engine, r#"
+            local post = game:GetService("RunService").PostSimulation
+            local floor = Instance.new("Part")
+            floor.Size, floor.Position, floor.Anchored, floor.Parent = Vector3.new(80, 2, 40), Vector3.new(0, -1, 0), true, workspace
+            local a, d = Instance.new("Part"), Instance.new("Part")
+            a.Size, a.Position, a.Parent = Vector3.one * 2, Vector3.new(0, 1, 0), workspace
+            d.Size, d.Position, d.Parent = Vector3.one * 2, Vector3.new(20, 1, 0), workspace
+            local c = Instance.new("Part")
+            c.Size, c.Position, c.Anchored, c.Parent = Vector3.one * 2, Vector3.new(20, 3.5, 0), true, workspace
+            for _, p in {a, d} do p:SetNetworkOwner(nil) end
+            local frames = 0
+            repeat post:Wait(); frames += 1 until workspace:GetNumAwakeParts() == 0 or frames == 300
+            assert(workspace:GetNumAwakeParts() == 0, "the boxes never slept")
+            for _ = 1, 30 do post:Wait() end
+            local ball = Instance.new("Part")
+            ball.Shape, ball.Size, ball.Position, ball.Parent = Enum.PartType.Ball, Vector3.one, Vector3.new(-6, 0.5, 0), workspace
+            ball:SetNetworkOwner(nil)
+            ball.AssemblyLinearVelocity = Vector3.xAxis * 20
+            c.Anchored = false
+            c:SetNetworkOwner(nil)
+            local most = 0
+            for _ = 1, 40 do post:Wait(); most = math.max(most, workspace:GetNumAwakeParts()) end
+            assert(most == 4, "only " .. most .. " of the ball, the released box and the two boxes they hit woke")
+        "#);
+    }
+
+    #[test]
     fn nextgen_contact_wakes_follow_the_domino_component_clock() {
         let engine = Engine::new(Options { physics: true, physics_solver: Some(PhysicsSolver::NextGeneration),
             mode: "play".into(), run_context: RunContext::Server, local_player: false, ..Options::default() }).unwrap();

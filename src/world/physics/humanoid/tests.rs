@@ -438,6 +438,26 @@ fn nextgen_rig_held_in_midair_stays_awake_past_the_sleep_window() {
 }
 
 #[test]
+fn nextgen_walking_rig_wakes_the_sleeping_crate_it_runs_into() {
+    // A Humanoid-driven rig skips the assembly sleep check, and walking into a sleeping crate still wakes it and pushes
+    // it, as any moving body does.
+    let engine = Engine::new(Options { physics: true, physics_solver: Some(PhysicsSolver::NextGeneration), mode: "play".into(),
+        run_context: RunContext::Server, local_player: false, ..Options::default() }).unwrap();
+    let lua = mlua::Lua::new();
+    lua::start(&lua, &engine).unwrap();
+    run(&lua, &engine, &format!("{RIG}\n{}", r#"
+        local crate = part(workspace, "Crate", Vector3.new(4, 4, 1), Vector3.new(0, 2, -6), true)
+        local n = 0
+        repeat post:Wait(); n += 1 until workspace:GetNumAwakeParts() == 7 or n == 300
+        assert(workspace:GetNumAwakeParts() == 7, "the crate never slept beside the awake rig")
+        local start = crate.Position
+        h:Move(-Vector3.zAxis)
+        frames(60)
+        assert((crate.Position - start).Magnitude > 0.01, "the rig never moved the crate")
+    "#));
+}
+
+#[test]
 fn humanoid_reports_supported_sleep_and_preserves_a_passive_sleeping_rig() {
     check(RunContext::Server, r#"
         local pre = game:GetService("RunService").PreSimulation

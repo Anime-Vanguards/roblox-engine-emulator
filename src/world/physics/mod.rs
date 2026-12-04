@@ -756,7 +756,8 @@ impl Physics {
                 && !super::frame::affine_of(state.dom.raw_get(meta.root, self.names.shape.cframe)).is_finite() {
                 self.fallen.retire_invalid(engine, state, setup, &self.bodies, id);
             }
-            self.broad.wake_neighbours(&self.bodies, id);
+            if self.next_generation() { self.broad.wake_overlapping(&self.bodies, id); }
+            else { self.broad.wake_neighbours(&self.bodies, id); }
             self.sleep_changed |= if self.bodies.meta[id].resized_asleep { self.sleep.recheck(&mut self.bodies, id, &mut self.events) }
                 else { self.sleep.wake(&mut self.bodies, id, &mut self.events) };
         }
@@ -793,7 +794,8 @@ impl Physics {
             if !initial {
                 self.broad.fixed_body(&self.bodies, id);
                 self.broad.wake.clear();
-                self.broad.wake_neighbours(&self.bodies, id);
+                if self.next_generation() { self.broad.wake_overlapping(&self.bodies, id); }
+                else { self.broad.wake_neighbours(&self.bodies, id); }
                 for &other in &self.broad.wake { self.sleep_changed |= self.sleep.wake(&mut self.bodies, other, &mut self.events); }
             }
         }

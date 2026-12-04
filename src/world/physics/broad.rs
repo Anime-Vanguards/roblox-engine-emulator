@@ -592,6 +592,24 @@ impl Broad {
         self.touch_pairs.sort_unstable_by_key(|p| p.touch_key(bodies));
     }
 
+    /// Studio 0.749 probe-core-o/neighbour-wake{,-depth}: anchoring or unanchoring a sleeping box wakes a sleeping
+    /// neighbour it overlaps (by 0.002 stud or more) on that frame, and leaves one at exact tangency or 0.04 stud away
+    /// asleep.
+    pub fn wake_overlapping(&mut self, bodies: &Bodies, body: BodyId) {
+        let m = &bodies.meta[body];
+        let mut manifold = super::collide::Manifold::default();
+        for shape in &bodies.shapes[m.shapes.clone()] {
+            if !shape.collidable { continue; }
+            self.resting.overlaps(Bounds::of(shape), |index| {
+                let other = &bodies.shapes[index];
+                if other.collidable && bodies.meta[other.body].world == m.world && shape.allows(other)
+                    && !self.exclusions.contains(shape.part, other.part)
+                    && super::collide::collide(&shape.shape, &shape.pose, &other.shape, &other.pose, 0.0, &mut manifold)
+                    && manifold.points[..manifold.len as usize].iter().any(|point| point.depth > 0.0) { self.wake.push(other.body); }
+            });
+        }
+    }
+
     pub fn wake_at(&mut self, resting: &Bodies, scene: &Bodies, body: BodyId) {
         let m = &scene.meta[body];
         for shape in &scene.shapes[m.shapes.clone()] {
