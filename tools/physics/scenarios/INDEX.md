@@ -1140,6 +1140,12 @@
 | `fuzz-reduce-c1/r1373-notorque` | Reduction of FUZZ round-006 seed 1373: Torque removed. | `fuzz`, `reduction`, `composite` |
 | `fuzz-reduce-c1/r1347-nocontact` | Reduction of FUZZ round-006 seed 1347: floor and debris removed. | `fuzz`, `reduction`, `composite` |
 | `fuzz-reduce-c1/r1347-nogyro` | Reduction of FUZZ round-006 seed 1347: BodyGyro removed. | `fuzz`, `reduction`, `composite` |
+| `fuzz-reduce-c1/r1199-rod-sweep-l20-s05` | FLOAT-O birth-frame sweep of the lone r1199 rod: a 2x20x2 TrussPart (gravity 24, same CFrame and velocity) spinning at (0.5, 0.5, -2) x 0.5 = (0.25, 0.25, -1) rad/s from birth. | `fuzz`, `reduction`, `spin` |
+| `fuzz-reduce-c1/r1199-rod-sweep-l20-s1` | FLOAT-O birth-frame sweep of the lone r1199 rod: a 2x20x2 TrussPart (gravity 24, same CFrame and velocity) spinning at (0.5, 0.5, -2) x 1 = (0.5, 0.5, -2) rad/s from birth. | `fuzz`, `reduction`, `spin` |
+| `fuzz-reduce-c1/r1199-rod-sweep-l20-s2` | FLOAT-O birth-frame sweep of the lone r1199 rod: a 2x20x2 TrussPart (gravity 24, same CFrame and velocity) spinning at (0.5, 0.5, -2) x 2 = (1, 1, -4) rad/s from birth. | `fuzz`, `reduction`, `spin` |
+| `fuzz-reduce-c1/r1199-rod-sweep-l200-s05` | FLOAT-O birth-frame sweep of the lone r1199 rod: a 2x200x2 TrussPart (gravity 24, same CFrame and velocity) spinning at (0.5, 0.5, -2) x 0.5 = (0.25, 0.25, -1) rad/s from birth. | `fuzz`, `reduction`, `spin` |
+| `fuzz-reduce-c1/r1199-rod-sweep-l200-s1` | FLOAT-O birth-frame sweep of the lone r1199 rod: a 2x200x2 TrussPart (gravity 24, same CFrame and velocity) spinning at (0.5, 0.5, -2) x 1 = (0.5, 0.5, -2) rad/s from birth. | `fuzz`, `reduction`, `spin` |
+| `fuzz-reduce-c1/r1199-rod-sweep-l200-s2` | FLOAT-O birth-frame sweep of the lone r1199 rod: a 2x200x2 TrussPart (gravity 24, same CFrame and velocity) spinning at (0.5, 0.5, -2) x 2 = (1, 1, -4) rad/s from birth. | `fuzz`, `reduction`, `spin` |
 
 ## Minimized fuzz regressions
 
