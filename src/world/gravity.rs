@@ -983,7 +983,7 @@ pub(super) fn receive_motion(engine: &Engine, state: &mut State, root: InstanceI
     let centre = Vec3::from(before.translation) + offset;
     let moved = Vec3::from(target.translation - before.translation) + (turn * offset - offset);
     publish(state, &engine.reflection, &engine.hooks.borrow(), &setup, &parts, root,
-        Motion { linear, omega, moved, single_position: None, turn, centre: (turn != Quat::IDENTITY || omega != Vec3::ZERO).then_some(centre) });
+        Motion { linear, omega, moved, single_position: None, turn, centre: (turn != Quat::IDENTITY || omega != Vec3::ZERO).then_some(centre), rotation: None });
     if let Some(scene) = &mut state.physics { scene.motion_changed(root); }
 }
 
@@ -1319,6 +1319,9 @@ pub(super) struct Motion {
     pub single_position: Option<Vec3>,
     pub turn: Quat,
     pub centre: Option<Vec3>,
+    /// The single part's stored rotation after the step, exactly as its turn left it, in place of `turn` (a NextGen
+    /// anisotropic part's float64 trapezoid, rounded once).
+    pub rotation: Option<Mat3>,
 }
 
 /// State of a single freely moving part on the rigid solver's physical clock.
@@ -1328,6 +1331,8 @@ pub(super) struct SinglePartFlight {
     pub mass: f32,
     pub isotropic: bool,
     pub centred: bool,
+    /// A NextGen anisotropic part's stored rotation and body-frame inertia, for its free turn ([`trapezoid_step`]).
+    pub frame: Option<(Mat3, Mat3)>,
 }
 
 /// Last physical translation, retained if a faster step starts before its end.
@@ -1356,6 +1361,143 @@ fn free_flight(input: Input, body: Option<Body>, g: Vec3, dt: f32) -> (Motion, V
     flight_steps::<false>(input, body, || g, None, &mut FlightDrift::default(), false, |_, _| ticks.next().map(|dt| (dt, 0.0)))
 }
 
+type M64 = [[f64; 3]; 3];
+
+fn mm64(a: &M64, b: &M64) -> M64 { std::array::from_fn(|i| std::array::from_fn(|j| a[i][0] * b[0][j] + a[i][1] * b[1][j] + a[i][2] * b[2][j])) }
+fn mt64(a: &M64) -> M64 { std::array::from_fn(|i| std::array::from_fn(|j| a[j][i])) }
+
+/// A float32 rotation as float64 rows, made orthonormal by three Newton-Schulz steps (a stored float32 frame is off by
+/// about 1e-7, which a 2 x 200 x 2 rod's long-axis spin would multiply 5,000 times).
+fn rotation64(m: Mat3) -> M64 {
+    let c = m.to_cols_array_2d();
+    let mut r: M64 = std::array::from_fn(|i| std::array::from_fn(|j| f64::from(c[j][i])));
+    for _ in 0..3 { r = super::physics::newton_schulz64(r); }
+    r
+}
+
+/// The inverse of a float32 body-frame inertia, in float64.
+fn inverse64(m: Mat3) -> Option<M64> {
+    let c = m.to_cols_array_2d();
+    let i: M64 = std::array::from_fn(|a| std::array::from_fn(|b| f64::from(c[b][a])));
+    let det = i[0][0] * (i[1][1] * i[2][2] - i[1][2] * i[2][1]) - i[0][1] * (i[1][0] * i[2][2] - i[1][2] * i[2][0]) + i[0][2] * (i[1][0] * i[2][1] - i[1][1] * i[2][0]);
+    if !det.is_finite() || det <= 0.0 { return None; }
+    let cof = |a: usize, b: usize| { let (r0, r1, c0, c1) = ((a + 1) % 3, (a + 2) % 3, (b + 1) % 3, (b + 2) % 3); i[r0][c0] * i[r1][c1] - i[r0][c1] * i[r1][c0] };
+    Some(std::array::from_fn(|a| std::array::from_fn(|b| cof(b, a) / det)))
+}
+
+fn mul64(m: &M64, v: [f64; 3]) -> [f64; 3] { std::array::from_fn(|i| m[i][0] * v[0] + m[i][1] * v[1] + m[i][2] * v[2]) }
+
+fn exp64(v: [f64; 3]) -> M64 {
+    let angle = (v[0] * v[0] + v[1] * v[1] + v[2] * v[2]).sqrt();
+    if angle == 0.0 { return [[1.0, 0.0, 0.0], [0.0, 1.0, 0.0], [0.0, 0.0, 1.0]]; }
+    let [x, y, z] = v.map(|c| c / angle);
+    let (s, c) = angle.sin_cos();
+    let t = 1.0 - c;
+    [[t * x * x + c, t * x * y - s * z, t * x * z + s * y], [t * x * y + s * z, t * y * y + c, t * y * z - s * x], [t * x * z - s * y, t * y * z + s * x, t * z * z + c]]
+}
+
+/// Studio 0.749's small turn (MOVERS-O, angular-velocity-limits `world` frames 6/7): a step under 0.01 rad turns to the
+/// polar factor of the first-order frame R + [θ]×R, which is atan |θ| about θ; from 0.01 rad on it turns by exactly |θ|.
+const SMALL_TURN: f64 = 0.01;
+
+/// The first-order frame R + [θ]×R of a small turn, not orthonormal.
+fn first_order64(v: [f64; 3], r: &M64) -> M64 {
+    let s = mm64(&[[0.0, -v[2], v[1]], [v[2], 0.0, -v[0]], [-v[1], v[0], 0.0]], r);
+    std::array::from_fn(|i| std::array::from_fn(|j| r[i][j] + s[i][j]))
+}
+
+/// One free step of a NextGen anisotropic part, Studio 0.749's implicit trapezoid at its damped
+/// world momentum L. The turn θ solves θ = h (ω(R) + ω(R')) / 2 with ω(M) = M I⁻¹ Mᵀ L (Newton, float64).
+/// - From 0.01 rad on, R' is exp(θ) R and the rotation becomes it. fuzz-reduce-c1 r1199-rod (2 x 200 x 2),
+///   r1186-noweld-block and r1218-block step from Studio's own state to its next frame within float32 this way, where an
+///   explicit turn by ω h ends the rod 169° off.
+/// - Below 0.01 rad, R' is the first-order frame R + [θ]×R as it stands, before orthonormalising, and the rotation becomes
+///   its polar factor. That is the rod's birth frame, four 1/240 steps of 0.0088 rad: reading ω' at exp(θ) R ends it 187″
+///   off about the rod's long axis, at R + [θ]×R 6.6″ (open: Studio's long-axis spin rises 3.8% more); the 2 x 20 x 2 rod
+///   2.31″ against 0.015″, the r1186 slab 1.05″ against 0.009″. Studio's trace of the rod (r1199-rod-nullrow, its
+///   velocity-stage stationarity (1 - D) |ω| / 2) shows the long-axis spin rising each substep the same way. Doubling the
+///   spin (0.0177 rad steps), or a later 1/60 frame, takes the exp branch.
+/// - The branch holds for a whole solve, taken from the first guess h ω(R), and the solve runs again in the other branch
+///   when its result lands across the cut, so Newton sees a smooth map and the turn matches the frame ω' was read at.
+///
+/// Newton stops once its step is a few float64 spacings of θ; on a singular or non-finite step it keeps its last finite
+/// iterate, and when its very first step fails it takes a few fixed-point steps instead (a contraction at these spins).
+fn trapezoid_step(rotation: &mut M64, local_inverse: &M64, momentum: [f64; 3], h: f32) {
+    let half = f64::from(h) * 0.5;
+    let spin = |r: &M64| mul64(r, mul64(local_inverse, mul64(&mt64(r), momentum)));
+    let start = spin(rotation);
+    let small = |v: [f64; 3]| (v[0] * v[0] + v[1] * v[1] + v[2] * v[2]).sqrt() < SMALL_TURN;
+    let turned = |v: [f64; 3], first_order: bool| if first_order { first_order64(v, rotation) } else { mm64(&exp64(v), rotation) };
+    let size = |v: [f64; 3]| v.iter().fold(0.0f64, |m, c| m.max(c.abs()));
+    let finite = |v: &[f64; 3]| v.iter().all(|c| c.is_finite());
+    let det3 = |m: &M64| m[0][0] * (m[1][1] * m[2][2] - m[1][2] * m[2][1]) - m[0][1] * (m[1][0] * m[2][2] - m[1][2] * m[2][0]) + m[0][2] * (m[1][0] * m[2][1] - m[1][1] * m[2][0]);
+    let guess = start.map(|c| c * f64::from(h));
+    let solve = |first_order: bool| -> [f64; 3] {
+        let blend = |v: [f64; 3]| -> [f64; 3] { let end = spin(&turned(v, first_order)); std::array::from_fn(|i| (start[i] + end[i]) * half) };
+        let mut v = guess;
+        for iteration in 0..12 {
+            let target = blend(v);
+            let r: [f64; 3] = std::array::from_fn(|i| v[i] - target[i]);
+            if size(r) <= 1e-15 * size(v).max(1.0) { break; }
+            let mut j = [[0.0f64; 3]; 3];
+            for k in 0..3 {
+                let eps = 1e-7 * (1.0 + v[k].abs());
+                let (mut a, mut b) = (v, v);
+                a[k] += eps;
+                b[k] -= eps;
+                let (ta, tb) = (blend(a), blend(b));
+                for i in 0..3 { j[i][k] = ((a[i] - ta[i]) - (b[i] - tb[i])) / (2.0 * eps); }
+            }
+            let det = det3(&j);
+            let mut next = v;
+            if det.is_finite() && det != 0.0 {
+                for k in 0..3 { let mut m = j; for i in 0..3 { m[i][k] = r[i]; } next[k] -= det3(&m) / det; }
+            }
+            if !(det.is_finite() && det != 0.0 && finite(&next)) {
+                if iteration == 0 {
+                    for _ in 0..8 { let step = blend(v); if !finite(&step) { break; } v = step; }
+                }
+                break;
+            }
+            let change = size(std::array::from_fn(|i| next[i] - v[i]));
+            v = next;
+            if change <= 4.0 * f64::EPSILON * size(v) { break; }
+        }
+        v
+    };
+    let mut first_order = small(guess);
+    let mut v = solve(first_order);
+    if small(v) != first_order {
+        first_order = !first_order;
+        v = solve(first_order);
+    }
+    *rotation = if first_order {
+        // R + [θ]×R is off orthonormal by about |θ|² (1e-4 at most); four Newton–Schulz steps reach its polar factor
+        let mut r = first_order64(v, rotation);
+        for _ in 0..4 { r = super::physics::newton_schulz64(r); }
+        r
+    } else { mm64(&exp64(v), rotation) };
+}
+
+/// State of a NextGen anisotropic part's free turn: its rotation at the flight's start and now
+/// (float64, orthonormal), its body-frame inverse inertia and its world angular momentum.
+struct Trapezoid { start: M64, rotation: M64, local_inverse: M64, momentum: [f64; 3] }
+
+impl Trapezoid {
+    /// The turn since the flight's start, as the float32 quaternion a [`Motion`] carries.
+    fn turn(&self) -> Quat {
+        let m = mm64(&self.rotation, &mt64(&self.start));
+        let column = |j: usize| Vec3::new(m[0][j] as f32, m[1][j] as f32, m[2][j] as f32);
+        Quat::from_mat3(&Mat3::from_cols(column(0), column(1), column(2))).normalize()
+    }
+
+    /// The angular velocity R I⁻¹ Rᵀ L.
+    fn spin(&self) -> Vec3 {
+        let w = mul64(&self.rotation, mul64(&self.local_inverse, mul64(&mt64(&self.rotation), self.momentum)));
+        Vec3::new(w[0] as f32, w[1] as f32, w[2] as f32)
+    }
+}
+
 pub(super) fn flight_steps<const RIGID: bool>(input: Input, body: Option<Body>, mut gravity: impl FnMut() -> Vec3, part: Option<SinglePartFlight>, drift: &mut FlightDrift, next_generation: bool,
     mut next: impl FnMut(Vec3, Vec3) -> Option<(f32, f32)>) -> (Motion, Vec3, Vec3) {
     let Input { mut linear, spin, push, twist, mut blast_twist, .. } = input;
@@ -1382,6 +1524,18 @@ pub(super) fn flight_steps<const RIGID: bool>(input: Input, body: Option<Body>, 
     let initial_spin = if turning.is_some() && blast_twist != Vec3::ZERO { inverse * (momentum + blast_twist) }
         else if scalar_spin { spin + angular_kick } else if turning.is_some() { inverse * momentum } else { Vec3::ZERO };
     let mut prior_spin = initial_spin;
+    // A NextGen anisotropic part's free turn is the implicit trapezoid at its damped world momentum, carried in float64
+    // from its stored frame (trapezoid_step).
+    let mut trapezoid = part.and_then(|p| p.frame)
+        .filter(|_| next_generation && !scalar_spin && turning.is_some() && twist == Vec3::ZERO && blast_twist == Vec3::ZERO)
+        .and_then(|(stored, local)| {
+            let rotation = rotation64(stored);
+            let local_inverse = inverse64(local)?;
+            let c = local.to_cols_array_2d();
+            let inertia: M64 = std::array::from_fn(|i| std::array::from_fn(|j| f64::from(c[j][i])));
+            let momentum = mul64(&rotation, mul64(&inertia, mul64(&mt64(&rotation), [spin.x, spin.y, spin.z].map(f64::from))));
+            Some(Trapezoid { start: rotation, rotation, local_inverse, momentum })
+        });
 
     // The 5.6-mass cube in both world-roots takes distinguishes force * dt * inverse mass
     // from g * dt at gravity 24. At gravity 196.2 the same order retains all seed/spinning-cube velocities.
@@ -1399,7 +1553,10 @@ pub(super) fn flight_steps<const RIGID: bool>(input: Input, body: Option<Body>, 
             // earlier gravity and damping impulses still span the whole old step.
             let fraction = 1.0 - overlap / drift.dt;
             position = drift.start + (position - drift.start) * fraction;
-            if prior_spin != Vec3::ZERO {
+            if let Some(t) = trapezoid.as_mut() {
+                t.rotation = mm64(&exp64([prior_spin.x, prior_spin.y, prior_spin.z].map(|c| -f64::from(c) * f64::from(overlap))), &t.rotation);
+                turn = t.turn();
+            } else if prior_spin != Vec3::ZERO {
                 turn = (Quat::from_scaled_axis(-prior_spin * overlap) * turn).normalize();
             }
         }
@@ -1414,6 +1571,13 @@ pub(super) fn flight_steps<const RIGID: bool>(input: Input, body: Option<Body>, 
                 else if h == 1.0 / 60.0 { f32::from_bits(0x3f7fc7fd) }
                 else { physical_spin_damping(h) }
             } else { (-SPIN_DECAY * h).exp() };
+            if let Some(t) = trapezoid.as_mut() {
+                t.momentum = t.momentum.map(|c| c * f64::from(factor));
+                trapezoid_step(&mut t.rotation, &t.local_inverse, t.momentum, h);
+                turn = t.turn();
+                prior_spin = t.spin();
+                continue;
+            }
             let omega = if scalar_spin {
                 free_spin = free_spin * factor + std::mem::take(&mut angular_kick);
                 free_spin
@@ -1430,11 +1594,12 @@ pub(super) fn flight_steps<const RIGID: bool>(input: Input, body: Option<Body>, 
             }
         }
     }
-    let omega = if scalar_spin { free_spin + angular_kick } else if turning.is_some() { spin_at(turn, momentum) } else { Vec3::ZERO };
+    let omega = if scalar_spin { free_spin + angular_kick } else if let Some(t) = &trapezoid { t.spin() } else if turning.is_some() { spin_at(turn, momentum) } else { Vec3::ZERO };
     let centre = turning.map(|body| body.centre);
     let moved = if part.is_some() { position - origin } else { position };
     let single_position = part.filter(|p| p.centred && !wants_spin && position.is_finite()).map(|_| position);
-    (Motion { linear, omega, moved, single_position, turn, centre }, initial_linear, initial_spin)
+    let rotation = trapezoid.as_ref().map(|t| super::physics::orthonormal_step64(t.rotation));
+    (Motion { linear, omega, moved, single_position, turn, centre, rotation }, initial_linear, initial_spin)
 }
 
 pub(super) fn publish(state: &mut State, reflection: &Reflection, hooks: &Hooks, setup: &Setup,
@@ -1449,7 +1614,8 @@ pub(super) fn publish_invalid_rotation(state: &mut State, reflection: &Reflectio
 
 fn publish_motion<const INVALID_ROTATION: bool>(state: &mut State, reflection: &Reflection, hooks: &Hooks, setup: &Setup,
     component: &[InstanceId], part: InstanceId, motion: Motion) {
-    let Motion { mut linear, mut omega, moved, single_position, turn, centre } = motion;
+    let Motion { mut linear, mut omega, moved, single_position, turn, centre, rotation } = motion;
+    let rotation = rotation.filter(|_| !INVALID_ROTATION && component.len() == 1);
     if INVALID_ROTATION { linear = Vec3::NAN; omega = Vec3::NAN; }
     // (a step that moves the assembly leaves its parts for a client to work out again at their next placed read: placed_read)
     let moves = INVALID_ROTATION || moved != Vec3::ZERO || turn != Quat::IDENTITY;
@@ -1477,6 +1643,7 @@ fn publish_motion<const INVALID_ROTATION: bool>(state: &mut State, reflection: &
             moved,
             single_position,
             turn,
+            rotation,
             centre,
             linear,
             omega,
@@ -1675,5 +1842,79 @@ pub(super) fn blast_impulse(state: &mut State, reflection: &Reflection, setup: &
     if let Some(pending) = pending_impulse(state, reflection, setup, part) {
         pending.linear += linear;
         pending.blast_angular += angular;
+    }
+}
+
+#[cfg(test)]
+#[allow(clippy::excessive_precision)] // (the numbers as Studio prints them)
+mod trapezoid_tests {
+    use super::*;
+
+    #[test]
+    fn a_nextgen_anisotropic_birth_frame_turns_by_four_trapezoids_at_240_hz() {
+        // Studio 0.749 fuzz-reduce-c1 r1218-block: a free 0.5 x 5 x 5 block authored at CFrame.Angles(-45°, -15°, 0) and
+        // spun at (12, 0, 0); its birth frame is four 1/240 steps, each damping L and taking the trapezoid. Frame 1 in
+        // Studio's float32 quaternion is within 3.1e-8 rad of the model (mass cancels from I⁻¹L).
+        let frame = |x, y, z, w| Mat3::from_quat(Quat::from_xyzw(x, y, z, w).normalize());
+        let local = Mat3::from_diagonal(Vec3::new(50.0 / 12.0, 25.25 / 12.0, 25.25 / 12.0));
+        let mut rotation = rotation64(frame(-0.379409513, -0.120590476, 0.0499502096, 0.915975606));
+        let c = local.to_cols_array_2d();
+        let inertia: M64 = std::array::from_fn(|i| std::array::from_fn(|j| f64::from(c[j][i])));
+        let mut momentum = mul64(&rotation, mul64(&inertia, mul64(&mt64(&rotation), [12.0, 0.0, 0.0])));
+        let inverse = inverse64(local).unwrap();
+        for _ in 0..4 {
+            momentum = momentum.map(|c| c * (-0.051295f64 / 240.0).exp());
+            trapezoid_step(&mut rotation, &inverse, momentum, 1.0 / 240.0);
+        }
+        let studio = rotation64(frame(-0.286249369, -0.122657125, 0.0369767426, 0.949552132));
+        let m = mm64(&mt64(&rotation), &studio);
+        let angle = ((m[2][1] - m[1][2]).powi(2) + (m[0][2] - m[2][0]).powi(2) + (m[1][0] - m[0][1]).powi(2)).sqrt() / 2.0;
+        assert!(angle < 1e-7, "{angle}");
+        let w = mul64(&rotation, mul64(&inverse, mul64(&mt64(&rotation), momentum)));
+        let studio_spin = [11.9755564, 0.483237237, -0.326444089];
+        assert!((0..3).all(|i| (w[i] - studio_spin[i]).abs() < 1e-5), "{w:?}");
+    }
+
+    #[test]
+    fn a_nextgen_anisotropic_small_turn_reads_its_spin_at_the_first_order_frame() {
+        // Studio 0.749 fuzz-reduce-c1 r1199-rod-sweep-l20-s1: a free 2 x 20 x 2 rod at CFrame.Angles(-15°, 30°, -45°) spun
+        // at (0.5, 0.5, -2). Its birth frame is four 1/240 steps of 0.0088 rad, under the 0.01 rad small-turn cut: reading
+        // ω' at exp(θ) R ends 1.1e-5 rad off Studio's frame 1, at R + [θ]×R 7e-8.
+        let frame = |x, y, z, w| Mat3::from_quat(Quat::from_xyzw(x, y, z, w).normalize());
+        let local = Mat3::from_diagonal(Vec3::new(404.0 / 12.0, 8.0 / 12.0, 404.0 / 12.0));
+        let mut rotation = rotation64(frame(-0.214679862, 0.188823736, -0.397692559, 0.871836418));
+        let c = local.to_cols_array_2d();
+        let inertia: M64 = std::array::from_fn(|i| std::array::from_fn(|j| f64::from(c[j][i])));
+        let mut momentum = mul64(&rotation, mul64(&inertia, mul64(&mt64(&rotation), [0.5, 0.5, -2.0])));
+        let inverse = inverse64(local).unwrap();
+        for _ in 0..4 {
+            momentum = momentum.map(|c| c * (-0.051295f64 / 240.0).exp());
+            trapezoid_step(&mut rotation, &inverse, momentum, 1.0 / 240.0);
+        }
+        let studio = rotation64(frame(-0.209395944, 0.197598767, -0.41047504, 0.865227314));
+        let m = mm64(&mt64(&rotation), &studio);
+        let angle = ((m[2][1] - m[1][2]).powi(2) + (m[0][2] - m[2][0]).powi(2) + (m[1][0] - m[0][1]).powi(2)).sqrt() / 2.0;
+        assert!(angle < 1e-6, "{angle}");
+        let w = mul64(&rotation, mul64(&inverse, mul64(&mt64(&rotation), momentum)));
+        let studio_spin = [0.524124086, 0.473414034, -1.99837255];
+        assert!((0..3).all(|i| (w[i] - studio_spin[i]).abs() < 1e-5), "{w:?}");
+    }
+
+    #[test]
+    fn a_nextgen_anisotropic_free_turn_is_the_implicit_trapezoid_at_its_momentum() {
+        // Studio 0.749 fuzz-reduce-c1 r1199-rod: a free 2 x 200 x 2 rod spun at (0.5, 0.5, -2), its frame 1 to frame 2
+        // from Studio's own float32 state. The explicit turn by ω h misses the next frame by 3e-4 rad.
+        let frame = |x, y, z, w| Mat3::from_quat(Quat::from_xyzw(x, y, z, w).normalize());
+        let local = Mat3::from_diagonal(Vec3::new(40004.0 / 12.0, 8.0 / 12.0, 40004.0 / 12.0));
+        let mut rotation = rotation64(frame(-0.209577998, 0.197211387, -0.41038142, 0.865316021));
+        let c = local.to_cols_array_2d();
+        let inertia: M64 = std::array::from_fn(|i| std::array::from_fn(|j| f64::from(c[j][i])));
+        let spin = [0.536424458f32, 0.48371765, -2.00823975].map(f64::from);
+        let momentum = mul64(&rotation, mul64(&inertia, mul64(&mt64(&rotation), spin))).map(|c| c * (-0.051295f64 / 60.0).exp());
+        trapezoid_step(&mut rotation, &inverse64(local).unwrap(), momentum, 1.0 / 60.0);
+        let studio = rotation64(frame(-0.203899767, 0.205945408, -0.423062344, 0.858504305));
+        let m = mm64(&mt64(&rotation), &studio);
+        let angle = ((m[2][1] - m[1][2]).powi(2) + (m[0][2] - m[2][0]).powi(2) + (m[1][0] - m[0][1]).powi(2)).sqrt() / 2.0;
+        assert!(angle < 2e-7, "{angle}");
     }
 }

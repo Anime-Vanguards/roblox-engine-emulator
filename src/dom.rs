@@ -2952,6 +2952,7 @@ impl Dom {
         moved: glam::Vec3,
         single_position: Option<glam::Vec3>,
         turn: glam::Quat,
+        rotation: Option<glam::Mat3>,
         centre: Option<glam::Vec3>,
         linear: glam::Vec3,
         omega: glam::Vec3,
@@ -2977,6 +2978,16 @@ impl Dom {
             }
             cf
         };
+        // A turn about `c`. A single part whose step left its exact stored rotation takes it; the turn still places it.
+        let turned = |c: glam::Vec3, cur: glam::Affine3A| {
+            let mut target = glam::Affine3A::from_translation(c + moved)
+                * glam::Affine3A::from_quat(turn)
+                * glam::Affine3A::from_translation(-c)
+                * cur;
+            if let Some(rotation) = rotation { target.matrix3 = rotation.into(); }
+            let r = glam::Vec3::from(target.translation) - (c + moved);
+            (target, linear + omega.cross(r))
+        };
         let part_velocity = match props.binary_search_by_key(&cframe_name, |(n, _)| *n) {
             Ok(index) => match &mut props[index].1 {
                 Value::Dom(rc) if matches!(&**rc, Variant::CFrame(_)) => {
@@ -2986,13 +2997,8 @@ impl Dom {
                     };
                     let (new_cf, pv) = match centre {
                         Some(c) => {
-                            let cur = crate::world::frame::to_affine(&old_cf);
-                            let target = glam::Affine3A::from_translation(c + moved)
-                                * glam::Affine3A::from_quat(turn)
-                                * glam::Affine3A::from_translation(-c)
-                                * cur;
-                            let r = glam::Vec3::from(target.translation) - (c + moved);
-                            (crate::world::frame::from_affine(&target), linear + omega.cross(r))
+                            let (target, pv) = turned(c, crate::world::frame::to_affine(&old_cf));
+                            (crate::world::frame::from_affine(&target), pv)
                         }
                         None => {
                             if cframe_is_clean(&old_cf) {
@@ -3033,14 +3039,7 @@ impl Dom {
                 stored => {
                     let cur = crate::world::frame::affine_of(Some(stored));
                     let (target, pv) = match centre {
-                        Some(c) => {
-                            let target = glam::Affine3A::from_translation(c + moved)
-                                * glam::Affine3A::from_quat(turn)
-                                * glam::Affine3A::from_translation(-c)
-                                * cur;
-                            let r = glam::Vec3::from(target.translation) - (c + moved);
-                            (target, linear + omega.cross(r))
-                        }
+                        Some(c) => turned(c, cur),
                         None => (glam::Affine3A::from_translation(moved) * cur, linear),
                     };
                     let next = Variant::CFrame(final_frame(crate::world::frame::from_affine(&target)));
@@ -3071,14 +3070,7 @@ impl Dom {
                 let default = self.defaults.get(class, cframe_name);
                 let cur = crate::world::frame::affine_of(default);
                 let (target, pv) = match centre {
-                    Some(c) => {
-                        let target = glam::Affine3A::from_translation(c + moved)
-                            * glam::Affine3A::from_quat(turn)
-                            * glam::Affine3A::from_translation(-c)
-                            * cur;
-                        let r = glam::Vec3::from(target.translation) - (c + moved);
-                        (target, linear + omega.cross(r))
-                    }
+                    Some(c) => turned(c, cur),
                     None => (glam::Affine3A::from_translation(moved) * cur, linear),
                 };
                 let next = Variant::CFrame(final_frame(crate::world::frame::from_affine(&target)));
@@ -3963,6 +3955,7 @@ mod tests {
                     moved,
                     None,
                     glam::Quat::IDENTITY,
+                    None,
                     None,
                     glam::Vec3::ZERO,
                     glam::Vec3::ZERO,

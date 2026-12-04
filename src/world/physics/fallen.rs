@@ -40,7 +40,7 @@ impl FallenParts {
                 // its last published motion if the assembly completed an earlier step.
                 let input = super::motion_input(gravity::take_motion::<true>(state, setup, &parts, root));
                 let motion = gravity::Motion { moved: glam::Vec3::NAN, single_position: None, turn: glam::Quat::IDENTITY,
-                    centre: None, linear: glam::Vec3::NAN, omega: input.spin };
+                    centre: None, rotation: None, linear: glam::Vec3::NAN, omega: input.spin };
                 let affected = if body.first { &parts[..] } else { std::slice::from_ref(&root) };
                 gravity::publish(state, &engine.reflection, &engine.hooks.borrow(), setup, affected, root, motion);
             }
@@ -70,7 +70,7 @@ impl FallenParts {
 
 fn publish_invalid_root(engine: &Engine, state: &mut State, setup: &gravity::Setup, root: InstanceId) {
     let motion = gravity::Motion { moved: glam::Vec3::NAN, single_position: None, linear: glam::Vec3::NAN,
-        omega: glam::Vec3::NAN, turn: glam::Quat::IDENTITY, centre: None };
+        omega: glam::Vec3::NAN, turn: glam::Quat::IDENTITY, centre: None, rotation: None };
     gravity::publish_invalid_rotation(state, &engine.reflection, &engine.hooks.borrow(), setup, root, motion);
 }
 

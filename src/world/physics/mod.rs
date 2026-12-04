@@ -398,6 +398,20 @@ fn rim(shape: &query::Shape, half: Vec3) -> f32 {
     }
 }
 
+/// One Newton–Schulz step in double, `1.5·R − 0.5·R·(RᵀR)` on rows, each sum in index order.
+pub(crate) fn newton_schulz64(r: [[f64; 3]; 3]) -> [[f64; 3]; 3] {
+    let gram: [[f64; 3]; 3] = std::array::from_fn(|i| std::array::from_fn(|j| r[0][i] * r[0][j] + r[1][i] * r[1][j] + r[2][i] * r[2][j]));
+    std::array::from_fn(|i| std::array::from_fn(|j| 1.5 * r[i][j] - 0.5 * (r[i][0] * gram[0][j] + r[i][1] * gram[1][j] + r[i][2] * gram[2][j])))
+}
+
+/// [`newton_schulz64`] of a double matrix (rows), rounded to float32 once at the end. An anisotropic part's free turn
+/// (gravity.rs, `Trapezoid`) stores its float64 rotation through it.
+pub(crate) fn orthonormal_step64(r: [[f64; 3]; 3]) -> Mat3 {
+    let n = newton_schulz64(r);
+    let column = |j: usize| Vec3::new(n[0][j] as f32, n[1][j] as f32, n[2][j] as f32);
+    Mat3::from_cols(column(0), column(1), column(2))
+}
+
 fn motion_input(input: Input) -> Input {
     let finite = |v: Vec3| if v.is_finite() { v } else { Vec3::select(v.is_finite_mask(), v, Vec3::ZERO) };
     Input { linear: finite(input.linear), spin: finite(input.spin), push: finite(input.push),
@@ -1006,10 +1020,13 @@ impl Physics {
             let body_rot = b.rot[id];
             let m = &mut b.meta[id];
             let single = if m.visual_parts == 0 && let [(mass, inertia, _)] = &b.part_mass[m.parts.clone()] {
+                let isotropic = input.blast_twist == Vec3::ZERO && *inertia == Mat3::from_diagonal(Vec3::splat(inertia.x_axis.x));
+                // A NextGen anisotropic part turns by the implicit trapezoid from its stored frame (gravity::trapezoid_step).
+                let frame = (next_generation && !isotropic)
+                    .then(|| (Mat3::from(crate::world::frame::affine_of(state.dom.raw_get(parts[0], setup.cframe)).matrix3), *inertia));
                 Some(gravity::SinglePartFlight {
-                    centre: m.start, mass: *mass,
-                    isotropic: input.blast_twist == Vec3::ZERO && *inertia == Mat3::from_diagonal(Vec3::splat(inertia.x_axis.x)),
-                    centred: b.part_pose[m.parts.start].pos == Vec3::ZERO,
+                    centre: m.start, mass: *mass, isotropic,
+                    centred: b.part_pose[m.parts.start].pos == Vec3::ZERO, frame,
                 })
             } else { None };
             let turning = input.spin != Vec3::ZERO || input.twist != Vec3::ZERO || input.blast_twist != Vec3::ZERO;
@@ -1647,7 +1664,7 @@ impl Physics {
                 // The first zero-velocity sample of sleep-free had no additional displacement.
                 b.pos[id] = b.meta[id].start;
                 if b.rot[id] != b.meta[id].start_rot { b.orientation(id, b.meta[id].start_rot); }
-                b.meta[id].predicted = Motion { moved: Vec3::ZERO, single_position: None, turn: Quat::IDENTITY, centre: None, linear: Vec3::ZERO, omega: Vec3::ZERO };
+                b.meta[id].predicted = Motion { moved: Vec3::ZERO, single_position: None, turn: Quat::IDENTITY, centre: None, rotation: None, linear: Vec3::ZERO, omega: Vec3::ZERO };
                 b.place_shapes(id);
             }
             let below = height.is_some_and(|height| b.meta[id].world == workspace && !b.meta[id].held && fallen::below_height(b, id, height));
@@ -1657,7 +1674,7 @@ impl Physics {
             let mut motion = if m.near {
                 let turn = if m.start_rot == b.rot[id] { Quat::IDENTITY } else { (b.rot[id] * m.start_rot.conjugate()).normalize() };
                 Motion { linear: b.velocity.linear[id], omega: b.velocity.spin[id], moved: b.pos[id] - m.start, single_position: None, turn,
-                    centre: (turn != Quat::IDENTITY || b.velocity.spin[id] != Vec3::ZERO).then_some(m.start) }
+                    centre: (turn != Quat::IDENTITY || b.velocity.spin[id] != Vec3::ZERO).then_some(m.start), rotation: None }
             } else { m.predicted };
             motion.linear = b.velocity.linear[id];
             motion.omega = b.velocity.spin[id];
