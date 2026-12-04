@@ -703,6 +703,46 @@ fn nextgen_new_contact_waits_for_overlap() {
 }
 
 #[test]
+fn nextgen_sleeping_block_moved_within_the_held_margin_keeps_its_contact() {
+    // measure-contact/lift-margin3 to 5 (Studio 0.749): a block set 2e-6 off the floor it rests on while awake falls a
+    // 240 Hz tick (0.8175/240 = 0.0034 stud) before its contact returns. Asleep, it stays on its rows within 3.5e-6 and
+    // falls the same tick from 1e-5.
+    let (vm, engine) = make(Some(PhysicsSolver::NextGeneration));
+    run(&vm, &engine, r#"
+        workspace.Gravity = 196.2
+        local floor = Instance.new("Part")
+        floor.Anchored, floor.Size, floor.Position, floor.Parent = true, Vector3.new(100, 2, 20), Vector3.new(0, -1, 0), workspace
+        for i, name in { "Awake", "Held", "Far" } do
+            local block = Instance.new("Part")
+            block.Name, block.Size, block.Position, block.Parent = name, Vector3.new(2, 2, 2), Vector3.new(i * 20 - 40, 1, 0), workspace
+        end
+    "#);
+    frames(&vm, &engine, 4);
+    run(&vm, &engine, r#"
+        local awake = workspace.Awake
+        assert(workspace:GetNumAwakeParts() == 3, "the blocks should still be awake")
+        awake.CFrame = CFrame.new(awake.Position.X, 1 + 2e-6, 0)
+    "#);
+    frames(&vm, &engine, 1);
+    run(&vm, &engine, r#"
+        local y = workspace.Awake.Position.Y
+        assert(1 - y > 0.0033, "awake block " .. y)
+    "#);
+    frames(&vm, &engine, 60);
+    run(&vm, &engine, r#"
+        assert(workspace:GetNumAwakeParts() == 0, "the blocks should be asleep")
+        workspace.Held.CFrame = CFrame.new(0, 1 + 2e-6, 0)
+        workspace.Far.CFrame = CFrame.new(20, 1 + 1e-5, 0)
+    "#);
+    frames(&vm, &engine, 1);
+    run(&vm, &engine, r#"
+        local held, far = workspace.Held.Position.Y, workspace.Far.Position.Y
+        assert(1 - held < 1e-4, "held block " .. held)
+        assert(1 - far > 0.0033, "far block " .. far)
+    "#);
+}
+
+#[test]
 fn nextgen_contact_force_is_capped_at_penalty_max() {
     // measure-contact/force-cap: a 2.3e6-mass ball created touching a floor at 50 stud/s (no gravity or bounce) needs
     // far more than 1e9 of force to stop on its first frame. Studio leaves it approaching at -1.43; whatever the birth

@@ -47,7 +47,12 @@ pub(super) struct Cache {
 
 impl Cache {
     pub fn nextgen_manifold(&mut self, a: &Shape, pa: &Pose, b: &Shape, pb: &Pose, out: &mut Manifold) -> bool {
-        if !collide_nextgen(a, pa, b, pb, MARGIN, out) {
+        self.nextgen_manifold_with(a, pa, b, pb, MARGIN, out)
+    }
+
+    /// `nextgen_manifold` at a given margin (a held contact's `HELD_MARGIN`).
+    pub fn nextgen_manifold_with(&mut self, a: &Shape, pa: &Pose, b: &Shape, pb: &Pose, margin: f32, out: &mut Manifold) -> bool {
+        if !collide_nextgen(a, pa, b, pb, margin, out) {
             self.nextgen_edge = Default::default();
             return false;
         }
@@ -153,8 +158,12 @@ impl Contacts {
         }
     }
 
+    /// Drops the contacts of bodies whose pose was written this frame. NextGen keeps those of a body that was asleep when
+    /// written: Studio 0.749 (measure-contact/lift-margin5) holds a sleeping block set up to 3.5e-6 off its floor on its
+    /// rows, where the same lift made while it is awake falls a 240 Hz tick before the contact returns.
     pub fn discard_reframed(&mut self, bodies: &Bodies) {
-        self.current.retain(|(pair, _)| !bodies.meta[bodies.shapes[pair.0].body].reframe && !bodies.meta[bodies.shapes[pair.1].body].reframe);
+        let dropped = |shape: usize| { let meta = &bodies.meta[bodies.shapes[shape].body]; meta.reframe && !meta.moved_asleep };
+        self.current.retain(|(pair, _)| !dropped(pair.0) && !dropped(pair.1));
         self.previous.clear();
     }
 

@@ -78,6 +78,8 @@ pub(super) struct Assembly {
     /// sources connect, cleared in prepare.
     pub driven_awake: bool,
     pub reframe: bool,
+    /// A pose write this frame found the body asleep, so NextGen keeps its contacts (`Contacts::discard_reframed`).
+    pub moved_asleep: bool,
     pub changed: bool,
     pub quiet: f32,
     pub recheck: bool,
@@ -401,6 +403,7 @@ impl Bodies {
         let written_frame_end = previous.and_then(|m| m.written_frame_end);
         put(&mut self.meta, id, Assembly {
             published_awake: 0, woke_since_prepare, filter_wake,
+            moved_asleep: false,
             support: None,
             root, mass: body.mass, mass_before, joint_pose_scale: if inverse_mass > 0.0 { body.mass.powf(0.7) } else { 1.0 },
             valid, invalid_rotation: false, visual_parts: 0, world, parts: parts.clone(), shapes: shapes.clone(),

@@ -26,7 +26,7 @@ mod trace;
 
 use glam::{Mat3, Vec3};
 use super::{Substep, body::{Bodies, BodyId}, collide::Manifold, contact::Contacts, island::Islands, rows::{DistanceGeometry, Row},
-    solver::SLOP};
+    solver::{MARGIN, SLOP}};
 
 /// `Workspace.NextGenerationPhysicsSolver = Default` selects the legacy solver until Roblox's rollout phase 2
 /// (announcement, 2026-12-02: "Default = Disabled for now").
@@ -94,6 +94,11 @@ const POSITION_ANGULAR: f64 = 20.0;
 /// Restitution applies to start-of-step approaches of at least 1 stud/s (NEXTGEN-MEASURE §13: 0.995 gives no bounce,
 /// 1.0 bounces by the rule).
 const BOUNCE_FLOOR: f32 = 1.0;
+/// How far apart a held contact's surfaces may be and keep its rows. Studio 0.749 (measure-contact/lift-margin3 to 5): a
+/// sleeping 2-stud block set straight up off the floor it rested on keeps its rows at 0, 5e-7, 2e-6, 2.5e-6, 3e-6 and 3.5e-6,
+/// and loses them at 4e-6, 5e-6, 6e-6, 7e-6, 8e-6 and above, falling a 240 Hz tick first. Float32's 1 + 3.5e-6 and 1 + 4e-6
+/// put the bound between gaps of 3.46e-6 and 4.05e-6. A new contact gets no margin (`first_contact_tolerance`).
+const HELD_MARGIN: f32 = 3.8e-6;
 /// The fine step: penalties are per 1/240 s².
 const FINE: f64 = 240.0;
 const FIXED: u32 = u32::MAX;
@@ -530,7 +535,8 @@ impl NextGen {
                 centres[fixed] = old.old_centre;
                 old.used = true;
             }
-            if !cache.nextgen_manifold(&a.shape, poses[0], &b.shape, poses[1], &mut manifold) || !manifold.normal.is_finite() || manifold.len == 0
+            let margin = if cache.len > 0 { HELD_MARGIN } else { MARGIN };
+            if !cache.nextgen_manifold_with(&a.shape, poses[0], &b.shape, poses[1], margin, &mut manifold) || !manifold.normal.is_finite() || manifold.len == 0
                 || manifold.points[..manifold.len as usize].iter().any(|p| !p.pos.is_finite() || !p.depth.is_finite()) {
                 cache.len = 0;
                 continue;

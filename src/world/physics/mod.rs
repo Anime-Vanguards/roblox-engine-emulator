@@ -527,7 +527,9 @@ impl Physics {
     fn note_pose(&mut self, id: body::BodyId) {
         self.note_rate_write(id);
         if !self.bodies.meta[id].reframe {
+            let moved_asleep = self.next_generation() && self.bodies.inv_mass[id] > 0.0 && self.sleep.sleeping(id);
             self.bodies.meta[id].reframe = true;
+            self.bodies.meta[id].moved_asleep = moved_asleep;
             self.reframed.push(id);
         }
     }
@@ -1059,7 +1061,7 @@ impl Physics {
         }
         self.contacts.finish_edits();
         self.contacts.discard_reframed(b);
-        for &id in &self.reframed { b.meta[id].reframe = false; }
+        for &id in &self.reframed { (b.meta[id].reframe, b.meta[id].moved_asleep) = (false, false); }
         self.reframed.clear();
     }
 
