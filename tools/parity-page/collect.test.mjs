@@ -182,10 +182,11 @@ test('the command writes parity.json and, with --results, the results that go wi
 });
 
 test('CI keeps the published Next Generation category, and the corpus workflow puts a fresh one into the published page', () => {
+	const net = networkingRows();
 	const records = layout({
-		'probes-client.json': [probe('arg_checks', ['x'], [])],
-		'probes-server.json': [probe('animation_clips', ['a'], [])],
-		'probes-loopback.json': [probe('character_placement', ['a'], [])],
+		'probes-client.json': [probe('arg_checks', ['x'], []), ...net.client],
+		'probes-server.json': [probe('animation_clips', ['a'], []), ...net.server],
+		'probes-loopback.json': [probe('character_placement', ['a'], []), ...net.loopback],
 		'physics/legacy/scoreboard.json': board('legacy', '0.747.0.1'),
 		// (the regression gate's few scenes: never the page's Next Generation category when the page is published)
 		'physics/nextgen/scoreboard.json': { solver: 'nextgen', studio: '0.749.0.1', rows: [row('seed/one', 'exact')] },
@@ -194,14 +195,16 @@ test('CI keeps the published Next Generation category, and the corpus workflow p
 	const collectCli = (...args) => spawnSync(process.execPath, [fileURLToPath(new URL('./collect.mjs', import.meta.url)), ...args], { encoding: 'utf8' });
 	try {
 		const ids = (file) => JSON.parse(readFileSync(file, 'utf8')).categories.map((c) => [c.id, c.groups.map((g) => g.name).join()]);
+		const networking = ['networking', NETWORKING.map((g) => g.name).join()];
 		const first = join(records, 'first.json');
-		assert.equal(collectCli('--records', records, '--out', first, '--repo', 'o/r', '--commit', 'c').status, 0);
-		assert.deepEqual(ids(first), [['scripts', 'Client,Server,Client and server'], ['physics-nextgen', 'seed'], ['physics', 'drop']]);
+		const made = collectCli('--records', records, '--out', first, '--repo', 'o/r', '--commit', 'c');
+		assert.equal(made.status, 0, made.stderr);
+		assert.deepEqual(ids(first), [['scripts', 'Client,Server,Client and server'], networking, ['physics-nextgen', 'seed'], ['physics', 'drop']]);
 		// (the corpus workflow: the published page with the whole corpus's category)
 		const corpus = join(records, 'corpus-page.json');
 		const run = collectCli('--nextgen', join(records, 'corpus.json'), '--published', first, '--out', corpus);
 		assert.equal(run.status, 0, run.stderr);
-		assert.deepEqual(ids(corpus), [['scripts', 'Client,Server,Client and server'], ['physics-nextgen', 'chaos,drop'], ['physics', 'drop']]);
+		assert.deepEqual(ids(corpus), [['scripts', 'Client,Server,Client and server'], networking, ['physics-nextgen', 'chaos,drop'], ['physics', 'drop']]);
 		assert.deepEqual(validate(JSON.parse(readFileSync(corpus, 'utf8'))), []);
 		// (CI's next page keeps it)
 		const next = join(records, 'next.json');
@@ -211,10 +214,11 @@ test('CI keeps the published Next Generation category, and the corpus workflow p
 		assert.notEqual(collectCli('--nextgen', join(records, 'corpus.json'), '--out', next).status, 0);
 		// (a page published before the rename: legacy first, as plain "Physics")
 		const old = JSON.parse(readFileSync(first, 'utf8')), legacy = old.categories.find((c) => c.id === 'physics');
-		old.categories = [old.categories[0], { ...legacy, name: 'Physics' }, old.categories.find((c) => c.id === 'physics-nextgen')];
+		const net0 = old.categories.find((c) => c.id === 'networking');
+		old.categories = [old.categories[0], net0, { ...legacy, name: 'Physics' }, old.categories.find((c) => c.id === 'physics-nextgen')];
 		writeFileSync(join(records, 'old.json'), JSON.stringify(old));
 		assert.equal(collectCli('--nextgen', join(records, 'corpus.json'), '--published', join(records, 'old.json'), '--out', corpus).status, 0);
-		assert.deepEqual(JSON.parse(readFileSync(corpus, 'utf8')).categories.map((c) => [c.id, c.name]), [['scripts', 'Script API'], ['physics-nextgen', 'Physics'], ['physics', 'Physics, old solver']]);
+		assert.deepEqual(JSON.parse(readFileSync(corpus, 'utf8')).categories.map((c) => [c.id, c.name]), [['scripts', 'Script API'], ['networking', net0.name], ['physics-nextgen', 'Physics'], ['physics', 'Physics, old solver']]);
 	} finally {
 		rmSync(records, { recursive: true, force: true });
 	}
