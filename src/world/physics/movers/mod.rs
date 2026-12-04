@@ -104,6 +104,7 @@ impl Source for Movers {
         let mut registry = self.borrow_mut();
         let Registry { entries, activity, check_reached, feedback_rows, reached, .. } = &mut *registry;
         let source_start = rows.len();
+        let mut gyros = Vec::new();
         for &index in &activity.awake {
             let entry = &mut entries[index];
             let [Some(a), b] = entry.membership.bodies else { continue };
@@ -123,6 +124,9 @@ impl Source for Movers {
             if entry.drive.emit(step, rows, pair, cadence.dt, &mut entry.flight) {
                 reached.push(entry.id);
             }
+            if step.next_generation && matches!(entry.drive, Drive::Gyro(_)) && rows.len() > first {
+                gyros.push((pair.driven.body, first - source_start..rows.len() - source_start));
+            }
             let emitted = &mut rows[first..];
             // Studio 0.749 solves the authored velocity targets with the shared
             // bounded-row penalty (spec §13). Only the legacy solver needs a startup correction.
@@ -135,6 +139,10 @@ impl Source for Movers {
             } else { false };
             if feedback { feedback_rows.push((index, first - source_start, emitted.len())); }
             for row in &mut rows[first..] { row.mechanism = Some(entry.id); }
+        }
+        // TEMP scoring switch, strip before landing: REE_GYRO_ROWS=1 keeps the unshifted rows.
+        if std::env::var_os("REE_GYRO_ROWS").is_none() {
+            for (body, own) in gyros { gyro_targets_follow_forces(step, &mut rows[source_start..], body, own); }
         }
     }
 
@@ -155,6 +163,29 @@ impl Source for Movers {
 
     fn end_frame(&mut self, state: &mut State) {
         self.borrow_mut().publish(state);
+    }
+}
+
+/// A Next Generation BodyGyro's rows target its law's spin plus whatever the other movers' fixed impulses (VectorForce,
+/// Torque, LineForce, BodyForce, BodyThrust rows) add to the same body in this step, so those torques add to the gyro's
+/// instead of being held off by it. Studio 0.749 FUZZ 1045, both takes: a P = D = 1 gyro on a welded ball under an
+/// off-centre VectorForce, which spun the ball to (0.00254, 0.07439, 0.02222) rad/s on frame 1; unshifted rows held it
+/// near its start spin and the scene drifted 0.8 stud and 31 degrees. A gyro alone on its body keeps the measured
+/// rows (gyro-startup-response: every slow lane exact with rows, off from frame 5 with an unbounded impulse).
+fn gyro_targets_follow_forces(step: &Step<'_>, rows: &mut [Row], body: rows::BodyId, own: std::ops::Range<usize>) {
+    let mut impulse = glam::Vec3::ZERO;
+    for (index, row) in rows.iter().enumerate() {
+        if own.contains(&index) || row.force.is_some() || row.min_impulse != row.max_impulse { continue; }
+        for side in 0..2 {
+            if row.bodies[side] == body { impulse += row.jacobian[side].angular * row.min_impulse; }
+        }
+    }
+    if impulse == glam::Vec3::ZERO { return; }
+    let spin = step.inverse_inertia(body) * impulse;
+    for row in &mut rows[own] {
+        for side in 0..2 {
+            if row.bodies[side] == body { row.target += row.jacobian[side].angular.dot(spin); }
+        }
     }
 }
 

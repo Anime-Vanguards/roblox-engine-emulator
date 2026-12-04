@@ -345,25 +345,23 @@ impl Gyro {
             // In the 0.749 legacy-movers probe the damped cube's next spin
             // follows the freely decayed spin plus the pre-damping PD increment.
             let wanted = (to_local * a.spin) * (-0.051295 * dt).exp() + delta;
-            // The step is an impulse, not a velocity target: other torques in the same step add to it. In both FUZZ 1045
-            // takes (0.749, a P = D = 1 gyro on a welded ball under an off-centre VectorForce) the force spun the ball
-            // to (0.00254, 0.07439, 0.02222) rad/s on frame 1; target rows held it near its start spin (0.0117, 0.0157,
-            // -0.0042) and the scene drifted 0.8 stud. Alone on a body the impulse reaches `wanted`, as the rows did.
-            // TEMP scoring switch, strip before landing: REE_GYRO_ROWS=1 restores the bounded target rows.
-            if std::env::var_os("REE_GYRO_ROWS").is_some() {
+            // TEMP scoring switch, strip before landing: REE_GYRO_IMPULSE=1 applies the clamped impulse of build4.
+            if std::env::var_os("REE_GYRO_IMPULSE").is_some() {
+                let change = step.angular_impulse(a.body, a.pose.rot * wanted - a.spin);
+                let mut local = to_local * change;
                 for (i, axis) in columns(a.pose.rot).into_iter().enumerate() {
-                    let cap = axis.dot(step.angular_impulse(a.body, axis)) * limit[i];
-                    if cap > 0.0 { rows.push(motion.row(axis, wanted[i], [-cap, cap])); }
+                    let cap = (axis.dot(step.angular_impulse(a.body, axis)) * limit[i]).max(0.0);
+                    local[i] = local[i].clamp(-cap, cap);
                 }
+                motion.apply(rows, a.pose.rot * local);
                 return;
             }
-            let change = step.angular_impulse(a.body, a.pose.rot * wanted - a.spin);
-            let mut local = to_local * change;
+            // The registry adds the spin other movers' fixed impulses give this body in the same step to these targets
+            // (`gyro_targets_follow_forces`).
             for (i, axis) in columns(a.pose.rot).into_iter().enumerate() {
-                let cap = (axis.dot(step.angular_impulse(a.body, axis)) * limit[i]).max(0.0);
-                local[i] = local[i].clamp(-cap, cap);
+                let cap = axis.dot(step.angular_impulse(a.body, axis)) * limit[i];
+                if cap > 0.0 { rows.push(motion.row(axis, wanted[i], [-cap, cap])); }
             }
-            motion.apply(rows, a.pose.rot * local);
             return;
         }
         let increment = if std::mem::take(&mut self.first_start) {

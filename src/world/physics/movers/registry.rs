@@ -206,6 +206,7 @@ impl Registry {
         let props = self.layout.props(state, id);
         let binding = self.layout.binding(&props, kind);
         let launch = self.launches.get(&id).copied().unwrap_or_default();
+        let created = !self.by_id.contains_key(&id);
         let Some(binding) = binding.filter(|_| kind != Kind::RocketPropulsion || launch.fired) else {
             if kind.modern() && !props.boolean(self.layout.keys.enabled)
                 && let Some(&index) = self.by_id.get(&id) {
@@ -263,7 +264,24 @@ impl Registry {
             && self.feedback_rows.capacity() < self.entries.len() {
             self.feedback_rows.reserve(self.entries.len() - self.feedback_rows.len());
         }
-        if kind == Kind::BodyPosition { self.launches.entry(id).or_default(); }
+        if kind == Kind::BodyPosition {
+            let launch = self.launches.entry(id).or_default();
+            // Studio 0.749 mover-props/bodyposition-reached-target, both takes: a BodyPosition parented with its goal
+            // at the box's position fired ReachedTarget at frame 0, before the first physics step (ree's first check
+            // ran after frame 1's step).
+            let next_generation = state.physics.as_ref().is_some_and(|scene| scene.next_generation());
+            let entry = &mut self.entries[index];
+            if created && next_generation && !launch.reached
+                && let Drive::Alignment(align) = &entry.drive && let Some(goal) = align.body_position_goal()
+                && state.dom.get(entry.binding.first.part).is_some() {
+                let frame = frame::affine_of(state.dom.raw_get(entry.binding.first.part, self.layout.keys.cframe));
+                if frame.matrix3.is_finite() && goal.distance_squared(frame.translation.into()) <= 0.1 * 0.1 {
+                    launch.reached = true;
+                    entry.flight.reached = true;
+                    self.pending_signals.push(id);
+                }
+            }
+        }
         let bodies = self.activity.resolve(state, &self.layout.r, binding);
         self.activity.assign(&mut self.entries, index, bodies);
         binding.wake(state);
