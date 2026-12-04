@@ -21,14 +21,17 @@ const literal = JSON.stringify;
 const remoteName = "__PhysicsCapture";
 
 // A translating, falling body measures how much physics ran inside each reported frame.
-// The same witness runs on a playing server and a locally created client assembly.
-const clockWitness = `local function clockWitness()
+// The same witness runs on a playing server and a locally created client assembly. Under a --fluid-forces profile
+// the harness's own bodies are built drag-free: air drag would slow the witness (x steps of 0.09999 instead of 0.1)
+// and the frame clock would be rejected (COVERAGE-O, 2026-12-04).
+const dragFree = () => solver.startup?.fluid != null;
+const clockWitness = () => `local function clockWitness()
 	local rs = game:GetService("RunService")
 	local _, gameTime = waitHeartbeat()
 	local startTime = gameTime
 	local body = Instance.new("Part")
 	body.Name = "__PhysicsClockWitness"
-	body.CanCollide = false
+	body.CanCollide = false${dragFree() ? "\n\tbody.EnableFluidForces = false" : ""}
 	body.Position = Vector3.new(0, 100, 0)
 	body.Parent = workspace
 	if rs:IsServer() then body:SetNetworkOwner(nil) end
@@ -133,7 +136,7 @@ return string.format("%.17g", workspace.DistributedGameTime - start)`;
 export async function selectClock(sim, clients, scratch, calibration) {
 	const evidence = { clock: "unselected", lockstep: true };
 	const seed = calibration && scenarios().find(s => s.name === "seed/spinning-cube");
-	const standalone = heartbeatWait + "\n" + clockWitness + "\nreturn clockWitness()";
+	const standalone = heartbeatWait + "\n" + clockWitness() + "\nreturn clockWitness()";
 	const probe = () => Promise.all(Array.from({ length: clients }, (_, i) => sim.run(i + 1, standalone, 30)));
 	const serverProbe = () => sim.run(1, clients ? serverCall("clock") : standalone, 30);
 	try {
@@ -264,8 +267,8 @@ function serverScript(items, timing, wantBirth) {
 	const entries = items.filter(s => s.context !== "client").map(s => `cases[${literal(s.name)}] = { ${caseFunction(s, "server")}, ${timing}, ${s.frames} }`);
 	return `${factory}
 ${observe}
-${clockWitness}
-${solverWitness}
+${clockWitness()}
+${solverWitness(dragFree())}
 ${cleanup}
 local cases = {}
 ${entries.join("\n")}
@@ -646,7 +649,7 @@ fs.writeFile(args[2], roblox.serializePlace(roblox.deserializePlace(fs.readFile(
 	async function witnessSolver() {
 		if (!solver.flagFile) return;
 		const roles = {};
-		const job = `${solverWitness}
+		const job = `${solverWitness(dragFree())}
 return solverWitness()`;
 		for (let i = 1; i <= clients; i++) roles["client " + i] = checkWitness("client " + i, await sim.run(i, job, 30), solver);
 		roles.server = checkWitness("server", await sim.run(1, clients ? serverCall("solver") : job, 30), solver);

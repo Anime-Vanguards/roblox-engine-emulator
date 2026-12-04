@@ -45,7 +45,7 @@ const guide = [
 export function options(argv) {
 	// Suggested commands can put the solver before the verb.
 	let leading = 0;
-	while (["--solver", "--solver-setting", "--streaming", "--stepping", "--touches-use-collision-groups"].includes(argv[leading]) && argv[leading + 1] && !argv[leading + 1].startsWith("--")) leading += 2;
+	while (["--solver", "--solver-setting", "--streaming", "--stepping", "--touches-use-collision-groups", "--fluid-forces"].includes(argv[leading]) && argv[leading + 1] && !argv[leading + 1].startsWith("--")) leading += 2;
 	if (leading) argv = [...argv.slice(leading), ...argv.slice(0, leading)];
 	const opts = { names: [], takes: 2, workers: 4 };
 	const verb = argv[0];
@@ -62,7 +62,7 @@ export function options(argv) {
 		if (!arg.startsWith("--")) { opts.names.push(arg); continue; }
 		const key = arg.slice(2);
 		if (["perf", "capture", "ci", "pending", "help", "decimal", "ree-only", "birth-witness", "no-birth-witness", "independent-clock"].includes(key)) opts[key] = true;
-		else if (["takes", "workers", "ree", "json", "explain", "out", "previous", "explained", "body", "resume", "import-timing", "birth-ticks", "creation-residue", "solver", "solver-setting", "streaming", "stepping", "touches-use-collision-groups", "solver-trace"].includes(key) && argv[i + 1] && !argv[i + 1].startsWith("--")) opts[key] = argv[++i];
+		else if (["takes", "workers", "ree", "json", "explain", "out", "previous", "explained", "body", "resume", "import-timing", "birth-ticks", "creation-residue", "solver", "solver-setting", "streaming", "stepping", "touches-use-collision-groups", "fluid-forces", "solver-trace"].includes(key) && argv[i + 1] && !argv[i + 1].startsWith("--")) opts[key] = argv[++i];
 		else throw new Error(`Invalid or incomplete option ${arg}. Run ${command} help for the accepted options.`);
 	}
 	for (const [key, min, max] of [["takes", 2, 100], ["workers", 1, 4]]) {
@@ -109,10 +109,10 @@ export function options(argv) {
 	if (opts.resume && !opts.capture) throw new Error("Use capture --resume with the retained capture diagnostics directory");
 	if (opts["import-timing"] && (!opts.capture || opts.names.length !== 1)) throw new Error("Use capture <scenario> --import-timing <recording manifest>");
 	if (verb === "capture" && !opts.names.length && !opts.resume) opts.pending = true;
-	if (opts["solver-setting"] != null || opts.streaming != null || opts.stepping != null || opts["touches-use-collision-groups"] != null) {
+	if (opts["solver-setting"] != null || opts.streaming != null || opts.stepping != null || opts["touches-use-collision-groups"] != null || opts["fluid-forces"] != null) {
 		opts.solver ??= "nextgen";
 		if (opts.solver !== "nextgen") throw new Error("Startup settings require --solver nextgen.");
-		opts.startup = { setting: opts["solver-setting"], radius: opts.streaming, method: opts.stepping, touchGroups: opts["touches-use-collision-groups"] };
+		opts.startup = { setting: opts["solver-setting"], radius: opts.streaming, method: opts.stepping, touchGroups: opts["touches-use-collision-groups"], fluid: opts["fluid-forces"] };
 	}
 	opts.solver ??= opts.ci && supportsNextgen(reePath(opts)) ? "both" : "legacy";
 	if (opts.solver === "both" && (opts.capture || opts.clock || opts.perf || opts.restore || opts.bodies || opts.explain || opts.compact)) throw new Error("Use --solver both with run or --ci.");
@@ -837,6 +837,7 @@ export async function main(argv) {
 		if (solver.startup.radius != null) command += " --streaming " + solver.startup.radius;
 		if (solver.startup.method != null) command += " --stepping " + solver.startup.method;
 		if (solver.startup.touchGroups != null) command += " --touches-use-collision-groups " + (solver.startup.touchGroups ? "on" : "off");
+		if (solver.startup.fluid != null) command += " --fluid-forces " + solver.startup.fluid;
 	}
 	const profileRoot = opts.solver === "legacy" ? here : path.join(here, key);
 	const boardRoot = opts.solver === "nextgen" ? path.join(profileRoot,"v2") : profileRoot;

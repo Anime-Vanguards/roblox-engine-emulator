@@ -39,13 +39,15 @@ export const solvers = {
 };
 
 // Place settings a capture can pin besides the solver property and streaming: Workspace.PhysicsSteppingMethod
-// (--stepping) and Workspace.TouchesUseCollisionGroups (--touches-use-collision-groups). Each pinned setting
-// adds to the profile key, so its truth has its own folder; ree reads both from the profile's place.
-export function startupProfile(name, { setting, radius, method, touchGroups } = {}) {
+// (--stepping), Workspace.TouchesUseCollisionGroups (--touches-use-collision-groups) and Workspace.FluidForces
+// (--fluid-forces). Each pinned setting adds to the profile key, so its truth has its own folder; ree reads them
+// from the profile's place. FluidForces has no script access, so only the place check confirms it.
+const fluidForces = { Default: 0, Experimental: 1 }; // Enum.FluidForces
+export function startupProfile(name, { setting, radius, method, touchGroups, fluid } = {}) {
 	if (!Object.hasOwn(solvers, name)) throw new Error("Choose --solver legacy or nextgen");
 	const base = solvers[name];
 	if (name === "legacy") {
-		if (setting != null || radius != null || method != null || touchGroups != null) throw new Error("Startup settings require --solver nextgen (Studio 0.749).");
+		if (setting != null || radius != null || method != null || touchGroups != null || fluid != null) throw new Error("Startup settings require --solver nextgen (Studio 0.749).");
 		return base;
 	}
 	setting ??= "Enabled";
@@ -57,12 +59,14 @@ export function startupProfile(name, { setting, radius, method, touchGroups } = 
 		if (!["on", "off", "true", "false"].includes(String(touchGroups))) throw new Error("Choose --touches-use-collision-groups on or off.");
 		touchGroups = ["on", "true"].includes(String(touchGroups));
 	}
+	if (fluid != null && !Object.hasOwn(fluidForces, fluid)) throw new Error("Choose --fluid-forces Default or Experimental.");
 	const streamingRadius = radius == null ? null : Number(radius);
-	const places = (method != null ? `-stepping-${method.toLowerCase()}` : "") + (touchGroups != null ? `-touchgroups-${touchGroups ? "on" : "off"}` : "");
+	const places = (method != null ? `-stepping-${method.toLowerCase()}` : "") + (touchGroups != null ? `-touchgroups-${touchGroups ? "on" : "off"}` : "") +
+		(fluid != null ? `-fluid-${fluid.toLowerCase()}` : "");
 	const key = setting === "Enabled" && streamingRadius == null && !places ? name :
 		`${name}-${setting.toLowerCase()}-streaming-${streamingRadius ?? "off"}${places}`;
 	return { ...base, key, property: rollout[setting], startup: { setting, radius: streamingRadius,
-		...(method != null ? { method } : {}), ...(touchGroups != null ? { touchGroups } : {}) } };
+		...(method != null ? { method } : {}), ...(touchGroups != null ? { touchGroups } : {}), ...(fluid != null ? { fluid } : {}) } };
 }
 
 // Provenance only: hashes of the solver's own flags and of the wider simulation family in a flag file, with
@@ -126,15 +130,18 @@ export function solverPlace(xml, profile) {
 	if (!xml.includes(marker)) throw new Error("empty.rbxlx lost its Workspace properties");
 	const radius = profile.startup?.radius;
 	const streaming = radius == null ? marker : `<bool name="StreamingEnabled">true</bool>\n\t\t<int name="StreamingTargetRadius">${radius}</int>`;
-	const { method, touchGroups } = profile.startup ?? {};
+	const { method, touchGroups, fluid } = profile.startup ?? {};
 	const places = (method != null ? `\n\t\t<token name="PhysicsSteppingMethod">${stepping[method]}</token>` : "") +
-		(touchGroups != null ? `\n\t\t<bool name="TouchesUseCollisionGroups">${touchGroups}</bool>` : "");
+		(touchGroups != null ? `\n\t\t<bool name="TouchesUseCollisionGroups">${touchGroups}</bool>` : "") +
+		(fluid != null ? `\n\t\t<token name="FluidForces">${fluidForces[fluid]}</token>` : "");
 	return xml.replace(marker, `${streaming}\n\t\t<token name="NextGenerationPhysicsSolver">${profile.property}</token>${places}`);
 }
 
 // PROP chunk of the single Workspace: name, then the type (0x12 Enum, one big-endian u32; 0x02 Bool, one byte).
 function placeValue(bytes, property, type) {
-	const name = Buffer.from(property);
+	const length = Buffer.alloc(4);
+	length.writeUInt32LE(Buffer.byteLength(property));
+	const name = Buffer.concat([length, Buffer.from(property)]);
 	const at = bytes.indexOf(name);
 	const value = at < 0 ? null : bytes.subarray(at + name.length, at + name.length + (type === 0x12 ? 5 : 2));
 	return !value || value.length < 2 || value[0] !== type ? null : type === 0x12 ? value.readUInt32BE(1) : value[1];
@@ -149,12 +156,15 @@ export function checkSolverPlace(bytes, profile) {
 		throw new Error("The capture place does not carry Workspace.PhysicsSteppingMethod = " + method);
 	if (touchGroups != null && placeValue(bytes, "TouchesUseCollisionGroups", 0x02) !== Number(touchGroups))
 		throw new Error("The capture place does not carry Workspace.TouchesUseCollisionGroups = " + touchGroups);
+	const { fluid } = profile.startup ?? {};
+	if (fluid != null && placeValue(bytes, "FluidForces", 0x12) !== fluidForces[fluid])
+		throw new Error("The capture place does not carry Workspace.FluidForces = " + fluid);
 }
 
 // Property read-back plus a behaviour no other solver shows: a 0.01-density ball on a stiff spring
 // (1e5 studs/s^2 per stud, free length 5) holds at its free length under nextgen and leaves the world
 // under legacy within one frame (-3.5e10 studs measured on 0.747).
-export const solverWitness = `local function solverWitness()
+export const solverWitness = (dragFree = false) => `local function solverWitness()
 	local rs = game:GetService("RunService")
 	local okRead, value = pcall(function() return workspace.NextGenerationPhysicsSolver end)
 	local folder = Instance.new("Folder")
@@ -163,14 +173,14 @@ export const solverWitness = `local function solverWitness()
 	top.Anchored = true
 	top.CanCollide = false
 	top.Position = Vector3.new(0, 300, 400)
-	top.Parent = folder
+${dragFree ? "\ttop.EnableFluidForces = false\n" : ""}	top.Parent = folder
 	local ball = Instance.new("Part")
 	ball.Shape = Enum.PartType.Ball
 	ball.Size = Vector3.new(1, 1, 1)
 	ball.CanCollide = false
 	ball.CustomPhysicalProperties = PhysicalProperties.new(0.01, 0.3, 0.5)
 	ball.Position = Vector3.new(0, 292, 400)
-	ball.Parent = folder
+${dragFree ? "\tball.EnableFluidForces = false\n" : ""}	ball.Parent = folder
 	local a0 = Instance.new("Attachment") a0.Parent = top
 	local a1 = Instance.new("Attachment") a1.Parent = ball
 	local spring = Instance.new("SpringConstraint")

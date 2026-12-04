@@ -1375,12 +1375,15 @@ test("a capture reads only the pinned flag file and every role must have applied
 	}
 });
 
+// A PROP chunk's property name: its byte length (u32, little-endian), then the name.
+const propName = name => { const length = Buffer.alloc(4); length.writeUInt32LE(name.length); return Buffer.concat([length, Buffer.from(name)]); };
+
 test("the nextgen place carries the solver property and the witness rejects the other solver", async () => {
 	const { solvers, solverPlace, checkSolverPlace, checkWitness } = await import("./solver.mjs");
 	const xml = fs.readFileSync(path.join(here, "empty.rbxlx"), "utf8");
 	assert.equal(solverPlace(xml, solvers.legacy), xml);
 	assert.match(solverPlace(xml, solvers.nextgen), /<token name="NextGenerationPhysicsSolver">2<\/token>/);
-	const prop = value => Buffer.concat([Buffer.from("PROP\0\0NextGenerationPhysicsSolver"), Buffer.from([0x12, 0, 0, 0, value])]);
+	const prop = value => Buffer.concat([Buffer.from("PROP\0\0"), propName("NextGenerationPhysicsSolver"), Buffer.from([0x12, 0, 0, 0, value])]);
 	assert.doesNotThrow(() => checkSolverPlace(prop(2), solvers.nextgen));
 	assert.throws(() => checkSolverPlace(prop(1), solvers.nextgen), /does not carry/);
 	assert.throws(() => checkSolverPlace(Buffer.from("PROP"), solvers.nextgen), /does not carry/);
@@ -1440,7 +1443,7 @@ test("Studio 0.749 startup profiles isolate truth and verify the streaming radiu
 				assert.ok(place.includes(`<token name="NextGenerationPhysicsSolver">${value}</token>`));
 				assert.ok(place.includes(`<bool name="StreamingEnabled">${radius !== null}</bool>`));
 				assert.equal(place.includes(`<int name="StreamingTargetRadius">${radius}</int>`), radius !== null);
-				const prop = Buffer.concat([Buffer.from("NextGenerationPhysicsSolver"), Buffer.from([0x12,0,0,0,value])]);
+				const prop = Buffer.concat([propName("NextGenerationPhysicsSolver"), Buffer.from([0x12,0,0,0,value])]);
 				checkSolverPlace(prop, profile);
 				const observed = { property: setting, springY: setting === "Enabled" ? "295" : "-1e9", streaming: radius !== null, radius };
 				assert.equal(checkWitness("server", observed, profile).property, setting);
@@ -1461,9 +1464,9 @@ test("Studio 0.749 startup profiles isolate truth and verify the streaming radiu
 		assert.ok(!keys.has(studio));
 		const pinnedPlace = solverPlace(xml, pinned);
 		assert.ok(pinnedPlace.includes(`<token name="PhysicsSteppingMethod">1</token>`) && pinnedPlace.includes(`<bool name="TouchesUseCollisionGroups">true</bool>`));
-		const enumProp = (name, v) => Buffer.concat([Buffer.from(name), Buffer.from([0x12,0,0,0,v])]);
+		const enumProp = (name, v) => Buffer.concat([propName(name), Buffer.from([0x12,0,0,0,v])]);
 		const placeBytes = (method, groups) => Buffer.concat([enumProp("NextGenerationPhysicsSolver", 2), enumProp("PhysicsSteppingMethod", method),
-			Buffer.from("TouchesUseCollisionGroups"), Buffer.from([0x02, groups])]);
+			propName("TouchesUseCollisionGroups"), Buffer.from([0x02, groups])]);
 		checkSolverPlace(placeBytes(1, 1), pinned);
 		assert.throws(() => checkSolverPlace(placeBytes(2, 1), pinned), /PhysicsSteppingMethod/);
 		assert.throws(() => checkSolverPlace(placeBytes(1, 0), pinned), /TouchesUseCollisionGroups/);
@@ -1475,6 +1478,20 @@ test("Studio 0.749 startup profiles isolate truth and verify the streaming radiu
 		assert.throws(() => checkWitness("server", { ...seen, property: "Enabled", radius: null, method: "unreadable" }, { ...pinned, identity: 8 }), /place witness/);
 		assert.equal(startupProfile("nextgen", { method: "Adaptive" }).key, "nextgen-enabled-streaming-off-stepping-adaptive");
 		assert.equal(startupProfile("nextgen", { touchGroups: false }).key, "nextgen-enabled-streaming-off-touchgroups-off");
+		const fluid = useSolver("nextgen", { fluid: "Experimental" });
+		assert.equal(fluid.key, "nextgen-enabled-streaming-off-fluid-experimental");
+		assert.deepEqual(fluid.startup, { setting: "Enabled", radius: null, fluid: "Experimental" });
+		assert.ok(solverPlace(xml, fluid).includes(`<token name="FluidForces">1</token>`));
+		assert.ok(!solverPlace(xml, pinned).includes("FluidForces"));
+		const fluidBytes = v => Buffer.concat([enumProp("NextGenerationPhysicsSolver", 2), enumProp("FluidForces", v)]);
+		checkSolverPlace(fluidBytes(1), fluid);
+		assert.throws(() => checkSolverPlace(fluidBytes(0), fluid), /FluidForces = Experimental/);
+		// BasePart chunks carry EnableFluidForces; it must not stand in for the Workspace property.
+		const partOnly = Buffer.concat([enumProp("NextGenerationPhysicsSolver", 2), propName("EnableFluidForces"), Buffer.from([0x12,0,0,0,1])]);
+		assert.throws(() => checkSolverPlace(partOnly, fluid), /FluidForces/);
+		assert.equal(startupProfile("nextgen", { method: "Fixed", fluid: "Default" }).key, "nextgen-enabled-streaming-off-stepping-fixed-fluid-default");
+		assert.throws(() => startupProfile("nextgen", { fluid: "experimental" }), /--fluid-forces/);
+		assert.throws(() => startupProfile("legacy", { fluid: "Default" }), /require/);
 		assert.throws(() => startupProfile("nextgen", { method: "Variable" }), /--stepping/);
 		assert.throws(() => startupProfile("nextgen", { touchGroups: "maybe" }), /collision-groups/);
 		assert.throws(() => startupProfile("legacy", { method: "Fixed" }), /require/);
@@ -1482,6 +1499,17 @@ test("Studio 0.749 startup profiles isolate truth and verify the streaming radiu
 		assert.throws(() => startupProfile("legacy", { setting:"Enabled" }), /require/);
 		for (const radius of ["foo", 0, -1, 1.5, 2147483648]) assert.throws(() => startupProfile("nextgen",{radius}), /integer/);
 	} finally { useSolver("legacy"); }
+});
+
+test("the harness's witness bodies are drag-free only under a --fluid-forces profile", async () => {
+	const { solverWitness } = await import("./solver.mjs");
+	assert.ok(!solverWitness().includes("EnableFluidForces"));
+	assert.equal(solverWitness(true).match(/(top|ball)\.EnableFluidForces = false/g)?.length, 2);
+	assert.equal(solverWitness(true).replace(/\t(top|ball)\.EnableFluidForces = false\n/g, ""), solverWitness());
+	const capture = fs.readFileSync(path.join(here, "capture.mjs"), "utf8");
+	assert.match(capture, /body\.CanCollide = false\$\{dragFree\(\) \? "\\n\\tbody\.EnableFluidForces = false" : ""\}/);
+	assert.match(capture, /const dragFree = \(\) => solver\.startup\?\.fluid != null;/);
+	assert.doesNotMatch(capture, /DescendantAdded/);
 });
 
 test("only an acknowledged clock fills empty setup frames using its measured game-time grid", () => {
