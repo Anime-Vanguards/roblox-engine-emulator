@@ -581,12 +581,15 @@ impl Source for Articulations {
             // -boundary and -brackets is born at FreeLength (k 0 to 4096, damping 0 to 144) and takes the ordinary birth,
             // while stepping-stiff-spring's Block1 (stretched 1.0) and vehicles/sprung-buggy (compressed 1.6 against 1.9)
             // take this one. Stiffness 200 or less keeps the ordinary birth too (Block2, stretched 1.0 at k 200); Studio's
-            // split there fits k/mass > 2587 as well, but the step-rate choice has no mass at this point. The hook reads
-            // `springs` only during the birth frames, so the length is tested every step.
+            // split there fits k/mass > 2587 as well, but the step-rate choice has no mass at this point. A spring saturated at
+            // birth keeps the ordinary birth as well: TRIAGE-O's fuzz-nextgen-cuts/spring-cap-soft-2037 (k 5000, stretched
+            // 2, MaxForce 1000) and spring-cap-hard-2037 (k 50000, MaxForce 100) take Studio's full first frame (soft vx
+            // -68.2091, hard vz 6.82091), where the schedule gave two thirds of it. The hook reads `springs` only during the
+            // birth frames, so the length is tested every step.
             if let Settings::Distance(DistanceJoint::Spring { rest, gains, .. }) = &joint.settings
-                && gains.stiffness() > 200.0
                 && let [Some(p0), Some(p1)] = joint.ends.map(|end| step.part_pose(end.part).map(|pose| pose.compose(end.local).pos))
-                && ((p1 - p0).length() - rest).abs() > 1e-3 {
+                && let stretch = ((p1 - p0).length() - rest).abs()
+                && stretch > 1e-3 && gains.stiff_birth(stretch) {
                 corrections.springs.push(bodies);
             }
             if matches!(joint.settings, Settings::Distance(_)) && !rod && !cable { return; }

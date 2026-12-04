@@ -63,7 +63,9 @@ impl DistanceKeys {
 pub(super) struct Gains { stiffness: f32, damping: f32, cap: f32 }
 
 impl Gains {
-    pub(super) fn stiffness(&self) -> f32 { self.stiffness }
+    /// Whether a spring born `stretch` off its FreeLength takes CORE-O's stiff-spring birth schedule: stiffer than 200
+    /// and not saturated, k·stretch <= MaxForce (a saturated row has no curvature to set the step rate).
+    pub(super) fn stiff_birth(&self, stretch: f32) -> bool { self.stiffness > 200.0 && self.stiffness * stretch <= self.cap }
 }
 
 impl Pair {
@@ -139,5 +141,21 @@ impl DistanceKind {
                 stop: enabled(keys.limited).then(|| (angle(keys.angle), restitution())) },
             Self::Plane => DistanceJoint::Plane,
         }
+    }
+}
+#[cfg(test)]
+mod tests {
+    use super::Gains;
+
+    // Studio 0.749: stepping-stiff-spring Block1 (k 50000, stretched 1, MaxForce infinite) takes the birth schedule;
+    // Block2 (k 200) and the saturated 2037 cuts (k 5000 at 2 over MaxForce 1000, k 50000 over 100) do not.
+    #[test]
+    fn only_stiff_unsaturated_springs_take_the_birth_schedule() {
+        let gains = |stiffness, cap| Gains { stiffness, damping: 0.0, cap };
+        assert!(gains(50000.0, f32::INFINITY).stiff_birth(1.0));
+        assert!(!gains(200.0, f32::INFINITY).stiff_birth(1.0));
+        assert!(!gains(5000.0, 1000.0).stiff_birth(2.0));
+        assert!(!gains(50000.0, 100.0).stiff_birth(2.0));
+        assert!(gains(5000.0, 1000.0).stiff_birth(0.2));
     }
 }
