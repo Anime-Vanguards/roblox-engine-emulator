@@ -40,8 +40,14 @@ const LINEAR_ITERATIONS: usize = 30;
 const LINEAR_RELATIVE: f64 = 0.01;
 const LINEAR_ABSOLUTE: f64 = 0.001;
 /// DebugSimPrimalPenalty: a contact's start penalty is `Penalty · F / 240²` per unit of velocity error, F the force it
-/// carries (below), at least the point's effective mass (DebugSimPrimalPenaltyMin binds only at low gravity).
+/// carries (below), at least `PENALTY_FLOOR / 240²` and the point's effective mass.
 const PENALTY: f64 = 750.0;
+/// DebugSimPrimalPenaltyMin 1000: a contact's start penalty is at least 1000/240², whatever the body's mass. Studio's
+/// trace of a 0.0028-mass cube leaving the floor the step after its impact (drop/block-flat-low, NEXTGEN-MEASURE s63)
+/// has 1000.0004 on each of its four rows, against 750·|λ_prev| = 797 and 750·Mg = 412; density ×0.1 gives 1000.000
+/// again and density ×10 gives 750·Mg = 4120. The cube's vy over the 28 AL iterations then ends at 3.4795518 (ree had
+/// 3.2273576).
+const PENALTY_FLOOR: f64 = 1000.0;
 /// DebugSimPrimalPenaltyScaling 250: a joint or mover row's penalty is `PenaltyScaling · μ̄`, μ̄ its block's scalar
 /// effective mass (NEXTGEN-MEASURE §13; Penalty and gravity had no effect).
 const JOINT_PENALTY: f64 = 250.0;
@@ -961,7 +967,7 @@ impl NextGen {
                 let closing = (!cold_sum && eq.kind == Kind::Normal).then(|| Self::closing_gravity(eq, gravity64));
                 let force = Self::start_force(eq, effective, speed / dt, g, closing);
                 eq.force = force;
-                eq.rho = (PENALTY * force / (FINE * FINE)).max(effective).max(1e-12);
+                eq.rho = ((PENALTY * force).max(PENALTY_FLOOR) / (FINE * FINE)).max(effective).max(1e-12);
                 eq.alpha = CONTACT_COMPLIANCE * (w + eq.boundary);
             }
             eq.k = 1.0 / (1.0 / eq.rho + eq.alpha);
