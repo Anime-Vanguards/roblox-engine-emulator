@@ -396,6 +396,15 @@ mod tests {
         assert!((output[4].error.unwrap() - 0.4_f32.sin()).abs() < 1e-7);
         assert_eq!(output[0].jacobian[0].angular, (0.5 * pair.gap()).cross(-Vec3::X));
         assert_eq!(output[0].jacobian[1].angular, (0.5 * pair.gap()).cross(Vec3::X));
+
+        pair.next_generation = false;
+        output.clear();
+        let mut warm = Warm::default();
+        let mut rows = Rows { output: &mut output, warm: &mut warm };
+        pair.pin(&mut rows);
+        pair.align_axis(Mat3::IDENTITY, &mut rows);
+        assert_eq!(output.len(), 5);
+        assert!(output.iter().all(|row| row.block == 0 && row.error.is_none() && row.position_target.is_some()));
     }
 
     #[test]
