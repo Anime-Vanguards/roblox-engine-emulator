@@ -360,6 +360,16 @@ impl super::body::Assembly {
                 self.rate_change = Some(RateChange::hold(tick + next, self.rate_change, next));
             }
             if stride > self.stride && next <= super::cube_stride(incoming, speed_cut) { return None; }
+        } else if matches!(self.flight_shape, super::FlightShape::Ball) {
+            // Studio 0.749 mover-props/lineforce-inverse-square, both takes: Ball2 (2 studs) began frame 128 at
+            // 31.01 stud/s and left its 60 Hz drive at 119.87, past the ball's 78 stud/s band. Studio kept the whole
+            // 1/60 s impulse, moved the ball 1/120 s and stepped the rest of the frame at 120 Hz (x 11.7398415,
+            // vx 116.059738, both to the last digit). Only the faster band is measured, so a ball never coarsens here.
+            let next = super::box_stride(linear.length(), super::linear_speed_cut(self.min_edge));
+            stride = stride.min(next).min(self.stride);
+            if next < width {
+                self.rate_change = Some(RateChange::hold(tick + next, self.rate_change, next));
+            }
         } else {
             stride = stride.min(self.stride);
         }
