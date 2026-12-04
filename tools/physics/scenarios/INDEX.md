@@ -1148,6 +1148,15 @@
 | `fuzz-reduce-c1/r1199-rod-sweep-l200-s2` | FLOAT-O birth-frame sweep of the lone r1199 rod: a 2x200x2 TrussPart (gravity 24, same CFrame and velocity) spinning at (0.5, 0.5, -2) x 2 = (1, 1, -4) rad/s from birth. | `fuzz`, `reduction`, `spin` |
 | `assembly-apis/weld-place` | Weld-place rule (CORE-O), reduced from FUZZ 1227 without its mover or contact: a rotated cylinder and a rotated ball welded by a WeldConstraint fall free from rest (the ball is the assembly root). Plain: weld made after both CFrames are set. Ulp1 and Ulp2: the follower's CFrame is then rewritten 1 ULP off in x, or 2 ULPs off in x and y. Skew: the follower is rewritten with its first rotation column scaled by 1 + 2^-22 (not orthonormal). RootUlp: the root is rewritten 1 ULP off in x. Both parts' CFrames and the assembly root are noted after the weld and after the write. | `weldconstraint`, `assembly-pose`, `cframe` |
 | `wake-triggers/moved-load` | Moved-load rule (CORE-O): sleeping 2-stud boxes are lifted at PH75 by one script write. Nine rest on the anchored floor: CFrame, Position and PivotTo writes, each by 0.1, 0.5 and 2 studs. Three more rest on a sleeping box (itself on the floor) and are lifted 0.5 stud by each write kind. Each moved box's position is noted right after the write and at the next PostSimulation. | `sleep`, `wake`, `cframe` |
+| `fuzz-reduce-c1/r1407-nodebris` | Reduction of FUZZ round-006 seed 1407: falling debris removed. | `fuzz`, `reduction`, `composite` |
+| `fuzz-reduce-c1/r1407-nomover` | Reduction of FUZZ round-006 seed 1407: mover removed. | `fuzz`, `reduction`, `composite` |
+| `fuzz-reduce-c1/r1411-nocontact-notorque` | Reduction of FUZZ round-006 seed 1411: floor and debris removed, Torque removed. | `fuzz`, `reduction`, `composite` |
+| `fuzz-reduce-c1/r1411-nocontact` | Reduction of FUZZ round-006 seed 1411: floor and debris removed. | `fuzz`, `reduction`, `composite` |
+| `fuzz-reduce-c1/r1411-notorque` | Reduction of FUZZ round-006 seed 1411: Torque removed. | `fuzz`, `reduction`, `composite` |
+| `fuzz-reduce-c1/r1416-noanim` | Reduction of FUZZ round-006 seed 1416: AnimationConstraint removed. | `fuzz`, `reduction`, `composite` |
+| `fuzz-reduce-c1/r1416-nomover` | Reduction of FUZZ round-006 seed 1416: mover removed. | `fuzz`, `reduction`, `composite` |
+| `fuzz-reduce-c1/r1420-nocontact` | Reduction of FUZZ round-006 seed 1420: floor and debris removed. | `fuzz`, `reduction`, `composite` |
+| `fuzz-reduce-c1/r1420-nodebris` | Reduction of FUZZ round-006 seed 1420: falling debris removed. | `fuzz`, `reduction`, `composite` |
 
 ## Minimized fuzz regressions
 
