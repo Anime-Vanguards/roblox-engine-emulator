@@ -662,7 +662,8 @@ function reePath(opts) {
 
 // Main's board, published once per landing by the team's merge train: a plain full board (`run [--solver …] --ree <exe>
 // --out <dir>`) of an executable and a clean tools/physics tree that already have one is copied, not scored again.
-// The executable is matched by its SHA-256, the tree by its git id; any other option or a REE_* switch scores as usual.
+// The executable is matched by its SHA-256, the tree by its git id. Any other option scores as usual, and so does a
+// REE_* switch or a truth cache other than the default one the board was scored against, saying why on stderr.
 // AV_REUSE_MAIN_BOARD=0 always scores; REE_PHYSICS_MAIN_BOARDS names the published boards' folder.
 const PLAIN_RUN = new Set(["--ree", "--out", "--solver", "--workers"]);
 const NEUTRAL_ENV = new Set(["REE_BIN", "REE_PHYSICS_TRUTH_CACHE", "REE_PHYSICS_MAIN_BOARDS"]);
@@ -672,6 +673,18 @@ function publishedBoardsRoot(env) {
 	return null;
 }
 
+// The truth cache published boards are scored against: truth.mjs's default, with REE_PHYSICS_TRUTH_CACHE unset.
+function defaultTruthCache() {
+	return null;
+}
+
+function sameTruthCache(env) {
+	if (!env.REE_PHYSICS_TRUTH_CACHE) return true;
+	const fallback = defaultTruthCache();
+	const norm = dir => (process.platform === "win32" ? path.resolve(dir).toLowerCase() : path.resolve(dir));
+	return Boolean(fallback) && norm(env.REE_PHYSICS_TRUTH_CACHE) === norm(fallback);
+}
+
 export function reusePublishedBoard(argv, opts, env = process.env) {
 	if (env.AV_REUSE_MAIN_BOARD === "0" || !opts.ree || !opts.out) return null;
 	for (let i = 0; i < argv.length; i += 1) {
@@ -679,7 +692,6 @@ export function reusePublishedBoard(argv, opts, env = process.env) {
 		if (!PLAIN_RUN.has(argv[i])) return null;
 		i += 1;
 	}
-	if (Object.keys(env).some(key => key.startsWith("REE_") && !NEUTRAL_ENV.has(key))) return null;
 	const root = publishedBoardsRoot(env);
 	const out = path.resolve(opts.out);
 	if (!root || !fs.existsSync(root) || out === here || out.startsWith(here + path.sep)) return null;
@@ -694,9 +706,16 @@ export function reusePublishedBoard(argv, opts, env = process.env) {
 	const hit = metas.find(meta => meta.exeSha256 === exe);
 	const source = hit && (opts.solver === "both" ? hit.dir : path.join(hit.dir, opts.solver));
 	if (!source || !fs.existsSync(path.join(source, "scoreboard.json"))) return null;
+	const switches = Object.keys(env).filter(key => key.startsWith("REE_") && !NEUTRAL_ENV.has(key));
+	const why = switches.length ? `${switches.join(", ")} set`
+		: !sameTruthCache(env) ? `REE_PHYSICS_TRUTH_CACHE=${env.REE_PHYSICS_TRUTH_CACHE} is not the truth cache main's board was scored against` : null;
+	if (why) {
+		console.error(`[run.mjs] not reusing published main board ${source}: ${why}; scoring`);
+		return null;
+	}
 	fs.mkdirSync(out, { recursive: true });
 	fs.cpSync(source, out, { recursive: true, filter: file => path.basename(file) !== "board.json" });
-	console.log(`[run.mjs] reused published main board ${source} (main ${hit.sha12}, ree ${exe.slice(0, 12)}, tools/physics ${tree}; AV_REUSE_MAIN_BOARD=0 scores it again)`);
+	console.error(`[run.mjs] reused published main board ${source} (main ${hit.sha12}, ree ${exe.slice(0, 12)}, tools/physics ${tree}; AV_REUSE_MAIN_BOARD=0 scores it again)`);
 	return source;
 }
 
