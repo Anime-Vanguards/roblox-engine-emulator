@@ -1,0 +1,34 @@
+# engine: Roblox Studio 0.749.0.7491426, a headless play session of one server and one client in processes of their own (the server's half a server Script from the server's start, the client's half a job in the client; script identity 2; Workspace.SignalBehavior Deferred)
+# captured: 2026-12-03
+server: no character result ok 
+server: no character messages 1 MessageWarning Player:Move called, but player currently has no character.
+server: no Humanoid result ok 
+server: no Humanoid messages 1 MessageWarning Player:Move called, but player currently has no humanoid.
+server: alive alive true
+server: alive default ok  0.600000024 0 -0.800000012 ok  0.600000024 0 -0.800000012
+server: alive world ok  -0 -0 -1 ok  -0 -0 -1
+server: alive camera ok  -1 0 4.37113883e-08 ok  -1 0 4.37113883e-08
+server: alive stop ok  0 0 0 ok  0 0 0
+server: alive messages 0 
+server: dead alive false
+server: dead default ok  0.600000024 0 -0.800000012 ok  0.600000024 0 -0.800000012
+server: dead world ok  -0 -0 -1 ok  -0 -0 -1
+server: dead camera ok  -1 0 4.37113883e-08 ok  -1 0 4.37113883e-08
+server: dead stop ok  0 0 0 ok  0 0 0
+server: dead messages 0 
+client: no character result ok 
+client: no character messages 1 MessageWarning Player:Move called, but player currently has no character.
+client: no Humanoid result ok 
+client: no Humanoid messages 1 MessageWarning Player:Move called, but player currently has no humanoid.
+client: alive alive true
+client: alive default ok  0.600000024 0 -0.800000012 ok  0.600000024 0 -0.800000012
+client: alive world ok  -0 -0 -1 ok  -0 -0 -1
+client: alive camera ok  -1 0 4.37113883e-08 ok  -1 0 4.37113883e-08
+client: alive stop ok  0 0 0 ok  0 0 0
+client: alive messages 0 
+client: dead alive false
+client: dead default ok  0.600000024 0 -0.800000012 ok  0.600000024 0 -0.800000012
+client: dead world ok  -0 -0 -1 ok  -0 -0 -1
+client: dead camera ok  -1 0 4.37113883e-08 ok  -1 0 4.37113883e-08
+client: dead stop ok  0 0 0 ok  0 0 0
+client: dead messages 0 

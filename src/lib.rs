@@ -953,6 +953,7 @@ pub struct State {
     pub joints: world::joints::Joints,
     /// Free fall: the unanchored parts in the Workspace and their velocities (world::gravity)
     pub gravity: world::gravity::Gravity,
+    pub(crate) ownership: world::ownership::Ownership,
     pub(crate) physics: Option<Box<world::physics::Physics>>,
     pub(crate) mesh_collision: Option<Box<meshes_collision::Meshes>>,
     /// What cameras hold beyond their properties: SetRoll's rolls (world::camera)
@@ -1317,6 +1318,7 @@ impl Engine {
                 context_actions: Default::default(),
                 joints: Default::default(),
                 gravity: Default::default(),
+                ownership: Default::default(),
                 physics: None,
                 mesh_collision: None,
                 cameras: Default::default(),

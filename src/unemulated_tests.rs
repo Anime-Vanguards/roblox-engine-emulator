@@ -289,8 +289,13 @@ end
         &[],
     );
     assert_eq!(summary["status"], "ok", "{summary}");
-    // (AnalyticsService warns as a 0.747 client does: tools/parity/probes/arg_checks.luau)
-    assert_eq!(other_lines(&summary), ["warn: AnalyticsService can only be executed on the game server.", "print: Part"]);
+    // (AnalyticsService warns as a 0.747 client does: tools/parity/probes/arg_checks.luau; so does Player:Move without a character,
+    // as on a 0.749 client: tools/parity/probes/loopback/player_move.luau)
+    assert_eq!(other_lines(&summary), [
+        "warn: AnalyticsService can only be executed on the game server.",
+        "warn: Player:Move called, but player currently has no character.",
+        "print: Part",
+    ]);
     assert!(missing_lines(&summary).is_empty(), "{summary}");
     let keys: Vec<&str> = summary.as_object().unwrap().keys().map(String::as_str).collect();
     assert_eq!(keys, ["duration", "errors", "fps", "frames", "harness", "mode", "output", "status"]);

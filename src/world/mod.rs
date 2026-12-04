@@ -31,6 +31,7 @@ pub mod grid;
 pub mod humanoid;
 pub mod joints;
 pub mod mouse;
+pub(crate) mod ownership;
 mod parts;
 pub mod physics;
 pub mod query;

@@ -767,6 +767,17 @@ fn send(engine: &Engine, state: &mut State, names: &Names, id: InstanceId, to: u
     }
 }
 
+/// A loopback client's movement command for its own character, on the server (world/ownership.rs): what Move sets, after the
+/// direction was made a unit and turned on the client.
+pub(super) fn receive_walk(engine: &Engine, state: &mut State, id: InstanceId, direction: Vec3, strength: f32) {
+    let Some(names) = state.humanoids.names.clone() else { return };
+    if direction != Vec3::ZERO { end_walk(state, id); }
+    core::raw_set(state, &engine.reflection, &engine.hooks.borrow(), id, names.move_direction, frame::vector_value(direction));
+    let kept = state.humanoids.kept.entry(id).or_default();
+    kept.moving = direction != Vec3::ZERO;
+    kept.move_fraction = strength;
+}
+
 fn release_controller(state: &mut State, id: InstanceId) {
     if let Some(control) = state.humanoids.control.clone() {
         control.borrow_mut().release(state, id);
@@ -1057,9 +1068,14 @@ fn move_in(lua: &Lua, engine: &Rc<Engine>, names: &Names, id: InstanceId, args: 
         core::raw_set(state, reflection, &hooks, id, names.move_direction, frame::vector_value(walk.direction));
         let kept = state.humanoids.kept.entry(id).or_default();
         kept.moving = walk.direction != Vec3::ZERO;
-        if engine.options.physics { kept.move_fraction = walk.strength; }
+        let moving = kept.moving;
+        if engine.options.physics {
+            kept.move_fraction = walk.strength;
+            // (a loopback client's command for its own character reaches the server's Humanoid: world/ownership.rs)
+            super::ownership::walk(engine, state, id, walk.direction, walk.strength);
+        }
         // (a root free to move would walk that way)
-        kept.moving
+        moving
             && in_workspace(state, reflection, names, id)
             && root_of(state, reflection, names, id).is_some_and(|root| state.humanoids.kept.get(&id).is_some_and(|kept| kept.owned) || free(state, reflection, names, root))
     };
@@ -1191,6 +1207,24 @@ pub(super) fn install(engine: &Rc<Engine>) {
     }));
     let n = names.clone();
     add("Move", method(move |lua, engine, id, args| move_in(lua, engine, &n, id, args)));
+    // Player:Move calls the character's Humanoid:Move with the same arguments, after death too; with no character or no Humanoid
+    // it warns and returns (three playing Studio 0.749 captures, loopback/player_move: the same 16 lines on each role).
+    if let (Some(player), Some(character), Some(name)) = (reflection.class_id("Player"), reflection.name_id("Character"), reflection.name_id("Move")) {
+        let n = names.clone();
+        behaviors.add_method(player, name, method(move |lua, engine, player, args| {
+            let model = engine.state.borrow().dom.raw_get(player, character).and_then(Value::as_instance);
+            let Some(model) = model else {
+                engine.warn("Player:Move called, but player currently has no character.");
+                return Ok(none());
+            };
+            let target = engine.state.borrow().dom.find_child_of_class(model, humanoid);
+            let Some(id) = target else {
+                engine.warn("Player:Move called, but player currently has no humanoid.");
+                return Ok(none());
+            };
+            move_in(lua, engine, &n, id, args)
+        }));
+    }
     // (the deprecated limbs read the rig; a write is cast and kept nowhere)
     for (text, leg) in [("Torso", None), ("LeftLeg", Some((&b"Left Leg"[..], &b"LeftUpperLeg"[..]))), ("RightLeg", Some((&b"Right Leg"[..], &b"RightUpperLeg"[..])))] {
         let Some(name) = reflection.name_id(text) else { continue };

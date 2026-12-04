@@ -1153,6 +1153,12 @@ fn install(server: &Rc<Engine>, bridges: &[Rc<Bridge>], filter: Rc<Filter>, excl
             return;
         }
         let quiet = state.quiet_write;
+        if let Some(player) = state.ownership.from_player {
+            state.ownership.owner_writes.insert((id, name), (Some(player), quiet));
+        } else if !state.ownership.owner_writes.is_empty()
+            && let Some(last) = state.ownership.owner_writes.get_mut(&(id, name)) {
+            *last = (None, quiet);
+        }
         if let Some(log) = state.loopback_log.as_mut() {
             log.push(Change::Prop(id, name, quiet));
         }
@@ -1225,6 +1231,7 @@ pub(super) fn flush_and_seal(server: &Engine, bridge: &Bridge) -> bool {
         Vec::new()
     };
     let (routed, sealed) = flush_log(server, bridge, &mut state, &mut log);
+    state.ownership.owner_writes.clear();
     for id in held {
         state.dom.unpin(id);
     }
@@ -1426,6 +1433,13 @@ fn flush_log(server: &Engine, bridge: &Bridge, state: &mut State, log: &mut Vec<
                     let class = instance.class;
                     if !filter.replicates(reflection, class, name) {
                         continue;
+                    }
+                    let (author, quiet) = if state.ownership.owner_writes.is_empty() { (None, quiet) }
+                        else { state.ownership.owner_writes.get(&(id, name)).copied().unwrap_or((None, quiet)) };
+                    if let Some(player) = author {
+                        if session.is_some() {
+                            by_client.push((out.len(), player));
+                        } else if bridge.player.get().is_some_and(|(own, _)| own == player) { continue; }
                     }
                     let value = state.dom.raw_get(id, name).and_then(|value| super::wire::portable_property(reflection, class, name, value)).unwrap_or(Value::Nil);
                     writes += 1;
@@ -1815,7 +1829,7 @@ fn route(server: &Engine, endpoint: &Endpoint, state: &State, links: &[Rc<Bridge
                 let mask = if moves { mask & !hidden.any_bits(track.animator) } else { mask };
                 track.except.map_or(mask, |player| mask & !views.player_mask(player))
             }
-            Msg::Event { .. } | Msg::Invoke { .. } | Msg::Return { .. } | Msg::Tool { .. } => live,
+            Msg::Event { .. } | Msg::Invoke { .. } | Msg::Return { .. } | Msg::Tool { .. } | Msg::Physics(_) => live,
         };
         push(&mut shared, &mut views.per, mask & !(all & !live), message);
     }
@@ -2521,15 +2535,7 @@ pub fn apply(lua: &Lua, client: &Rc<Engine>, endpoint: &Rc<Endpoint>, message: M
             let value = mapped(value);
             let hooks = client.hooks.borrow();
             let mut state = client.state.borrow_mut();
-            if quiet {
-                core::raw_set_unsignalled(&mut state, &client.reflection, &hooks, copy, name, value);
-            } else if crate::services::players::is_character(&state, copy, name) {
-                // (a client fires CharacterRemoving and CharacterAdded from the change; the old character's removal came as its
-                // own change before it: services/players.rs)
-                crate::services::players::set_character(&mut state, &client.reflection, &hooks, copy, value, false, crate::services::players::Spawn::No);
-            } else {
-                core::raw_set(&mut state, &client.reflection, &hooks, copy, name, value);
-            }
+            write_prop(&mut state, &client.reflection, &hooks, copy, name, value, quiet);
         }
         Msg::Attr { id, name, value } => {
             let Some(copy) = live(id) else { return Ok(()) };
@@ -2600,7 +2606,7 @@ pub fn apply(lua: &Lua, client: &Rc<Engine>, endpoint: &Rc<Endpoint>, message: M
             crate::world::sound::replicated_event(client, &mut state, copy, name);
             crate::instance::fire_event(&mut state, copy, name, values);
         }
-        Msg::Event { .. } | Msg::Invoke { .. } | Msg::Return { .. } | Msg::Track(_) | Msg::Tool { .. } => {}
+        Msg::Event { .. } | Msg::Invoke { .. } | Msg::Return { .. } | Msg::Track(_) | Msg::Tool { .. } | Msg::Physics(_) => {}
     }
     Ok(())
 }
@@ -2943,7 +2949,7 @@ pub(super) fn apply_ref(lua: &Lua, client: &Rc<Engine>, endpoint: &Rc<Endpoint>,
             crate::world::sound::replicated_event(client, &mut state, copy, *name);
             crate::instance::fire_event(&mut state, copy, *name, values.clone());
         }
-        Msg::Event { .. } | Msg::Invoke { .. } | Msg::Return { .. } | Msg::Track(_) | Msg::Tool { .. } => {}
+        Msg::Event { .. } | Msg::Invoke { .. } | Msg::Return { .. } | Msg::Track(_) | Msg::Tool { .. } | Msg::Physics(_) => {}
     }
     Ok(())
 }

@@ -1018,9 +1018,9 @@ end
 Method("Player", "HasAppearanceLoaded", function()
 	return true
 end)
--- Character control without a character (Roblox's ControlModule binds Move at load). Move walks the player's character (Roblox's Player documentation), so without one it does nothing, as in a client; RequestStreamAroundAsync asks for what a run holds whole already (no instance streaming); the rest are not emulated
-for _, Name in { "Kick", "Move", "RequestStreamAroundAsync" } do
-	Method("Player", Name, function(Self) if Name == "RequestStreamAroundAsync" or (Name == "Move" and RawGet(Self, "Character") == nil) then return end Missing("Player", Name) end)
+-- RequestStreamAroundAsync returns immediately in a run with the whole place already loaded.
+for _, Name in { "Kick", "RequestStreamAroundAsync" } do
+	Method("Player", Name, function(Self) if Name == "RequestStreamAroundAsync" then return end Missing("Player", Name) end)
 end
 Method("Player", "DistanceFromCharacter", function()
 	return 0

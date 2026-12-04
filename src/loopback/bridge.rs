@@ -68,6 +68,7 @@ pub enum Msg {
     /// What a client did to its player's own tool `tool` that reaches its server ([`ToolAct`]; services/tools.rs, the client's ids,
     /// mapped at delivery: [`crate::services::tools::from_client`])
     Tool { tool: InstanceId, act: ToolAct },
+    Physics(Box<crate::world::ownership::Packet>),
 }
 
 /// A client's act on its player's own tool, for its server ([`Msg::Tool`]; services/tools.rs "A client's own tools")

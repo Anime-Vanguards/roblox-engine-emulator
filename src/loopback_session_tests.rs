@@ -1118,3 +1118,57 @@ return {
     drop(client);
     let _ = std::fs::remove_dir_all(&dir);
 }
+
+/// A client's Player:Move on its own character reaches the server's Humanoid, which walks it, and the motion replicates back.
+/// The echo of the client's own command does not overwrite a newer one.
+#[test]
+fn a_clients_player_move_walks_its_character_on_the_server() {
+    let summary = run_pair(
+        "player-move-walk",
+        r##"
+local Players = game:GetService("Players")
+local RunService = game:GetService("RunService")
+return {
+    Server = function()
+        local floor = Instance.new("SpawnLocation")
+        floor.Size, floor.CFrame, floor.Duration, floor.Anchored = Vector3.new(512, 1, 512), CFrame.new(0, -.5, 0), 0, true
+        floor.Parent = workspace
+        local player = Players:GetPlayers()[1] or Players.PlayerAdded:Wait()
+        local character = player.Character or player.CharacterAdded:Wait()
+        local h = character:WaitForChild("Humanoid")
+        local root = character:WaitForChild("HumanoidRootPart")
+        while h.MoveDirection.X ~= 1 do RunService.Heartbeat:Wait() end
+        task.wait(.5)
+        assert(math.abs(root.AssemblyLinearVelocity.X - h.WalkSpeed) < .5, "server did not walk the character: " .. tostring(root.AssemblyLinearVelocity))
+        while h.MoveDirection.Z ~= -1 do RunService.Heartbeat:Wait() end
+        print("verified server")
+    end,
+    Client = function()
+        local player = Players.LocalPlayer
+        local character = player.Character or player.CharacterAdded:Wait()
+        local h = character:WaitForChild("Humanoid")
+        local root = character:WaitForChild("HumanoidRootPart")
+        task.wait(.5)
+        local from = root.Position
+        for _ = 1, 60 do
+            player:Move(Vector3.xAxis)
+            RunService.Heartbeat:Wait()
+        end
+        assert(root.Position.X - from.X > 5, "the client's copy did not move: " .. tostring(root.Position - from))
+        h:Move(-Vector3.zAxis)
+        for _ = 1, 10 do
+            RunService.Heartbeat:Wait()
+            assert(h.MoveDirection.Z == -1, "the client received its earlier move as a new command")
+        end
+        print("verified client")
+    end,
+}
+"##,
+        None,
+        &["--physics", "on", "--seconds", "4", "--latency", "3"],
+    );
+    let lines = lines(&summary);
+    for marker in ["server print: verified server", "client print: verified client"] {
+        assert!(has(&lines, marker), "{lines:?}");
+    }
+}
