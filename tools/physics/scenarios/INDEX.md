@@ -1126,6 +1126,18 @@
 | `fuzz-reduce-c1/r1337-nothrust` | Reduction of FUZZ round-006 seed 1337: thrust removed. | `fuzz`, `reduction`, `composite` |
 | `fuzz-reduce-c1/r1199-rod-late` | The lone r1199 rod (2x200x2 TrussPart, gravity 24) born at rest; its velocity (4, 0.5, -2) and spin (0.5, 0.5, -2) are written by script at PH10, after birth, to separate the steady free-spin step from the birth frame. | `fuzz`, `reduction`, `spin` |
 | `fuzz-reduce-c1/r1199-rod-nullrow` | The lone r1199 rod (2x200x2 TrussPart, gravity 24, velocity (4, 0.5, -2), spin (0.5, 0.5, -2)) with an AngularVelocity of MaxTorque 0 attached, so Studio's solver trace has an island to log; it should move exactly like r1199-rod. | `fuzz`, `reduction`, `spin` |
+| `fuzz-reduce-c1/r1345-nocontact` | Reduction of FUZZ round-006 seed 1345: floor and debris removed. | `fuzz`, `reduction`, `composite` |
+| `fuzz-reduce-c1/r1345-nodebris` | Reduction of FUZZ round-006 seed 1345: falling debris removed. | `fuzz`, `reduction`, `composite` |
+| `fuzz-reduce-c1/r1350-nocontact` | Reduction of FUZZ round-006 seed 1350: floor and debris removed. | `fuzz`, `reduction`, `composite` |
+| `fuzz-reduce-c1/r1350-notorque` | Reduction of FUZZ round-006 seed 1350: Torque removed. | `fuzz`, `reduction`, `composite` |
+| `fuzz-reduce-c1/r1350-noweld` | Reduction of FUZZ round-006 seed 1350: weld removed. | `fuzz`, `reduction`, `composite` |
+| `fuzz-reduce-c1/r1369-nocontact` | Reduction of FUZZ round-006 seed 1369: floor and debris removed. | `fuzz`, `reduction`, `composite` |
+| `fuzz-reduce-c1/r1369-noweld` | Reduction of FUZZ round-006 seed 1369: weld removed. | `fuzz`, `reduction`, `composite` |
+| `fuzz-reduce-c1/r1372-nodebris` | Reduction of FUZZ round-006 seed 1372: falling debris removed. | `fuzz`, `reduction`, `composite` |
+| `fuzz-reduce-c1/r1372-nomover` | Reduction of FUZZ round-006 seed 1372: mover removed. | `fuzz`, `reduction`, `composite` |
+| `fuzz-reduce-c1/r1372-upright` | Reduction of FUZZ round-006 seed 1372: rotations removed. | `fuzz`, `reduction`, `composite` |
+| `fuzz-reduce-c1/r1373-nocontact` | Reduction of FUZZ round-006 seed 1373: floor and debris removed. | `fuzz`, `reduction`, `composite` |
+| `fuzz-reduce-c1/r1373-notorque` | Reduction of FUZZ round-006 seed 1373: Torque removed. | `fuzz`, `reduction`, `composite` |
 
 ## Minimized fuzz regressions
 
