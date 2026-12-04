@@ -479,7 +479,8 @@ export function throughQueue(manifest, timingSensitive) {
 	});
 	if (!queue) throw new Error("Set REE_PHYSICS_QUEUE to session-queue.mjs");
 	const who = process.env.REE_PHYSICS_QUEUE_WHO || "phys-harness";
-	const slot = timingSensitive ? [] : ["--shared"];
+	// A session is shared unless it names the timing it needs the machine for.
+	const slot = timingSensitive ? ["--exclusive", "physics timing or clock capture"] : ["--shared"];
 	const result = spawnSync(process.execPath, [queue, "run", "--kind", "sim", ...slot, "--who", who, "--", process.execPath, path.join(here, "capture.mjs"), manifest], { stdio: "inherit", windowsHide: true });
 	if (result.error || result.status !== 0) throw result.error || new Error(`capture session failed (${result.status})`);
 }
