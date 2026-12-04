@@ -1217,6 +1217,16 @@ impl Physics {
                     b.drive_samples.record(id, m.root, first, clock, delta);
                 }
             }
+            // A script impulse enters NextGen's unconstrained velocity but not the start of the body's next solve, whose
+            // slip sizes the slide allowance. FRICTION-O t12: on the solve after ApplyImpulse(30·m) on a resting 2-stud box
+            // Roblox logs ½m|v0 − ṽ|² = 3642.77 = 42.7716 + ½·8·30² before its first iterate, and 42.7716 after a
+            // velocity write, which does start the solve. Only the part an impulse moved is replaced: after an angular
+            // impulse alone (t14, residue 1) Roblox's first term is ½I·Δω² + ½m(g·dt)² = 10.44269, so the linear start
+            // stays the solve's usual one.
+            let pushed = input.push != Vec3::ZERO;
+            m.unkicked = (next_generation && (pushed || angular_impulse))
+                .then(|| (pushed.then_some(input.linear), angular_impulse.then_some(input.spin)));
+            m.unkicked_fresh = m.unkicked.is_some();
         }
         self.prepared = b.awake.len();
     }
@@ -1655,6 +1665,8 @@ impl Physics {
                         for missed in b.meta[id].through..substep {
                             if let Some(stride) = clock.starting(schedule.first + missed) {
                                 let elapsed = h * stride as f32;
+                                // The impulse went into a missed interval, not the coming solve.
+                                b.meta[id].unkicked = None;
                                 let gravity = if next_generation { b.meta[id].gravity_samples.integrate(g) } else { g };
                                 b.apply_gravity(id, b.own_gravity(id, gravity), elapsed);
                                 let steer = b.steer(id, elapsed);
@@ -1663,6 +1675,11 @@ impl Physics {
                                 b.integrate_pose(id, elapsed);
                             }
                         }
+                    }
+                    if next_generation {
+                        // Only the first solve after prepare starts without the frame's script impulses.
+                        let m = &mut b.meta[id];
+                        if m.unkicked_fresh { m.unkicked_fresh = false; } else { m.unkicked = None; }
                     }
                     if next_generation || b.meta[id].pair_epoch == b.pair_epoch {
                         b.before_contact_forces.linear[id] = b.velocity.linear[id];

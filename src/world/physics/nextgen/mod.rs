@@ -421,11 +421,15 @@ impl NextGen {
         f64::from(bodies.inv_mass[id] + r.dot(bodies.inv_inertia[id] * r))
     }
 
-    /// The velocity at the start of the step, before gravity, of a point on a solved body.
+    /// The velocity at the start of the step, before gravity and this frame's script impulses, of a point on a solved body.
     fn start_velocity(bodies: &Bodies, id: BodyId, offset: Vec3, gravity: Vec3, dt: f32) -> Vec3 {
-        let (linear, spin) = if bodies.meta[id].near {
-            (bodies.before_contact_forces.linear[id], bodies.before_contact_forces.spin[id])
-        } else { (bodies.velocity.linear[id] - gravity * dt, bodies.velocity.spin[id]) };
+        let near = bodies.meta[id].near;
+        let usual = if near { bodies.before_contact_forces.linear[id] } else { bodies.velocity.linear[id] - gravity * dt };
+        let (linear, spin) = if let Some((linear, spin)) = bodies.meta[id].unkicked {
+            (linear.unwrap_or(usual), spin.unwrap_or(bodies.before_contact_forces.spin[id]))
+        } else if near {
+            (usual, bodies.before_contact_forces.spin[id])
+        } else { (usual, bodies.velocity.spin[id]) };
         linear + spin.cross(offset)
     }
 
@@ -788,8 +792,13 @@ impl NextGen {
             local.inv_inertia.push(mat(bodies.inv_inertia[id]));
             let (linear, spin) = (bodies.velocity.linear[id], bodies.velocity.spin[id]);
             local.vt.push(row6(linear, spin));
-            let start = if bodies.meta[id].near { bodies.before_contact_forces.linear[id] } else { linear - gravity * dt32 };
-            local.v0.push(row6(start, spin));
+            let usual = if bodies.meta[id].near { bodies.before_contact_forces.linear[id] } else { linear - gravity * dt32 };
+            let (start, spin0) = match bodies.meta[id].unkicked {
+                // The solve starts without the frame's script impulses, which only its unconstrained velocity carries.
+                Some((start, unkicked_spin)) => (start.unwrap_or(usual), unkicked_spin.unwrap_or(spin)),
+                None => (usual, spin),
+            };
+            local.v0.push(row6(start, spin0));
         }
         local.v.extend_from_slice(&local.v0);
         let eqs = &mut self.eqs[e0 as usize..e1 as usize];
