@@ -242,6 +242,8 @@ export function serializeFullFixture(truth) {
 	});
 	const { traces, ...metadata } = result;
 	const encoded = { ...metadata, format: 3, ...(cols ?? {}), ...(traces ? packRecords(traces) : {}) };
+	const creation = shareCreationTables(encoded.takes);
+	if (creation) Object.assign(encoded, creation);
 	if (series.length) encoded.timingSeries = brotliCompressSync(Buffer.from(traceJson(series)), {
 		params: { [constants.BROTLI_PARAM_QUALITY]: 11 },
 	}).toString("base64");
@@ -249,11 +251,48 @@ export function serializeFullFixture(truth) {
 }
 export const serializeFixture = serializeFullFixture;
 
+// Every take records its creation table [strings, times, rows], and a scene's takes nearly always share the strings
+// and rows (only the times differ). A full fixture stores each distinct strings or rows list once, in creationParts,
+// and a take's table names them by index: [stringsIndex, times, rowsIndex].
+function shareCreationTables(takes) {
+	if (!Array.isArray(takes)) return null;
+	const parts = [], byKey = new Map();
+	const index = list => {
+		const key = traceJson(list);
+		if (!byKey.has(key)) { byKey.set(key, parts.length); parts.push(list); }
+		return byKey.get(key);
+	};
+	const shared = takes.map(take => mapCreationTables(take, ([strings, times, rows]) => [index(strings), times, index(rows)]));
+	return parts.length ? { takes: shared, creationParts: parts } : null;
+}
+
+function mapCreationTables(take, transform) {
+	if (!take || typeof take !== "object" || Array.isArray(take)) return take;
+	return Object.fromEntries(Object.entries(take).map(([side, value]) => {
+		const table = value?.creation?.table;
+		if (!Array.isArray(table) || table.length !== 3) return [side, value];
+		return [side, { ...value, creation: { ...value.creation, table: transform(table) } }];
+	}));
+}
+
+function expandCreationTables(raw) {
+	const { creationParts: parts, ...rest } = raw;
+	if (!Array.isArray(parts) || !Array.isArray(rest.takes)) throw new Error("invalid shared creation tables");
+	const part = (i, check) => {
+		if (!Number.isSafeInteger(i) || i < 0 || i >= parts.length || !check(parts[i])) throw new Error("invalid shared creation table index");
+		return parts[i];
+	};
+	const takes = rest.takes.map(take => mapCreationTables(take, ([strings, times, rows]) =>
+		[part(strings, p => Array.isArray(p) && p.every(x => typeof x === "string")), times, part(rows, p => Array.isArray(p) && p.every(Array.isArray))]));
+	return { ...rest, takes };
+}
+
 export function expandFixture(raw) {
 	if (raw.wireStorage === "decimal") {
 		const { wireStorage, ...data } = raw;
 		raw = data;
 	}
+	if (raw.format === 3 && Object.hasOwn(raw, "creationParts")) raw = expandCreationTables(raw);
 	if (raw.format === 3) {
 		const { strings, records, ...remaining } = raw;
 		raw = { ...remaining, format: remaining.floatColumns ? 2 : 1, ...(records ? { traces: unpackRecords(strings, records) } : {}) };

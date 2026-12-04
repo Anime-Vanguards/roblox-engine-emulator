@@ -506,6 +506,16 @@ test("positive and negative zero retain their signs in constant and changing tra
 		for (const [name, item] of measured.items) assert.deepStrictEqual([...take.items.get(name).rows], [...item.rows]);
 		assert.deepStrictEqual(take.notes, measured.notes);
 	}
+	// Takes whose creation tables share strings and rows store each list once and expand to the same tables.
+	const table = (time, rows = [[1,1,0,1,1,2],[1,3,0,1,1,2]]) => [["Part", "Floor"], [time], rows];
+	const tables = [table("1.5"), table("2.5"), table("3.5", [[1,1,0,1,1,2]])];
+	const takes = [...original.takes, original.takes[0]];
+	const withCreation = { ...original, takes: takes.map((take, i) => ({ ...take, server: { ...take.server, creation: { allocations: 2, table: tables[i] } } })) };
+	const shared = JSON.parse(serializeFixture(withCreation));
+	assert.equal(shared.creationParts.length, 3);
+	assert.deepStrictEqual(shared.takes.map(t => t.server.creation.table), [[0, ["1.5"], 1], [0, ["2.5"], 1], [0, ["3.5"], 2]]);
+	assert.deepStrictEqual(expandFixture(shared), withCreation);
+	assert.throws(() => expandFixture({ ...shared, creationParts: [["Part"]] }), /shared creation table index/);
 });
 
 test("the version reader identifies the selected executable and rejects a different build", () => {
