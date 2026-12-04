@@ -569,7 +569,12 @@ impl Source for Articulations {
             let rod = matches!(joint.settings, Settings::Distance(DistanceJoint::Rod { .. }));
             let cable = matches!(joint.settings, Settings::Distance(DistanceJoint::Rope { winch: None, .. }));
             // CORE-O candidate spring birth schedule (REE_CORE_O_ON=spring-birth, Studio 0.749 stepping-stiff-spring).
-            if matches!(joint.settings, Settings::Distance(DistanceJoint::Spring { .. })) { corrections.springs.push(bodies); }
+            // TEMP: REE_B_EXP_SPRING_BIRTH_K is the least stiffness that opts in (default 0, every spring); the traced soft
+            // spring (stiffness 200) never takes a two-tick step.
+            if let Settings::Distance(DistanceJoint::Spring { gains, .. }) = &joint.settings {
+                let least = std::env::var("REE_B_EXP_SPRING_BIRTH_K").ok().and_then(|k| k.parse::<f32>().ok()).unwrap_or(0.0);
+                if gains.stiffness() >= least { corrections.springs.push(bodies); }
+            }
             if matches!(joint.settings, Settings::Distance(_)) && !rod && !cable { return; }
             let established = bodies.iter().any(|&id| step.previous_mechanism_dt(id).is_some());
             // Both rope-shorten takes use the whole coarse catch impulse, then
