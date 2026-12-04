@@ -913,6 +913,7 @@ impl Physics {
             m.through = schedule.slice;
             m.contact = false;
             m.constrained = false;
+            m.humanoid = false;
             m.support = None;
             let parts = &b.parts[m.parts.clone()];
             m.held = m.world == workspace && !gravity::within_reach(state, setup, parts, m.root, stream, &self.foci, &mut self.spheres);
@@ -1137,6 +1138,9 @@ impl Physics {
             for connection in &self.sources.connections {
                 if state.dom.get(connection.owner).is_none_or(|obj| Some(obj.class) != self.names.humanoid) { continue; }
                 let [body, partner] = connection.bodies;
+                // Studio 0.749 characters/ferry-passenger and measure-humanoid/vertical-reach: a driven rig stays awake
+                // riding a sliding ferry and held still in midair, where its assembly's own sleep check would pass.
+                if self.bodies.live(body) { self.bodies.meta[body].humanoid = true; }
                 if !frame.fixed && body != partner && self.bodies.live(partner) && self.bodies.inv_mass[partner] == 0.0 {
                     self.bodies.drive_samples.anchored_support(body, frame.schedule.first);
                 }

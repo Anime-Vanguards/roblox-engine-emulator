@@ -44,7 +44,7 @@ impl SleepChecks {
                 *history = History { admitted_at: frame.first, ..History::default() };
             }
             let support_moved = std::mem::take(&mut history.support_moved);
-            if m.held { continue; }
+            if m.held || m.humanoid { continue; }
             history.root = Some(m.root);
             history.next_tick = Some(frame.first.wrapping_add(frame.count));
             let clock = m.clock();
@@ -544,6 +544,28 @@ mod tests {
             bodies.meta[id].start = bodies.pos[id];
             checks.finish(&mut membership, &mut bodies, Schedule { first: frame * 4, count: 4, slice: 0, frame_dt: 1.0 / 60.0 }, 196.2);
             assert_eq!(membership.sleeping(id), frame == 32, "frame {frame}");
+        }
+    }
+
+    #[test]
+    fn nextgen_sleep_skips_a_humanoid_driven_assembly() {
+        // characters/ferry-passenger, measure-humanoid/vertical-reach: a rig its Humanoid drives takes no sleep check.
+        // Once nothing drives it (frame 40 here), its age starts again and it sleeps on its first check, 30 frames on.
+        let mut bodies = Bodies::default();
+        let mut membership = Sleep::default();
+        let mut checks = SleepChecks::default();
+        let part = InstanceId { index: 1, generation: 1 };
+        let body = Body { mass: 8.0, centre: Vec3::ZERO, inertia: Mat3::from_diagonal(Vec3::splat(16.0 / 3.0)) };
+        let id = bodies.add(InstanceId { index: 0, generation: 1 }, &[part], body, false);
+        bodies.meta[id].stride = 4;
+        bodies.meta[id].first = false;
+        membership.reserve(1);
+        for frame in 0..72 {
+            bodies.meta[id].humanoid = frame < 40;
+            bodies.meta[id].contact = true;
+            bodies.meta[id].start = bodies.pos[id];
+            checks.finish(&mut membership, &mut bodies, Schedule { first: frame * 4, count: 4, slice: 0, frame_dt: 1.0 / 60.0 }, 196.2);
+            assert_eq!(membership.sleeping(id), frame >= 70, "frame {frame}");
         }
     }
 }

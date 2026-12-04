@@ -1,5 +1,5 @@
 use std::rc::Rc;
-use crate::{Engine, Options, RunContext, lua, world::tests::run};
+use crate::{Engine, Options, PhysicsSolver, RunContext, lua, world::tests::run};
 
 const RIG: &str = r#"
     local function part(parent, name, size, pos, collide)
@@ -410,6 +410,31 @@ fn humanoid_idle_rig_sleeps_on_its_floor() {
         body.quiet, scene.bodies.velocity.linear[id], scene.bodies.velocity.spin[id], body.support, driver.support_speed,
         driver.floor_part, driver.drive.state, scene.bodies.awake.len(), scene.reframed.len(), scene.dirty);
     assert_eq!(scene.awake_parts, 7);
+}
+
+#[test]
+fn nextgen_rig_held_in_midair_stays_awake_past_the_sleep_window() {
+    // Studio 0.749 measure-humanoid/vertical-reach: a rig a rigid AlignPosition holds still in midair keeps its
+    // controller running well past the 120-tick NextGen sleep age (characters/ferry-passenger: a rider on a ferry).
+    let engine = Engine::new(Options { physics: true, physics_solver: Some(PhysicsSolver::NextGeneration), mode: "play".into(),
+        run_context: RunContext::Server, local_player: false, ..Options::default() }).unwrap();
+    let lua = mlua::Lua::new();
+    lua::start(&lua, &engine).unwrap();
+    run(&lua, &engine, &format!("{RIG}\n{}", r#"
+        floor.Position = Vector3.new(0, -40.5, 0)
+        local hold = Instance.new("AlignPosition")
+        hold.Attachment0, hold.Mode, hold.Position = Instance.new("Attachment", root), Enum.PositionAlignmentMode.OneAttachment, root.Position
+        hold.RigidityEnabled, hold.ApplyAtCenterOfMass, hold.Parent = true, true, root
+        frames(150)
+        assert(h.FloorMaterial == Enum.Material.Air, h.FloorMaterial.Name)
+    "#));
+    let state = engine.state.borrow();
+    let scene = state.physics.as_ref().unwrap();
+    let model = state.dom.find_child(engine.world().workspace, b"Model").unwrap();
+    let root = state.dom.find_child(model, b"HumanoidRootPart").unwrap();
+    let id = scene.bodies.find(root).unwrap();
+    assert!(scene.bodies.meta[id].humanoid, "the driven rig was not marked");
+    assert!(!scene.sleep.sleeping(id), "the driven rig slept");
 }
 
 #[test]
