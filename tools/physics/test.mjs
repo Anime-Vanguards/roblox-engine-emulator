@@ -12,7 +12,7 @@ import { prepareTimeComparison } from "./time-alignment.mjs";
 import { base32, fromBase32, bytes, bytesAsync, decode, expandFixture, fixture, matchingRecording, readTimingTruth, serializeFixture, timingTakes, useExpected } from "./truth.mjs";
 import { markdown, options, regression, timingSamplesKey, timingSelection, traceBirth, updateKnown } from "./run.mjs";
 import { compareBoards } from "./solver-boards.mjs";
-import { explainedRegressions, regressions, regressionLines } from "./regressions.mjs";
+import { explainedRegressions, notComparableLines, regressions, regressionLines } from "./regressions.mjs";
 import { scoreDistributions } from "./score-distribution.mjs";
 import { timingWindow } from "./performance.mjs";
 import { atReferenceClock, measureRee, qualifyTiming, storedTiming, timingFlag, timingHost } from "./timing-host.mjs";
@@ -1702,4 +1702,22 @@ test("a group aligned differently on the two boards is not compared for divergen
 	// (scored alike, the same move is a regression)
 	const moved = row([group(0, steps, "full", 4, 0.08), group(1, time, "partial", 8, 0.07), group(2, time, "partial", 8, 0.07), group(3, steps, "full", 6, 0.08)], 4, 0.08);
 	assert.deepEqual(regressions([moved], [base]).map(r => [r.kind, r.base, r.candidate]), [["earlier divergence", 6, 4]]);
+});
+
+test("each not-comparable change says what the groups aligned alike did", () => {
+	const steps = "matching measured physics steps", time = "measured physics time";
+	const group = (phase, method, coverage, first, position) => ({ worldPhase: phase, ticks: 4 + phase, scheduleKey: "s",
+		result: { first: { frame: first }, max: { position, rotation: 0 }, alignment: { method, coverage, commonSeconds: 2, lastGridFrame: 142 } } });
+	const row = (name, groups, first, position) => ({ name, status: "diverged", first: { frame: first }, max: { position, rotation: 0 }, sides: { server: { birthPhase: { groups } } } });
+	const base = [row("a/still", [group(0, steps, "full", 6, 0.08), group(1, time, "partial", 8, 0.07)], 6, 0.08),
+		row("a/moved", [group(0, steps, "full", 6, 0.08), group(1, time, "partial", 8, 0.07)], 6, 0.08),
+		row("a/none", [group(1, time, "partial", 13, 0.07)], 13, 0.07)];
+	const candidate = [row("a/still", [group(0, steps, "full", 6, 0.08), group(1, steps, "full", 5, 0.07)], 5, 0.08),
+		row("a/moved", [group(0, steps, "full", 6, 0.0800001), group(1, steps, "full", 5, 0.9)], 5, 0.9),
+		row("a/none", [group(1, steps, "full", 1, 0.07)], 1, 0.07)];
+	assert.deepEqual(notComparableLines(regressions(candidate, base).notComparable), [
+		"a/moved: earlier divergence 6 → 5 (not comparable: alignment); 1 of 2 groups aligned alike, unchanged",
+		"a/moved: peak position 0.0800 → 0.900 (not comparable: alignment); 1 of 2 groups aligned alike, moved: server wp0 0.0800 → 0.0800 (Δ 1.0e-7)",
+		"a/none: earlier divergence 13 → 1 (not comparable: alignment); no group aligned alike on both boards",
+		"a/still: earlier divergence 6 → 5 (not comparable: alignment); 1 of 2 groups aligned alike, unchanged"]);
 });
