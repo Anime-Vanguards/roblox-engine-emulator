@@ -360,7 +360,9 @@ impl super::body::Assembly {
                 self.rate_change = Some(RateChange::hold(tick + next, self.rate_change, next));
             }
             if stride > self.stride && next <= super::cube_stride(incoming, speed_cut) { return None; }
-        } else if matches!(self.flight_shape, super::FlightShape::Ball) {
+        } else if matches!(self.flight_shape, super::FlightShape::Ball) && std::env::var_os("REE_BALL_BAND_OFF").is_none() {
+            // FUZZ r1167-noweld (a 0.2-stud ball under VectorForce 24 and BodyPosition): Studio published five fine
+            // ticks in frame 2, so vx 86.94 there; without this branch ree published four (75.45, 10 studs off by f30).
             // Studio 0.749 mover-props/lineforce-inverse-square, both takes: Ball2 (2 studs) began frame 128 at
             // 31.01 stud/s and left its 60 Hz drive at 119.87, past the ball's 78 stud/s band. Studio kept the whole
             // 1/60 s impulse, moved the ball 1/120 s and stepped the rest of the frame at 120 Hz (x 11.7398415,
