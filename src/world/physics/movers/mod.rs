@@ -90,6 +90,13 @@ impl Source for Movers {
         for (entry, connection) in self.borrow().connections() {
             out.push(connection);
             let Drive::Alignment(align) = &entry.drive else { continue };
+            // Studio 0.749 FUZZ 1263 cut (movers-o-probe/r1263-cut): a free truss under a rigid
+            // OneAttachment AlignOrientation turning 0.2 rad per frame took frame 2 as one old-width
+            // start plus three fine starts (vy -1.6 -> -4.4 = 1.75 frames of gravity, y 3.92) and stayed
+            // fine. Without the mover it stayed coarse. Its solved turn feeds the angular correction test.
+            if align.rigid_orientation() && std::env::var_os("REE_RIGID_TURN_RATE_OFF").is_none() {
+                corrections.angular.push(connection.bodies);
+            }
             let Some((world, centre)) = align.rigid_position_target() else { continue };
             corrections.linear.push(connection.bodies);
             let id = connection.bodies[0];

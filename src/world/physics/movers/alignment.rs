@@ -61,6 +61,8 @@ impl Alignment {
             reaction: !old && props.boolean(if angular { k.reaction_torque } else { k.reaction_force }) }
     }
 
+    pub fn rigid_orientation(&self) -> bool { self.rigid && matches!(self.goal, Goal::Orientation { .. }) }
+
     pub fn rigid_position_target(&self) -> Option<(Vec3, bool)> {
         match self.goal {
             Goal::Position { world, centre, .. } if self.rigid => Some((world, centre)),
