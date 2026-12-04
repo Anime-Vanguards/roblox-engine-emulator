@@ -59,28 +59,34 @@ pub struct CorrectionRateInputs {
     pub springs: Vec<[BodyId; 2]>,
 }
 
-/// CONSTRAINTS-B-O stiff-spring births (Studio 0.749 stepping-stiff-spring, creation residues 0-3, fitted to the
-/// reported poses). A spring island first solves for one tick, then takes single ticks up to an even tick, two-tick
-/// steps until four ticks have passed since its birth, then four-tick steps: r0 1,1,2|4 and r3 1,2,2|4. Residues 1 and
-/// 2 reach their first four-tick step two ticks off the frame grid. That step straddles the frame boundary, so the
-/// frame reports the step before it, and a two-tick step rejoins the grid: r1 1,2,2,4,2 and r2 1,1,2,4,2. ree solves
-/// the straddling step at the start of the frame it ends in. NEXTGEN-MEASURE's solver trace shows that straddling joint
-/// solve in 2 of 7 phase 1-2 takes; the other 5 (variant A, `straddle == false`) keep two-tick steps through the second
-/// frame and take four-tick steps from the boundary at scene tick 4 or later: r1 1,2|2,2|4 and r2 1,1|2,2|4. Returns the
-/// stride and source change for the frame that starts at `first`, or `None` once the island is back on the frame grid.
-pub(super) fn spring_birth(born: usize, first: usize, straddle: bool) -> Option<(usize, Option<SourceChange>)> {
+/// CONSTRAINTS-B-O stiff-spring births (Studio 0.749 stepping-stiff-spring, creation residues 0-3). A spring island
+/// first solves for one tick, then takes single ticks up to an even tick, two-tick steps until four ticks have passed
+/// since its birth, then four-tick steps: r0 1,1,2|4|4 and r3 1,2,2|4|4. In the frame-locked takes, residues 1 and 2
+/// report the pose after one two-tick step in their second frame and solve the next two-tick step at the start of the
+/// third frame, before that frame's four-tick step: r1 1,2|2|2,4|4 and r2 1,1|2|2,4|4 (`deferred`, poses and
+/// velocities replayed from both takes). The third frame's steps start two ticks off the grid, and the fourth frame
+/// returns to it. NEXTGEN-MEASURE's traced takes also show variant A (`deferred == false`), two-tick steps through the
+/// second frame: r1 1,2|2,2|4 and r2 1,1|2,2|4. Returns the clock for the frame that starts at `first`, or `None` once
+/// the island is back on the frame grid.
+pub(super) fn spring_birth(born: usize, first: usize, deferred: bool) -> Option<Clock> {
     let grid = born & !3;
     let frame = first.checked_sub(grid)? / 4;
     let change = |before: usize| RateChange { tick: grid + 4 * frame + 2, before };
     Some(match (born & 3, frame) {
-        (0 | 1, 0) => (2, Some(SourceChange::Rejoin(change(1)))),
-        (2 | 3, 0) => (1, None),
-        (3, 1) => (2, None),
-        (1 | 2, 1) if !straddle => (2, None),
-        (1 | 2, 1) => (4, Some(SourceChange::Promote(change(2)))),
-        (1 | 2, 2) if straddle => (2, Some(SourceChange::Promote(change(4)))),
+        (0 | 1, 0) => Clock { stride: 2, rate_change: None, source_change: Some(SourceChange::Rejoin(change(1))) },
+        (2 | 3, 0) => Clock::new(1, None),
+        (3, 1) => Clock::new(2, None),
+        (1 | 2, 1) if !deferred => Clock::new(2, None),
+        (1 | 2, 1) => Clock { stride: 4, rate_change: None, source_change: Some(SourceChange::Promote(change(2))) },
+        (1 | 2, 2) if deferred => Clock::new(4, Some(change(2))),
+        (1 | 2, 3) if deferred => Clock::new(4, None),
         _ => return None,
     })
+}
+
+/// The off-grid rate change `spring_birth` gives a deferred island's third frame.
+pub(super) fn spring_birth_change(born: usize) -> RateChange {
+    RateChange { tick: (born & !3) + 10, before: 2 }
 }
 
 impl CorrectionRateInputs {
@@ -1212,11 +1218,11 @@ mod clock_tests {
 
     #[test]
     fn stiff_spring_births_rejoin_the_frame_grid() {
-        // (tick, width) of each start by creation residue; a straddling four-tick step starts where its frame ends.
-        let straddling: [&[(usize, usize)]; 4] = [
+        // (tick, width) of each start by creation residue; a deferred two-tick step starts the third frame.
+        let deferred: [&[(usize, usize)]; 4] = [
             &[(0, 1), (1, 1), (2, 2), (4, 4), (8, 4), (12, 4)],
-            &[(1, 1), (2, 2), (4, 2), (8, 4), (10, 2), (12, 4)],
-            &[(2, 1), (3, 1), (4, 2), (8, 4), (10, 2), (12, 4)],
+            &[(1, 1), (2, 2), (4, 2), (8, 2), (10, 4), (12, 4)],
+            &[(2, 1), (3, 1), (4, 2), (8, 2), (10, 4), (12, 4)],
             &[(3, 1), (4, 2), (6, 2), (8, 4), (12, 4)],
         ];
         let separate: [&[(usize, usize)]; 4] = [
@@ -1225,24 +1231,22 @@ mod clock_tests {
             &[(2, 1), (3, 1), (4, 2), (6, 2), (8, 4), (12, 4)],
             &[(3, 1), (4, 2), (6, 2), (8, 4), (12, 4)],
         ];
-        let cases = straddling.into_iter().enumerate().map(|(born, starts)| (born, starts, true))
+        let cases = deferred.into_iter().enumerate().map(|(born, starts)| (born, starts, true))
             .chain(separate.into_iter().enumerate().map(|(born, starts)| (born, starts, false)));
-        for (born, expected, straddle) in cases {
+        for (born, expected, deferred) in cases {
             let mut starts = Vec::new();
             let mut first = born;
             while first < 16 {
                 let end = (first & !3) + 4;
-                let clock = match super::spring_birth(born, first, straddle) {
-                    Some((stride, source_change)) => Clock { stride, rate_change: None, source_change },
-                    None => Clock::new(4, None),
-                };
+                let clock = super::spring_birth(born, first, deferred).unwrap_or(Clock::new(4, None));
+                if let Some(change) = clock.rate_change { assert!(change == super::spring_birth_change(born)); }
                 let frame: Vec<_> = (first..end).filter_map(|tick| clock.starting(tick).map(|width| (tick, width))).collect();
                 let widths: Vec<_> = clock.intervals(first, end - first).into_iter().flat_map(|(width, n)| std::iter::repeat_n(width, n)).collect();
-                assert_eq!(frame.iter().map(|&(_, width)| width).collect::<Vec<_>>(), widths, "born {born} frame {first} straddle {straddle}");
+                assert_eq!(frame.iter().map(|&(_, width)| width).collect::<Vec<_>>(), widths, "born {born} frame {first} deferred {deferred}");
                 starts.extend(frame);
                 first = end;
             }
-            assert_eq!(starts, expected, "born {born} straddle {straddle}");
+            assert_eq!(starts, expected, "born {born} deferred {deferred}");
         }
     }
 
