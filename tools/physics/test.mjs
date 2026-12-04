@@ -1518,6 +1518,9 @@ test("the harness's witness bodies are drag-free only under a --fluid-forces pro
 	assert.match(freed, /Name="__PhysicsIndependentClock"[^}]*EnableFluidForces=false \},workspace\)/);
 	assert.equal(freed.replace("\tpart.EnableFluidForces = false\n", "").replace(", EnableFluidForces=false", ""), birth);
 	assert.throws(() => dragFreeObserve("local x = 1"), /birth-witness\.luau changed/);
+	// A CRLF checkout (core.autocrlf) keeps its line endings and gets the same lines.
+	const crlf = birth.replace(/\n/g, "\r\n");
+	assert.equal(dragFreeObserve(crlf), freed.replace(/\n/g, "\r\n"));
 	assert.match(capture, /\$\{observed\(\)\}/);
 	assert.doesNotMatch(capture, /\n\$\{observe\}\n/);
 });

@@ -26,12 +26,13 @@ const remoteName = "__PhysicsCapture";
 // and the frame clock would be rejected (COVERAGE-O, 2026-12-04).
 const dragFree = () => solver.startup?.fluid != null;
 // The birth witness's own bodies (the falling __PhysicsBirthWitness and the thrown __PhysicsIndependentClock) too:
-// their gravity fit and the independent clock fail under drag. Injected here, for Studio only.
+// their gravity fit and the independent clock fail under drag. Injected here, for Studio only. The source keeps the
+// checkout's line endings (CRLF under core.autocrlf), so the line anchor takes either.
 export function dragFreeObserve(source) {
-	const swaps = [["\tpart.CastShadow = false\n", "\tpart.CastShadow = false\n\tpart.EnableFluidForces = false\n"],
-		["CastShadow=false },workspace)", "CastShadow=false, EnableFluidForces=false },workspace)"]];
+	const swaps = [[/\tpart\.CastShadow = false(\r?\n)/g, "$&\tpart.EnableFluidForces = false$1"],
+		[/CastShadow=false \},workspace\)/g, "CastShadow=false, EnableFluidForces=false },workspace)"]];
 	for (const [from, to] of swaps) {
-		if (source.split(from).length !== 2) throw new Error("birth-witness.luau changed: no single " + JSON.stringify(from));
+		if ((source.match(from) ?? []).length !== 1) throw new Error("birth-witness.luau changed: no single " + from);
 		source = source.replace(from, to);
 	}
 	return source;
