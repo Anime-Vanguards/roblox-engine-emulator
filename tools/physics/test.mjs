@@ -1686,3 +1686,20 @@ test("a take is checked against the leader's frame log as soon as it finishes", 
 		fs.rmSync(root, { recursive: true, force: true });
 	}
 });
+
+test("a group aligned differently on the two boards is not compared for divergence or peaks", () => {
+	const steps = "matching measured physics steps", time = "measured physics time";
+	const group = (phase, method, coverage, first, position, seconds = 2.367) => ({ worldPhase: phase, ticks: 4 + phase, scheduleKey: "s",
+		result: { first: { frame: first }, max: { position, rotation: 0 }, alignment: { method, coverage, commonSeconds: seconds, lastGridFrame: 142 } } });
+	const row = (groups, first, position) => ({ name: "drop/ball-scale-corner", status: "diverged", first: { frame: first }, max: { position, rotation: 0 },
+		sides: { server: { birthPhase: { groups } } } });
+	// (CORE q2 gate: phases 1 and 2 aligned by physics time, partly, on the base and by matching steps on the candidate)
+	const base = row([group(0, steps, "full", 6, 0.08), group(1, time, "partial", 8, 0.07), group(2, time, "partial", 8, 0.07), group(3, steps, "full", 6, 0.08)], 6, 0.08);
+	const candidate = row([group(0, steps, "full", 6, 0.08), group(1, steps, "full", 5, 0.9, 2.375), group(2, steps, "full", 5, 0.9, 2.375), group(3, steps, "full", 6, 0.08)], 5, 0.9);
+	const found = regressions([candidate], [base]);
+	assert.equal(found.length, 0);
+	assert.deepEqual(found.notComparable.map(r => [r.kind, r.reason]), [["earlier divergence", "alignment"], ["peak position", "alignment"]]);
+	// (scored alike, the same move is a regression)
+	const moved = row([group(0, steps, "full", 4, 0.08), group(1, time, "partial", 8, 0.07), group(2, time, "partial", 8, 0.07), group(3, steps, "full", 6, 0.08)], 4, 0.08);
+	assert.deepEqual(regressions([moved], [base]).map(r => [r.kind, r.base, r.candidate]), [["earlier divergence", 6, 4]]);
+});

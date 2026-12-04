@@ -9,14 +9,17 @@ const passes = status => status === "exact" || status === "within-spread";
 
 // Each regression: { name, kind, base, candidate }, kind one of
 //   "lost match"         the base matched (exact or within spread over the full run) and the candidate does not;
-//   "earlier divergence" both diverged and the candidate's first divergence comes at an earlier frame;
+//   "earlier divergence" both diverged and in some birth-phase group the candidate's first divergence comes earlier;
 //   "peak position"      both diverged and the peak position error (studs) at least doubled and grew by 0.05 or more;
 //   "peak rotation"      the same for the peak rotation error (degrees), by 3 or more.
 // Scenes in only one board, scenes either board could not score, and scenes whose source or Studio truth changed
 // between the boards are not compared. Both boards must come from the same scorer: a new scorer can measure a longer
 // window, so its peaks are not comparable with an older one's (the physics board compares releases only when their
-// tools/physics code is the same). Peaks are compared only over spans both boards scored (comparablePeaks); a row whose
-// whole peak rise lies in frames the base never scored is listed in found.notComparable instead.
+// tools/physics code is the same).
+//
+// The divergence and peak comparisons are like for like, group by group (sameAlignment): a row whose change lies only
+// in groups the two boards did not score alike (another alignment method or coverage, or a longer window for a peak)
+// is listed in found.notComparable with its reason instead.
 export function regressions(candidateRows, baseRows, thresholds = regressionThresholds) {
 	const base = new Map((baseRows ?? []).map(row => [row.name, row]));
 	const found = [], notComparable = [];
@@ -31,14 +34,35 @@ export function regressions(candidateRows, baseRows, thresholds = regressionThre
 			continue;
 		}
 		if (before.status !== "diverged" || row.status !== "diverged") continue;
+		const pairs = groupPairs(before, row);
+		// Earlier divergence: the largest move among groups scored alike; the candidate's frame must lie inside what
+		// the base scored, or the base never looked there.
+		let moved = null;
+		for (const [p, g] of pairs.filter(([p, g]) => sameAlignment(p, g))) {
+			if (!Number.isInteger(p.first) || !Number.isInteger(g.first) || g.first >= p.first) continue;
+			if (Number.isInteger(p.lastFrame) && g.first > p.lastFrame) continue;
+			if (!moved || p.first - g.first > moved.base - moved.candidate) moved = { name: row.name, kind: "earlier divergence", base: p.first, candidate: g.first };
+		}
 		const a = before.first?.frame, b = row.first?.frame;
-		if (Number.isInteger(a) && Number.isInteger(b) && b < a) found.push({ name: row.name, kind: "earlier divergence", base: a, candidate: b });
-		const shared = comparablePeaks(before, row);
+		if (moved) found.push(moved);
+		else if (Number.isInteger(a) && Number.isInteger(b) && b < a) notComparable.push({ name: row.name, kind: "earlier divergence", base: a, candidate: b, reason: "alignment" });
+		// Peaks: over groups aligned by the same method where the candidate scored no more of the run than the base (a
+		// peak that doubles over less time is a regression all the same).
+		const peakBase = {}, peakCandidate = {};
+		for (const [p, g] of pairs) {
+			if (!peakComparable(p, g)) continue;
+			for (const quantity of ["position", "rotation"]) {
+				const x = p.max?.[quantity], y = g.max?.[quantity];
+				if (Number.isFinite(x)) peakBase[quantity] = Math.max(peakBase[quantity] ?? 0, x);
+				if (Number.isFinite(y)) peakCandidate[quantity] = Math.max(peakCandidate[quantity] ?? 0, y);
+			}
+		}
 		for (const quantity of ["position", "rotation"]) {
 			const rose = (p, q) => Number.isFinite(p) && Number.isFinite(q) && q >= thresholds.factor * p && q - p >= thresholds[quantity];
-			const p = shared.base[quantity], q = shared.candidate[quantity];
+			const p = peakBase[quantity], q = peakCandidate[quantity];
 			if (rose(p, q)) found.push({ name: row.name, kind: "peak " + quantity, base: p, candidate: q });
-			else if (rose(before.max?.[quantity], row.max?.[quantity])) notComparable.push({ name: row.name, kind: "peak " + quantity, base: before.max[quantity], candidate: row.max[quantity] });
+			else if (rose(before.max?.[quantity], row.max?.[quantity])) notComparable.push({ name: row.name, kind: "peak " + quantity, base: before.max[quantity], candidate: row.max[quantity],
+				reason: pairs.some(([p, g]) => p.method !== g.method) ? "alignment" : "window" });
 		}
 	}
 	const order = (x, y) => x.name.localeCompare(y.name, "en") || x.kind.localeCompare(y.kind, "en");
@@ -47,39 +71,40 @@ export function regressions(candidateRows, baseRows, thresholds = regressionThre
 	return found;
 }
 
-// A row's peak is the largest over its sides and birth-phase groups, and each group scores its own span of the run:
-// two rows can both be "partial" and still score different spans (a clock step one build marks unknown ends that
-// build's window early), and the row's own alignment describes only its first group. So peaks are compared group by
-// group: over the groups (side, world phase, ticks, schedule; one schedule can hold several phases) present in both
-// rows where the candidate scored no more of the run than the base (alignment.commonSeconds), the largest base peak
-// against the largest candidate peak. A candidate peak that doubles over less time is a regression all the same.
-// Rows without groups compare as one group each.
-function peakGroups(row) {
+// A row's result is the worst over its sides and birth-phase groups, and each group is scored on its own: its
+// alignment method ("matching measured physics steps", "measured physics time", ...), its coverage and the span of
+// the run it scored (alignment.commonSeconds, through lastGridFrame). The same scorer can align one group two ways on
+// two builds (one build's steps match Roblox's, the other's do not), and the row's own alignment describes only its
+// first group. So the boards are compared group by group (side, world phase, ticks, schedule; one schedule can hold
+// several phases). Rows without groups compare as one group per side.
+function groupsOf(row) {
 	const out = new Map();
+	const entry = (result, fallback) => ({ method: result?.alignment?.method ?? null, coverage: result?.alignment?.coverage ?? fallback?.timeCoverage ?? null,
+		seconds: result?.alignment?.commonSeconds, lastFrame: result?.alignment?.lastGridFrame, first: result?.first?.frame ?? null, max: result?.max ?? fallback?.max });
 	for (const [side, data] of Object.entries(row.sides ?? {})) {
 		const groups = data?.birthPhase?.groups?.filter(g => g.result) ?? [];
-		if (groups.length) for (const g of groups) out.set(`${side} ${g.worldPhase} ${g.ticks} ${g.scheduleKey ?? ""}`, { seconds: g.result.alignment?.commonSeconds, max: g.result.max });
-		else out.set(side, { seconds: data?.alignment?.commonSeconds, max: data?.max ?? row.max });
+		if (groups.length) for (const g of groups) out.set(`${side} ${g.worldPhase} ${g.ticks} ${g.scheduleKey ?? ""}`, entry(g.result));
+		else out.set(side, entry(data, row));
 	}
-	if (!out.size) out.set("row", { seconds: null, max: row.max, coverage: row.timeCoverage });
+	if (!out.size) out.set("row", entry({ first: row.first, max: row.max }, row));
 	return out;
 }
 
-export function comparablePeaks(before, row) {
-	const a = peakGroups(before), b = peakGroups(row);
-	const base = {}, candidate = {};
-	for (const [key, g] of b) {
-		const p = a.get(key);
-		if (!p) continue;
-		const comparable = Number.isFinite(g.seconds) && Number.isFinite(p.seconds) ? g.seconds <= p.seconds + 1e-9 : !(before.timeCoverage === "partial" && row.timeCoverage !== "partial");
-		if (!comparable) continue;
-		for (const quantity of ["position", "rotation"]) {
-			const x = p.max?.[quantity], y = g.max?.[quantity];
-			if (Number.isFinite(x)) base[quantity] = Math.max(base[quantity] ?? 0, x);
-			if (Number.isFinite(y)) candidate[quantity] = Math.max(candidate[quantity] ?? 0, y);
-		}
-	}
-	return { base, candidate };
+function groupPairs(before, row) {
+	const a = groupsOf(before), pairs = [];
+	for (const [key, g] of groupsOf(row)) if (a.has(key)) pairs.push([a.get(key), g]);
+	return pairs;
+}
+
+// Two groups were scored alike when they used the same alignment method and reached the same coverage.
+export function sameAlignment(p, g) {
+	return p.method === g.method && p.coverage === g.coverage;
+}
+
+function peakComparable(p, g) {
+	if (p.method !== g.method) return false;
+	if (Number.isFinite(g.seconds) && Number.isFinite(p.seconds)) return g.seconds <= p.seconds + 1e-9;
+	return !(p.coverage === "partial" && g.coverage !== "partial");
 }
 
 // The regressions a package explains: its file lists one scene, or "scene: kind", per line ("#" starts a comment).
@@ -110,6 +135,7 @@ if (process.argv[1] && (await import("node:path")).resolve(process.argv[1]) === 
 	const explained = explainedFile ? explainedRegressions(found, fs.readFileSync(explainedFile, "utf8")) : [];
 	const open = found.filter(r => !explained.includes(r.name + ": " + r.kind));
 	regressionLines(found).forEach((line, j) => console.log((explained.includes(found[j].name + ": " + found[j].kind) ? "  explained: " : "  ") + line));
-	console.log(`${found.length} regressions, ${open.length} unexplained. ${new Set(found.notComparable.map(r => r.name)).size} more rows rose past the thresholds over a longer scored window than the base's (not comparable).`);
+	const skipped = reason => new Set(found.notComparable.filter(r => r.reason === reason).map(r => r.name)).size;
+	console.log(`${found.length} regressions, ${open.length} unexplained. Not comparable: ${skipped("window")} rows whose rise lies only in a longer scored window, ${skipped("alignment")} rows whose change lies only in groups aligned differently on the two boards.`);
 	if (open.length) process.exitCode = 1;
 }
