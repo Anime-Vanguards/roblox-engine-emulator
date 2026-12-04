@@ -1076,6 +1076,12 @@
 | `tool-grips/npc-equip-swing-drop` | A code-built R6 NPC (Humanoid, no player) standing on a floor equips a Tool with a 1x4x1 Handle at PH10 through Humanoid:EquipTool, swings the right arm through Motor6D.Transform from PH30 to PH60, and drops the tool at PH90 by parenting it to workspace, so the RightGrip goes and the handle falls. | `tool`, `grip`, `humanoid` |
 | `fuzz-reduce-c1/r1199-rod-block` | Reduction of FUZZ round-005 seed 1199: the same lone spinning rod as a Part. | `fuzz`, `reduction`, `nocollisionconstraint` |
 | `fuzz-reduce-c1/r1199-rod` | Reduction of FUZZ round-005 seed 1199: the 2x200x2 truss alone, spinning in free flight (no ballast, NoCollision, floor or thrust). | `fuzz`, `reduction`, `nocollisionconstraint` |
+| `constraint-props/spring-stop-free-above-min` | Variant of spring-length-limits for the lower length stop: FreeLength 2.5, MinLength 2, weight hung at length 2 (FreeLength differs from MinLength). Stiffness 20, Damping 0.5, MaxLength 5; CurrentLength is noted at f1-f6. | `spring`, `limits`, `constraint-props` |
+| `constraint-props/spring-stop-inactive` | Variant of spring-length-limits for the lower length stop: FreeLength 2, MinLength 1.5, weight hung at length 2 (the stop is not active). Stiffness 20, Damping 0.5, MaxLength 5; CurrentLength is noted at f1-f6. | `spring`, `limits`, `constraint-props` |
+| `constraint-props/spring-stop-inside` | Variant of spring-length-limits for the lower length stop: FreeLength 2, MinLength 2, weight hung at length 1.99 (just inside the stop). Stiffness 20, Damping 0.5, MaxLength 5; CurrentLength is noted at f1-f6. | `spring`, `limits`, `constraint-props` |
+| `constraint-props/spring-stop-limits-off` | Variant of spring-length-limits for the lower length stop: as spring-length-limits with LimitsEnabled false. Stiffness 20, Damping 0.5, MaxLength 5; CurrentLength is noted at f1-f6. | `spring`, `limits`, `constraint-props` |
+| `constraint-props/spring-stop-outside` | Variant of spring-length-limits for the lower length stop: FreeLength 2, MinLength 2, weight hung at length 2.01 (just outside the stop). Stiffness 20, Damping 0.5, MaxLength 5; CurrentLength is noted at f1-f6. | `spring`, `limits`, `constraint-props` |
+| `constraint-props/spring-stop-sideways` | Variant of spring-length-limits for the lower length stop: as spring-length-limits with the weight given 12 studs/s sideways at the start. Stiffness 20, Damping 0.5, MaxLength 5; CurrentLength is noted at f1-f6. | `spring`, `limits`, `constraint-props` |
 
 ## Minimized fuzz regressions
 
