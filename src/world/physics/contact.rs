@@ -32,6 +32,8 @@ pub(super) struct Impulse {
     pub feature: u32,
     pub normal: f32,
     pub tangent: Vec3,
+    /// NextGen: the point's start-of-step slip speed on its last step, 0 when new (the rolling allowance's gate).
+    pub slip: f32,
 }
 
 #[derive(Clone, Copy, Default)]

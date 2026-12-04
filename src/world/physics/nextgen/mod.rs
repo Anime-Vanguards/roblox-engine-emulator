@@ -62,6 +62,10 @@ const RESOLUTION: f64 = 0.1;
 /// -0.0025265 (FRICTION-O). The earlier -0.002472 was fitted to the overlap after the velocity stage's creep.
 const SLIDE_ALLOWANCE: f64 = 0.0026264;
 const SLIDE_ALLOWANCE_FLOOR: f64 = -0.0025262;
+/// A rolling contact (slip under 1 stud/s on this step and its last) shrinks its allowance by spin against
+/// |g| + 0.1 (FRICTION-O fo-spin/zerog and fo-spin/lowg: 0.1 at zero gravity, 0.30 at gravity 0.2).
+const ROLL_SLIP: f64 = 1.0;
+const ROLL_WEIGHT: f64 = 0.1;
 /// A joint's position error is corrected at most 0.3 stud per step (solver-probes/joint-offset).
 const JOINT_STEP: f64 = 0.3;
 /// Position-stage weights: `m^0.3` for translation (spec §5.4, measured from `inertial_term_after` for masses 0.8 to
@@ -379,6 +383,9 @@ pub(super) struct NextGen {
     /// REE_COLD_CONTACT=0 (kill switch): a cold contact's start force keeps the older sum m·g + m_eff·v/dt instead of
     /// Studio's cold-contact law. False by default, so a default solver runs the law.
     cold_sum: bool,
+    /// REE_ROLL_ALLOWANCE=0 (kill switch): a rolling contact keeps the plain overlap allowance instead of shrinking it by
+    /// its spin. False by default.
+    roll_plain: bool,
 }
 
 fn mat(m: Mat3) -> [f64; 9] {
@@ -424,7 +431,8 @@ thread_local! {
 
 impl NextGen {
     pub fn new() -> Self {
-        Self { trace: trace::Trace::from_environment(), cold_sum: std::env::var("REE_COLD_CONTACT").as_deref() == Ok("0"), ..Self::default() }
+        Self { trace: trace::Trace::from_environment(), cold_sum: std::env::var("REE_COLD_CONTACT").as_deref() == Ok("0"),
+            roll_plain: std::env::var("REE_ROLL_ALLOWANCE").as_deref() == Ok("0"), ..Self::default() }
     }
 
     fn stepping(bodies: &Bodies, id: BodyId, tick: Substep) -> bool {
@@ -447,22 +455,39 @@ impl NextGen {
         f64::from(bodies.inv_mass[id] + r.dot(bodies.inv_inertia[id] * r))
     }
 
-    /// The velocity at the start of the step, before gravity, of a point on a solved body. Under [`unkicked_start`] it
-    /// also leaves out this frame's script impulses.
+    /// The velocity a solve starts from (its first iterate v0) at a point on a solved body. The kernel's v0 and the
+    /// contact rules read the same value from here.
     fn start_velocity(bodies: &Bodies, id: BodyId, offset: Vec3, gravity: Vec3, dt: f32) -> Vec3 {
-        let near = bodies.meta[id].near;
-        let usual = if near { bodies.before_contact_forces.linear[id] } else { bodies.velocity.linear[id] - gravity * dt };
-        let (linear, spin) = if let Some((linear, spin)) = bodies.meta[id].unkicked.filter(|_| unkicked_start()) {
-            (linear.unwrap_or(usual), spin.unwrap_or(bodies.before_contact_forces.spin[id]))
-        } else if near {
-            (usual, bodies.before_contact_forces.spin[id])
-        } else { (usual, bodies.velocity.spin[id]) };
-        linear + spin.cross(offset)
+        Self::start_linear(bodies, id, gravity, dt) + Self::start_spin(bodies, id, dt).cross(offset)
+    }
+
+    /// A solved body's v0 velocity: before this step's gravity, and under [`unkicked_start`] before the frame's script
+    /// impulses, which only its unconstrained velocity then carries.
+    fn start_linear(bodies: &Bodies, id: BodyId, gravity: Vec3, dt: f32) -> Vec3 {
+        let usual = if bodies.meta[id].near { bodies.before_contact_forces.linear[id] }
+            else { bodies.velocity.linear[id] - gravity * dt };
+        bodies.meta[id].unkicked.filter(|_| unkicked_start()).and_then(|(linear, _)| linear).unwrap_or(usual)
+    }
+
+    /// A solved body's v0 spin: the spin before this step's damping, or under [`unkicked_start`] the written spin on the
+    /// solve that takes an angular impulse.
+    fn start_spin(bodies: &Bodies, id: BodyId, dt: f32) -> Vec3 {
+        match bodies.meta[id].unkicked.filter(|_| unkicked_start()) {
+            Some((_, Some(written))) => written,
+            _ => Self::undamped_spin(bodies, id, dt),
+        }
+    }
+
+    /// The spin before this step's damping. The substep loop snapshots a near body's spin before it damps it.
+    fn undamped_spin(bodies: &Bodies, id: BodyId, dt: f32) -> Vec3 {
+        if bodies.meta[id].near { bodies.before_contact_forces.spin[id] }
+        else { bodies.velocity.spin[id] / (-0.051295 * dt).exp() }
     }
 
     pub fn step(&mut self, bodies: &mut Bodies, contacts: &mut Contacts, islands: &mut Islands, rows: &mut [Row], distances: &[(usize, DistanceGeometry)], tick: Substep) {
         self.eqs.clear();
         let gravity = tick.gravity;
+        let roll_plain = self.roll_plain;
         let mut manifold = Manifold::default();
         for (pair_index, (pair, cache)) in contacts.current.iter_mut().enumerate() {
             let (a, b) = (&bodies.shapes[pair.0], &bodies.shapes[pair.1]);
@@ -511,7 +536,21 @@ impl NextGen {
                 // floored at −0.0025262 (NEXTGEN-MEASURE round 5: slides of 5 to 30 stud/s, any μ, size or yaw).
                 let relative = start(1) - start(0);
                 let slip = f64::from((relative - normal * relative.dot(normal)).length());
-                let allowance = (ALLOWANCE - SLIDE_ALLOWANCE * (slip - 1.0).max(0.0)).max(SLIDE_ALLOWANCE_FLOOR);
+                let mut allowance = (ALLOWANCE - SLIDE_ALLOWANCE * (slip - 1.0).max(0.0)).max(SLIDE_ALLOWANCE_FLOOR);
+                // A rolling contact's allowance shrinks to 0.05·(|g| + 0.1)/|ω|² once its start-of-step relative spin
+                // passes √(|g| + 0.1). It rolls when its start-of-step slip is under 1 stud/s on this step and on its
+                // last one (FRICTION-O fo-spin/*: balls of diameter 2, 4 and 8 rolling sunk 0.025–0.04 stud into a 28°
+                // ramp at gravity 196.2 and 98.1 give 0.0500·|g| on every residue; loaded balls spun on a plate give
+                // 0.1 at zero gravity and 0.30 at 0.2 to 1e-7 stud, shrink one step after their slip falls under 1, and
+                // never while it stays above, as an unloaded ball spinning on a frictionless contact does).
+                let spin = |side: usize| if solved[side] { Self::start_spin(bodies, ends[side], dt) }
+                    else { bodies.velocity.spin[ends[side]] };
+                let turn = f64::from((spin(1) - spin(0)).length_squared());
+                let weight = f64::from(gravity.length()) + ROLL_WEIGHT;
+                if !roll_plain && slip < ROLL_SLIP && f64::from(warm.slip) < ROLL_SLIP && turn > weight {
+                    allowance = allowance.min(ALLOWANCE * weight / turn);
+                }
+                cache.points[point].slip = slip as f32;
                 let shift = if depth > allowance { (depth - allowance) * RESOLUTION } else { 0.0 };
                 let make = |axis: Vec3, target: f64, kind: Kind, lagged: f64| {
                     let mut eq = Eq { body: [FIXED; 2], local: [FIXED; 2], j: [[0.0; 6]; 2], target, lo: 0.0, hi: f64::INFINITY, capped: false,
@@ -819,29 +858,18 @@ impl NextGen {
             local.inertia.push(mat(bodies.world_body(id).inertia));
             local.inv_inertia.push(mat(bodies.inv_inertia[id]));
             let (linear, mut spin) = (bodies.velocity.linear[id], bodies.velocity.spin[id]);
-            let near = bodies.meta[id].near;
             // The first iterate is the velocity before this step's gravity and spin damping; ṽ, the target, has both
             // (MOVERS-O r1138-birth-aniso: Studio's dual-0 inertial term is ½ Δωᵀ I Δω with Δω = ω·(1 − e^(−0.0512949·dt)),
-            // once per solve at its own dt, to 4-5 digits on solves 2 and 5-7). The substep loop snapshots a near body's
-            // spin before it damps it.
-            let undamped = if near { bodies.before_contact_forces.spin[id] } else { spin / (-0.051295 * dt32).exp() };
-            let usual = if near { bodies.before_contact_forces.linear[id] } else { linear - gravity * dt32 };
-            let (start, spin0) = match bodies.meta[id].unkicked {
-                // Under unkicked_start the solve starts without the frame's script impulses, which only its unconstrained
-                // velocity then carries.
-                Some((start, Some(written))) => {
-                    // Studio damps the written spin and then adds the angular impulse I⁻¹L; ree damped both. CONTACT-O
-                    // measure-contact/impulse-start take 1: solve 229 (240 Hz, ω 3, I⁻¹L 3) logs 17.992313 against
-                    // 17.99231 damp-then-add and 17.98462 add-then-damp; solve 233 (120 Hz, ω −4, I⁻¹L 9) 198.428126
-                    // against 198.42808 and 198.2666.
-                    spin += (undamped - written) * (1.0 - (-0.051295 * dt32).exp());
-                    if unkicked_start() { (start.unwrap_or(usual), written) } else { (usual, undamped) }
-                }
-                Some((start, None)) if unkicked_start() => (start.unwrap_or(usual), undamped),
-                _ => (usual, undamped),
-            };
+            // once per solve at its own dt, to 4-5 digits on solves 2 and 5-7).
+            if let Some((_, Some(written))) = bodies.meta[id].unkicked {
+                // Studio damps the written spin and then adds the angular impulse I⁻¹L; ree damped both. CONTACT-O
+                // measure-contact/impulse-start take 1: solve 229 (240 Hz, ω 3, I⁻¹L 3) logs 17.992313 against
+                // 17.99231 damp-then-add and 17.98462 add-then-damp; solve 233 (120 Hz, ω −4, I⁻¹L 9) 198.428126
+                // against 198.42808 and 198.2666.
+                spin += (Self::undamped_spin(bodies, id, dt32) - written) * (1.0 - (-0.051295 * dt32).exp());
+            }
             local.vt.push(row6(linear, spin));
-            local.v0.push(row6(start, spin0));
+            local.v0.push(row6(Self::start_linear(bodies, id, gravity, dt32), Self::start_spin(bodies, id, dt32)));
         }
         local.v.extend_from_slice(&local.v0);
         let eqs = &mut self.eqs[e0 as usize..e1 as usize];

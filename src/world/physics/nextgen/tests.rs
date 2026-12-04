@@ -1259,3 +1259,72 @@ fn nextgen_thin_block_collides_five_hundredths_thick() {
         assert(gap > 0.01 and gap < 0.0245, gap)
     "#);
 }
+
+#[test]
+fn nextgen_rolling_ball_allowance_shrinks_once_its_spin_passes_root_gravity() {
+    // Roblox (FRICTION-O fo-spin/sunk-*): a ball rolling sunk into a ramp keeps its overlap while |ω|² ≤ |g| and is
+    // pushed out toward 0.05·|g|/|ω|² beyond it. A 4-stud ball sunk 0.04 into a 28° ramp keeps it at |ω| ≈ 11 (frame
+    // 20) and is lifted by frame 60 (|ω| ≈ 33, allowance 0.009); at the plain 0.05 allowance it would sink to 0.044.
+    let (vm, engine) = make(Some(PhysicsSolver::NextGeneration));
+    run(&vm, &engine, r#"
+        workspace.Gravity = 196.2
+        local ramp = Instance.new("Part")
+        ramp.Name, ramp.Anchored, ramp.Size = "Ramp", true, Vector3.new(300, 2, 20)
+        ramp.CFrame, ramp.Material = CFrame.Angles(0, 0, math.rad(28)), Enum.Material.Wood
+        ramp.Parent = workspace
+        local ball = Instance.new("Part")
+        ball.Name, ball.Shape, ball.Size, ball.Material = "Ball", Enum.PartType.Ball, Vector3.new(4, 4, 4), Enum.Material.Wood
+        ball.CFrame = ramp.CFrame * CFrame.new(100, 2.96, 0)
+        ball.Parent = workspace
+    "#);
+    let check = |rule: &str| format!(r#"
+        local d = 3 - workspace.Ramp.CFrame:PointToObjectSpace(workspace.Ball.Position).Y
+        local w = workspace.Ball.AssemblyAngularVelocity.Magnitude
+        assert({rule}, string.format("depth %.5f at |w| %.2f", d, w))
+    "#);
+    frames(&vm, &engine, 20);
+    run(&vm, &engine, &check("w * w < 196.2 and d > 0.04"));
+    frames(&vm, &engine, 40);
+    run(&vm, &engine, &check("w * w > 600 and d < 0.03"));
+}
+
+#[test]
+fn nextgen_rolling_allowance_waits_a_step_after_the_slip_stops() {
+    // Roblox (FRICTION-O fo-spin/zerog, zero gravity): 4-stud balls sunk 0.04 into a plate. Loaded by a VectorForce of
+    // m·196.2 and spun at 20 rad/s, a ball slides to frame 6 and rolls from frame 7 (slip 0.06), but its allowance shrinks
+    // toward 0.05·0.1/|ω|² only from frame 8, one step after its slip fell under 1 stud/s: its depth is 0.0200 after
+    // frame 7 and 0.0128 after frame 12 (0.0153 and 0.0098 if it shrank at once, 0.020 if never). Spun at 4 rad/s with
+    // no load, a ball slips at 8 stud/s for good and keeps the slide allowance 0.032 (0 if it shrank by spin).
+    let (vm, engine) = make(Some(PhysicsSolver::NextGeneration));
+    run(&vm, &engine, r#"
+        workspace.Gravity = 0
+        local plate = Instance.new("Part")
+        plate.Name, plate.Anchored, plate.Size = "Plate", true, Vector3.new(300, 2, 100)
+        plate.Position, plate.Material = Vector3.new(0, -1, 0), Enum.Material.Wood
+        plate.Parent = workspace
+        for _, lane in { { "Loaded", 20, 196.2, -20 }, { "Free", 4, 0, 20 } } do
+            local ball = Instance.new("Part")
+            ball.Name, ball.Shape, ball.Size, ball.Material = lane[1], Enum.PartType.Ball, Vector3.new(4, 4, 4), Enum.Material.Wood
+            ball.Position = Vector3.new(0, 2 - 0.04, lane[4])
+            ball.Parent = workspace
+            if lane[3] > 0 then
+                local at = Instance.new("Attachment", ball)
+                local force = Instance.new("VectorForce")
+                force.Attachment0, force.RelativeTo, force.ApplyAtCenterOfMass = at, Enum.ActuatorRelativeTo.World, true
+                force.Force = Vector3.new(0, -ball:GetMass() * lane[3], 0)
+                force.Parent = ball
+            end
+            ball.AssemblyAngularVelocity = Vector3.new(0, 0, lane[2])
+        end
+    "#);
+    let check = |name: &str, rule: &str| format!(r#"
+        local d = 2 - workspace.{name}.Position.Y
+        assert({rule}, string.format("{name} depth %.5f", d))
+    "#);
+    frames(&vm, &engine, 7);
+    run(&vm, &engine, &check("Loaded", "d > 0.0185"));
+    frames(&vm, &engine, 5);
+    run(&vm, &engine, &check("Loaded", "d < 0.016"));
+    frames(&vm, &engine, 18);
+    run(&vm, &engine, &check("Free", "d > 0.03 and d < 0.036"));
+}

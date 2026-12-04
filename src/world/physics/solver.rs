@@ -4858,7 +4858,7 @@ mod tests {
                         id: pt as u32,
                     };
                     if i >= 13 {
-                        *wp = Impulse { feature: pt as u32, normal: 0.42, tangent: Vec3::new(0.01, 0.0, -0.02) };
+                        *wp = Impulse { feature: pt as u32, normal: 0.42, tangent: Vec3::new(0.01, 0.0, -0.02), ..Default::default() };
                     }
                 }
                 let mut out = ContactOut {
@@ -5389,6 +5389,7 @@ mod tests {
                         feature: k as u32,
                         normal: if (pair_idx + k) % 4 == 0 { -0.0 } else { rng.f32_signed(4.0).max(0.0) },
                         tangent: rng.vec3(1.5),
+                        ..Default::default()
                     }
                 };
             }
@@ -5441,6 +5442,7 @@ mod tests {
                         feature: k as u32,
                         normal: sv,
                         tangent: Vec3::new(sv, specials[(idx + k + 4) % specials.len()], -0.0),
+                        ..Default::default()
                     };
                 }
                 adv_specs.push((pb, m, warm_buf));
