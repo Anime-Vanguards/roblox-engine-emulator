@@ -1082,6 +1082,21 @@
 | `constraint-props/spring-stop-limits-off` | Variant of spring-length-limits for the lower length stop: as spring-length-limits with LimitsEnabled false. Stiffness 20, Damping 0.5, MaxLength 5; CurrentLength is noted at f1-f6. | `spring`, `limits`, `constraint-props` |
 | `constraint-props/spring-stop-outside` | Variant of spring-length-limits for the lower length stop: FreeLength 2, MinLength 2, weight hung at length 2.01 (just outside the stop). Stiffness 20, Damping 0.5, MaxLength 5; CurrentLength is noted at f1-f6. | `spring`, `limits`, `constraint-props` |
 | `constraint-props/spring-stop-sideways` | Variant of spring-length-limits for the lower length stop: as spring-length-limits with the weight given 12 studs/s sideways at the start. Stiffness 20, Damping 0.5, MaxLength 5; CurrentLength is noted at f1-f6. | `spring`, `limits`, `constraint-props` |
+| `fuzz-reduce-c1/r1221-nohumanoid-nofloor` | Reduction of FUZZ round-006 seed 1221: humanoid and its knockback removed, floor removed. | `fuzz`, `reduction`, `composite` |
+| `fuzz-reduce-c1/r1221-nohumanoid` | Reduction of FUZZ round-006 seed 1221: humanoid and its knockback removed. | `fuzz`, `reduction`, `composite` |
+| `fuzz-reduce-c1/r1227-nocontact` | Reduction of FUZZ round-006 seed 1227: floor and debris removed. | `fuzz`, `reduction`, `composite` |
+| `fuzz-reduce-c1/r1227-nomover` | Reduction of FUZZ round-006 seed 1227: BodyAngularVelocity removed. | `fuzz`, `reduction`, `composite` |
+| `fuzz-reduce-c1/r1227-noweld` | Reduction of FUZZ round-006 seed 1227: weld removed. | `fuzz`, `reduction`, `composite` |
+| `fuzz-reduce-c1/r1230-nocontact-noforce` | Reduction of FUZZ round-006 seed 1230: floor and debris removed, BodyForce removed. | `fuzz`, `reduction`, `composite` |
+| `fuzz-reduce-c1/r1230-nocontact` | Reduction of FUZZ round-006 seed 1230: floor and debris removed. | `fuzz`, `reduction`, `composite` |
+| `fuzz-reduce-c1/r1230-noforce` | Reduction of FUZZ round-006 seed 1230: BodyForce removed. | `fuzz`, `reduction`, `composite` |
+| `fuzz-reduce-c1/r1234-nocrate` | Reduction of FUZZ round-006 seed 1234: crate removed. | `fuzz`, `reduction`, `composite` |
+| `fuzz-reduce-c1/r1250-nocontact-novel` | Reduction of FUZZ round-006 seed 1250: floor and debris removed, starting velocity write removed. | `fuzz`, `reduction`, `composite` |
+| `fuzz-reduce-c1/r1250-nocontact` | Reduction of FUZZ round-006 seed 1250: floor and debris removed. | `fuzz`, `reduction`, `composite` |
+| `fuzz-reduce-c1/r1250-nodebris` | Reduction of FUZZ round-006 seed 1250: falling debris removed. | `fuzz`, `reduction`, `composite` |
+| `fuzz-reduce-c1/r1256-nocrate` | Reduction of FUZZ round-006 seed 1256: crate removed. | `fuzz`, `reduction`, `composite` |
+| `fuzz-reduce-c1/r1259-nohumanoid-upright` | Reduction of FUZZ round-006 seed 1259: humanoid and its knockback removed, rotations removed. | `fuzz`, `reduction`, `composite` |
+| `fuzz-reduce-c1/r1259-nohumanoid` | Reduction of FUZZ round-006 seed 1259: humanoid and its knockback removed. | `fuzz`, `reduction`, `composite` |
 
 ## Minimized fuzz regressions
 
