@@ -1,0 +1,606 @@
+//! ControllerManager with a GroundController, AirController, ClimbController or SwimController, as Next Generation solver
+//! rows on its RootPart.
+//! Studio 0.749 with the Next Generation solver, measured by CONTROLLER-O (`spec/controllers.md` in the physics notes):
+//! a GroundController is one constraint of 3 linear rows (stand along the floor normal, 2 move rows in its plane) and
+//! 3 angular rows (turn about the up axis, 2 balance rows); an AirController has 2 move rows and up to 4 angular rows. A
+//! ClimbController holds the root at a TrussPart its ClimbSensor sees; a SwimController (no water yet) takes the 3D command.
+//! Rows are emitted on Next Generation worlds only, and only with `REE_CONTROLLERS=1` until the rules land.
+use std::{cell::RefCell, rc::Rc, sync::Arc};
+use glam::Vec3;
+use rustc_hash::FxHashMap;
+use crate::{ClassId, Engine, InstanceId, NameId, Reflection, State, Value};
+use crate::world::{convex, frame, query, world_root_of};
+use super::body::Collider;
+use super::collide::{Pose, Shape};
+use super::contact::Material;
+use super::rows::{self, BodyId, Connection, Jacobian, Row, Step};
+
+/// Runtime switches, read once. Each candidate rule can be scored on and off with one exe.
+#[derive(Clone, Copy)]
+struct Switches {
+    on: bool,
+    /// Activation threshold above the stand target: 0.0025·GroundOffset (0), or a constant 0.005 stud (1).
+    threshold: u8,
+}
+
+impl Switches {
+    fn read() -> Self {
+        let flag = |name: &str| std::env::var(name).ok().and_then(|v| v.trim().parse::<u8>().ok());
+        Self { on: flag("REE_CONTROLLERS") == Some(1), threshold: flag("REE_CONTROLLER_THRESHOLD").unwrap_or(0) }
+    }
+}
+
+struct Names {
+    root_part: NameId, active_controller: NameId, ground_sensor: NameId, base_move_speed: NameId, base_turn_speed: NameId,
+    moving_direction: NameId, facing_direction: NameId, up_direction: NameId, ground_offset: NameId, friction: NameId,
+    friction_weight: NameId, move_speed_factor: NameId, turn_speed_factor: NameId, balance_max_torque: NameId,
+    balance_rigidity: NameId, acceleration_time: NameId, deceleration_time: NameId, maintain_linear: NameId,
+    maintain_angular: NameId, move_max_force: NameId, turn_max_torque: NameId, search_distance: NameId, size: NameId,
+    anchored: NameId, gravity: NameId, sensed_part: NameId, hit_frame: NameId, hit_normal: NameId, sensed_material: NameId,
+    material: NameId, climb_sensor: NameId, air: Option<crate::reflection::EnumItemId>,
+}
+
+impl Names {
+    fn new(r: &Reflection) -> Option<Self> {
+        let n = |s: &str| r.name_id(s);
+        Some(Self { root_part: n("RootPart")?, active_controller: n("ActiveController")?, ground_sensor: n("GroundSensor")?,
+            base_move_speed: n("BaseMoveSpeed")?, base_turn_speed: n("BaseTurnSpeed")?, moving_direction: n("MovingDirection")?,
+            facing_direction: n("FacingDirection")?, up_direction: n("UpDirection")?, ground_offset: n("GroundOffset")?,
+            friction: n("Friction")?, friction_weight: n("FrictionWeight")?, move_speed_factor: n("MoveSpeedFactor")?,
+            turn_speed_factor: n("TurnSpeedFactor")?, balance_max_torque: n("BalanceMaxTorque")?, balance_rigidity: n("BalanceRigidityEnabled")?,
+            acceleration_time: n("AccelerationTime")?, deceleration_time: n("DecelerationTime")?,
+            maintain_linear: n("MaintainLinearMomentum")?, maintain_angular: n("MaintainAngularMomentum")?, move_max_force: n("MoveMaxForce")?,
+            turn_max_torque: n("TurnMaxTorque")?, search_distance: n("SearchDistance")?, size: n("Size")?, anchored: n("Anchored")?,
+            gravity: n("Gravity")?, sensed_part: n("SensedPart")?, hit_frame: n("HitFrame")?, hit_normal: n("HitNormal")?,
+            sensed_material: n("SensedMaterial")?, material: n("Material")?, climb_sensor: n("ClimbSensor")?, air: r.enum_item("Material", "Air") })
+    }
+}
+
+struct Classes { manager: ClassId, ground: ClassId, air: ClassId, climb: ClassId, swim: ClassId, truss: Option<ClassId>, base: ClassId, sensor: ClassId, world: ClassId }
+
+/// The floor a GroundController senses at the start of a frame.
+#[derive(Clone, Copy)]
+struct Floor {
+    part: InstanceId,
+    body: BodyId,
+    point: Vec3,
+    normal: Vec3,
+    material: Material,
+    velocity: Vec3,
+}
+
+#[derive(Default)]
+struct Memory {
+    /// Scheduler frame of the last sense.
+    sensed: Option<u64>,
+    floor: Option<Floor>,
+    /// Planar command of the AccelerationTime/DecelerationTime ramp, relative to the floor.
+    ramp: Option<Vec3>,
+    /// The sensor to publish the sensed floor to at the end of the frame.
+    publish: Option<InstanceId>,
+    /// Scheduler frame of the last ladder sense, the ladder, and the ClimbSensor to publish it to.
+    ladder_sensed: Option<u64>,
+    ladder: Option<Floor>,
+    publish_ladder: Option<InstanceId>,
+}
+
+pub(super) struct Controllers {
+    reflection: Arc<Reflection>,
+    names: Names,
+    classes: Classes,
+    switches: Switches,
+    managers: Vec<InstanceId>,
+    memory: FxHashMap<InstanceId, Memory>,
+    /// Each controller's `Active` as of the last step it was the ActiveController.
+    last_active: FxHashMap<InstanceId, bool>,
+}
+
+type Handle = Rc<RefCell<Controllers>>;
+
+struct Source(Handle);
+
+/// Linear and angular rows on one body, per manager and step.
+struct Drive<'a, 'b> { step: &'a Step<'b>, body: BodyId, rows: &'a mut Vec<Row> }
+
+impl Drive<'_, '_> {
+    fn linear(&mut self, axis: Vec3, target: f32, bound: f32) {
+        if bound > 0.0 && axis.is_finite() && target.is_finite() {
+            self.rows.push(Row::single(self.body, Jacobian { linear: axis, angular: Vec3::ZERO }, target, [-bound, bound]));
+        }
+    }
+
+    fn angular(&mut self, axis: Vec3, target: f32, bound: f32) {
+        if bound > 0.0 && axis.is_finite() && target.is_finite() {
+            self.rows.push(Row::single(self.body, Jacobian { linear: Vec3::ZERO, angular: axis }, target, [-bound, bound]));
+        }
+    }
+
+    /// Two rows in the plane normal to `normal` that take the planar velocity to `goal`, the first along the change, so a
+    /// box bound on each row acts as the measured isotropic bound (ground walk on the diagonal: 3.0579 a frame per axis).
+    fn planar(&mut self, normal: Vec3, velocity: Vec3, goal: Vec3, bound: f32) {
+        let planar = velocity - normal * normal.dot(velocity);
+        let change = goal - planar;
+        let first = change.try_normalize().unwrap_or_else(|| normal.any_orthonormal_vector());
+        let second = normal.cross(first);
+        self.linear(first, first.dot(goal), bound);
+        self.linear(second, second.dot(goal), bound);
+    }
+
+    /// Mass along an angular axis.
+    fn inertia(&self, axis: Vec3) -> f32 {
+        let inverse = axis.dot(self.step.inverse_inertia(self.body) * axis);
+        if inverse > 0.0 { 1.0 / inverse } else { 0.0 }
+    }
+}
+
+/// Studio's virtual PD tick, as AlignOrientation in Next Generation: four explicit 1/240 s ticks of
+/// `a = (R/2)²·e − R·v; e −= v·h; v += a·h` per 1/60 s step. Ground turn and balance fit R = 100, the air controller
+/// R = 40 (CONTROLLER-O c09turn, c17airtilt: residuals near 1e-7 rad/s with the 2·tan(θ/2) error).
+fn pd(mut error: Vec3, mut velocity: Vec3, responsiveness: f32, dt: f32) -> Vec3 {
+    let ticks = ((dt * 240.0).round() as usize).max(1);
+    let h = dt / ticks as f32;
+    let (p, d) = (responsiveness * responsiveness * 0.25, responsiveness);
+    for _ in 0..ticks {
+        let acceleration = p * error - d * velocity;
+        error -= velocity * h;
+        velocity += acceleration * h;
+    }
+    velocity
+}
+
+/// The rotation turning `from` onto `to` as an axis scaled by 2·tan(θ/2). Opposite vectors turn about `fallback`.
+fn tangent_error(from: Vec3, to: Vec3, fallback: Vec3) -> Vec3 {
+    let axis = from.cross(to);
+    let cosine = from.dot(to);
+    if 1.0 + cosine <= 1e-6 { return fallback * 1e6; }
+    axis * (2.0 / (1.0 + cosine))
+}
+
+fn ray(shape: &Shape, origin: Vec3, direction: Vec3) -> Option<(f32, Vec3)> {
+    match shape {
+        Shape::Box { half } => query::ray_box(origin, direction, *half),
+        Shape::Ball { r } => query::ray_sphere(origin, direction, *r),
+        Shape::Cylinder { half_len, r } => query::ray_cylinder(origin, direction, *half_len, *r),
+        Shape::Wedge { half } => convex::Hull::new(convex::Kind::Wedge, *half).ray(origin, direction),
+        Shape::CornerWedge { half } => convex::Hull::new(convex::Kind::CornerWedge, *half).ray(origin, direction),
+        Shape::Hull { .. } => None,
+    }
+}
+
+impl Controllers {
+    fn reference(&self, state: &State, id: InstanceId, name: NameId) -> Option<InstanceId> {
+        state.dom.raw_get(id, name).and_then(Value::as_instance).filter(|&target| state.dom.get(target).is_some())
+    }
+
+    fn number(state: &State, id: InstanceId, name: NameId) -> f32 { state.dom.number(id, name).unwrap_or(0.0) as f32 }
+
+    fn vector(state: &State, id: InstanceId, name: NameId) -> Vec3 {
+        state.dom.raw_get(id, name).and_then(frame::vector_of).unwrap_or(Vec3::ZERO)
+    }
+
+    fn gravity(&self, state: &State, root: InstanceId) -> f32 {
+        world_root_of(state, &self.reflection, self.classes.world, root)
+            .and_then(|world| state.dom.number(world, self.names.gravity)).unwrap_or(196.2) as f32
+    }
+
+    /// Sense the floor below the root: the root's footprint cast down from 0.05 stud above its bottom face for the
+    /// sensor's SearchDistance (h05tallsearch: a 4-stud root at y=5 saw the floor at 3.1 and not at 3.0). The hit is the
+    /// root's centre projected onto the highest face met, clamped into a box face (n05step: the step corner (4, 1)).
+    fn sense(step: &Step<'_>, owner: BodyId, pose: Pose, size: Vec3, search: f32) -> Option<(InstanceId, BodyId, Vec3, Vec3, Material)> {
+        let half = size * 0.5;
+        let lowest = pose.rot.x_axis.y.abs() * half.x + pose.rot.y_axis.y.abs() * half.y + pose.rot.z_axis.y.abs() * half.z;
+        let origin = pose.pos.y - lowest + 0.05;
+        if search.is_nan() || search <= 0.0 || !origin.is_finite() { return None; }
+        let right = pose.rot.x_axis.with_y(0.0) * half.x;
+        let back = pose.rot.z_axis.with_y(0.0) * half.z;
+        let centre = pose.pos.with_y(origin);
+        let samples = [centre, centre + right + back, centre + right - back, centre - right + back, centre - right - back];
+        let extent = right.abs() + back.abs();
+        let lo = (pose.pos - extent).with_y(origin - search);
+        let hi = (pose.pos + extent).with_y(origin);
+        let direction = Vec3::NEG_Y * search;
+        let mut best: Option<(f32, InstanceId, BodyId, Vec3, Vec3, Material)> = None;
+        step.visit_floor_geometry(owner, lo, hi, |piece: &Collider| {
+            let inverse = piece.pose.rot.transpose();
+            let down = inverse * direction;
+            for sample in &samples {
+                let Some((t, normal)) = ray(&piece.shape, inverse * (*sample - piece.pose.pos), down) else { continue };
+                let normal = piece.pose.rot * normal;
+                if normal.y <= 0.0 { continue; }
+                let height = origin - t * search;
+                if best.as_ref().is_some_and(|b| b.0 >= height) { continue; }
+                let point = if let Shape::Box { half } = &piece.shape && normal.y > 1.0 - 1e-5 {
+                    piece.pose.pos + piece.pose.rot * (inverse * (pose.pos - piece.pose.pos)).clamp(-*half, *half)
+                } else { *sample };
+                best = Some((height, piece.part, piece.body, point.with_y(height), normal, piece.material));
+            }
+        });
+        best.map(|(_, part, body, point, normal, material)| (part, body, point, normal, material))
+    }
+
+    fn floor_velocity(step: &Step<'_>, body: BodyId, point: Vec3) -> Vec3 {
+        if step.inverse_mass(body) > 0.0 {
+            let (linear, spin) = step.velocities(body);
+            linear + spin.cross(point - step.centre(body))
+        } else {
+            // m01conveyor: an anchored floor's AssemblyLinearVelocity carries the root (5 studs/s from frame 2).
+            crate::world::gravity::anchored_point_velocity(step.state, step.root(body), point).0
+        }
+    }
+
+    /// Sense a ladder for a ClimbController: one ray from the root's centre along its horizontal look direction for the
+    /// ClimbSensor's SearchDistance, meeting TrussParts only (climb-truss-sideways: the hold ends on the first step that
+    /// starts with the centre past the truss's edge).
+    fn sense_ladder(step: &Step<'_>, owner: BodyId, pose: Pose, search: f32, truss: ClassId) -> Option<(InstanceId, BodyId, Vec3, Vec3, Material)> {
+        if search.is_nan() || search <= 0.0 { return None; }
+        let look = (-pose.rot.z_axis).with_y(0.0).try_normalize()?;
+        let origin = pose.pos;
+        let direction = look * search;
+        let end = origin + direction;
+        let mut best: Option<(f32, InstanceId, BodyId, Vec3, Vec3, Material)> = None;
+        step.visit_geometry(owner, origin.min(end), origin.max(end), |piece: &Collider| {
+            if step.state.dom.get(piece.part).is_none_or(|obj| obj.class != truss) { return; }
+            let inverse = piece.pose.rot.transpose();
+            let Some((t, normal)) = ray(&piece.shape, inverse * (origin - piece.pose.pos), inverse * direction) else { return };
+            if best.as_ref().is_some_and(|b| b.0 <= t) { return; }
+            best = Some((t, piece.part, piece.body, origin + direction * t, piece.pose.rot * normal, piece.material));
+        });
+        best.map(|(_, part, body, point, normal, material)| (part, body, point, normal, material))
+    }
+
+    fn emit(&mut self, step: &Step<'_>, rows: &mut Vec<Row>) {
+        let reflection = self.reflection.clone();
+        if !self.switches.on || !step.next_generation { return; }
+        let state = step.state;
+        let frame = state.sched.frame;
+        for index in 0..self.managers.len() {
+            let id = self.managers[index];
+            if state.dom.get(id).is_none() { continue; }
+            let n = &self.names;
+            let Some(root) = self.reference(state, id, n.root_part) else { continue };
+            let Some(controller) = self.reference(state, id, n.active_controller) else { continue };
+            let class = state.dom.at(controller).class;
+            let ground = reflection.class(class).is_a(self.classes.ground);
+            let air = reflection.class(class).is_a(self.classes.air);
+            let climb = reflection.class(class).is_a(self.classes.climb);
+            let swim = reflection.class(class).is_a(self.classes.swim);
+            if !ground && !air && !climb && !swim { continue; }
+            let Some(body) = step.body(root) else { continue };
+            if !step.awake(body) || step.inverse_mass(body) == 0.0 { continue; }
+            let cadence = step.cadence(body);
+            if !cadence.first_slice { continue; }
+            let dt = cadence.dt;
+            let Some(pose) = step.part_pose(root) else { continue };
+            let size = Self::vector(state, root, n.size);
+            let (velocity, spin) = step.velocities(body);
+            let gravity = self.gravity(state, root);
+            let sensor = self.reference(state, id, self.names.ground_sensor);
+            let climb_sensor = self.reference(state, id, self.names.climb_sensor);
+            let truss = self.classes.truss;
+            let up = Self::vector(state, id, n.up_direction).try_normalize().unwrap_or(Vec3::Y);
+            let moving = Self::vector(state, id, n.moving_direction);
+            let facing = Self::vector(state, id, n.facing_direction);
+            let speed = Self::number(state, id, n.base_move_speed) * Self::number(state, controller, n.move_speed_factor);
+            // c08walkmag, w17movey: a direction longer than 1 is normalised, its part along UpDirection dropped.
+            let command = moving * (speed / moving.length().max(1.0));
+            let command = command - up * up.dot(command);
+            let turn_limit = Self::number(state, id, n.base_turn_speed) * Self::number(state, controller, n.turn_speed_factor);
+            let rigid = state.dom.boolean(controller, n.balance_rigidity) == Some(true);
+            let balance_torque = Self::number(state, controller, n.balance_max_torque);
+            let mass = 1.0 / step.inverse_mass(body);
+            let threshold_mode = self.switches.threshold;
+            let first = rows.len();
+            let mut drive = Drive { step, body, rows: &mut *rows };
+            let memory = self.memory.entry(id).or_default();
+            if ground {
+                let offset = Self::number(state, controller, n.ground_offset);
+                if memory.sensed != Some(frame) {
+                    memory.sensed = Some(frame);
+                    // s14nosensorhigh, x01nosensorfloorlow: without a GroundSensor the controller still finds a floor 3.05 studs
+                    // below the cast origin and not 3.52; GroundOffset + 1 is assumed.
+                    let search = sensor.map_or(offset + 1.0, |s| Self::number(state, s, n.search_distance));
+                    let previous = memory.floor.map(|f| f.part);
+                    memory.floor = Self::sense(step, body, pose, size, search).map(|(part, floor_body, point, normal, material)| Floor {
+                        part, body: floor_body, point, normal, material, velocity: Self::floor_velocity(step, floor_body, point) });
+                    if memory.floor.map(|f| f.part) != previous || memory.floor.is_some() { memory.publish = sensor; }
+                }
+                self.last_active.insert(controller, memory.floor.is_some());
+                let Some(floor) = memory.floor else { memory.ramp = None; continue };
+                let normal = floor.normal;
+                // h01tall, h03short: the stand target is GroundOffset plus half the root's height above the floor, held
+                // 0.01·GroundOffset low (2.98 at offset 2, 4.96 at offset 4).
+                let target = offset + size.y * 0.5;
+                let height = normal.dot(pose.pos - floor.point);
+                let threshold = if threshold_mode == 1 { 0.005 } else { 0.0025 * offset };
+                if height - target <= threshold {
+                    // A one-sided row: it stops the fall (no speculative approach) and the pose stage lifts the root by
+                    // 0.999·(depth − 0.01·GroundOffset), at most 10 studs/s of the step (c02high: 0.041625 a 1/240 s tick).
+                    let mut row = Row::single(body, Jacobian { linear: normal, angular: Vec3::ZERO }, normal.dot(floor.velocity), [0.0, f32::INFINITY]);
+                    row.error = Some((height - (target - 0.01 * offset)).min(0.0));
+                    row.position_cap = Some(10.0 * dt);
+                    drive.rows.push(row);
+                }
+                // Friction: the controller's Friction and FrictionWeight combine with the floor's material as two contacting
+                // parts do. The planar bound is μ²·g per unit mass while a command stands, μ·g when it is zero (w01-w14, w1g*).
+                let controller_material = Material::from_properties([0.0, Self::number(state, controller, n.friction), 0.0,
+                    Self::number(state, controller, n.friction_weight), 0.0, 0.0]);
+                let mu = floor.material.combine(controller_material).0;
+                let relative = velocity - floor.velocity;
+                let planar_velocity = relative - normal * normal.dot(relative);
+                // n05step: the command follows the floor plane at its own length.
+                let along = command - normal * normal.dot(command);
+                let goal = along.try_normalize().map_or(Vec3::ZERO, |d| d * command.length());
+                let accelerate = Self::number(state, controller, n.acceleration_time);
+                let decelerate = Self::number(state, controller, n.deceleration_time);
+                let goal = if accelerate > 0.0 || decelerate > 0.0 {
+                    // c07walkacc: a linear ramp of BaseMoveSpeed·MoveSpeedFactor per AccelerationTime (DecelerationTime when
+                    // the command is zero), from the previous ramp value.
+                    let from = memory.ramp.unwrap_or(planar_velocity);
+                    let time = if goal == Vec3::ZERO { decelerate } else { accelerate };
+                    let next = if time > 0.0 { from + (goal - from).clamp_length_max(speed.abs() / time * dt) } else { goal };
+                    memory.ramp = Some(next);
+                    next
+                } else { memory.ramp = None; goal };
+                let acceleration = if goal == Vec3::ZERO { mu * gravity } else { mu * mu * gravity };
+                drive.planar(normal, relative, goal, mass * acceleration * dt);
+                // The planar rows drive the velocity relative to the floor; add the floor's back.
+                let floor_planar = floor.velocity - normal * normal.dot(floor.velocity);
+                for row in &mut drive.rows[first..] {
+                    if row.min_impulse != 0.0 { row.target += row.jacobian[0].linear.dot(floor_planar); }
+                }
+                // t1g*: the turn's angular acceleration bound is μ²·max(g, 100) for any inertia (c09turn, t03dens10, t04wide).
+                let turn_bound = drive.inertia(up) * mu * mu * gravity.max(100.0) * dt;
+                Self::turn(&mut drive, pose, up, facing, spin, 100.0, turn_limit, turn_bound, dt);
+                Self::balance(&mut drive, pose, up, spin, 100.0, rigid, balance_torque * dt, dt);
+            } else if air {
+                self.last_active.insert(controller, true);
+                memory.floor = None;
+                memory.ramp = None;
+                memory.sensed = None;
+                // a01nomomentum, c16airmove: MoveMaxForce bounds the planar drive; with no command a maintained momentum
+                // keeps its velocity.
+                let maintain = state.dom.boolean(controller, n.maintain_linear) != Some(false);
+                if command != Vec3::ZERO || !maintain {
+                    drive.planar(up, velocity, command, Self::number(state, controller, n.move_max_force) * dt);
+                }
+                // a03turn, a12nomomturn: with MaintainAngularMomentum the yaw is left free.
+                if state.dom.boolean(controller, n.maintain_angular) == Some(false) {
+                    let bound = Self::number(state, controller, n.turn_max_torque) * dt;
+                    Self::turn(&mut drive, pose, up, facing, spin, 40.0, turn_limit, bound, dt);
+                }
+                Self::balance(&mut drive, pose, up, spin, 40.0, rigid, balance_torque * dt, dt);
+            } else if climb {
+                memory.floor = None;
+                memory.ramp = None;
+                memory.sensed = None;
+                if memory.ladder_sensed != Some(frame) {
+                    memory.ladder_sensed = Some(frame);
+                    let search = climb_sensor.map_or(0.0, |s| Self::number(state, s, n.search_distance));
+                    memory.ladder = truss.and_then(|truss| Self::sense_ladder(step, body, pose, search, truss)).map(|(part, ladder_body, point, normal, material)| Floor {
+                        part, body: ladder_body, point, normal, material, velocity: Self::floor_velocity(step, ladder_body, point) });
+                    memory.publish_ladder = climb_sensor;
+                }
+                self.last_active.insert(controller, memory.ladder.is_some());
+                let Some(ladder) = memory.ladder else { continue };
+                // climb-truss-up, climb-truss-sideways: the command's part into the ladder climbs, its part along the face
+                // moves sideways and the distance to the ladder holds. MoveMaxForce bounds each row; the full BaseMoveSpeed
+                // is reached in one frame.
+                let Some(normal) = (ladder.normal - up * up.dot(ladder.normal)).try_normalize() else { continue };
+                let side = up.cross(normal);
+                let bound = Self::number(state, controller, n.move_max_force) * dt;
+                drive.linear(up, -normal.dot(command), bound);
+                drive.linear(normal, 0.0, bound);
+                drive.linear(side, side.dot(command), bound);
+            } else {
+                memory.floor = None;
+                memory.ramp = None;
+                memory.sensed = None;
+                self.last_active.insert(controller, true);
+                // swim-move, swim-move-diagonal-up: with no water the velocity takes the full 3D command in one frame; a zero
+                // command stops the planar motion and leaves gravity acting.
+                let full = moving * (speed / moving.length().max(1.0));
+                if full != Vec3::ZERO {
+                    for axis in [Vec3::X, Vec3::Y, Vec3::Z] { drive.linear(axis, axis.dot(full), f32::INFINITY); }
+                } else {
+                    drive.planar(up, velocity, Vec3::ZERO, f32::INFINITY);
+                }
+                // swim-move: the up axis turns toward FacingDirection by the 4-tick PD with R = 20 on the 2·tan(θ/2) error
+                // (residual 1.6e-6 rad/s over frames 3–8). PitchMaxTorque and RollMaxTorque are not measured.
+                if let Some(goal) = facing.try_normalize() {
+                    let target = pd(tangent_error(pose.rot.y_axis, goal, pose.rot.x_axis), spin, 20.0, dt);
+                    for axis in [Vec3::X, Vec3::Y, Vec3::Z] { drive.angular(axis, axis.dot(target), f32::INFINITY); }
+                }
+            }
+            for row in &mut rows[first..] { row.mechanism = Some(id); }
+        }
+    }
+
+    /// Yaw toward FacingDirection about the up axis, a PD target clamped to BaseTurnSpeed·TurnSpeedFactor.
+    #[allow(clippy::too_many_arguments)]
+    fn turn(drive: &mut Drive<'_, '_>, pose: Pose, up: Vec3, facing: Vec3, spin: Vec3, responsiveness: f32, limit: f32, bound: f32, dt: f32) {
+        let look = -pose.rot.z_axis;
+        let look = (look - up * up.dot(look)).try_normalize();
+        let goal = (facing - up * up.dot(facing)).try_normalize();
+        // c11turn180: an opposite goal turns the positive way about up.
+        let error = match (look, goal) { (Some(l), Some(g)) => up.dot(tangent_error(l, g, up)), _ => 0.0 };
+        let target = pd(up * error, up * up.dot(spin), responsiveness, dt).dot(up).clamp(-limit.abs(), limit.abs());
+        drive.angular(up, target, bound);
+    }
+
+    /// Keep the root's up axis on UpDirection. BalanceRigidityEnabled closes the tilt in the pose stage at once (g07tiltrigid).
+    #[allow(clippy::too_many_arguments)]
+    fn balance(drive: &mut Drive<'_, '_>, pose: Pose, up: Vec3, spin: Vec3, responsiveness: f32, rigid: bool, bound: f32, dt: f32) {
+        let current = pose.rot.y_axis;
+        let error = tangent_error(current, up, pose.rot.x_axis);
+        let first = error.try_normalize().filter(|axis| axis.dot(up).abs() < 0.5).unwrap_or_else(|| up.any_orthonormal_vector());
+        let first = (first - up * up.dot(first)).normalize_or_zero();
+        let second = up.cross(first);
+        if rigid {
+            let axis = current.cross(up);
+            let angle = axis.length().atan2(current.dot(up));
+            let turn = axis.normalize_or_zero() * angle;
+            for axis in [first, second] {
+                let mut row = Row::single(drive.body, Jacobian { linear: Vec3::ZERO, angular: axis }, 0.0, [f32::NEG_INFINITY, f32::INFINITY]);
+                row.error = Some(-axis.dot(turn));
+                drive.rows.push(row);
+            }
+            return;
+        }
+        let perpendicular = spin - up * up.dot(spin);
+        let target = pd(error - up * up.dot(error), perpendicular, responsiveness, dt);
+        drive.angular(first, first.dot(target), bound);
+        drive.angular(second, second.dot(target), bound);
+    }
+
+    /// Write the sensed floor to the managed GroundSensor: SensedPart, HitFrame, HitNormal and SensedMaterial.
+    fn publish(&mut self, state: &mut State) {
+        let reflection = self.reflection.clone();
+        let n = &self.names;
+        for (_, memory) in self.memory.iter_mut() {
+            for (sensor, floor) in [(memory.publish.take(), memory.floor), (memory.publish_ladder.take(), memory.ladder)] {
+                let Some(sensor) = sensor else { continue };
+                if state.dom.get(sensor).is_none() { continue; }
+                let part = floor.map_or(Value::Nil, |f| Value::Instance(f.part));
+                let point = floor.map_or(Vec3::ZERO, |f| f.point);
+                let normal = floor.map_or(Vec3::Y, |f| f.normal);
+                let material = floor.and_then(|f| state.dom.raw_get(f.part, n.material).cloned())
+                    .or_else(|| n.air.map(Value::EnumItem)).unwrap_or(Value::Nil);
+                let hit = frame::cframe_value(&glam::Affine3A::from_translation(point));
+                for (name, value) in [(n.sensed_part, part), (n.hit_frame, hit), (n.hit_normal, frame::vector_value(normal)), (n.sensed_material, material)] {
+                    if state.dom.exchange(sensor, name, value).0 {
+                        crate::instance::fire_computed_changed(state, &reflection, sensor, name);
+                    }
+                }
+            }
+        }
+    }
+
+    fn refresh(&mut self, state: &State) {
+        self.managers.clear();
+        if let Some(slots) = state.dom.tracked_slots(self.classes.manager) {
+            self.managers.extend(slots.iter().filter_map(|&slot| state.dom.id_at_slot(slot)));
+        }
+        let live = &self.managers;
+        self.memory.retain(|id, _| live.contains(id));
+    }
+
+    /// Active for a ControllerBase: the manager's ActiveController, an unanchored RootPart and, for a GroundController,
+    /// a sensed floor (s16nofloor: false with no floor below).
+    fn active(&self, state: &State, id: InstanceId) -> bool {
+        if !self.switches.on { return false; }
+        let n = &self.names;
+        let Some(manager) = state.dom.get(id).and_then(|obj| obj.parent) else { return false };
+        if state.dom.get(manager).is_none_or(|obj| obj.class != self.classes.manager) { return false; }
+        // climb-truss-up: a controller that is not the ActiveController keeps the value it had when it last was.
+        if self.reference(state, manager, n.active_controller) != Some(id) { return self.last_active.get(&id).copied().unwrap_or(false); }
+        let Some(root) = self.reference(state, manager, n.root_part) else { return false };
+        if state.dom.boolean(root, n.anchored) == Some(true) { return false; }
+        let class = self.reflection.class(state.dom.at(id).class);
+        if class.is_a(self.classes.ground) {
+            return self.memory.get(&manager).is_some_and(|m| m.floor.is_some());
+        }
+        if class.is_a(self.classes.climb) {
+            return self.memory.get(&manager).is_some_and(|m| m.ladder.is_some());
+        }
+        true
+    }
+}
+
+impl rows::Source for Source {
+    fn active(&self) -> bool {
+        let controllers = self.0.borrow();
+        controllers.switches.on && !controllers.managers.is_empty()
+    }
+
+    fn connections(&mut self, step: &Step<'_>, out: &mut Vec<Connection>) {
+        let controllers = self.0.borrow();
+        if !step.next_generation { return; }
+        let state = step.state;
+        for &id in &controllers.managers {
+            if state.dom.get(id).is_none() { continue; }
+            let Some(root) = controllers.reference(state, id, controllers.names.root_part) else { continue };
+            if controllers.reference(state, id, controllers.names.active_controller).is_none() { continue; }
+            let Some(body) = step.body(root).filter(|&b| step.awake(b)) else { continue };
+            let floor = controllers.memory.get(&id).and_then(|m| m.floor.or(m.ladder)).map_or(body, |f| f.body);
+            out.push(Connection { owner: id, bodies: [body, floor] });
+        }
+    }
+
+    fn emit(&mut self, step: &Step<'_>, rows: &mut Vec<Row>) {
+        self.0.borrow_mut().emit(step, rows);
+    }
+
+    fn end_frame(&mut self, state: &mut State) {
+        self.0.borrow_mut().publish(state);
+    }
+}
+
+pub(super) fn install(engine: &Rc<Engine>) {
+    let r = &engine.reflection;
+    let Some(names) = Names::new(r) else { return };
+    let (Some(manager), Some(ground), Some(air), Some(climb), Some(swim), Some(base), Some(sensor), Some(world)) = (r.class_id("ControllerManager"),
+        r.class_id("GroundController"), r.class_id("AirController"), r.class_id("ClimbController"), r.class_id("SwimController"),
+        r.class_id("ControllerBase"), r.class_id("ControllerPartSensor"), r.class_id("WorldRoot")) else { return };
+    let truss = r.class_id("TrussPart");
+    let switches = Switches::read();
+    let mut state = engine.state.borrow_mut();
+    state.dom.count_of_class(manager);
+    let mut controllers = Controllers { reflection: engine.reflection.clone(), names, classes: Classes { manager, ground, air, climb, swim, truss, base, sensor, world }, switches,
+        managers: Vec::new(), memory: FxHashMap::default(), last_active: FxHashMap::default() };
+    controllers.refresh(&state);
+    drop(state);
+    let handle: Handle = Rc::new(RefCell::new(controllers));
+    if !switches.on { return; }
+    {
+        let mut behaviors = engine.behaviors.borrow_mut();
+        if let Some(active) = r.name_id("Active") {
+            for class in r.classes.iter().enumerate().filter(|(_, c)| c.is_a(base)).map(|(i, _)| i as ClassId).collect::<Vec<_>>() {
+                let controllers = handle.clone();
+                behaviors.add_getter(class, active, crate::services::getter(move |_, engine, id| {
+                    let state = engine.state.borrow();
+                    Ok(mlua::Value::Boolean(controllers.borrow().active(&state, id)))
+                }));
+            }
+        }
+    }
+    let mut hooks = engine.hooks.borrow_mut();
+    let refresh = handle.clone();
+    hooks.hierarchy_changed.push(Box::new(move |state, id, _, _| {
+        let Some(obj) = state.dom.get(id) else { return };
+        let mut controllers = refresh.borrow_mut();
+        if obj.class == controllers.classes.manager || !obj.children.is_empty() { controllers.refresh(state); }
+    }));
+    let freed = handle.clone();
+    hooks.instance_freed.push(Box::new(move |_, id| {
+        let mut controllers = freed.borrow_mut();
+        controllers.last_active.remove(&id);
+        if controllers.managers.contains(&id) {
+            controllers.managers.retain(|&m| m != id);
+            controllers.memory.remove(&id);
+        }
+    }));
+    // A changed input wakes the root, as a mover's does.
+    let watched: Vec<NameId> = ["RootPart", "ActiveController", "MovingDirection", "FacingDirection", "UpDirection", "BaseMoveSpeed",
+        "BaseTurnSpeed", "GroundOffset", "Friction", "FrictionWeight", "MoveSpeedFactor", "TurnSpeedFactor", "BalanceMaxTorque",
+        "BalanceRigidityEnabled", "AccelerationTime", "DecelerationTime", "MaintainLinearMomentum", "MaintainAngularMomentum",
+        "MoveMaxForce", "TurnMaxTorque", "SearchDistance", "GroundSensor", "ClimbSensor"].iter().filter_map(|s| r.name_id(s)).collect();
+    let wake = handle.clone();
+    let names = watched.clone();
+    let reflection = engine.reflection.clone();
+    hooks.add_property_hook_for(&watched, Box::new(move |state, id, name| {
+        if state.physics.is_none() || !names.contains(&name) { return; }
+        let Some(obj) = state.dom.get(id) else { return };
+        let controllers = wake.borrow();
+        let class = reflection.class(obj.class);
+        let manager = if obj.class == controllers.classes.manager { Some(id) }
+            else if class.is_a(controllers.classes.base) || class.is_a(controllers.classes.sensor) {
+                obj.parent.filter(|&p| state.dom.get(p).is_some_and(|o| o.class == controllers.classes.manager))
+                    .or_else(|| controllers.managers.iter().copied().find(|&m| controllers.reference(state, m, controllers.names.ground_sensor) == Some(id)))
+            } else { None };
+        if let Some(root) = manager.and_then(|m| controllers.reference(state, m, controllers.names.root_part)) {
+            rows::wake(state, root);
+        }
+    }));
+    drop(hooks);
+    rows::register(engine, Source(handle));
+}

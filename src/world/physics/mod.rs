@@ -5,6 +5,7 @@ mod broad;
 pub mod collide;
 mod constraints;
 mod contact;
+mod controllers;
 mod endpoint;
 pub(crate) mod events;
 pub(super) mod humanoid;
@@ -368,6 +369,7 @@ pub(super) fn install(engine: &Rc<Engine>) {
     drop(hooks);
     events::install(engine);
     movers::install(engine);
+    controllers::install(engine);
     if let (Some(workspace), Some(count)) = (r.class_id("Workspace"), r.name_id("GetNumAwakeParts")) {
         engine.behaviors.borrow_mut().add_method(workspace, count, crate::services::method(|_, engine, _, _| {
             // Studio 0.747 sleep-writes: a write wakes a part at the simulation step, never inside the write itself.
