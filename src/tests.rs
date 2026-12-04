@@ -487,6 +487,63 @@ fn deferred_events_and_order() {
     );
 }
 
+/// Deferred work that grows round after round stops as a playing client stops it (scheduler.rs GROWTH_CUT_FLOOR; measured,
+/// Studio 0.747: tools/parity/probes/changed_contest.luau, deferred_fanout_shape.luau): two handlers fighting over a
+/// ScreenGui's Enabled stop after 1,022 runs and a handler firing its event three times after 3,280, with nothing logged,
+/// while work that stays as wide (a chain of 300 runs a round) runs on to the depth cut and growth that pauses every other
+/// round is not cut.
+#[test]
+fn growing_deferred_work_is_cut_as_on_a_client() {
+    let (lua, engine) = start();
+    run(
+        &lua,
+        &engine,
+        r#"
+        local Counts = {}
+        local function Counter(Label)
+            Counts[Label] = 0
+            return function()
+                Counts[Label] += 1
+                return Counts[Label] < 100000
+            end
+        end
+        local function Fan(Label, Roots, Deepest, Width)
+            local Ran = Counter(Label)
+            local Event = Instance.new("BindableEvent")
+            Event.Event:Connect(function(Depth)
+                if Ran() and Depth < Deepest then
+                    for _ = 1, Width(Depth) do Event:Fire(Depth + 1) end
+                end
+            end)
+            for _ = 1, Roots do Event:Fire(1) end
+        end
+        task.spawn(function()
+            local Ran = Counter("fight")
+            local Gui = Instance.new("ScreenGui")
+            Gui:GetPropertyChangedSignal("Enabled"):Connect(function()
+                if Ran() and Gui.Enabled then Gui.Enabled = false end
+            end)
+            Gui:GetPropertyChangedSignal("Enabled"):Connect(function()
+                if Ran() and not Gui.Enabled then Gui.Enabled = true end
+            end)
+            Gui.Enabled = false
+            task.wait(0.05)
+            Fan("fan3", 1, 80, function() return 3 end)
+            task.wait(0.05)
+            Fan("chain300", 300, 20, function() return 1 end)
+            task.wait(0.05)
+            Fan("alternating", 1, 12, function(Depth) return if Depth % 2 == 0 then 4 else 1 end)
+            task.wait(0.05)
+            print("fight", Counts.fight, "fan3", Counts.fan3, "chain300", Counts.chain300, "alternating", Counts.alternating)
+        end)
+        "#,
+    );
+    scheduler::run_until(&lua, &engine, 0.5).unwrap();
+    let output = lines(&engine);
+    assert!(output.contains(&"print: fight 1022 fan3 3280 chain300 6000 alternating 2730".to_string()), "{output:?}");
+    assert!(!output.iter().any(|line| line.starts_with("error")), "{output:?}");
+}
+
 #[test]
 fn scheduler_chains_depth_and_timers() {
     let (lua, engine) = start();

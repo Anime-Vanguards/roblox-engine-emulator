@@ -39,6 +39,42 @@ use super::{
 /// tools/parity/probes/deferred_chains.luau, deferred_points.luau).
 pub const MAX_REENTRANCY: u32 = 80;
 
+/// Roblox's cut of deferred work that keeps growing, as a playing client and a server make it (measured, Studio 0.747, roblox-sim,
+/// two captures each alike: tools/parity/probes/changed_contest.luau, changed_fanout.luau, deferred_fanout.luau,
+/// deferred_fanout_shape.luau, deferred_fanout_rule.luau). A flush that runs its queue until it is empty runs it in rounds,
+/// each round the jobs queued when it starts (what they queue is the next round's). A round that holds at least twice the jobs
+/// of the one before for the third round in a row, where the round before the last held at least [`GROWTH_CUT_FLOOR`], defers
+/// nothing: the handlers of the events its jobs fire and the threads they task.defer are dropped, and nothing is logged. So two
+/// handlers that fight over a property (each change queueing both again) stop after their ninth round of 512 runs, a handler
+/// that fires its event three times after 2,187, while a chain (each round as large as the last), a burst of any size from one
+/// job, growth by half a round and growth that pauses every other round run on to the depth cut ([`MAX_REENTRANCY`]). The
+/// rounds count from each flush's start, every job of the queue together. The floor is 97 to 100 (rounds of 96 two back are not
+/// cut, of 100 are); 100 here.
+pub const GROWTH_CUT_FLOOR: usize = 100;
+
+/// The rounds of one flush (`flush_deferred_upto`): how many jobs the current round has left, and the last rounds' sizes
+#[derive(Default)]
+struct Rounds {
+    /// Jobs of the current round still to run
+    left: usize,
+    /// How many rounds began
+    count: usize,
+    /// The sizes of the last four rounds, the newest last
+    sizes: [usize; 4],
+}
+
+impl Rounds {
+    /// A round of `size` jobs begins: whether what it defers is dropped ([`GROWTH_CUT_FLOOR`])
+    fn begin(&mut self, size: usize) -> bool {
+        self.left = size;
+        self.count += 1;
+        self.sizes.rotate_left(1);
+        self.sizes[3] = size;
+        let [a, b, c, d] = self.sizes;
+        self.count >= 4 && b >= 2 * a && c >= 2 * b && d >= 2 * c && b >= GROWTH_CUT_FLOOR
+    }
+}
+
 /// The longest simulation step of a running game ([`Scheduler::game_delta`]): 16 of Roblox's 240 a second.
 const LONGEST_GAME_STEP: f64 = 1.0 / 15.0;
 
@@ -505,6 +541,8 @@ pub struct Scheduler {
     held: Vec<QueuedJob>,
     event_depth: u32,
     flushing: u32,
+    /// Whether the round of deferred work running now defers nothing ([`GROWTH_CUT_FLOOR`])
+    growth_cut: bool,
     timers: BinaryHeap<Timer>,
     legacy_timers: BinaryHeap<Timer>,
     /// The engine's own timers, stepped after the task.wait / task.delay resumptions ([`engine_timers`])
@@ -709,6 +747,7 @@ impl Scheduler {
             held: Vec::new(),
             event_depth: 0,
             flushing: 0,
+            growth_cut: false,
             timers: BinaryHeap::new(),
             legacy_timers: BinaryHeap::new(),
             engine_timers: BinaryHeap::new(),
@@ -1215,6 +1254,11 @@ impl Scheduler {
         self.event_depth < MAX_REENTRANCY
     }
 
+    /// Whether the round of deferred work running now defers nothing: the cut of growing work ([`GROWTH_CUT_FLOOR`])
+    pub fn growth_cut(&self) -> bool {
+        self.growth_cut
+    }
+
     pub fn defer(&mut self, target: JobTarget, args: Vec<Value>) {
         self.defer_costing(target, args, 0.0);
     }
@@ -1291,6 +1335,10 @@ impl Scheduler {
         signal: SignalId,
         sender_vm: Option<super::lua::vms::Vm>,
     ) {
+        // (a round past the cut of growing work queues no handler: GROWTH_CUT_FLOOR)
+        if self.growth_cut {
+            return;
+        }
         self.event_depth += 1;
         self.defer_signal_from(target, args, resume_cost, signal, sender_vm);
         self.event_depth -= 1;
@@ -2638,7 +2686,22 @@ fn flush_deferred_upto(lua: &Lua, engine: &Rc<Engine>, processed: &mut usize, up
     }
     // (the jobs of one flush share the script timeout's timer: watchdog.rs point)
     let _point = resumption_point(engine);
-    engine.state.borrow_mut().sched.flushing += 1;
+    // (its rounds, for the cut of growing work: GROWTH_CUT_FLOOR; a flush inside a job keeps its own)
+    let mut rounds = Rounds::default();
+    let outer_cut = {
+        let mut state = engine.state.borrow_mut();
+        state.sched.flushing += 1;
+        std::mem::replace(&mut state.sched.growth_cut, false)
+    };
+    let result = flush_rounds(lua, engine, processed, upto, &mut rounds);
+    let mut state = engine.state.borrow_mut();
+    state.sched.growth_cut = outer_cut;
+    state.sched.flushing -= 1;
+    result
+}
+
+/// [`flush_deferred_upto`]'s loop
+fn flush_rounds(lua: &Lua, engine: &Rc<Engine>, processed: &mut usize, upto: Option<usize>, rounds: &mut Rounds) -> LuaResult<()> {
     loop {
         if upto.is_some_and(|upto| *processed >= upto) {
             break;
@@ -2648,6 +2711,11 @@ fn flush_deferred_upto(lua: &Lua, engine: &Rc<Engine>, processed: &mut usize, up
             if state.sched.deferred.is_empty() {
                 break;
             }
+            if rounds.left == 0 {
+                let size = state.sched.deferred.len();
+                state.sched.growth_cut = rounds.begin(size);
+            }
+            rounds.left -= 1;
             if *processed >= state.sched.max_deferred_per_flush {
                 drop(state);
                 engine.output(
@@ -2664,12 +2732,8 @@ fn flush_deferred_upto(lua: &Lua, engine: &Rc<Engine>, processed: &mut usize, up
         *processed += 1;
         let result = run_job(lua, engine, queued);
         engine.state.borrow_mut().sched.event_depth = previous;
-        if let Err(error) = result {
-            engine.state.borrow_mut().sched.flushing -= 1;
-            return Err(error);
-        }
+        result?;
     }
-    engine.state.borrow_mut().sched.flushing -= 1;
     Ok(())
 }
 

@@ -1,0 +1,50 @@
+# engine: Roblox Studio 0.747.0.7471481, the server of a headless play session (a Script in ServerScriptService, script identity 2; Workspace.SignalBehavior Deferred)
+# captured: 2026-12-03
+fan3: runs 3280 frames 0=1 1=3279
+fan3 depths: d1=1 d2=3 d3=9 d4=27 d5=81 d6=243 d7=729 d8=2187
+fan3 logged: []
+fan4: runs 5461 frames 0=1 1=5460
+fan4 depths: d1=1 d2=4 d3=16 d4=64 d5=256 d6=1024 d7=4096
+fan4 logged: []
+fan2-three-levels-then-chain: runs 623 frames 0=1 1=622
+fan2-three-levels-then-chain depths: d1=1 d2=2 d3=4 d4=8 d5=8 d6=8 d7=8 d8=8 d9=8 d10=8 d11=8 d12=8 d13=8 d14=8 d15=8 d16=8 d17=8 d18=8 d19=8 d20=8 d21=8 d22=8 d23=8 d24=8 d25=8 d26=8 d27=8 d28=8 d29=8 d30=8 d31=8 d32=8 d33=8 d34=8 d35=8 d36=8 d37=8 d38=8 d39=8 d40=8 d41=8 d42=8 d43=8 d44=8 d45=8 d46=8 d47=8 d48=8 d49=8 d50=8 d51=8 d52=8 d53=8 d54=8 d55=8 d56=8 d57=8 d58=8 d59=8 d60=8 d61=8 d62=8 d63=8 d64=8 d65=8 d66=8 d67=8 d68=8 d69=8 d70=8 d71=8 d72=8 d73=8 d74=8 d75=8 d76=8 d77=8 d78=8 d79=8 d80=8
+fan2-three-levels-then-chain logged: [Maximum event re-entrancy depth exceeded for BindableEvent.Event when calling anonymous function x8]
+chain-twenty-then-fan2: runs 1043 frames 0=1 1=1042
+chain-twenty-then-fan2 depths: d1=1 d2=1 d3=1 d4=1 d5=1 d6=1 d7=1 d8=1 d9=1 d10=1 d11=1 d12=1 d13=1 d14=1 d15=1 d16=1 d17=1 d18=1 d19=1 d20=1 d21=1 d22=2 d23=4 d24=8 d25=16 d26=32 d27=64 d28=128 d29=256 d30=512
+chain-twenty-then-fan2 logged: []
+script-burst-1000: runs 1000 frames 0=1000
+script-burst-1000 depths: d1=1000
+script-burst-1000 logged: []
+script-burst-1024: runs 1024 frames 0=1024
+script-burst-1024 depths: d1=1024
+script-burst-1024 logged: []
+script-burst-1025: runs 1025 frames 0=1025
+script-burst-1025 depths: d1=1025
+script-burst-1025 logged: []
+script-burst-2000: runs 2000 frames 0=2000
+script-burst-2000 depths: d1=2000
+script-burst-2000 logged: []
+handler-burst-500: runs 501 frames 0=1 1=500
+handler-burst-500 depths: d1=1 d2=500
+handler-burst-500 logged: []
+handler-burst-1000: runs 1001 frames 0=1 1=1000
+handler-burst-1000 depths: d1=1 d2=1000
+handler-burst-1000 logged: []
+handler-burst-1023: runs 1024 frames 0=1 1=1023
+handler-burst-1023 depths: d1=1 d2=1023
+handler-burst-1023 logged: []
+handler-burst-1024: runs 1025 frames 0=1 1=1024
+handler-burst-1024 depths: d1=1 d2=1024
+handler-burst-1024 logged: []
+handler-burst-2000: runs 2001 frames 0=1 1=2000
+handler-burst-2000 depths: d1=1 d2=2000
+handler-burst-2000 logged: []
+script-defers-2000: runs 2000 frames 0=2000
+script-defers-2000 depths: d1=2000
+script-defers-2000 logged: []
+handler-defers-2000: runs 2001 frames 0=1 1=2000
+handler-defers-2000 depths: d1=1 d2=2000
+handler-defers-2000 logged: []
+two-fan2-at-once: runs 1022 frames 0=2 1=1020
+two-fan2-at-once depths: d1=2 d2=4 d3=8 d4=16 d5=32 d6=64 d7=128 d8=256 d9=512
+two-fan2-at-once logged: []

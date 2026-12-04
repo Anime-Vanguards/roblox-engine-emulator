@@ -1,0 +1,32 @@
+# engine: Roblox Studio 0.747.0.7471481, a headless playing client (script identity 2; Workspace.SignalBehavior Deferred)
+# captured: 2026-12-03
+property-signal: runs 1022 frames 0=2 1=1020
+property-signal order: show:false hide:true show:false hide:true show:false hide:true show:false hide:true show:false hide:true show:false hide:true show:false hide:true show:false hide:true show:false hide:true show:false hide:true show:false hide:true show:false hide:true
+property-signal logged: []
+property-signal-shower-first: runs 1024 frames 0=2 1=1022
+property-signal-shower-first order: hide:false show:false hide:true show:false hide:true show:false hide:true show:false hide:true show:false hide:true show:false hide:true show:false hide:true show:false hide:true show:false hide:true show:false hide:true show:false hide:true show:false
+property-signal-shower-first logged: []
+changed: runs 1022 frames 0=2 1=1020
+changed order: show:false hide:true show:false hide:true show:false hide:true show:false hide:true show:false hide:true show:false hide:true show:false hide:true show:false hide:true show:false hide:true show:false hide:true show:false hide:true show:false hide:true
+changed logged: []
+changed-and-property: runs 1022 frames 0=2 1=1020
+changed-and-property order: show:false hide:true show:false hide:true show:false hide:true show:false hide:true show:false hide:true show:false hide:true show:false hide:true show:false hide:true show:false hide:true show:false hide:true show:false hide:true show:false hide:true
+changed-and-property logged: []
+value-changed: runs 1024 frames 0=2 1=1022
+value-changed order: show:true hide:true show:false hide:false show:true hide:true show:false hide:false show:true hide:true show:false hide:false show:true hide:true show:false hide:false show:true hide:true show:false hide:false show:true hide:true show:false hide:false
+value-changed logged: []
+flip-chain: runs 80 frames 0=1 1=79
+flip-chain order: flip:false flip:true flip:false flip:true flip:false flip:true flip:false flip:true flip:false flip:true flip:false flip:true flip:false flip:true flip:false flip:true flip:false flip:true flip:false flip:true flip:false flip:true flip:false flip:true
+flip-chain logged: [Maximum event re-entrancy depth exceeded for Object.EnabledChanged when calling anonymous function x1]
+three-writes: runs 3 frames 0=3
+three-writes order: seen:false seen:false seen:false
+three-writes logged: []
+write-revert: runs 2 frames 0=2
+write-revert order: seen:true seen:true
+write-revert logged: []
+write-while-queued: runs 6 frames 0=2 1=4
+write-while-queued order: reader:false writer:false reader:false writer:false reader:false writer:false
+write-while-queued logged: []
+cross-values: runs 2976 frames 0=1 1=2975
+cross-values order: a:1 b:1 a:2 a:3 b:2 b:3 a:4 a:5 a:6 a:7 b:4 b:5 b:6 b:7 a:8 a:9 a:10 a:11 a:12 a:13 a:14 a:15 b:8 b:9
+cross-values logged: []

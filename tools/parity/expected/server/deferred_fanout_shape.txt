@@ -1,0 +1,34 @@
+# engine: Roblox Studio 0.747.0.7471481, the server of a headless play session (a Script in ServerScriptService, script identity 2; Workspace.SignalBehavior Deferred)
+# captured: 2026-12-03
+fan2-roots1: runs 1023 depths 1,2,4,8,16,32,64,128,256,512 logged 0
+fan2-roots5: runs 1275 depths 5,10,20,40,80,160,320,640 logged 0
+fan2-roots40: runs 1240 depths 40,80,160,320,640 logged 0
+fan2-roots300: runs 9300 depths 300,600,1200,2400,4800 logged 0
+fan3-roots1: runs 3280 depths 1,3,9,27,81,243,729,2187 logged 0
+fan3-roots5: runs 1820 depths 5,15,45,135,405,1215 logged 0
+fan3-roots40: runs 4840 depths 40,120,360,1080,3240 logged 0
+fan3-roots300: runs 18297 depths 300,900,2700,8100,6297 logged 0
+fan4-roots1: runs 5461 depths 1,4,16,64,256,1024,4096 logged 0
+fan4-roots5: runs 6825 depths 5,20,80,320,1280,5120 logged 0
+fan4-roots40: runs 13640 depths 40,160,640,2560,10240 logged 0
+fan4-roots300: runs 24296 depths 300,1200,4800,17996 logged 0
+fan6-roots1: runs 9331 depths 1,6,36,216,1296,7776 logged 0
+fan6-roots5: runs 7775 depths 5,30,180,1080,6480 logged 0
+fan6-roots40: runs 36034 depths 40,240,1440,8640,25674 logged 0
+fan6-roots300: runs 36294 depths 300,1800,10800,23394 logged 0
+fan8-roots1: runs 37449 depths 1,8,64,512,4096,32768 logged 0
+fan8-roots5: runs 23405 depths 5,40,320,2560,20480 logged 0
+fan8-roots40: runs 48032 depths 40,320,2560,20480,24632 logged 0
+fan8-roots300: runs 48292 depths 300,2400,19200,26392 logged 0
+handlers2-roots1: runs 1022 depths 2,4,8,16,32,64,128,256,512 logged 0
+handlers2-roots40: runs 2480 depths 80,160,320,640,1280 logged 0
+handlers3-roots1: runs 3279 depths 3,9,27,81,243,729,2187 logged 0
+handlers3-roots40: runs 14520 depths 120,360,1080,3240,9720 logged 0
+handlers4-roots1: runs 5460 depths 4,16,64,256,1024,4096 logged 0
+handlers4-roots40: runs 24156 depths 160,640,2560,10240,10556 logged 0
+fan1-then-4-alternating: runs 10095 depths 1,1,4,4,16,16,64,64,256,256,1024,1024,4096,3269 logged 0
+fan4-then-1-alternating: runs 10095 depths 1,4,4,16,16,64,64,256,256,1024,1024,4096,3270 logged 0
+fan2-to-depth5-then-4: runs 2751 depths 1,2,4,8,16,32,128,512,2048 logged 0
+fan4-to-depth3-then-2: runs 981 depths 1,4,16,64,128,256,512 logged 0
+fan2-to-depth8-then-1: runs 6255 depths 1,2,4,8,16,32,64,128,256,256,256,256,256,256,256,256,256,256,256,256,256,256,256,256,256,256,256,256,256,256,256,112 logged 0
+fan8-to-depth3-then-1: runs 6511 depths 1,8,64,512,512,512,512,512,512,512,512,512,512,512,512,294 logged 0

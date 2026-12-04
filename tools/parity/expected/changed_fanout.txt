@@ -1,0 +1,29 @@
+# engine: Roblox Studio 0.747.0.7471481, a headless playing client (script identity 2; Workspace.SignalBehavior Deferred)
+# captured: 2026-12-03
+fight: runs 1022 (off=511 on=511) frames 0=2 1=1020
+fight depths: d1=2 d2=4 d3=8 d4=16 d5=32 d6=64 d7=128 d8=256 d9=512
+fight logged: []
+fight-and-reader: runs 1533 (off=511 on=511 reader=511) frames 0=3 1=1530
+fight-and-reader depths: d1=3 d2=6 d3=12 d4=24 d5=48 d6=96 d7=192 d8=384 d9=768
+fight-and-reader logged: []
+one-handler-two-writes: runs 1023 (twice=1023) frames 0=1 1=1022
+one-handler-two-writes depths: d1=1 d2=2 d3=4 d4=8 d5=16 d6=32 d7=64 d8=128 d9=256 d10=512
+one-handler-two-writes logged: []
+bindable-fires-twice: runs 1023 (twice=1023) frames 0=1 1=1022
+bindable-fires-twice depths: d1=1 d2=2 d3=4 d4=8 d5=16 d6=32 d7=64 d8=128 d9=256 d10=512
+bindable-fires-twice logged: []
+bindable-two-handlers: runs 1022 (a=511 b=511) frames 0=2 1=1020
+bindable-two-handlers depths: d1=2 d2=4 d3=8 d4=16 d5=32 d6=64 d7=128 d8=256 d9=512
+bindable-two-handlers logged: []
+two-values-twice: runs 1023 (a=341 b=682) frames 0=1 1=1022
+two-values-twice depths: d1=1 d2=2 d3=4 d4=8 d5=16 d6=32 d7=64 d8=128 d9=256 d10=512
+two-values-twice logged: []
+two-bindables-twice: runs 1023 (a=341 b=682) frames 0=1 1=1022
+two-bindables-twice depths: d1=1 d2=2 d3=4 d4=8 d5=16 d6=32 d7=64 d8=128 d9=256 d10=512
+two-bindables-twice logged: []
+defer-twice: runs 1023 (defer=1023) frames 0=1 1=1022
+defer-twice depths: d1=1 d2=2 d3=4 d4=8 d5=16 d6=32 d7=64 d8=128 d9=256 d10=512
+defer-twice logged: []
+fight-from-handler: runs 1022 (off=511 on=511) frames 1=1022
+fight-from-handler depths: d1=2 d2=4 d3=8 d4=16 d5=32 d6=64 d7=128 d8=256 d9=512
+fight-from-handler logged: []

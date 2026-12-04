@@ -542,7 +542,10 @@ fn load_prelude(lua: &Lua, engine: &Rc<Engine>) -> LuaResult<()> {
                 let overflow = {
                     let mut state = engine.state.borrow_mut();
                     charge_thread_in(lua, &state, "defer", crate::cost::THREAD);
-                    if state.sched.can_defer_event() {
+                    if state.sched.growth_cut() {
+                        // (a round past the cut of growing work queues nothing and logs nothing: scheduler.rs GROWTH_CUT_FLOOR)
+                        false
+                    } else if state.sched.can_defer_event() {
                         if let Some(script) = caller_script {
                             state.sched.set_thread_script(&thread, script);
                         }
