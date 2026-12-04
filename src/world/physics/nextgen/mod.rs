@@ -48,6 +48,18 @@ const PENALTY: f64 = 750.0;
 /// again and density ×10 gives 750·Mg = 4120. The cube's vy over the 28 AL iterations then ends at 3.4795518 (ree had
 /// 3.2273576).
 const PENALTY_FLOOR: f64 = 1000.0;
+/// DebugSimPrimalPenaltyMax 1e9, a force, caps a contact twice. Its penalty term `Penalty · F` is clamped to it in
+/// both stages, before the effective-mass floor. Its stored normal multiplier is clamped to it after every dual update,
+/// so the impulse a contact carries into the next iteration and step is at most 1e9·dt, while the Newton step still
+/// sees the unclamped force (Studio's trace flags that solve `at_global_cap=1`, drop/ball-scale-corner solve 350).
+/// measure-contact/force-cap: balls created touching a floor with no gravity or bounce, masses 419 to 1.5e7 at 1 to
+/// 55 stud/s. Both caps give Studio's first-frame velocities to 4 to 6 digits: 1.00500131 for the 419-mass ball at
+/// 50 stud/s, −0.780315 for 1.5e6 at 55, −1.42625 for 2.3e6 at 50. Without them, every lane popped out at +0.30.
+/// With the position stage capped too, every lane's position matches to 1.2e-7 over three frames; uncapped there,
+/// the heavy lanes were up to 1.5e-4 off.
+/// drop/ball-scale-corner LargeLow: a 200-stud ball hitting a floor corner at 55 stud/s still approaches at −12.64
+/// after the impact (ree had +17.93).
+const PENALTY_MAX: f64 = 1e9;
 /// DebugSimPrimalPenaltyScaling 250: a joint or mover row's penalty is `PenaltyScaling · μ̄`, μ̄ its block's scalar
 /// effective mass (NEXTGEN-MEASURE §13; Penalty and gravity had no effect).
 const JOINT_PENALTY: f64 = 250.0;
@@ -987,7 +999,8 @@ impl NextGen {
                 let closing = (!cold_sum && eq.kind == Kind::Normal).then(|| Self::closing_gravity(eq, gravity64));
                 let force = Self::start_force(eq, effective, speed / dt, g, closing);
                 eq.force = force;
-                eq.rho = ((PENALTY * force).max(PENALTY_FLOOR) / (FINE * FINE)).max(effective).max(1e-12);
+                let start = (PENALTY * force).clamp(PENALTY_FLOOR, PENALTY_MAX);
+                eq.rho = (start / (FINE * FINE)).max(effective).max(1e-12);
                 eq.alpha = CONTACT_COMPLIANCE * (w + eq.boundary);
             }
             eq.k = 1.0 / (1.0 / eq.rho + eq.alpha);
@@ -1030,7 +1043,7 @@ impl NextGen {
             for pivot in &self.pivots { pivot.linearize(eqs, &local.v, dt); }
             for distance in &self.distances { distance.update(local, eqs, dt); }
             // A cut step keeps its multipliers (point::dual_after_cut).
-            if !cut || point::dual_after_cut() { Self::dual_update(local, eqs); }
+            if !cut || point::dual_after_cut() { Self::dual_update(local, eqs, PENALTY_MAX * dt); }
             if let (Some(log), Some(before), Some(stats)) = (log.as_mut(), before, stats) {
                 let after = Self::objective(local, eqs, &local.v, dt);
                 let error = eqs.iter().filter(|eq| eq.kind != Kind::TangentSecond && eq.kind != Kind::Tangent)
@@ -1444,8 +1457,9 @@ impl NextGen {
     }
 
     /// The multiplier update after each Newton step: μ ← proj(μ − k·(J v − target + α·μ)) (fitted to Roblox's logged
-    /// iterates of a bounce to float32 precision; the same as λ ← K·(C + λ/ρ) in position units).
-    fn dual_update(local: &Local, eqs: &mut [Eq]) {
+    /// iterates of a bounce to float32 precision; the same as λ ← K·(C + λ/ρ) in position units). A contact
+    /// normal's stored impulse is then clamped to `cap`, which is PenaltyMax·dt.
+    fn dual_update(local: &Local, eqs: &mut [Eq], cap: f64) {
         let mut e = 0;
         while e < eqs.len() {
             let width = usize::from(eqs[e].magnitude_axes);
@@ -1461,6 +1475,7 @@ impl NextGen {
                     let eq = &mut eqs[e];
                     let c = Self::jv(local, eq, &local.v) - eq.target + eq.alpha * eq.mu;
                     eq.mu = (eq.mu - eq.k * c).max(0.0).min(eq.hi);
+                    if !eq.joint { eq.mu = eq.mu.min(cap); }
                     e += 1;
                 }
                 Kind::Bounded => {
@@ -1585,7 +1600,8 @@ impl NextGen {
                 let force = eq.force.max(eq.mass * g);
                 // Floored at the row's effective pose mass when gravity and the contact force vanish (NEXTGEN-MEASURE).
                 let floor = if w > 0.0 { 1.0 / w } else { 1e-12 };
-                1.0 / (1.0 / (PENALTY * force / (FINE * FINE)).max(floor) + CONTACT_POSITION_COMPLIANCE * w)
+                let penalty = (PENALTY * force).min(PENALTY_MAX) / (FINE * FINE);
+                1.0 / (1.0 / penalty.max(floor) + CONTACT_POSITION_COMPLIANCE * w)
             };
             row.rho = w;
             row.kind = if eq.joint && eq.kind != Kind::Normal { Kind::Bounded } else { Kind::Normal };

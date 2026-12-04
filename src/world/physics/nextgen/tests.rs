@@ -703,6 +703,30 @@ fn nextgen_new_contact_waits_for_overlap() {
 }
 
 #[test]
+fn nextgen_contact_force_is_capped_at_penalty_max() {
+    // measure-contact/force-cap: a 2.3e6-mass ball created touching a floor at 50 stud/s (no gravity or bounce) needs
+    // far more than 1e9 of force to stop on its first frame. Studio leaves it approaching at -1.43; whatever the birth
+    // phase, the capped multiplier leaves it below -1, where an uncapped contact stops it or pops it out at +0.30.
+    let (vm, engine) = make(Some(PhysicsSolver::NextGeneration));
+    run(&vm, &engine, r#"
+        workspace.Gravity = 0
+        local material = PhysicalProperties.new(35, 0, 0, 1, 1)
+        local floor = Instance.new("Part")
+        floor.Anchored, floor.Size, floor.Position = true, Vector3.new(40, 2, 40), Vector3.new(0, -1, 0)
+        floor.CustomPhysicalProperties, floor.Parent = PhysicalProperties.new(1, 0, 0, 1, 1), workspace
+        local ball = Instance.new("Part")
+        ball.Name, ball.Shape, ball.Size = "Ball", Enum.PartType.Ball, Vector3.one * 50
+        ball.Position, ball.CustomPhysicalProperties, ball.Parent = Vector3.new(0, 25, 0), material, workspace
+        ball.AssemblyLinearVelocity = Vector3.new(0, -50, 0)
+    "#);
+    frames(&vm, &engine, 1);
+    run(&vm, &engine, r#"
+        local vy = workspace.Ball.AssemblyLinearVelocity.Y
+        assert(vy < -1 and vy > -50, "vy " .. vy)
+    "#);
+}
+
+#[test]
 fn nextgen_sliding_box_loses_mu_g_dt_per_step() {
     // solver-probes/friction: a box sliding on a μ = 0.2 floor loses μ·g·dt of speed per 60 Hz step (within 0.2 %).
     let script = r#"
@@ -977,7 +1001,7 @@ fn nextgen_projects_plane_and_vector_impulses_in_both_stages_of_the_velocity_sol
         let group = &mut eqs[..width];
         NextGen::mark_magnitude_groups(group, &rows);
         NextGen::evaluate(&local, group);
-        NextGen::dual_update(&local, group);
+        NextGen::dual_update(&local, group, f64::INFINITY);
         let weight = f64::min(1.0, radius / length);
         for (eq, request) in group.iter().zip(demand) {
             assert!((eq.mu - request * weight).abs() < 1e-12);
