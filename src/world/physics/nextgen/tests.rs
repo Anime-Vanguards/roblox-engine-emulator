@@ -327,3 +327,35 @@ fn nextgen_only_a_contact_normal_shares_its_penalty_with_its_tangents() {
     super::NextGen::share_tangent_penalties(&mut eqs);
     assert_eq!(eqs.map(|eq| eq.k), [20.0, 3.0, 7.0, 5.0, 5.0, 5.0]);
 }
+
+#[test]
+fn nextgen_fast_slide_rises_to_the_allowance_floor_from_the_start_of_step_overlap() {
+    // A frictionless 3x1x2 box written to 30 stud/s (Roblox's solver trace, 60 and 240 Hz): each step lifts it by
+    // f·0.1·(d − a) with d its overlap at the start of the step, f = 4K/(A + 4K) = 0.950254 and a = −0.0025262.
+    let (vm, engine) = make(Some(PhysicsSolver::NextGeneration));
+    run(&vm, &engine, r#"
+        workspace.Gravity = 196.2
+        local floor = Instance.new("Part")
+        floor.Anchored, floor.Size, floor.Position = true, Vector3.new(170, 2, 5), Vector3.new(0, -1, 0)
+        floor.CustomPhysicalProperties = PhysicalProperties.new(0.7, 0, 0, 1, 1)
+        floor.Parent = workspace
+        local box = Instance.new("Part")
+        box.Name, box.Size, box.Position = "Box", Vector3.new(3, 1, 2), Vector3.new(-40, 0.5, 0)
+        box.CustomPhysicalProperties = PhysicalProperties.new(0.7, 0, 0, 1, 1)
+        box.Parent = workspace
+    "#);
+    frames(&vm, &engine, 7);
+    run(&vm, &engine, "workspace:SetAttribute('Before', workspace.Box.Position.Y) workspace.Box.AssemblyLinearVelocity = Vector3.new(30, 0, 0)");
+    frames(&vm, &engine, 1);
+    run(&vm, &engine, r#"
+        local y0, box = workspace:GetAttribute("Before"), workspace.Box
+        local creep, dt = -box.AssemblyLinearVelocity.Y, 1 / 240
+        local d, y = 0.5 - y0, y0
+        for _ = 1, 4 do
+            local lift = 0.950254 * 0.1 * (d - -0.0025262)
+            d += creep * dt - lift
+            y += lift - creep * dt
+        end
+        assert(math.abs(box.Position.Y - y) < 3e-7, string.format("%.9f against %.9f", box.Position.Y, y))
+    "#);
+}
