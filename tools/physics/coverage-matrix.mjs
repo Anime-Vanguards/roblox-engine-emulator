@@ -56,8 +56,8 @@ function cells(reflection) {
 	const ancestors = (n) => { const out = []; for (let c = byName.get(n); c?.superclass; c = byName.get(c.superclass)) out.push(c.superclass); return out; };
 	const family = (root) => classes.map((c) => c.name).filter((n) => ancestors(n).includes(root)).sort();
 	const parked = new Set(['Terrain', 'UnionOperation', 'IntersectOperation', 'NegateOperation', 'SwimController', 'BuoyancySensor']);
-	// (abstract base classes: no scene can create one)
-	const abstract = new Set(['FormFactorPart', 'TriangleMeshPart', 'ManualSurfaceJointInstance', 'DynamicRotate', 'BasePart', 'PartOperation']);
+	// (abstract base classes: no scene can create one; SlidingBallConstraint is Cylindrical's and Prismatic's base)
+	const abstract = new Set(['FormFactorPart', 'TriangleMeshPart', 'ManualSurfaceJointInstance', 'DynamicRotate', 'BasePart', 'PartOperation', 'SlidingBallConstraint']);
 	const legacy = new Set(['Platform', 'SkateboardPlatform', 'FlagStand', 'Glue', 'ManualGlue', 'ManualWeld', 'Snap', 'Rotate', 'RotateP', 'RotateV', 'VelocityMotor', 'Motor']);
 	// A class counts when its name appears as a string literal (Instance.new("X"), ClassName = "X", a list of class names)
 	// but not as a part's Name. Names that are also common part names or enum strings count only through Instance.new or
@@ -68,7 +68,7 @@ function cells(reflection) {
 			: new RegExp(`(?<!(?:^|[^A-Za-z])Name\\s*=\\s*)"${n}"`));
 	const flags = (n) => ({ parked: parked.has(n), legacy: legacy.has(n) });
 	for (const n of family('BasePart').filter((n) => n !== 'Part' && !abstract.has(n))) cell('Part classes', n, has(word(n)), flags(n));
-	for (const n of [...family('Constraint'), 'WeldConstraint', 'NoCollisionConstraint']) cell('Constraints', n, has(word(n)), flags(n));
+	for (const n of [...family('Constraint').filter((n) => !abstract.has(n)), 'WeldConstraint', 'NoCollisionConstraint']) cell('Constraints', n, has(word(n)), flags(n));
 	for (const n of family('BodyMover')) cell('Legacy movers', n, has(word(n)), flags(n));
 	for (const n of family('JointInstance').filter((n) => !abstract.has(n))) cell('Joint instances', n, has(n === 'Weld' ? /Instance\.new\("Weld"\)|ClassName = "Weld"|"Weld"/ : word(n)), flags(n));
 	for (const n of ['ControllerManager', ...family('ControllerBase'), 'ControllerPartSensor', 'BuoyancySensor']) cell('Controllers', n, has(word(n)), flags(n));
