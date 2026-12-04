@@ -1182,6 +1182,7 @@
 | `fuzz-reduce-c1/r1471-x2size` | Reduction of FUZZ round-007 seed 1471: resized by (2, 1, 1) instead. | `fuzz`, `reduction`, `composite` |
 | `fuzz-reduce-c1/r1485-resizeonly` | Reduction of FUZZ round-007 seed 1485: only the PH5 resize kept. | `fuzz`, `reduction`, `composite` |
 | `fuzz-reduce-c1/r1485-teleportonly` | Reduction of FUZZ round-007 seed 1485: only the PH3 teleport kept. | `fuzz`, `reduction`, `composite` |
+| `measure-contact/mover-deep-overlap` | Deep overlap under a mover (CORE-O, from FUZZ 1455): ten 2-stud concrete blocks rest on a rubber floor (gravity 96), each alone in its lane. At PH20 each is resized taller about its centre, pushing its bottom 2.05 studs (deep lanes) or 0.5 stud (shallow lanes) into the floor. Lanes per depth: no mover; BodyVelocity (-3, -3, 0.5), MaxForce (2000, 2000, 4), P 96 as in 1455; LinearVelocity with the same velocity and MaxForce 2000; non-rigid AlignPosition holding the start position (MaxForce 2000, Responsiveness 10); Torque (0, 5, 0) only. | `contact`, `overlap`, `penetration` |
 
 ## Minimized fuzz regressions
 
