@@ -1002,11 +1002,18 @@ impl Physics {
             let turning = input.spin != Vec3::ZERO || input.twist != Vec3::ZERO || input.blast_twist != Vec3::ZERO;
             let single_cut = match m.flight_shape {
                 FlightShape::Cube { speed_cut } if single.is_some() => Some(Vec3::splat(speed_cut)),
-                FlightShape::Cuboid { speed_cut } if next_generation && single.is_some() && !turning => {
+                FlightShape::Cuboid { speed_cut } if next_generation && single.is_some() => {
                     // Across 481 advancing 0.749 s37/s38 intervals, the 4x1x1
                     // part kept its authored cuts through yaw, roll and compound tilt.
+                    // probe-core-o/ghost-band's spinning 2x1.5x1 parts keep them too.
                     Some(speed_cut)
                 }
+                // Studio 0.749 drop/ball-scale-face SmallHigh and fuzz 1119: a free ball takes the swept bands of a
+                // cube of its diameter. The 0.2-stud ball goes to 120 Hz at PH8 and 240 Hz at PH22; the 1-stud ball
+                // at (4, -47.5) stud/s on PH30 (overlap 0.484) but not at (4, -45.9) on PH29 (0.50013).
+                FlightShape::Ball if next_generation && single.is_some() => Some(Vec3::splat(linear_speed_cut(m.min_edge))),
+                // The 0.2-stud wedge and cylinder of drop/wedge-scale-face and cylinder-scale-face take the same bands.
+                FlightShape::Swept { speed_cut } if next_generation && single.is_some() && !turning => Some(speed_cut),
                 _ => None,
             };
             let velocity = input.linear + input.push * b.inv_mass[id];
@@ -1773,7 +1780,8 @@ fn static_contact_stride(moving: &Collider, wall: &Collider, velocity: Vec3, spi
 }
 
 #[derive(Clone, Copy)]
-enum FlightShape { Other, Ball, Cube { speed_cut: f32 }, Cuboid { speed_cut: Vec3 }, WeldedBoxes { launch_cut: Vec3 } }
+/// `Swept` is a wedge, corner wedge or cylinder: everywhere but its NextGen flight band it acts as `Other`.
+enum FlightShape { Other, Ball, Cube { speed_cut: f32 }, Cuboid { speed_cut: Vec3 }, WeldedBoxes { launch_cut: Vec3 }, Swept { speed_cut: Vec3 } }
 
 fn linear_speed_cut(edge: f32) -> f32 { 30.0 * (edge + 0.6) }
 
@@ -1805,6 +1813,9 @@ impl FlightShape {
                 Self::Cube { speed_cut: box_speed_cut(half) },
             query::Shape::Box(half) if ordinary_part => Self::Cuboid { speed_cut: (2.0 * half + Vec3::splat(0.6)) * 30.0 },
             query::Shape::Ball(_) => Self::Ball,
+            query::Shape::Wedge(half) | query::Shape::CornerWedge(half) => Self::Swept { speed_cut: (2.0 * half + Vec3::splat(0.6)) * 30.0 },
+            query::Shape::Cylinder(half_length, radius) =>
+                Self::Swept { speed_cut: (2.0 * Vec3::new(half_length, radius, radius) + Vec3::splat(0.6)) * 30.0 },
             _ => Self::Other,
         }
     }

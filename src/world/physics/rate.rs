@@ -258,6 +258,14 @@ fn nextgen_stride(bodies: &super::Bodies, id: super::body::BodyId) -> usize {
         && let super::FlightShape::Cube { speed_cut } = bodies.meta[id].flight_shape {
         return super::cube_stride(velocity, speed_cut).min(nextgen_angular_stride(bodies.velocity.spin[id]));
     }
+    // Studio 0.749 probe-core-o/ghost-band (2 takes) moves a falling 2x1.5x1 part with an AlignOrientation or BodyGyro
+    // to 120 Hz on the same frame as a bare one (PH20, the 1.5-stud cut of 63 stud/s), with or without collision
+    // geometry. The extent below would fall back to the 1-stud minimum edge for a part without collidable shapes and
+    // promote it at PH16 (perf-baseline/movers-grouped).
+    if bodies.meta[id].rate_link == RateLink::IndependentDrive
+        && let super::FlightShape::Cuboid { speed_cut } = bodies.meta[id].flight_shape {
+        return super::swept_box_stride(velocity, speed_cut).min(nextgen_angular_stride(bodies.velocity.spin[id]));
+    }
     let speed = velocity.length();
     // Studio 0.749 slab controls at 60 studs/s along X: four studs along
     // motion gave 60 Hz and one stud gave 120 Hz.
@@ -441,6 +449,42 @@ mod tests {
             post:Wait()
             assert(math.abs(ball.Position.X + 1.52192307) < 1e-5, string.format("%.9g", ball.Position.X))
         "#);
+    }
+
+    #[test]
+    fn nextgen_free_parts_take_the_swept_flight_bands() {
+        // Studio 0.749 drop/ball-scale-face and fuzz 1119: a 1-stud ball at (4, -47.5) stud/s overlaps its doubled
+        // swept cube by 0.484 and takes two-tick steps, and at (4, -45.9) by 0.50013 and keeps four-tick steps.
+        // drop/wedge-scale-face: a 0.2-stud wedge takes the bands of its box. probe-core-o/ghost-band: a spinning
+        // 2x1.5x1 part keeps its authored cuts (63 stud/s along its 1.5-stud side).
+        for (class, shape, size, velocity, spin, expected) in [
+            ("Part", "Ball", "Vector3.one", "Vector3.new(4, -47.5, 0)", "Vector3.zero", &[2, 2][..]),
+            ("Part", "Ball", "Vector3.one", "Vector3.new(4, -45.9, 0)", "Vector3.zero", &[4][..]),
+            ("WedgePart", "", "Vector3.one * .2", "Vector3.new(0, -30, 0)", "Vector3.zero", &[2, 2][..]),
+            ("Part", "Block", "Vector3.new(2, 1.5, 1)", "Vector3.new(0, 70, 0)", "Vector3.new(0, 2, 0)", &[2, 2][..]),
+            ("Part", "Block", "Vector3.new(2, 1.5, 1)", "Vector3.new(0, 60, 0)", "Vector3.new(0, 2, 0)", &[4][..]),
+        ] {
+            let engine = Engine::new(Options { physics: true, physics_solver: Some(PhysicsSolver::NextGeneration),
+                mode: "play".into(), run_context: RunContext::Server, local_player: false, ..Options::default() }).unwrap();
+            let vm = mlua::Lua::new();
+            crate::lua::start(&vm, &engine).unwrap();
+            super::super::set_test_clock(&engine, Some(0), None);
+            let shape = if shape.is_empty() { String::new() } else { format!("p.Shape = Enum.PartType.{shape}") };
+            run(&vm, &engine, &format!(r#"
+                workspace.Gravity = 0
+                local p = Instance.new("{class}")
+                {shape}
+                p.Size, p.Position, p.CanCollide, p.Parent = {size}, Vector3.new(0, 500, 0), false, workspace
+                p:SetNetworkOwner(nil)
+                p.AssemblyLinearVelocity, p.AssemblyAngularVelocity = {velocity}, {spin}
+            "#));
+            for _ in 0..3 { crate::scheduler::step(&vm, &engine, Some(1.0 / 60.0)).unwrap(); }
+            let state = engine.state.borrow();
+            let scene = state.physics.as_ref().unwrap();
+            let &id = scene.bodies.awake.iter().find(|&&id| scene.bodies.inv_mass[id] > 0.0).unwrap();
+            let starts: Vec<_> = (scene.clock.frame_first..scene.clock.next).filter_map(|tick| scene.bodies.meta[id].clock().starting(tick)).collect();
+            assert_eq!(starts, expected, "{class} {shape} {size} at {velocity}");
+        }
     }
 
     #[test]
