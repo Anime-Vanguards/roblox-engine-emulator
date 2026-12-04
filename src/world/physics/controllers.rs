@@ -87,6 +87,8 @@ struct Memory {
     ladder_sensed: Option<u64>,
     ladder: Option<Floor>,
     publish_ladder: Option<InstanceId>,
+    /// The floor or ladder body the last step's rows leaned on, solved in the root's island.
+    support: Option<BodyId>,
     /// The rows' solved force and torque in the last step, and that step's length: the next step's warm start.
     force: Vec3,
     torque: Vec3,
@@ -303,20 +305,24 @@ impl Controllers {
             let memory = self.memory.entry(id).or_default();
             let (carried_force, carried_torque) = (std::mem::take(&mut memory.force), std::mem::take(&mut memory.torque));
             memory.dt = dt;
+            // c15airfall, climb-truss-up f20/f30: the managed GroundSensor senses every frame whichever controller is
+            // active (Floor in reach under an AirController, none once a climb leaves it).
+            if memory.sensed != Some(frame) && (ground || sensor.is_some()) {
+                memory.sensed = Some(frame);
+                // s14nosensorhigh, x01nosensorfloorlow: without a GroundSensor the controller still finds a floor 3.05 studs
+                // below the cast origin and not 3.52; GroundOffset + 1 is assumed.
+                let search = sensor.map_or_else(|| Self::number(state, controller, n.ground_offset) + 1.0, |s| Self::number(state, s, n.search_distance));
+                let previous = memory.floor.map(|f| f.part);
+                memory.floor = Self::sense(step, body, pose, size, search).map(|(part, floor_body, point, normal, material)| Floor {
+                    part, body: floor_body, point, normal, material, velocity: Self::floor_velocity(step, floor_body, point) });
+                if memory.floor.map(|f| f.part) != previous || memory.floor.is_some() { memory.publish = sensor; }
+            }
+            memory.support = None;
             if ground {
                 let offset = Self::number(state, controller, n.ground_offset);
-                if memory.sensed != Some(frame) {
-                    memory.sensed = Some(frame);
-                    // s14nosensorhigh, x01nosensorfloorlow: without a GroundSensor the controller still finds a floor 3.05 studs
-                    // below the cast origin and not 3.52; GroundOffset + 1 is assumed.
-                    let search = sensor.map_or(offset + 1.0, |s| Self::number(state, s, n.search_distance));
-                    let previous = memory.floor.map(|f| f.part);
-                    memory.floor = Self::sense(step, body, pose, size, search).map(|(part, floor_body, point, normal, material)| Floor {
-                        part, body: floor_body, point, normal, material, velocity: Self::floor_velocity(step, floor_body, point) });
-                    if memory.floor.map(|f| f.part) != previous || memory.floor.is_some() { memory.publish = sensor; }
-                }
                 self.last_active.insert(controller, memory.floor.is_some());
                 let Some(floor) = memory.floor else { memory.ramp = None; continue };
+                memory.support = Some(floor.body);
                 let normal = floor.normal;
                 // h01tall, h03short: the stand target is GroundOffset plus half the root's height above the floor, held
                 // 0.01·GroundOffset low (2.98 at offset 2, 4.96 at offset 4).
@@ -365,9 +371,7 @@ impl Controllers {
                 Self::balance(&mut drive, pose, up, spin, 100.0, rigid, balance_torque * dt, dt);
             } else if air {
                 self.last_active.insert(controller, true);
-                memory.floor = None;
                 memory.ramp = None;
-                memory.sensed = None;
                 // a01nomomentum, c16airmove: MoveMaxForce bounds the planar drive; with no command a maintained momentum
                 // keeps its velocity.
                 let maintain = state.dom.boolean(controller, n.maintain_linear) != Some(false);
@@ -381,9 +385,7 @@ impl Controllers {
                 }
                 Self::balance(&mut drive, pose, up, spin, 40.0, rigid, balance_torque * dt, dt);
             } else if climb {
-                memory.floor = None;
                 memory.ramp = None;
-                memory.sensed = None;
                 if memory.ladder_sensed != Some(frame) {
                     memory.ladder_sensed = Some(frame);
                     let search = climb_sensor.map_or(0.0, |s| Self::number(state, s, n.search_distance));
@@ -393,6 +395,7 @@ impl Controllers {
                 }
                 self.last_active.insert(controller, memory.ladder.is_some());
                 let Some(ladder) = memory.ladder else { continue };
+                memory.support = Some(ladder.body);
                 // climb-truss-up, climb-truss-sideways: the command's part into the ladder climbs, its part along the face
                 // moves sideways and the distance to the ladder holds. MoveMaxForce bounds each row; the full BaseMoveSpeed
                 // is reached in one frame.
@@ -403,9 +406,7 @@ impl Controllers {
                 drive.linear(normal, 0.0, bound);
                 drive.linear(side, side.dot(command), bound);
             } else {
-                memory.floor = None;
                 memory.ramp = None;
-                memory.sensed = None;
                 self.last_active.insert(controller, true);
                 // swim-move, swim-move-diagonal-up: with no water the velocity takes the full 3D command in one frame; a zero
                 // command stops the planar motion and leaves gravity acting.
@@ -552,7 +553,7 @@ impl rows::Source for Source {
             let Some(root) = controllers.reference(state, id, controllers.names.root_part) else { continue };
             if controllers.reference(state, id, controllers.names.active_controller).is_none() { continue; }
             let Some(body) = step.body(root).filter(|&b| step.awake(b)) else { continue };
-            let floor = controllers.memory.get(&id).and_then(|m| m.floor.or(m.ladder)).map_or(body, |f| f.body);
+            let floor = controllers.memory.get(&id).and_then(|m| m.support).unwrap_or(body);
             out.push(Connection { owner: id, bodies: [body, floor] });
         }
     }
