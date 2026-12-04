@@ -1512,7 +1512,7 @@ impl Physics {
         }
         if steps > 0 { self.sources.record_support(b); }
         self.sleep_changed |= if next_generation {
-            self.nextgen_sleep.finish(&mut self.sleep, b, schedule)
+            self.nextgen_sleep.finish(&mut self.sleep, b, schedule, self.gravity)
         } else {
             self.sleep.finish(b, &mut self.islands, dt, g)
         };

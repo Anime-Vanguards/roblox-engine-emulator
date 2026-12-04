@@ -24,7 +24,7 @@ pub(in super::super) struct SleepChecks {
 }
 
 impl SleepChecks {
-    pub fn finish(&mut self, sleep: &mut Sleep, bodies: &mut Bodies, frame: Schedule) -> bool {
+    pub fn finish(&mut self, sleep: &mut Sleep, bodies: &mut Bodies, frame: Schedule, gravity: f32) -> bool {
         if self.bodies.len() < bodies.meta.len() { self.bodies.resize(bodies.meta.len(), History::default()); }
         let mut changed = false;
         for index in 0..bodies.awake.len() {
@@ -93,7 +93,13 @@ impl SleepChecks {
             // A support removed on PH56 leaves a frozen body with a final free step at
             // -0.4004 stud/s under gravity 24. The preceding impact and gravity enter the
             // same signed history, even on a step without a contact.
-            if history.drift.length_squared() <= GLIDE * GLIDE
+            // Studio 0.749 bounce/first-impact-and-rest, residue 1: Ball2 keeps falling from the top
+            // of its second bounce, where the rebound and gravity's −g·h cancel in that signed
+            // history on the same check as its drift. Every body Studio put to sleep without a
+            // contact or constraint was in zero gravity (spinning cubes, impulse glides, the
+            // 32-stud gap box), and sleep/remove-support's box falls once its floor moves away.
+            let free_fall = gravity != 0.0 && !m.contact && !m.constrained;
+            if !free_fall && history.drift.length_squared() <= GLIDE * GLIDE
                 && history.turn.length_squared() * m.radius.powi(2) <= turn_limit_sq
                 && history.linear_change.length_squared() <= change_limit * change_limit
                 && history.spin_change.length_squared() * m.radius.powi(2) <= change_limit * change_limit {
@@ -471,7 +477,7 @@ mod tests {
                 bodies.pos[id] += Vec3::X * (speed / 60.0);
                 bodies.velocity.linear[id] = Vec3::X * reported;
             }
-            checks.finish(&mut membership, &mut bodies, schedule);
+            checks.finish(&mut membership, &mut bodies, schedule, 196.2);
             bodies.compact_awake(&membership);
             if frame == 29 { assert_eq!(bodies.awake.len(), 4); }
             if frame == 30 {
@@ -482,5 +488,30 @@ mod tests {
         }
         assert!(membership.sleeping(3));
         assert!(!membership.sleeping(1));
+    }
+
+    #[test]
+    fn nextgen_sleep_keeps_a_free_body_awake_under_gravity() {
+        // A body with a quiet history sleeps at its first check when something holds it or there is
+        // no gravity; a free one under gravity stays awake (bounce/first-impact-and-rest, Ball2 r1).
+        for (gravity, contact, constrained, sleeps) in
+            [(196.2, false, false, false), (0.0, false, false, true), (196.2, true, false, true), (196.2, false, true, true)] {
+            let mut bodies = Bodies::default();
+            let mut membership = Sleep::default();
+            let mut checks = SleepChecks::default();
+            let part = InstanceId { index: 1, generation: 1 };
+            let body = Body { mass: 8.0, centre: Vec3::ZERO, inertia: Mat3::from_diagonal(Vec3::splat(16.0 / 3.0)) };
+            let id = bodies.add(InstanceId { index: 0, generation: 1 }, &[part], body, false);
+            bodies.meta[id].stride = 4;
+            bodies.meta[id].first = false;
+            membership.reserve(1);
+            for frame in 0..31 {
+                bodies.meta[id].contact = contact;
+                bodies.meta[id].constrained = constrained;
+                bodies.meta[id].start = bodies.pos[id];
+                checks.finish(&mut membership, &mut bodies, Schedule { first: frame * 4, count: 4, slice: 0, frame_dt: 1.0 / 60.0 }, gravity);
+            }
+            assert_eq!(membership.sleeping(id), sleeps, "gravity {gravity} contact {contact} constrained {constrained}");
+        }
     }
 }
