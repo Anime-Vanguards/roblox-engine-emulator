@@ -927,10 +927,15 @@ impl NextGen {
                     let k = [eqs[e].k, eqs[e + 1].k];
                     let y = [eqs[e].mu - k[0] * c1, eqs[e + 1].mu - k[1] * c2];
                     let size = y[0].hypot(y[1]);
-                    if bound <= 0.0 {
-                        eqs[e].p = 0.0; eqs[e + 1].p = 0.0; eqs[e].h = [0.0; 3];
-                    } else if size <= bound {
+                    // The stick test comes first, so a pair with no trial impulse sticks even at a zero disc and keeps its
+                    // stiffness: a cold contact under a body at rest resists slipping from the first Newton step. FRICTION-O
+                    // t10/t11, a 2-stud box born resting on a 25° slab: Roblox's seven iterates of the first solve (inertial
+                    // term after the first 2.15663, AL 0.711833 before the second) are reproduced to 6 digits at μ 0.5
+                    // and 0.3 this way, and the inertial terms at μ 0; a free pair gives 1.81845 and 6.28762.
+                    if size <= bound {
                         eqs[e].p = y[0]; eqs[e + 1].p = y[1]; eqs[e].h = [k[0], 0.0, k[1]];
+                    } else if bound <= 0.0 {
+                        eqs[e].p = 0.0; eqs[e + 1].p = 0.0; eqs[e].h = [0.0; 3];
                     } else {
                         // Sliding: the impulse is the bound along y, with each row's curvature k·bound/|y| (not the
                         // projection's exact Jacobian, whose zero curvature along the slip makes a box on a 20° incline
