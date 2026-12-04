@@ -881,7 +881,6 @@ impl Physics {
 
     fn update_poses(&mut self, engine: &Engine, state: &mut State, setup: &gravity::Setup) {
         if self.reframed.is_empty() { return; }
-        let next_generation = self.next_generation();
         if self.sleep_changed {
             self.broad.sleeping_changed(&self.bodies, &mut self.sleep);
             self.sleep_changed = false;
