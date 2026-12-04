@@ -180,6 +180,26 @@ fn put<T>(items: &mut Vec<T>, at: usize, item: T) {
     if at == items.len() { items.push(item); } else { items[at] = item; }
 }
 
+/// The largest turn per step that `series_turn` takes by the series. CORE-O's probe-core-o/turns (15 free cubes at 60 Hz,
+/// 14.4 to 18.6 rad/s, 2 takes): T13 turned 0.300021724 for θ 0.300021712 (exact) and 0.299745816 for θ 0.299765333
+/// (series 0.29974582); the other 14 bodies fit on every frame f3-f24 within 4e-8.
+const SERIES_TURN_LIMIT: f64 = 0.3;
+
+/// The NextGen solver's pose step: the rotation matrix exponential of `v` cut after its fourth-order term,
+/// I + K(θ − θ³/6) + K²(θ²/2 − θ⁴/24), made orthonormal, which turns by atan2(θ − θ³/6, 1 − θ²/2 + θ⁴/24) about v.
+/// Roblox's own solver trace (FRICTION-O, 2026-12-04): balls rolling at 13 and 14 rad/s on 60 Hz steps, with and without
+/// friction, turned (ω·dt)⁴/120 short of ω·dt per step (2.3e-5 of the turn), matched to 1e-7 by this series; a free
+/// 10 rad/s spin at 60 Hz (gravity/spin-principal) falls short by the same law. Larger turns are exact: CORE's FUZZ and
+/// MOVERS controls fit the series at 0.12124 to 0.24229 rad per step and the exponential at 0.30274 to 0.48378 rad
+/// (CORE.md, held-out angle law); the switch is at `SERIES_TURN_LIMIT`. The spin is the one after this step's damping.
+pub(super) fn series_turn(v: Vec3) -> Quat {
+    let angle = f64::from(v.length());
+    if angle == 0.0 || !angle.is_finite() || angle > SERIES_TURN_LIMIT { return Quat::from_scaled_axis(v); }
+    let a2 = angle * angle;
+    let turned = (angle - a2 * angle / 6.0).atan2(1.0 - a2 / 2.0 + a2 * a2 / 24.0);
+    Quat::from_axis_angle(v / v.length(), turned as f32)
+}
+
 fn cross_matrix(v: Vec3) -> Mat3 {
     Mat3::from_cols(Vec3::new(0.0, v.z, -v.y), Vec3::new(-v.z, 0.0, v.x), Vec3::new(v.y, -v.x, 0.0))
 }
@@ -269,6 +289,8 @@ pub(super) struct Bodies {
     part_space: Ranges,
     shape_space: Ranges,
     pub by_part: Vec<Option<(InstanceId, BodyId, usize)>>,
+    /// NextGen turns a solved body by the series rotation of `series_turn` instead of the exact exponential.
+    pub series_turns: bool,
 }
 
 #[inline(always)]
@@ -514,7 +536,8 @@ impl Bodies {
         self.meta[id].last_pose_dt = position_dt;
         self.pos[id] = origin + (self.velocity.linear[id] + self.correction.linear[id]) * position_dt;
         let spin = self.velocity.spin[id];
-        let mut turn = Quat::from_scaled_axis((spin + self.correction.spin[id]) * dt);
+        let scaled = (spin + self.correction.spin[id]) * dt;
+        let mut turn = if self.series_turns { series_turn(scaled) } else { Quat::from_scaled_axis(scaled) };
         if turn != Quat::IDENTITY {
             let mut momentum = self.momentum(id);
             if self.meta[id].constrained && !self.meta[id].contact {
@@ -547,6 +570,25 @@ impl Bodies {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn rigid_physics_series_turn_falls_short_by_the_fifth_order_term() {
+        // Roblox's trace of balls rolling at 13 and 14 rad/s on 60 Hz steps: each turn is (ω·dt)⁴/120 of itself short.
+        for theta in [0.05f32, 0.2167, 0.2333, 0.2422, 0.2997653] {
+            let turn = series_turn(Vec3::new(0.0, 0.0, -theta));
+            let (axis, angle) = turn.to_axis_angle();
+            assert!(axis.abs_diff_eq(Vec3::NEG_Z, 1e-6), "{axis:?}");
+            let short = (theta - angle) / theta;
+            let law = theta.powi(4) / 120.0;
+            assert!((short - law).abs() <= 0.05 * law + 3e-7, "θ {theta}: short {short}, law {law}");
+        }
+        assert_eq!(series_turn(Vec3::ZERO), Quat::IDENTITY);
+        // Above 0.3 rad per step the turn is exact (CORE-O's T13 at 0.300021712, CORE's controls to 0.48378).
+        for theta in [0.3000218f32, 0.30274, 0.48378, 0.7741] {
+            let v = Vec3::new(0.0, theta, 0.0);
+            assert_eq!(series_turn(v), Quat::from_scaled_axis(v), "θ {theta}");
+        }
+    }
 
     #[test]
     fn rigid_physics_angular_impulse_uses_the_current_world_inertia() {
