@@ -12482,6 +12482,104 @@ fn an_edit_runs_message_out_and_script_errors_come_as_studios_edit_session_logs_
 }
 
 #[test]
+fn play_runs_do_not_fire_script_context_error_for_engine_logged_errors() {
+    // Measured in Roblox Studio 0.749.0.7491426 on a playing client and server (Deferred): engine-logged MessageError lines
+    // (failed Connect, caught LogService:Error, Logger:Error, task.defer re-entrancy overflow, event re-entrancy overflow)
+    // reach LogService.MessageOut without firing ScriptContext.Error; uncaught LogService:Error fires ScriptContext.Error once
+    // (via Engine::uncaught_log_error), and real uncaught script errors still fire ScriptContext.Error once.
+    for server in [false, true] {
+        let (lua, engine) = start_with(Options {
+            mode: "play".into(),
+            run_context: if server { super::RunContext::Server } else { super::RunContext::Client },
+            ..Options::default()
+        });
+        let output = run(
+            &lua,
+            &engine,
+            r##"
+            local LogService = game:GetService("LogService")
+            local ScriptContext = game:GetService("ScriptContext")
+            local OutErrors = {}
+            local ScriptErrors = {}
+            LogService.MessageOut:Connect(function(Message, Kind)
+                if Kind == Enum.MessageType.MessageError then
+                    table.insert(OutErrors, Message)
+                end
+            end)
+            ScriptContext.Error:Connect(function(Message)
+                table.insert(ScriptErrors, Message)
+            end)
+            task.wait()
+
+            -- 1. Failed Connect(nil)
+            local Ev = Instance.new("BindableEvent")
+            Ev.Event:Connect(nil)
+
+            -- 2. Caught LogService:Error
+            pcall(function()
+                LogService:Error("caught-log-err")
+            end)
+
+            -- 3. Uncaught LogService:Error (must fire ScriptContext.Error once, not twice)
+            task.spawn(function()
+                LogService:Error("uncaught-log-err")
+            end)
+
+            -- 4. Logger:Error
+            LogService:GetLogger("probe"):Error("logger-err")
+
+            -- 5. Control: real uncaught script error
+            task.spawn(error, "real-script-err", 0)
+
+            for _ = 1, 3 do
+                task.wait()
+            end
+            assert(#ScriptErrors == 2, "expected 2 ScriptContext.Error events before re-entrancy cases, got " .. tostring(#ScriptErrors) .. ": " .. table.concat(ScriptErrors, "|"))
+
+            -- 6. task.defer re-entrancy overflow (also verifies no refuse -> ScriptContext.Error loop)
+            local DeferCount = 0
+            local function DeferStep()
+                DeferCount += 1
+                if DeferCount < 90 then
+                    task.defer(DeferStep)
+                end
+            end
+            task.defer(DeferStep)
+
+            -- 7. Event re-entrancy overflow
+            local ReEv = Instance.new("BindableEvent")
+            local FireCount = 0
+            ReEv.Event:Connect(function()
+                FireCount += 1
+                if FireCount < 90 then
+                    ReEv:Fire()
+                end
+            end)
+            ReEv:Fire()
+
+            for _ = 1, 4 do
+                task.wait()
+            end
+            print("sc_count=" .. tostring(#ScriptErrors))
+            print("sc_msgs=" .. table.concat(ScriptErrors, "|"))
+            local HasConnect, HasCaught, HasLogger, HasDefer, HasEvent = false, false, false, false, false
+            for _, Line in OutErrors do
+                if string.find(Line, "Attempt to connect failed", 1, true) then HasConnect = true end
+                if string.find(Line, "caught-log-err", 1, true) then HasCaught = true end
+                if string.find(Line, "logger-err", 1, true) then HasLogger = true end
+                if string.find(Line, "Maximum re-entrancy depth", 1, true) then HasDefer = true end
+                if string.find(Line, "Maximum event re-entrancy depth", 1, true) then HasEvent = true end
+            end
+            print("out_flags=" .. tostring(HasConnect) .. "," .. tostring(HasCaught) .. "," .. tostring(HasLogger) .. "," .. tostring(HasDefer) .. "," .. tostring(HasEvent))
+            "##,
+        );
+        assert!(output.contains(&"print: sc_count=2".to_string()), "server={server}\n{output:#?}");
+        assert!(output.contains(&"print: sc_msgs=uncaught-log-err|real-script-err".to_string()), "server={server}\n{output:#?}");
+        assert!(output.contains(&"print: out_flags=true,true,true,true,true".to_string()), "server={server}\n{output:#?}");
+    }
+}
+
+#[test]
 fn log_history_is_ordered_bounded_and_returns_independent_tables() {
     for server in [false, true] {
         let (lua, engine) = start_with(Options { mode: "play".into(), run_context: if server { super::RunContext::Server } else { super::RunContext::Client }, ..Options::default() });
@@ -12757,7 +12855,7 @@ fn a_runaway_of_waiting_coroutines_is_refused_at_its_wait() {
 }
 
 /// What still runs mlua's reference stack full (a call with a million string arguments: mlua makes a slot of each before
-/// the engine sees them) errors in the thread that made the call, with its traceback, and its spawner goes on.
+/// the engine sees them) errors in the thread that made the call, with its traceback and ScriptContext.Error, and its spawner goes on.
 #[test]
 fn a_full_reference_stack_is_the_resumed_threads_error() {
     let (lua, engine) = start();
@@ -12765,6 +12863,10 @@ fn a_full_reference_stack_is_the_resumed_threads_error() {
         &lua,
         &engine,
         r#"
+        local Seen = {}
+        game:GetService("ScriptContext").Error:Connect(function(Message, Trace, Script)
+            table.insert(Seen, { Message = Message, Trace = Trace, HasScript = typeof(Script) == "Instance" })
+        end)
         local Strings = table.create(999950, "")
         for Index = 1, #Strings do
             Strings[Index] = tostring(Index)
@@ -12773,16 +12875,22 @@ fn a_full_reference_stack_is_the_resumed_threads_error() {
             task.cancel(table.unpack(Strings))
             print("never")
         end)
+        task.wait()
         print("spawner goes on")
+        print("sc", #Seen, Seen[1] and Seen[1].Message, Seen[1] and string.find(Seen[1].Trace, "Test, line 11", 1, true) ~= nil, Seen[1] and Seen[1].HasScript)
         "#,
     );
     let entries = engine.state.borrow().output.entries.clone();
     let refused: Vec<_> = entries.iter().filter(|entry| entry.kind == "error").collect();
     assert_eq!(refused.len(), 1, "{entries:?}");
     assert_eq!(refused[0].message, "too many threads and values held for scripts (ree holds at most 1000000)");
-    assert!(refused[0].trace.as_deref().is_some_and(|trace| trace.contains("Test:7")), "{entries:?}");
+    assert!(refused[0].trace.as_deref().is_some_and(|trace| trace.contains("Test:11")), "{entries:?}");
     let output = lines(&engine);
     assert!(output.contains(&"print: spawner goes on".to_string()), "{output:?}");
+    assert!(
+        output.contains(&"print: sc 1 too many threads and values held for scripts (ree holds at most 1000000) true true".to_string()),
+        "{output:?}"
+    );
     assert!(!output.contains(&"print: never".to_string()), "{output:?}");
 }
 

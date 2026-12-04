@@ -573,6 +573,31 @@ Say("empty", St(E))
     assert!(said[0].starts_with("Failed to load sound rbxasset://sounds/none.ogg: "), "{said:?}");
 }
 
+/// A failed sound load logs MessageError to LogService.MessageOut without firing ScriptContext.Error (measured in Roblox
+/// Studio 0.749.0.7491426 on a playing client: bad rbxasset:// and rbxassetid:// loads emit zero ScriptContext.Error events).
+#[test]
+fn failed_sound_load_logs_message_out_without_script_context_error() {
+    let lines = lines_of("unloaded-script-context", "client", r#"
+local LogService = game:GetService("LogService")
+local ScriptContext = game:GetService("ScriptContext")
+local OutCount, ScriptErrCount = 0, 0
+LogService.MessageOut:Connect(function(Message, Kind)
+	if Kind == Enum.MessageType.MessageError and string.find(Message, "Failed to load sound", 1, true) then
+		OutCount += 1
+	end
+end)
+ScriptContext.Error:Connect(function()
+	ScriptErrCount += 1
+end)
+local S = New("rbxasset://sounds/none.ogg", "s")
+Frames(2)
+S:Play()
+Frames(4)
+Say("counts", OutCount, ScriptErrCount)
+"#);
+    assert!(lines.contains(&"counts 1 0".to_string()), "{lines:#?}");
+}
+
 /// Out of the DataModel a Sound unloads and holds; back in it loads again (Loaded again) and goes on; a new SoundId loads that
 /// one, the playhead kept (misc.luau)
 #[test]

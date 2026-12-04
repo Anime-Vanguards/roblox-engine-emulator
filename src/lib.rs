@@ -1472,11 +1472,14 @@ impl Engine {
     }
 
     /// Output.Add with the virtual clock, and the line for LogService.MessageOut, with `context` (a LogService method's converted
-    /// context table) as its third argument. Kinds: print, info (MessageInfo: LogService:Info), warn, error. An error line fires
-    /// ScriptContext.Error in a play run, as ree always has (not measured on a client); Studio's edit session fires it for a
-    /// script's error alone, not for a line the engine logs (measured: a failed Connect; tools/parity/probes/logservice_edit.luau).
+    /// context table) as its third argument. Kinds: print, info (MessageInfo: LogService:Info), warn, error. Engine-logged error
+    /// lines never fire `ScriptContext.Error` — only uncaught script errors do (measured in Roblox Studio 0.749.0.7491426 on a
+    /// playing client and server: failed Sound loads, `RBXScriptSignal:Connect(nil)`, caught `LogService:Error`, `Logger:Error`,
+    /// `task.defer` re-entrancy overflow and event re-entrancy overflow all log `MessageError` with zero `ScriptContext.Error`
+    /// events, while an uncaught `LogService:Error` fires `ScriptContext.Error` once via [`Self::uncaught_log_error`]; Studio's
+    /// edit session the same, `tools/parity/probes/logservice_edit.luau`).
     pub fn output_with_context(&self, kind: &'static str, message: impl Into<String>, trace: Option<String>, context: Option<Value>) {
-        self.output_full(kind, message.into(), trace, context, None, kind == "error" && !self.options.edit_mode());
+        self.output_full(kind, message.into(), trace, context, None, false);
     }
 
     /// An uncaught script error from the scheduler: logs to output and MessageOut, and when `fire_script_context` is true
