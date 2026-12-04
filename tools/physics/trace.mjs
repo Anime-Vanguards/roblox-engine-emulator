@@ -1192,6 +1192,26 @@ function compareOnGrid(s, actual, takes, retry) {
 				countGrade = lo > 0 || hi < 0 ? 2 : 1;
 			}
 			assess(countGrade, Math.ceil(Math.min(missing[0] ?? frames, extra[0] ?? frames)), label, "event count", evFrames.length, refs.map(r => r.length));
+			// Same-label events in one frame whose order Roblox's takes do not agree on (Studio 0.749 fires the
+			// TouchEnded of several NoCollisionConstraint pairs in a different order every take) are compared as
+			// that frame's multiset of payloads. Where every take agrees, the order is part of the truth.
+			const sameFrame = new Map();
+			evFrames.forEach((f, i) => sameFrame.set(f, [...(sameFrame.get(f) ?? []), i]));
+			const unordered = new Map();
+			for (const [f, group] of sameFrame) {
+				if (group.length < 2) continue;
+				const sequences = referenceEvents.map((list, k) => group.every(g => byTake[k].has(g)) ? group.map(g => list[byTake[k].get(g)].value) : null);
+				const known = references(sequences).filter(Boolean);
+				const key = list => JSON.stringify(list);
+				if (known.length < 2 || known.every(list => key(list) === key(known[0]))) continue;
+				const sorted = list => key([...list].sort());
+				const mine = sorted(group.map(g => evts[g].value));
+				// Only an exact multiset match replaces the ordered check, so the rule can clear an order Roblox
+				// does not fix but never fails a frame the ordered check would pass.
+				const matching = known.filter(list => sorted(list) === mine).length;
+				if (!matching) continue;
+				unordered.set(f, { group, level: matching === known.length ? 0 : 1, sequences });
+			}
 			evFrames.forEach((f, i) => {
 				const takeFrames = refs.map((r, k) => byTake[k].has(i) ? r[byTake[k].get(i)] : null);
 				const observed = takeFrames.filter(v => v !== null);
@@ -1205,6 +1225,11 @@ function compareOnGrid(s, actual, takes, retry) {
 					if (earliest) first.sourceFrames = { ree: evts[i].nativeFrame,
 						roblox: referenceEvents.map((list, k) => list[byTake[k].get(i)]?.nativeFrame ?? null) };
 				} else if (!chaotic) assess(quantity(f, observed), Math.min(f, ...observed), label, "event frame", f, takeFrames);
+				const multiset = unordered.get(f);
+				if (multiset) {
+					if (multiset.group[0] === i) assess(multiset.level, f, label, "same-frame event payloads (any order)", multiset.group.map(g => evts[g].value), multiset.sequences);
+					return;
+				}
 				const payloads = referenceEvents.map((list, k) => byTake[k].has(i) ? list[byTake[k].get(i)].value : null);
 				assess(noteFit(evts[i].value, references(payloads).filter(v => v !== null)), f, label, "event payload", evts[i].value, payloads);
 			});

@@ -628,6 +628,20 @@ test("events preserve multiplicity and align an omitted early firing", () => {
 	assert.equal(compare(s, clock(0.018), [clock(0.015), clock(0.017)]).first.field, "event payload");
 });
 
+test("same-frame events compare as a multiset only where Roblox's takes disagree on their order", () => {
+	const ended = (...ids) => trace([...cube(0), ...ids.map(id => `e2 ended ${id}`)]);
+	const varied = [ended(1, 2, 6), ended(6, 1, 2)];
+	const any = compare(s, ended(2, 6, 1), varied);
+	assert.notEqual(any.status, "diverged");
+	assert.deepEqual(any.events, { matched: 3, missing: 0, extra: 0 });
+	const other = compare(s, ended(2, 6, 7), varied);
+	assert.equal(other.status, "diverged");
+	assert.equal(other.first.field, "event payload");
+	const fixed = compare(s, ended(1, 2, 6), [ended(6, 1, 2), ended(6, 1, 2)]);
+	assert.equal(fixed.status, "diverged");
+	assert.equal(fixed.first.field, "event payload");
+});
+
 test("a missing note, extra part or humanoid state difference cannot pass", () => {
 	const a = trace([...cube(0), "n1 grounded true"]);
 	assert.equal(compare(s, trace(cube(0)), [a,a]).status, "diverged");
