@@ -25,6 +25,18 @@ const remoteName = "__PhysicsCapture";
 // the harness's own bodies are built drag-free: air drag would slow the witness (x steps of 0.09999 instead of 0.1)
 // and the frame clock would be rejected (COVERAGE-O, 2026-12-04).
 const dragFree = () => solver.startup?.fluid != null;
+// The birth witness's own bodies (the falling __PhysicsBirthWitness and the thrown __PhysicsIndependentClock) too:
+// their gravity fit and the independent clock fail under drag. Injected here, for Studio only.
+export function dragFreeObserve(source) {
+	const swaps = [["\tpart.CastShadow = false\n", "\tpart.CastShadow = false\n\tpart.EnableFluidForces = false\n"],
+		["CastShadow=false },workspace)", "CastShadow=false, EnableFluidForces=false },workspace)"]];
+	for (const [from, to] of swaps) {
+		if (source.split(from).length !== 2) throw new Error("birth-witness.luau changed: no single " + JSON.stringify(from));
+		source = source.replace(from, to);
+	}
+	return source;
+}
+const observed = () => dragFree() ? dragFreeObserve(observe) : observe;
 const clockWitness = () => `local function clockWitness()
 	local rs = game:GetService("RunService")
 	local _, gameTime = waitHeartbeat()
@@ -266,7 +278,7 @@ end`;
 function serverScript(items, timing, wantBirth) {
 	const entries = items.filter(s => s.context !== "client").map(s => `cases[${literal(s.name)}] = { ${caseFunction(s, "server")}, ${timing}, ${s.frames} }`);
 	return `${factory}
-${observe}
+${observed()}
 ${clockWitness()}
 ${solverWitness(dragFree())}
 ${cleanup}
@@ -322,7 +334,7 @@ function localJob(s, timing, wantBirth, side = "client", traceTag = null) {
 	const traceOn = traceTag ? `shared.__PhysicsTraceTag = ${literal(traceTag)}\n${traceSwitch(true)}\nprint(${literal("PHX " + traceTag + " BEGIN")})\n` : "";
 	const traceOff = traceTag ? `${traceSwitch(false)}\nprint(${literal("PHX " + traceTag + " END")})\nshared.__PhysicsTraceTag = nil\n` : "";
 	return `${factory}
-${observe}
+${observed()}
 ${cleanup}
 local clean = sceneCleanup()
 local chunks = {}

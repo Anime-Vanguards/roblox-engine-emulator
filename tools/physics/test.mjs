@@ -1510,6 +1510,16 @@ test("the harness's witness bodies are drag-free only under a --fluid-forces pro
 	assert.match(capture, /body\.CanCollide = false\$\{dragFree\(\) \? "\\n\\tbody\.EnableFluidForces = false" : ""\}/);
 	assert.match(capture, /const dragFree = \(\) => solver\.startup\?\.fluid != null;/);
 	assert.doesNotMatch(capture, /DescendantAdded/);
+	// The birth witness: both of its bodies, Studio side only, and nothing else in the script.
+	const { dragFreeObserve } = await import("./capture.mjs");
+	const birth = fs.readFileSync(path.join(here, "birth-witness.luau"), "utf8").replace(/\r\n/g, "\n");
+	const freed = dragFreeObserve(birth);
+	assert.match(freed, /\tpart\.EnableFluidForces = false\n/);
+	assert.match(freed, /Name="__PhysicsIndependentClock"[^}]*EnableFluidForces=false \},workspace\)/);
+	assert.equal(freed.replace("\tpart.EnableFluidForces = false\n", "").replace(", EnableFluidForces=false", ""), birth);
+	assert.throws(() => dragFreeObserve("local x = 1"), /birth-witness\.luau changed/);
+	assert.match(capture, /\$\{observed\(\)\}/);
+	assert.doesNotMatch(capture, /\n\$\{observe\}\n/);
 });
 
 test("only an acknowledged clock fills empty setup frames using its measured game-time grid", () => {
