@@ -110,6 +110,8 @@ struct Eq {
     mass: f64,
     /// Force the contact carried at the end of the previous step (the patent's lagged force), zero when new.
     lagged: f64,
+    /// Force the contact's start penalty is scaled by in the velocity stage, which the position stage reuses.
+    force: f64,
     /// Position-stage displacement along the row, zero for none.
     shift: f64,
     /// The row's error was clamped to its source's position cap (a RodConstraint's 72·dt).
@@ -562,6 +564,7 @@ impl NextGen {
                 let make = |axis: Vec3, target: f64, kind: Kind, lagged: f64| {
                     let mut eq = Eq { body: [FIXED; 2], local: [FIXED; 2], j: [[0.0; 6]; 2], target, lo: 0.0, hi: f64::INFINITY, capped: false,
                         alpha: 0.0, rho: 0.0, k: 0.0, mu: 0.0, kind, curved: false, friction: f64::from(friction), mass, lagged, shift: 0.0,
+                        force: 0.0,
                         angular: false, joint: false, rigid: false, owner: None, block: 0, scale: JOINT_PENALTY, position_scale: JOINT_PENALTY, positional: false, sign: 1.0, boundary: 0.0, boundary_pose: 0.0, arm: None, span: None, write: Write::None, magnitude_axes: 1, active: false, p: 0.0, h: [0.0; 3] };
                     let jac = [row6(-axis, offsets[0].cross(-axis)), row6(axis, offsets[1].cross(axis))];
                     for side in 0..2 {
@@ -649,6 +652,7 @@ impl NextGen {
                 position_scale: row.position_penalty_scale.or(row.penalty_scale).map_or(JOINT_PENALTY, f64::from), positional: row.error.is_some() || row.position_target.is_some(), sign: 1.0, boundary: 0.0, boundary_pose: 0.0,
                 arm: row.position_arm.map(|arms| arms.map(|arm| [f64::from(arm.x), f64::from(arm.y), f64::from(arm.z)])),
                 span: row.position_span.map(|span| [f64::from(span.x), f64::from(span.y), f64::from(span.z)]),
+                force: 0.0,
                 write, magnitude_axes: 1, active: false, p: 0.0, h: [0.0; 3] };
             let cached_dt = if row.impulse_dt > 0.0 { row.impulse_dt } else { dt };
             eq.lagged = (f64::from(row.impulse) / f64::from(cached_dt)).abs();
@@ -951,6 +955,7 @@ impl NextGen {
                 let speed = if eq.kind == Kind::Normal { (-c0).max(0.0) } else { c0.abs() };
                 let closing = (!cold_sum && eq.kind == Kind::Normal).then(|| Self::closing_gravity(eq, gravity64));
                 let force = Self::start_force(eq, effective, speed / dt, g, closing);
+                eq.force = force;
                 eq.rho = (PENALTY * force / (FINE * FINE)).max(effective).max(1e-12);
                 eq.alpha = CONTACT_COMPLIANCE * (w + eq.boundary);
             }
@@ -1536,10 +1541,17 @@ impl NextGen {
             row.k = if eq.joint {
                 0.0
             } else {
-                // 1/K = 1/ρ + c_pos·w with ρ = Penalty·max(m·g, |λ|)/240², λ this step's contact force: the ball and
-                // face-down cube at rest to 4 digits (spec §5.4, §12.5) and the 15.5 stud/s bounce of solver-probes/bounce,
-                // whose impact force raised the share from 0.836 to 0.934 (0.016717 stud against 0.016718).
-                let force = (eq.mass * g).max(eq.mu.abs() / dt);
+                // 1/K = 1/ρ + c_pos·w with ρ = Penalty·F/240², F the force the velocity stage's start penalty carried:
+                // max(m·g, λ_prev), or for a new contact max(m·g, μ_eff·approach/dt). The ball and face-down cube at
+                // rest fit to 4 digits (spec §5.4, §12.5). On the step after an impact the contact still carries the
+                // impact force, though its own λ is small or slack: Studio's shares 0.93429 (solver-probes/bounce
+                // e0.5-h0.5 f6), 0.94129 (e0-h5 f15) and 0.93694 (measure-contact/rebound-grid e1_1_1 f5, no gravity),
+                // against 0.93425, 0.94129 and 0.93692 from λ_prev, where this step's |λ| gave 0.836, 0.837 and the
+                // 0.487 floor. On an impact step it is the approach force, not |λ|: a 3x2x3 box landing 0.18 to 0.48
+                // deep on its four corners (sleep/rest residues 0, 2 and 3, Studio trace solve 1388) keeps 0.979597,
+                // 0.979803 and 0.979700 of its position target, which the approach force gives to 0.06% and |λ| misses
+                // by 22% (a corner's μ_eff is 3.49 for the box's 18, not 18/4).
+                let force = eq.force.max(eq.mass * g);
                 // Floored at the row's effective pose mass when gravity and the contact force vanish (NEXTGEN-MEASURE).
                 let floor = if w > 0.0 { 1.0 / w } else { 1e-12 };
                 1.0 / (1.0 / (PENALTY * force / (FINE * FINE)).max(floor) + CONTACT_POSITION_COMPLIANCE * w)
