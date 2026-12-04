@@ -767,7 +767,9 @@ pub(super) fn install(engine: &std::rc::Rc<crate::Engine>) {
 }
 
 /// Studio 0.747 events/touch-solids: the small box meets the cylinder's side and end but
-/// misses the corner of its rectangular bounds. The tangency control in touch-query is empty.
+/// misses the corner of its rectangular bounds. The tangency control in touch-query is empty, and an overlap must exceed
+/// [`QUERY_OVERLAP`](crate::world::query::QUERY_OVERLAP) (Studio 0.749 fuzz-nextgen-cuts/query-exit: a ball flush with a
+/// cylinder's side or a wedge's bottom turned 90 degrees is not touching).
 fn parts_overlap(state: &State, a: &crate::world::query::Solid, b: &crate::world::query::Solid) -> bool {
     let pose = |s: &crate::world::query::Solid| collide::Pose {
         pos: Vec3::from(s.frame.translation), rot: glam::Mat3::from(s.frame.matrix3),
@@ -779,7 +781,7 @@ fn parts_overlap(state: &State, a: &crate::world::query::Solid, b: &crate::world
         let pa = a_pose.compose(local_a);
         super::part_colliders(state, b, |b, local_b, _, _| {
             if !overlap && collide::collide(&a, &pa, &b, &b_pose.compose(local_b), 0.0, &mut manifold) {
-                overlap = manifold.points[..manifold.len as usize].iter().any(|point| point.depth > 0.0);
+                overlap = manifold.points[..manifold.len as usize].iter().any(|point| point.depth > crate::world::query::QUERY_OVERLAP);
             }
         });
     });

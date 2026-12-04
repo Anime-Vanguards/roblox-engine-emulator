@@ -410,17 +410,6 @@ fn axes_of(a: &Polytope, b: &Polytope, out: &mut [DVec3; 48]) -> usize {
     count
 }
 
-/// Whether two convex shapes overlap (touching counts)
-pub fn overlap(a: &Polytope, b: &Polytope) -> bool {
-    let mut axes = [DVec3::ZERO; 48];
-    let count = axes_of(a, b, &mut axes);
-    axes[..count].iter().all(|axis| {
-        let (a0, a1) = a.interval(*axis);
-        let (b0, b1) = b.interval(*axis);
-        a0 <= b1 && b0 <= a1
-    })
-}
-
 /// How far two convex shapes overlap: the least overlap along their separating axes, negative when apart
 pub fn depth(a: &Polytope, b: &Polytope) -> f32 {
     let mut axes = [DVec3::ZERO; 48];

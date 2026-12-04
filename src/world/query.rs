@@ -1155,24 +1155,36 @@ pub(crate) fn bounds_overlap_sphere(solid: &Solid, center: Vec3, radius: f32) ->
     (local - local.clamp(-half, half)).length() <= radius
 }
 
-/// Whether `solid` overlaps the part `query`, each as its own shape (GetPartsInPart: a wedge's and a corner wedge's own, measured;
-/// a ball's sphere; anything else its box)
+/// How deep two parts must overlap for GetPartsInPart and GetTouchingParts to report each other. Studio 0.749 (TRIAGE-O
+/// fuzz-nextgen-cuts/query-flush and query-exit, 2 takes each): at an exact zero gap neither query reports anything, for a ball
+/// against a cylinder's end or side, a block's face, a wedge's bottom or a ball, and for two blocks, still or moving, a host
+/// turned 90 degrees too; an overlap of 0.001 stud counts. ree's f32 poses leave about 1e-5 stud of overlap at such a flush
+/// pair when one part is turned, so the threshold sits above that and below 0.001.
+pub(crate) const QUERY_OVERLAP: f32 = 1e-4;
+
+/// Whether `solid` overlaps the part `query` by more than [`QUERY_OVERLAP`], each as its own shape (GetPartsInPart: a wedge's and
+/// a corner wedge's own, measured; a ball's sphere; anything else its box)
 pub fn overlaps_part(solid: &Solid, query: &Solid) -> bool {
-    match (solid.hull(), query.hull()) {
-        (None, None) => match query.shape {
-            Shape::Ball(radius) => overlaps_sphere(solid, frame::translation(&query.frame), radius),
-            _ => overlaps_box(solid, &query.frame, query.half_extents() * 2.0),
-        },
-        (Some(hull), _) if matches!(query.shape, Shape::Ball(_)) => ball_meets_hull(&hull, &solid.frame, query),
-        (_, Some(hull)) if matches!(solid.shape, Shape::Ball(_)) => ball_meets_hull(&hull, &query.frame, solid),
-        _ => convex::overlap(&solid.polytope(), &query.polytope()),
+    let centre = |s: &Solid| frame::translation(&s.frame);
+    match (&solid.shape, &query.shape) {
+        (&Shape::Ball(a), &Shape::Ball(b)) => (centre(solid) - centre(query)).length() < a + b - QUERY_OVERLAP,
+        (_, &Shape::Ball(radius)) => part_gap(solid, centre(query)) < radius - QUERY_OVERLAP,
+        (&Shape::Ball(radius), _) => part_gap(query, centre(solid)) < radius - QUERY_OVERLAP,
+        _ => convex::depth(&solid.polytope(), &query.polytope()) > QUERY_OVERLAP,
     }
 }
 
-/// Whether the ball `ball` meets `hull` in `frame`
-fn ball_meets_hull(hull: &convex::Hull, frame: &Affine3A, ball: &Solid) -> bool {
-    let Shape::Ball(radius) = ball.shape else { return false };
-    hull.signed_distance(frame.inverse().transform_point3(frame::translation(&ball.frame))) <= radius
+/// How far `point` is from `solid` as GetPartsInPart meets it: a wedge's or a corner wedge's hull (negative inside), else its box
+/// (zero inside)
+fn part_gap(solid: &Solid, point: Vec3) -> f32 {
+    let local = solid.frame.inverse().transform_point3(point);
+    match solid.hull() {
+        Some(hull) => hull.signed_distance(local),
+        None => {
+            let half = solid.half_extents();
+            (local - local.clamp(-half, half)).length()
+        }
+    }
 }
 
 // Script bindings
