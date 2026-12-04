@@ -18,6 +18,20 @@ pub(super) fn balls(a: Vec3, ra: f32, b: Vec3, rb: f32, margin: f32, out: &mut M
 }
 
 pub(super) fn ball_box(centre: Vec3, r: f32, box_pose: &Pose, half: Vec3, margin: f32, out: &mut Manifold) -> bool {
+    ball_box_with(centre, r, box_pose, half, margin, false, out)
+}
+
+/// `framed`: the Next Generation solver's face contact, worked out on the ball centre in the box's frame (Studio 0.749):
+/// - It touches when the float32 local gap is within the radius (measure-contact/contact-gap, a ball approaching a face at
+///   0.5 stud/s from 0 to 512 float steps above it). With an exact local coordinate only zero gap touches; a 4-stud floor
+///   (centre y = 3 + gap locally) touches at 2^-23, where 3 + 2^-23 rounds to 3, and not at 2^-22; a 48-stud floor touches
+///   up to 2^-20, where 25 + gap still rounds to 25, and not at 2^-19.
+/// - Its normal is the local centre-to-face vector times the float32 reciprocal of its length, so gap · (1/gap) can come
+///   out as 0.99999994. A ball at exactly 1 stud/s then approaches at 0.99999994 and does not bounce (measure-contact/
+///   rebound-depth: all 21 lanes at 1 stud/s, 16 meeting the floor on a 60 Hz step and 5 born in it, bounce exactly when
+///   this product is 1).
+/// The depth and contact point stay measured from the world face.
+pub(super) fn ball_box_with(centre: Vec3, r: f32, box_pose: &Pose, half: Vec3, margin: f32, framed: bool, out: &mut Manifold) -> bool {
     let local = box_pose.rot.transpose() * (centre - box_pose.pos);
     let gaps = local.abs() - half;
     if gaps.cmpgt(Vec3::ZERO).bitmask().count_ones() <= 1 {
@@ -28,9 +42,13 @@ pub(super) fn ball_box(centre: Vec3, r: f32, box_pose: &Pose, half: Vec3, margin
         // Studio 0.747 overlap keeps them while correcting a 0.25-stud initial penetration.
         let plane = box_pose.pos + outward * half[axis];
         let depth = r - (centre - plane).dot(outward);
-        if depth < -margin { return false; }
+        if (if framed { r - gaps[axis] } else { depth }) < -margin { return false; }
         let feature = [1, 3, 9][axis] * if positive { 2 } else { 1 };
-        return point(out, -outward, centre - outward * (r - depth * 0.5), depth, feature);
+        let normal = if framed && gaps[axis] > 0.0 {
+            let towards = local - local.clamp(-half, half);
+            -(box_pose.rot * (towards * (1.0 / towards.length())))
+        } else { -outward };
+        return point(out, normal, centre - outward * (r - depth * 0.5), depth, feature);
     }
     let delta = local.clamp(-half, half) - local;
     let distance = delta.length();
@@ -55,6 +73,42 @@ mod tests {
         assert!(ball_box(centre, 2.0, &slab, Vec3::new(8.0, 24.0, 8.0), 0.0, &mut m));
         assert_eq!(m.normal, Vec3::NEG_Y);
         assert_eq!(m.points[0].depth.to_bits(), (2.0 - centre.y).to_bits());
+    }
+
+    #[test]
+    fn nextgen_ball_touches_a_face_on_its_centre_in_the_box_frame() {
+        // measure-contact/contact-gap: which gaps above a face Studio 0.749 touches, per floor.
+        let unit = Mat3::IDENTITY;
+        let cases: [(f32, f32, f32, u32); 3] = [(0.5, 0.5, 2.0, 0), (-2.0, 2.0, 1.0, 1), (-24.0, 24.0, 1.0, 4)];
+        for (y, half_y, rest, last) in cases {
+            let floor = Pose { pos: Vec3::new(0.0, y, 0.0), rot: unit };
+            let step = if rest == 2.0 { 2f32.powi(-22) } else { 2f32.powi(-23) };
+            for k in 0..10u32 {
+                let gap = if k == 0 { 0.0 } else { step * 2f32.powi(k as i32 - 1) };
+                let centre = Vec3::new(0.0, rest + gap, 0.0);
+                let mut m = Manifold::default();
+                let framed = ball_box_with(centre, 1.0, &floor, Vec3::new(3.0, half_y, 3.0), 0.0, true, &mut m);
+                assert_eq!(framed, k <= last, "floor y {y}, gap {gap}");
+                assert_eq!(ball_box(centre, 1.0, &floor, Vec3::new(3.0, half_y, 3.0), 0.0, &mut m), k == 0, "legacy, floor y {y}, gap {gap}");
+            }
+        }
+    }
+
+    #[test]
+    fn nextgen_ball_face_normal_is_scaled_by_the_float32_reciprocal_of_the_gap() {
+        // measure-contact/rebound-depth: 1 stud/s balls on a 2-stud floor at y = -1; these bounce in Studio 0.749
+        // exactly when the normal is exactly 1.
+        let floor = Pose { pos: Vec3::new(0.0, -1.0, 0.0), rot: Mat3::IDENTITY };
+        let half = Vec3::new(200.0, 1.0, 60.0);
+        for (y, bounces) in [(1.0, true), (0.999000013, false), (0.996999979, true), (0.987500012, false), (0.970000029, true),
+            (0.998958468, true), (0.997916818, false), (0.991666913, false), (0.983333588, true)] {
+            let mut m = Manifold::default();
+            assert!(ball_box_with(Vec3::new(44.0, y, -16.0), 1.0, &floor, half, 0.0, true, &mut m));
+            assert_eq!((m.normal.x, m.normal.z), (0.0, 0.0));
+            assert_eq!(m.normal.y, if bounces { -1.0 } else { -0.99999994 }, "y {y}");
+            assert!(ball_box(Vec3::new(44.0, y, -16.0), 1.0, &floor, half, 0.0, &mut m));
+            assert_eq!(m.normal.y, -1.0, "legacy, y {y}");
+        }
     }
 
     #[test]
