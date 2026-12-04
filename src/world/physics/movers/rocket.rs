@@ -74,7 +74,15 @@ impl Rocket {
         let g = Vec3::NEG_Y * workspace.and_then(|id| step.state.dom.number(id, self.gravity)).unwrap_or(196.2) as f32;
         // The first driven frame moved the strong cube 0.13888891 stud at 8.33333397 studs/s.
         // Apply the full physical-step impulse at its first numeric slice.
-        let demand = self.thrust_fraction(direction, a.linear, g, step.inverse_mass(a.body));
+        // Studio 0.749 NextGen rocket-wedge (FUZZ 1172), 0.2 x 0.2 x 1 CornerWedge: with steering on,
+        // the centre of mass moved faster than with thrust alone by about spin x (centre - origin):
+        // frame 1 (0.308, 0.093, 0.021) stud/s against (0.366, 0.122, 0.025) for the end-of-frame spin.
+        // Thrust alone and a block (centre at the origin) matched ree exactly, so the thrust reads the
+        // velocity of the part's origin.
+        let velocity = if step.next_generation && std::env::var_os("REE_ROCKET_ORIGIN_OFF").is_none() {
+            a.linear + a.spin.cross(a.pose.pos - a.centre)
+        } else { a.linear };
+        let demand = self.thrust_fraction(direction, velocity, g, step.inverse_mass(a.body));
         motion.apply(rows, demand * self.thrust * dt);
 
         // Studio 0.747 rocket-propulsion: the gravity pulse fits the normalized blend of
@@ -94,7 +102,12 @@ impl Rocket {
         // angular-momentum update, transverse damping fit take B to 0.000611 rad/s² RMS.
         let steering_spin = a.spin - forward * forward.dot(a.spin);
         let turn = (self.turn_p * forward.cross(aim) - self.turn_d * steering_spin) / 19.0;
-        let impulse = step.angular_impulse(a.body, turn * dt);
+        // Studio 0.749 NextGen rocket-wedge: steering alone spun the CornerWedge (0.42, -2.27, 1.96) rad/s
+        // on frame 1. The full inertia gives (0.54, -2.16, -0.004); the diagonal of its body-frame
+        // inertia gives (0.45, -2.26, 1.97), error 1.97 -> 0.033 rad/s. A block has no products.
+        let impulse = if step.next_generation && std::env::var_os("REE_ROCKET_DIAG_OFF").is_none() {
+            step.diagonal_angular_impulse(a.body, turn * dt)
+        } else { step.angular_impulse(a.body, turn * dt) };
         Axes { at: At::Angular, ..motion }.apply(rows, impulse);
         let entered = !flight.reached && delta.length_squared() <= self.radius * self.radius;
         flight.reached |= entered;

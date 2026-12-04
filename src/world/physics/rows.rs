@@ -642,6 +642,13 @@ impl<'a> Step<'a> {
         } else { Vec3::ZERO }
     }
 
+    /// Angular impulse through the diagonal of the body-frame inertia, products of inertia dropped.
+    pub fn diagonal_angular_impulse(&self, body: BodyId, delta_world_spin: Vec3) -> Vec3 {
+        if self.bodies.live(body) && self.bodies.inv_mass[body] > 0.0 && delta_world_spin.is_finite() {
+            self.bodies.diagonal_angular_impulse(body, delta_world_spin)
+        } else { Vec3::ZERO }
+    }
+
     pub fn centre(&self, id: BodyId) -> Vec3 { self.bodies.pos[id] }
     pub fn inverse_mass(&self, id: BodyId) -> f32 { self.bodies.inv_mass[id] }
     /// World-space inverse inertia at the current orientation. Fixed and retired ends have no response.
