@@ -529,8 +529,13 @@ impl NextGen {
             let solved = ends.map(|id| Self::stepping(bodies, id, tick));
             if !solved[0] && !solved[1] { continue; }
             let normal = manifold.normal;
-            let t1 = normal.any_orthonormal_vector();
-            let t2 = normal.cross(t1);
+            // The tangents come from the unit direction, so they stay square to a float32 face normal of length
+            // 0.99999994. Studio's ball resting on a floor keeps qx exactly 0 (measure-contact/supported-restitution,
+            // sphere-resting-*), where a basis built on the shorter normal tilts t1 by 1.19e-7 into it, and the
+            // resting creep then turns the ball by 2.3e-12 at frame 4.
+            let direction = normal.normalize();
+            let t1 = direction.any_orthonormal_vector();
+            let t2 = direction.cross(t1);
             let mass = Self::reference_mass(bodies, ends, solved);
             for (point, p) in manifold.points[..cache.len].iter().enumerate() {
                 let offsets = [p.pos - centres[0], p.pos - centres[1]];
