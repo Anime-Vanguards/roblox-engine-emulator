@@ -568,6 +568,8 @@ impl Source for Articulations {
         self.0.borrow_mut().connections(step, out, |joint, bodies| {
             let rod = matches!(joint.settings, Settings::Distance(DistanceJoint::Rod { .. }));
             let cable = matches!(joint.settings, Settings::Distance(DistanceJoint::Rope { winch: None, .. }));
+            // CORE-O candidate spring birth schedule (REE_CORE_O_ON=spring-birth, Studio 0.749 stepping-stiff-spring).
+            if matches!(joint.settings, Settings::Distance(DistanceJoint::Spring { .. })) { corrections.springs.push(bodies); }
             if matches!(joint.settings, Settings::Distance(_)) && !rod && !cable { return; }
             let established = bodies.iter().any(|&id| step.previous_mechanism_dt(id).is_some());
             // Both rope-shorten takes use the whole coarse catch impulse, then
