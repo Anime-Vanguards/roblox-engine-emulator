@@ -275,6 +275,61 @@ fn nextgen_resting_bodies_creep_into_their_support_at_the_measured_rate() {
 }
 
 #[test]
+fn nextgen_an_impulse_slides_a_box_from_the_next_solve_on() {
+    // solver-probes/slide-target v30-mu0 (FRICTION-O t12): ApplyImpulse enters the unconstrained velocity, not the start
+    // of the solve, so the impulse step still sees a resting box: it creeps 5.45e-5 down at its 0.05 allowance, and its
+    // fast-slide allowance lifts it 5.3e-4 only on the next step.
+    let (vm, engine) = make(Some(PhysicsSolver::NextGeneration));
+    run(&vm, &engine, r#"
+        workspace.Gravity = 196.2
+        local material = PhysicalProperties.new(1, 0, 0, 1, 1)
+        local floor = Instance.new("Part")
+        floor.Anchored, floor.Size, floor.Position, floor.CustomPhysicalProperties, floor.Parent = true, Vector3.new(400, 2, 6), Vector3.new(150, -1, 8), material, workspace
+        local box = Instance.new("Part")
+        box.Name, box.Size, box.Position, box.CustomPhysicalProperties, box.Parent = "Box", Vector3.new(2, 2, 2), Vector3.new(0, 1, 8), material, workspace
+    "#);
+    frames(&vm, &engine, 2);
+    run(&vm, &engine, r#"
+        local box = workspace.Box
+        workspace:SetAttribute("Before", box.Position.Y)
+        box:ApplyImpulse(Vector3.new(30 * box.AssemblyMass, 0, 0))
+    "#);
+    frames(&vm, &engine, 1);
+    run(&vm, &engine, r#"
+        local y = workspace.Box.Position.Y
+        assert(y < workspace:GetAttribute("Before"), "impulse step rose: " .. tostring(y - workspace:GetAttribute("Before")))
+        workspace:SetAttribute("Before", y)
+    "#);
+    frames(&vm, &engine, 1);
+    run(&vm, &engine, r#"
+        local rise = workspace.Box.Position.Y - workspace:GetAttribute("Before")
+        assert(rise > 1e-4, "no rise after the impulse step: " .. tostring(rise))
+    "#);
+}
+
+#[test]
+fn nextgen_a_resting_cube_absorbs_an_angular_impulse() {
+    // nextgen-edge/impulse-angular-resting (FRICTION-O t14): ApplyAngularImpulse(0, 0, 8) gives a resting 2-stud cube
+    // 2.14 rad/s in its unconstrained velocity only, so its floor contacts start the solve at rest and absorb it: Roblox
+    // keeps ωz 0.0014. Started with the spin, the cube pivots on its lower edge at about 0.54 rad/s.
+    let (vm, engine) = make(Some(PhysicsSolver::NextGeneration));
+    run(&vm, &engine, r#"
+        workspace.Gravity = 196.2
+        local floor = Instance.new("Part")
+        floor.Anchored, floor.Size, floor.Position, floor.Parent = true, Vector3.new(48, 2, 48), Vector3.new(0, -1, 0), workspace
+        local cube = Instance.new("Part")
+        cube.Name, cube.Size, cube.Position, cube.Parent = "Cube", Vector3.new(2, 2, 2), Vector3.new(0, 1, 0), workspace
+    "#);
+    frames(&vm, &engine, 3);
+    run(&vm, &engine, r#"workspace.Cube:ApplyAngularImpulse(Vector3.new(0, 0, 8))"#);
+    frames(&vm, &engine, 1);
+    run(&vm, &engine, r#"
+        local w = workspace.Cube.AssemblyAngularVelocity
+        assert(w.Magnitude < 0.01, "the cube kept its angular impulse: " .. tostring(w))
+    "#);
+}
+
+#[test]
 fn nextgen_sliding_box_loses_mu_g_dt_per_step() {
     // solver-probes/friction: a box sliding on a μ = 0.2 floor loses μ·g·dt of speed per 60 Hz step (within 0.2 %).
     let script = r#"
