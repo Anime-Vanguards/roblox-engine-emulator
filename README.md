@@ -149,7 +149,7 @@ See [docs/cli.md](docs/cli.md#the-profile-viewer) for all views, keybindings, an
 
 Its maintainers use `ree` daily to run UI and VFX code offline, and Windows is the primary development platform. Prebuilt releases are compiled and smoke-tested on Windows `x86_64`, Linux `x86_64`, and macOS `arm64` before publishing. The Rust library API is not yet stable, so pin a release tag or commit.
 
-For gaps and unemulated features (for example, physics beyond free fall and the default `Animate` script), see [docs/engine.md](docs/engine.md#known-limitations) and [docs/cli.md](docs/cli.md#what-is-not-simulated).
+For gaps and unemulated features (for example, physics beyond free fall in a run without `--physics on`, spring, rope and rod constraints and terrain collision in any run, and pathfinding), see [docs/engine.md](docs/engine.md#known-limitations) and [docs/cli.md](docs/cli.md#what-is-not-simulated).
 
 ## Contributing, security, and license
 
