@@ -54,6 +54,30 @@ pub struct CorrectionRateInputs {
     pub initially_fine: Vec<BodyId>,
     /// Bodies a drive keeps awake through this frame's sleep check.
     pub awake: Vec<BodyId>,
+    /// CORE-O candidate (`REE_CORE_O_ON=spring-birth`): ends of a spring whose island takes the stiff-spring birth
+    /// schedule (`spring_birth`).
+    pub springs: Vec<[BodyId; 2]>,
+}
+
+/// CONSTRAINTS-B-O stiff-spring births (Studio 0.749 stepping-stiff-spring, creation residues 0-3, fitted to the
+/// reported poses). A spring island first solves for one tick, then takes single ticks up to an even tick, two-tick
+/// steps until four ticks have passed since its birth, then four-tick steps: r0 1,1,2|4 and r3 1,2,2|4. Residues 1 and
+/// 2 reach their first four-tick step two ticks off the frame grid. That step straddles the frame boundary, so the
+/// frame reports the step before it, and a two-tick step rejoins the grid: r1 1,2,2,4,2 and r2 1,1,2,4,2. ree solves
+/// the straddling step at the start of the frame it ends in. Returns the stride and source change for the frame that
+/// starts at `first`, or `None` once the island is back on the frame grid.
+pub(super) fn spring_birth(born: usize, first: usize) -> Option<(usize, Option<SourceChange>)> {
+    let grid = born & !3;
+    let frame = first.checked_sub(grid)? / 4;
+    let change = |before: usize| RateChange { tick: grid + 4 * frame + 2, before };
+    Some(match (born & 3, frame) {
+        (0 | 1, 0) => (2, Some(SourceChange::Rejoin(change(1)))),
+        (2 | 3, 0) => (1, None),
+        (3, 1) => (2, None),
+        (1 | 2, 1) => (4, Some(SourceChange::Promote(change(2)))),
+        (1 | 2, 2) => (2, Some(SourceChange::Promote(change(4)))),
+        _ => return None,
+    })
 }
 
 impl CorrectionRateInputs {
@@ -889,6 +913,7 @@ impl Sources {
         self.correction_rates.inputs.angular.clear();
         self.correction_rates.inputs.initially_fine.clear();
         self.correction_rates.inputs.awake.clear();
+        self.correction_rates.inputs.springs.clear();
         let step = Step::new(state, bodies, broad, &self.world_clock, &self.distances, &self.invalid_rotations, schedule, self.next_generation);
         for source in &mut self.list {
             if !source.active() { continue; }
@@ -1179,6 +1204,34 @@ mod clock_tests {
             assert_eq!(starts, mixed);
             let next = RateChange::hold_fine(first + 80, Some(change));
             assert_eq!(next.tick - change.tick, 80);
+        }
+    }
+
+    #[test]
+    fn stiff_spring_births_rejoin_the_frame_grid() {
+        // (tick, width) of each start by creation residue; a straddling four-tick step starts where its frame ends.
+        let expected: [&[(usize, usize)]; 4] = [
+            &[(0, 1), (1, 1), (2, 2), (4, 4), (8, 4), (12, 4)],
+            &[(1, 1), (2, 2), (4, 2), (8, 4), (10, 2), (12, 4)],
+            &[(2, 1), (3, 1), (4, 2), (8, 4), (10, 2), (12, 4)],
+            &[(3, 1), (4, 2), (6, 2), (8, 4), (12, 4)],
+        ];
+        for (born, expected) in expected.into_iter().enumerate() {
+            let mut starts = Vec::new();
+            let mut first = born;
+            while first < 16 {
+                let end = (first & !3) + 4;
+                let clock = match super::spring_birth(born, first) {
+                    Some((stride, source_change)) => Clock { stride, rate_change: None, source_change },
+                    None => Clock::new(4, None),
+                };
+                let frame: Vec<_> = (first..end).filter_map(|tick| clock.starting(tick).map(|width| (tick, width))).collect();
+                let widths: Vec<_> = clock.intervals(first, end - first).into_iter().flat_map(|(width, n)| std::iter::repeat_n(width, n)).collect();
+                assert_eq!(frame.iter().map(|&(_, width)| width).collect::<Vec<_>>(), widths, "born {born} frame {first}");
+                starts.extend(frame);
+                first = end;
+            }
+            assert_eq!(starts, expected, "born {born}");
         }
     }
 

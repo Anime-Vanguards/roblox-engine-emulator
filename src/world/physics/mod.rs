@@ -449,6 +449,12 @@ pub(crate) fn set_place_solver(state: &mut State, value: u32) {
     if before != scene.next_generation() && let Some(links) = scene.mechanical_links.clone() { links.solver_changed(state); }
 }
 
+/// CORE-O candidate rules, off unless named in `REE_CORE_O_ON` (measurement only, removed before landing).
+pub(crate) fn core_o_on(rule: &str) -> bool {
+    static ON: std::sync::OnceLock<String> = std::sync::OnceLock::new();
+    ON.get_or_init(|| std::env::var("REE_CORE_O_ON").unwrap_or_default()).split(',').any(|on| on == rule)
+}
+
 impl Physics {
     /// Whether this world steps with the Next Generation solver: the host's override, else the place's setting, with
     /// `Default` resolved through `nextgen::DEFAULT_IS_NEXTGEN`.
@@ -1028,6 +1034,7 @@ impl Physics {
             m.stride = 1;
             m.driven_rate.ceiling = None;
             m.through = schedule.slice;
+            if m.first { m.born = schedule.first + schedule.slice; }
             m.contact = false;
             m.constrained = false;
             m.humanoid = false;
