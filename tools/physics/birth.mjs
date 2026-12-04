@@ -251,3 +251,17 @@ export function stepMeasurement(witness, frames, callbackDt, horizontalClock = t
 	}
 	return { ticks, held, unknown, reasons, integrations, sumSquared, horizontalOnly, frameReasons, rateIncreases, dt:dtSeries };
 }
+
+// Under a --fluid-forces profile the birth witness's own bodies (the falling __PhysicsBirthWitness and the thrown
+// __PhysicsIndependentClock) are built drag-free: their gravity fit and the independent clock fail under drag. Both the
+// Studio capture and ree's own scoring run take it (ree has fluid forces since AERO-O). The source keeps the checkout's
+// line endings (CRLF under core.autocrlf), so the line anchor takes either.
+export function dragFreeObserve(source) {
+	const swaps = [[/\tpart\.CastShadow = false(\r?\n)/g, "$&\tpart.EnableFluidForces = false$1"],
+		[/CastShadow=false \},workspace\)/g, "CastShadow=false, EnableFluidForces=false },workspace)"]];
+	for (const [from, to] of swaps) {
+		if ((source.match(from) ?? []).length !== 1) throw new Error("birth-witness.luau changed: no single " + from);
+		source = source.replace(from, to);
+	}
+	return source;
+}

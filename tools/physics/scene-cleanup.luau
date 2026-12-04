@@ -11,6 +11,8 @@ local function sceneCleanup()
 		for _, child in root:GetChildren() do keep[child] = true end
 	end
 	local gravity, fallen = workspace.Gravity, workspace.FallenPartsDestroyHeight
+	-- The air too: a fluid-forces scene that turns GlobalWind on would blow through every later take of the session.
+	local wind, density = workspace.GlobalWind, workspace.AirDensity
 	local attributes = workspace:GetAttributes()
 	return function()
 		for _, root in roots do
@@ -20,6 +22,8 @@ local function sceneCleanup()
 		end
 		workspace.Gravity = gravity
 		if workspace.FallenPartsDestroyHeight ~= fallen then workspace.FallenPartsDestroyHeight = fallen end
+		if workspace.GlobalWind ~= wind then workspace.GlobalWind = wind end
+		if workspace.AirDensity ~= density then workspace.AirDensity = density end
 		for key in workspace:GetAttributes() do
 			if attributes[key] == nil then workspace:SetAttribute(key, nil) end
 		end

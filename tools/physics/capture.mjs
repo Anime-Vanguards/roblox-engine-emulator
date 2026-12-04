@@ -10,6 +10,8 @@ import os from "node:os";
 import { here, studio, studioBuild, solver, useSolver, preludeHash, digest, factory, caseFunction, scenarios } from "./scenario.mjs";
 import { checkFlagCacheReads, checkSolverPlace, checkWitness, flagCacheReads, pinnedFlagFile, solverPlace, solverWitness } from "./solver.mjs";
 import { frameCadence, parseTrace, quantities } from "./trace.mjs";
+import { dragFreeObserve } from "./birth.mjs";
+export { dragFreeObserve };
 import { collectBodyPages } from "./body-history.mjs";
 import { readPeFileVersion } from "./pe-version.mjs";
 import { followFrameClock, frameClockFailure, nativeJobTimeout, recoverTimeouts } from "./capture-recovery.mjs";
@@ -25,18 +27,6 @@ const remoteName = "__PhysicsCapture";
 // the harness's own bodies are built drag-free: air drag would slow the witness (x steps of 0.09999 instead of 0.1)
 // and the frame clock would be rejected (COVERAGE-O, 2026-12-04).
 const dragFree = () => solver.startup?.fluid != null;
-// The birth witness's own bodies (the falling __PhysicsBirthWitness and the thrown __PhysicsIndependentClock) too:
-// their gravity fit and the independent clock fail under drag. Injected here, for Studio only. The source keeps the
-// checkout's line endings (CRLF under core.autocrlf), so the line anchor takes either.
-export function dragFreeObserve(source) {
-	const swaps = [[/\tpart\.CastShadow = false(\r?\n)/g, "$&\tpart.EnableFluidForces = false$1"],
-		[/CastShadow=false \},workspace\)/g, "CastShadow=false, EnableFluidForces=false },workspace)"]];
-	for (const [from, to] of swaps) {
-		if ((source.match(from) ?? []).length !== 1) throw new Error("birth-witness.luau changed: no single " + from);
-		source = source.replace(from, to);
-	}
-	return source;
-}
 const observed = () => dragFree() ? dragFreeObserve(observe) : observe;
 const clockWitness = () => `local function clockWitness()
 	local rs = game:GetService("RunService")

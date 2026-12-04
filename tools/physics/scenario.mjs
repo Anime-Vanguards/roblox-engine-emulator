@@ -3,7 +3,7 @@ import fsp from "node:fs/promises";
 import path from "node:path";
 import { createHash } from "node:crypto";
 import { fileURLToPath } from "node:url";
-import { heartbeatWait, useRateIncreaseRule, yieldingCalls } from "./birth.mjs";
+import { dragFreeObserve, heartbeatWait, useRateIncreaseRule, yieldingCalls } from "./birth.mjs";
 import { solvers, startupProfile, solverPlace } from "./solver.mjs";
 
 export const here = path.dirname(fileURLToPath(import.meta.url));
@@ -241,7 +241,7 @@ local payload = game:GetService("HttpService"):JSONEncode(witness)
 for i = 1, #payload, 4096 do print("PH-STEP ${side} " .. string.sub(payload, i, i + 4095)) end`;
 	}
 	// Match the capture place before a loopback client joins and before the harness's first yield.
-	const bootstrap = (s.context === "client" ? "" : "if game:GetService(\"RunService\"):IsServer() then game:GetService(\"Players\").CharacterAutoLoads = false end\n") + factory + (observeSteps ? "\n" + stepWitness : "");
+	const bootstrap = (s.context === "client" ? "" : "if game:GetService(\"RunService\"):IsServer() then game:GetService(\"Players\").CharacterAutoLoads = false end\n") + factory + (observeSteps ? "\n" + (solver.startup?.fluid != null ? dragFreeObserve(stepWitness) : stepWitness) : "");
 	let text;
 	if (s.context === "loopback") {
 		// The last side to finish prints @done. The server and client have distinct Lua globals.
