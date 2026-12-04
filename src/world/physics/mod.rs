@@ -1016,6 +1016,10 @@ impl Physics {
                 FlightShape::Ball if next_generation && single.is_some() => Some(Vec3::splat(linear_speed_cut(m.min_edge))),
                 // The 0.2-stud wedge and cylinder of drop/wedge-scale-face and cylinder-scale-face take the same bands.
                 FlightShape::Swept { speed_cut } if next_generation && single.is_some() && !turning => Some(speed_cut),
+                // Studio 0.749 fluid-forces/glider-welded at every residue: a welded assembly thrown at creation keeps the swept
+                // band of its root-frame box through the flight, not only at launch. The glider promotes to 120 Hz on PH11
+                // (keep 0.464; PH10 0.5001) and to 240 Hz on PH35 (0.238).
+                FlightShape::WeldedBoxes { launch_cut } if next_generation && !turning => Some(launch_cut),
                 _ => None,
             };
             let velocity = input.linear + input.push * b.inv_mass[id];
@@ -1023,7 +1027,7 @@ impl Physics {
                 // All 410 measured Fixed airborne intervals fit 240 Hz in Studio 0.747 step-flight.
                 Some(240.0)
             } else if let Some(cut) = single_cut {
-                Some(240.0 / swept_box_stride(velocity, cut) as f32)
+                Some(240.0 / turned_box_stride(velocity, if next_generation { input.spin } else { Vec3::ZERO }, cut) as f32)
             } else if matches!(m.flight_shape, FlightShape::WeldedBoxes { .. }) && turning {
                 None
             } else { m.flight_shape.rate(velocity, m.first) };
@@ -1046,7 +1050,7 @@ impl Physics {
                 let mut started_here = false;
                 let result = gravity::flight_steps::<true>(input, body, sample_gravity, single, &mut m.flight_drift, next_generation, |velocity, spin| {
                     if angular_clock && started_here { m.flight_spin.solved(clock, previous_end - previous_width, previous_width, spin); }
-                    let stride = single_cut.map_or(clock.stride, |cut| swept_box_stride(velocity, cut));
+                    let stride = single_cut.map_or(clock.stride, |cut| turned_box_stride(velocity, if next_generation { spin } else { Vec3::ZERO }, cut));
                     let linear_clock = rows::Clock { stride, ..clock };
                     let clock = if angular_clock { m.flight_spin.clock(linear_clock) } else { linear_clock };
                     while tick < end {
@@ -1797,6 +1801,27 @@ fn box_stride(speed: f32, cut: f32) -> usize {
 // and the 120 Hz box retains one quarter. Each axis uses the side plus 0.6 stud.
 fn cube_stride(velocity: Vec3, cut: f32) -> usize {
     swept_box_stride(velocity, Vec3::splat(cut))
+}
+
+/// Studio 0.749 (FRICTION-O fo-promote drop-spin, drop-vx and drop-sizes, two takes each; fluid-forces/ball-spin): a
+/// turning body's band is the share of its start box (its authored size plus 0.6 stud, on world axes) that the end box
+/// still covers, where the end box is the start box turned by the step's rotation exp([w] h) and moved by v h. It is
+/// h = 1/60 above one half for 60 Hz and h = 1/120 above one quarter for 120 Hz. Each axis keeps
+/// min(1, (a + b - |v h|) / 2a), with a the start half-size and b = sum_j |R_ij| a_j the turned one. Without a spin it
+/// is the swept band. It puts all 14 promotions of the 12 lanes on Studio's frame: a 4-stud ball spun 16 rad/s about z
+/// promotes at PH52, not PH43, and at 38 rad/s at PH60. The same ball with vx 33.6 also promotes at PH52 (not PH37).
+/// A spin along the fall changes nothing, which matches PH43 in Studio. probe-core-o/ghost-band's 1.4 rad/s boxes keep PH20.
+fn turned_box_stride(velocity: Vec3, spin: Vec3, cut: Vec3) -> usize {
+    if spin == Vec3::ZERO { return swept_box_stride(velocity, cut); }
+    let half = cut / 60.0;
+    let keep = |h: f32| {
+        let turn = Mat3::from_axis_angle(spin.normalize(), spin.length() * h);
+        (0..3).fold(1.0f32, |kept, i| {
+            let turned = turn.row(i).abs().dot(half);
+            kept * ((half[i] + turned - velocity[i].abs() * h) / (2.0 * half[i])).clamp(0.0, 1.0)
+        })
+    };
+    if keep(1.0 / 60.0) > 0.5 { 4 } else if keep(1.0 / 120.0) > 0.25 { 2 } else { 1 }
 }
 
 fn swept_box_stride(velocity: Vec3, cut: Vec3) -> usize {
