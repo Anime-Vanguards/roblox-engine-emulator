@@ -1889,3 +1889,20 @@ test("a board scored from the score cache is byte-identical to one scored from s
 		fs.rmSync(dir, { recursive: true, force: true });
 	}
 });
+
+test("the landing canary's scene lists select existing scenes that have truth for their solver", async () => {
+	const { options, sceneList } = await import("./run.mjs");
+	for (const [list, truthRoot] of [["nextgen.txt", path.join(here, "expected", "nextgen")], ["legacy.txt", path.join(here, "expected")]]) {
+		const file = path.join(here, "canary", list);
+		const names = sceneList(file);
+		assert.equal(new Set(names).size, names.length, list + " lists a scene twice");
+		assert.deepEqual(options(["run", "--scenes", file, "seed/ball-drop"]).names, [...names, "seed/ball-drop"]);
+		for (const name of names) {
+			assert.ok(fs.existsSync(path.join(here, "scenarios", name + ".luau")), `${list}: no scene ${name}`);
+			assert.ok(fs.existsSync(path.join(truthRoot, name + ".json")), `${list}: ${name} has no truth for this solver`);
+		}
+	}
+	const empty = path.join(os.tmpdir(), `canary-empty-${process.pid}.txt`);
+	fs.writeFileSync(empty, "# nothing\n\n");
+	try { assert.throws(() => sceneList(empty), /lists no scenes/); } finally { fs.rmSync(empty, { force: true }); }
+});

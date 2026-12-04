@@ -47,6 +47,13 @@ const guide = [
 	`${command} capture group/name --solver nextgen --stepping Fixed --touches-use-collision-groups on`,
 ].join("\n");
 
+// --scenes <file>: the scenes to select, one per line ("#" starts a comment), such as tools/physics/canary/nextgen.txt.
+export function sceneList(file) {
+	const names = fs.readFileSync(path.resolve(file), "utf8").split(/\r?\n/).map(line => line.replace(/#.*/, "").trim()).filter(Boolean);
+	if (!names.length) throw new Error(`--scenes ${file} lists no scenes.`);
+	return names;
+}
+
 export function options(argv) {
 	// Suggested commands can put the solver before the verb.
 	let leading = 0;
@@ -67,6 +74,7 @@ export function options(argv) {
 		if (!arg.startsWith("--")) { opts.names.push(arg); continue; }
 		const key = arg.slice(2);
 		if (key === "sweep-env" && argv[i + 1] && !argv[i + 1].startsWith("--")) { (opts.sweepEnv ??= []).push(argv[++i]); continue; }
+		if (key === "scenes" && argv[i + 1] && !argv[i + 1].startsWith("--")) { opts.names.push(...sceneList(argv[++i])); continue; }
 		if (["perf", "capture", "ci", "pending", "help", "decimal", "ree-only", "birth-witness", "no-birth-witness", "independent-clock", "fg", "canary"].includes(key)) opts[key] = true;
 		else if (["takes", "workers", "ree", "json", "explain", "out", "previous", "explained", "body", "resume", "import-timing", "birth-ticks", "creation-residue", "solver", "solver-setting", "streaming", "stepping", "touches-use-collision-groups", "fluid-forces", "solver-trace"].includes(key) && argv[i + 1] && !argv[i + 1].startsWith("--")) opts[key] = argv[++i];
 		else throw new Error(`Invalid or incomplete option ${arg}. Run ${command} help for the accepted options.`);
