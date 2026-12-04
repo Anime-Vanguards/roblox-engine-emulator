@@ -1043,7 +1043,15 @@ impl Physics {
             }
             let launch = m.early_half_step && clock.rate_change.is_some_and(|c| first < c.tick);
             if next_generation { m.gravity_samples.begin(); }
-            let sample_gravity = || if next_generation { m.gravity_samples.predict(g) } else { g };
+            // Studio 0.749 (TRIAGE-O fuzz 1471, 1689, 1701, 1732: a Size or density edit on a falling part): the first step after a
+            // mass change applies the old mass's gravity force over the new mass, dv = (m_old / m_new)·g·dt, and later steps the
+            // new one. A one-step frame takes the whole ratio; 1701's two-step frame (3x mass at v -204) takes (r + 1)/2 of g/60.
+            let mut gravity_scale = if next_generation && m.mass_before != m.mass { m.mass_before / m.mass } else { 1.0 };
+            m.mass_before = m.mass;
+            let sample_gravity = || {
+                let g = if next_generation { m.gravity_samples.predict(g) } else { g };
+                if gravity_scale == 1.0 { g } else { g * std::mem::replace(&mut gravity_scale, 1.0) }
+            };
             let prediction = if !fixed && (single_cut.is_some() || launch || angular_clock) {
                 let mut tick = first;
                 let end = schedule.first + schedule.count;

@@ -16,6 +16,8 @@ pub(super) struct Assembly {
     pub invalid_rotation: bool,
     pub radius: f32,
     pub mass: f32,
+    /// The mass at the last prepared step, whose gravity force the next NextGen step applies.
+    pub mass_before: f32,
     /// Multiplies the physical inverse mass to give the joint pose response m^-0.3.
     pub joint_pose_scale: f32,
     pub flight_shape: super::FlightShape,
@@ -338,6 +340,7 @@ impl Bodies {
         let old_parts = reuse.map_or(0..0, |id| self.meta[id].parts.clone());
         let old_shapes = reuse.map_or(0..0, |id| self.meta[id].shapes.clone());
         let recheck = reuse.is_some_and(|id| self.meta[id].recheck && !anchored) && self.parts[old_parts.clone()] == *members;
+        let same_members = reuse.is_some() && self.parts[old_parts.clone()] == *members;
         let quiet = reuse.filter(|_| recheck).map_or(0.0, |id| self.meta[id].quiet);
         let parts = self.part_space.resize(old_parts, members.len(), self.parts.len());
         let shapes = self.shape_space.resize(old_shapes, pieces.colliders.len(), self.shapes.len());
@@ -351,10 +354,11 @@ impl Bodies {
         let filter_wake = woke_since_prepare && previous.is_some_and(|m| m.filter_wake);
         let rate_change = previous.and_then(|m| m.rate_change);
         let early_half_step = previous.is_some_and(|m| m.early_half_step);
+        let mass_before = previous.filter(|_| same_members).map_or(body.mass, |m| m.mass_before);
         put(&mut self.meta, id, Assembly {
             published_awake: 0, woke_since_prepare, filter_wake,
             support: None,
-            root, mass: body.mass, joint_pose_scale: if inverse_mass > 0.0 { body.mass.powf(0.7) } else { 1.0 },
+            root, mass: body.mass, mass_before, joint_pose_scale: if inverse_mass > 0.0 { body.mass.powf(0.7) } else { 1.0 },
             valid, invalid_rotation: false, visual_parts: 0, world, parts: parts.clone(), shapes: shapes.clone(),
             first, anchored, refresh: true, prepared: false, near: false, unkicked: None, unkicked_fresh: false, rate_link: super::rate::RateLink::Free, last_source_width: 0, requested_source_width: 4, source_change: None, gravity_samples: Default::default(), pair_epoch: 0, stride: 1, driven_rate: Default::default(), rate_change, min_edge: f32::INFINITY, through: 0, flight_end: 0, contact: false, constrained: false, held: false, humanoid: false, reframe: false, changed: false, quiet, recheck, resized_asleep: false, keep_resize_asleep: false, radius: 0.0,
             last_pose_dt: 0.0, flight_shape: super::FlightShape::Other, flight_drift: Default::default(), flight_spin: Default::default(), early_half_step, start: body.centre, start_rot: Quat::IDENTITY, last_linear: Vec3::ZERO, last_spin: Vec3::ZERO,
