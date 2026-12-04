@@ -374,7 +374,7 @@ fn nextgen_selection_follows_the_override_then_the_place_then_the_default() {
 
 fn equation(kind: super::Kind, joint: bool, k: f64) -> super::Eq {
     use super::{Eq, Write, FIXED, JOINT_PENALTY};
-    Eq { body: [FIXED; 2], local: [FIXED; 2], j: [[0.0; 6]; 2], target: 0.0, lo: 0.0, hi: f64::INFINITY,
+    Eq { body: [FIXED; 2], local: [FIXED; 2], j: [[0.0; 6]; 2], target: 0.0, lo: 0.0, hi: f64::INFINITY, capped: false,
         alpha: 0.0, rho: k, k, mu: 0.0, kind, curved: false, friction: 0.0, mass: 1.0, lagged: 0.0, shift: 0.0, angular: false, joint, owner: None, block: 0,
         scale: JOINT_PENALTY, position_scale: JOINT_PENALTY, positional: false, sign: 1.0, boundary: 0.0, boundary_pose: 0.0, write: Write::None, magnitude_axes: 1, active: true, p: 0.0, h: [0.0; 3] }
 }
@@ -488,4 +488,36 @@ fn nextgen_projects_plane_and_vector_impulses_in_both_stages_of_the_velocity_sol
         NextGen::mark_magnitude_groups(group, &rows);
         assert_eq!(group[0].magnitude_axes, 1);
     }
+}
+
+#[test]
+fn nextgen_direct_two_body_matches_roblox_plane_pair_bits() {
+    // measure-constraints/plane-offset-clock, the free pair: unit cubes 2 studs apart on a PlaneConstraint's normal (x),
+    // closed by one position pass per 240 Hz tick. Studio 0.749 NextGen reads a −0.999998868 and b −0.999998927 after
+    // 4 passes (creation residues 0, 1 and 3) and −0.999998808, −0.999998987 after 3 (residue 2).
+    use super::{Kind, Local, NextGen};
+    let weights = Local { m: vec![1.0; 2], inv_m: vec![1.0; 2], inertia: vec![[1.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 1.0]; 2],
+        inv_inertia: vec![[1.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 1.0]; 2], ..Local::default() };
+    let dt = 1.0 / 240.0;
+    let h = dt as f32;
+    let k32 = 1.0f32 / (1.0f32 / 125.0 + 1e-7f32 / 0.5);
+    let solve = |passes: usize| {
+        let (mut a, mut b) = (0.0f32, -2.0f32);
+        for _ in 0..passes {
+            let mut row = equation(Kind::Bounded, true, f64::from(k32));
+            row.local = [0, 1];
+            row.j[0][0] = -1.0;
+            row.j[1][0] = 1.0;
+            row.lo = f64::NEG_INFINITY;
+            row.shift = f64::from(a - b);
+            row.target = row.shift / dt;
+            let correction = NextGen::direct_two_body(&weights, &[row], &[k32], dt).unwrap();
+            a += correction[0][0] * h;
+            b += correction[1][0] * h;
+        }
+        (a, b)
+    };
+    assert_eq!(solve(4), (-0.999_998_868f32, -0.999_998_927f32));
+    assert_eq!(solve(6), solve(4));
+    assert_eq!(solve(3), (-0.999_998_808f32, -0.999_998_987f32));
 }

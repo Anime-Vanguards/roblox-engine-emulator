@@ -105,6 +105,8 @@ struct Eq {
     lagged: f64,
     /// Position-stage displacement along the row, zero for none.
     shift: f64,
+    /// The row's error was clamped to its source's position cap (a RodConstraint's 72·dt).
+    capped: bool,
     angular: bool,
     joint: bool,
     /// The pivot's velocity Jacobian is rebuilt at each iterate.
@@ -452,7 +454,7 @@ impl NextGen {
                 let allowance = (ALLOWANCE - SLIDE_ALLOWANCE * (slip - 1.0).max(0.0)).max(SLIDE_ALLOWANCE_FLOOR);
                 let shift = if depth > allowance { (depth - allowance) * RESOLUTION } else { 0.0 };
                 let make = |axis: Vec3, target: f64, kind: Kind, lagged: f64| {
-                    let mut eq = Eq { body: [FIXED; 2], local: [FIXED; 2], j: [[0.0; 6]; 2], target, lo: 0.0, hi: f64::INFINITY,
+                    let mut eq = Eq { body: [FIXED; 2], local: [FIXED; 2], j: [[0.0; 6]; 2], target, lo: 0.0, hi: f64::INFINITY, capped: false,
                         alpha: 0.0, rho: 0.0, k: 0.0, mu: 0.0, kind, curved: false, friction: f64::from(friction), mass, lagged, shift: 0.0,
                         angular: false, joint: false, owner: None, block: 0, scale: JOINT_PENALTY, position_scale: JOINT_PENALTY, positional: false, sign: 1.0, boundary: 0.0, boundary_pose: 0.0, write: Write::None, magnitude_axes: 1, active: false, p: 0.0, h: [0.0; 3] };
                     let jac = [row6(-axis, offsets[0].cross(-axis)), row6(axis, offsets[1].cross(axis))];
@@ -539,7 +541,8 @@ impl NextGen {
             // Generation solver targets the error itself, at most 0.3 stud a step (solver-probes/joint-offset).
             let ticks = (240.0 * dt).round().max(1.0) as i32;
             let fraction = if angular { 1.0 } else { 1.0 - (1.0f64 / 9.0).powi(ticks) };
-            let mut eq = Eq { body: [FIXED; 2], local: [FIXED; 2], j: [[0.0; 6]; 2], target: f64::from(row.target),
+            let capped = limit.is_finite() && row.error.is_some_and(|error| f64::from(error).abs() > limit);
+            let mut eq = Eq { body: [FIXED; 2], local: [FIXED; 2], j: [[0.0; 6]; 2], target: f64::from(row.target), capped,
                 lo: f64::from(row.min_impulse), hi: f64::from(row.max_impulse), alpha: 0.0, rho: 0.0, k: 0.0, mu: 0.0, kind: Kind::Bounded,
                 friction: 0.0, mass, curved: row.pivot_start && row.error.is_some(), lagged: 0.0, shift: row.error.map(|error| -f64::from(error))
                     .or_else(|| row.position_target.map(|t| f64::from(t) * f64::from(dt) / fraction)).map_or(0.0, |shift| shift.clamp(-limit, limit)),
@@ -864,9 +867,10 @@ impl NextGen {
         for distance in &self.distances { distance.restore(eqs); }
         // Position stage: one Newton step from no displacement, mass^0.3 weights, the measured stiffness per row.
         let mut position = vec![[0.0f64; 6]; 0];
+        let mut correction32 = None;
         let any_shift = eqs.iter().any(|eq| eq.shift != 0.0 || eq.positional || (!eq.joint && eq.kind == Kind::Normal));
         if any_shift {
-            position = Self::position_stage(local, eqs, g, dt, &mut self.grad, &mut self.delta, &mut self.dense, &mut self.diag, &mut self.pcr, &mut self.blocks, n, cap);
+            (position, correction32) = Self::position_stage(local, eqs, g, dt, &mut self.grad, &mut self.delta, &mut self.dense, &mut self.diag, &mut self.pcr, &mut self.blocks, n, cap);
             if let Some(log) = log.as_mut() { log.position(local, eqs, &position, dt); }
         }
         // Write back.
@@ -874,7 +878,10 @@ impl NextGen {
             let v = local.v[l];
             bodies.velocity.linear[id] = Vec3::new(v[0] as f32, v[1] as f32, v[2] as f32);
             bodies.velocity.spin[id] = Vec3::new(v[3] as f32, v[4] as f32, v[5] as f32);
-            if let Some(dx) = position.get(l) {
+            if let Some(c) = correction32.as_ref().and_then(|c: &Vec<[f32; 6]>| c.get(l)) {
+                bodies.correction.linear[id] = Vec3::new(c[0], c[1], c[2]);
+                bodies.correction.spin[id] = Vec3::new(c[3], c[4], c[5]);
+            } else if let Some(dx) = position.get(l) {
                 bodies.correction.linear[id] = Vec3::new((dx[0] / dt) as f32, (dx[1] / dt) as f32, (dx[2] / dt) as f32);
                 bodies.correction.spin[id] = Vec3::new((dx[3] / dt) as f32, (dx[4] / dt) as f32, (dx[5] / dt) as f32);
             }
@@ -1275,10 +1282,11 @@ impl NextGen {
         (stationarity, feasibility)
     }
 
-    /// The position stage (spec §5.4, §6): `Δx = (W + Σ K·JᵀJ)⁻¹ Σ K·J·shift`, W = m^0.3 per body.
+    /// The position stage (spec §5.4, §6): `Δx = (W + Σ K·JᵀJ)⁻¹ Σ K·J·shift`, W = m^0.3 per body. Returns the
+    /// displacements, and for a float32 Direct_TwoBody solve the correction velocities to write as they are.
     #[allow(clippy::too_many_arguments)]
     fn position_stage(local: &Local, eqs: &mut [Eq], g: f64, dt: f64, grad: &mut Vec<f64>, delta: &mut Vec<f64>, dense: &mut Vec<f64>,
-        diag: &mut Vec<f64>, pcr: &mut linear::Pcr, blocks: &mut Blocks, n: usize, cap: usize) -> Vec<[f64; 6]> {
+        diag: &mut Vec<f64>, pcr: &mut linear::Pcr, blocks: &mut Blocks, n: usize, cap: usize) -> (Vec<[f64; 6]>, Option<Vec<[f32; 6]>>) {
         // Position weights stand in for the masses: a local copy with W in place of M.
         let mut weights = Local::default();
         for l in 0..n {
@@ -1327,6 +1335,7 @@ impl NextGen {
         }
         // Joint rows: PenaltyScaling·μ̄ of their block on the position stage's weights (NEXTGEN-MEASURE round 4: the
         // unit-cube share 0.99582 against 0.9958 measured).
+        let mut k32 = vec![0.0f32; rows.len()];
         let mut e = 0;
         while e < rows.len() {
             let mut end = e + 1;
@@ -1336,15 +1345,99 @@ impl NextGen {
                 let block = if trace > 0.0 { (end - e) as f64 / trace } else { 0.0 };
                 let compliance = if block > 0.0 { JOINT_COMPLIANCE / block } else { 0.0 };
                 for row in &mut rows[e..end] { row.k = 1.0 / (1.0 / (row.position_scale * block).max(1e-12) + compliance); }
+                // The same K in float32 for Direct_TwoBody: f32(1/(f32(1/125) + f32(2e-7))) for two unit cubes.
+                let block32 = block as f32;
+                for (row, k) in rows[e..end].iter().zip(&mut k32[e..end]) {
+                    *k = if block32 > 0.0 { 1.0 / (1.0 / (row.position_scale as f32 * block32).max(1e-12) + JOINT_COMPLIANCE as f32 / block32) } else { 0.0 };
+                }
             }
             e = end;
+        }
+        // Exact arithmetic is unchanged: the same solution as the f64 solve of u = Δx/dt, scaled; only the rounding moves.
+        if n == 2 && !rows.is_empty() && rows.iter().all(|row| row.joint) && std::env::var_os("REE_B_EXP_NO_DTB").is_none()
+            && let Some(correction) = Self::direct_two_body(&weights, &rows, &k32, dt) {
+            let shift = correction.iter().map(|c| std::array::from_fn(|i| f64::from(c[i]) * dt)).collect();
+            return (shift, Some(correction));
         }
         if n > 2 {
             blocks.structure(&rows);
             blocks.prepare(&weights, &rows, n);
         }
         let _ = Self::newton(&weights, &mut rows, &[], grad, delta, dense, diag, pcr, blocks, n, cap, &[], dt);
-        (0..n).map(|l| std::array::from_fn(|c| delta[6 * l + c] * dt)).collect()
+        ((0..n).map(|l| std::array::from_fn(|c| delta[6 * l + c] * dt)).collect(), None)
+    }
+
+    /// Roblox's Direct_TwoBody position solve for two bodies coupled by joint rows: `(W + Σ K·JᵀJ)·Δ = Σ K·J·shift`
+    /// assembled and factored as an LDLᵀ in float32, attachment 0's body eliminated first. Bit for bit on
+    /// measure-constraints/plane-offset-clock's free pair at all four creation residues (a −0.999998868, b −0.999998927
+    /// after 4 passes; −0.999998808 and −0.999998987 after 3), where the f64 solve, Cholesky, Cramer's rule and
+    /// eliminating b first all miss by an ULP or more (CONSTRAINTS-B-O). The right-hand side is in position units; with a
+    /// row at its cap (a RodConstraint's 72·dt) it is in velocity units, u = shift/h, which gives rod-recovery's capped
+    /// compression and stretch to the bit. Returns each body's correction velocity: x itself in velocity units, f32(Δ/h)
+    /// in position units (the integrator adds f32(correction·h), which gives Δ back on the measured pair). None when no
+    /// row couples the two bodies, which Roblox solves per body.
+    #[allow(clippy::needless_range_loop)]
+    fn direct_two_body(weights: &Local, rows: &[Eq], k32: &[f32], dt: f64) -> Option<Vec<[f32; 6]>> {
+        // A joint row's side 0 is its attachment 0's body (Row::bodies), so the first coupling row names the body to eliminate first.
+        let first = rows.iter().find(|row| row.local[0] != FIXED && row.local[1] != FIXED && row.local[0] != row.local[1])?.local[0] as usize;
+        let order = [first, 1 - first];
+        let slot = |l: u32| if l as usize == first { 0 } else { 6 };
+        let h = dt as f32;
+        let velocity = rows.iter().any(|row| row.capped);
+        let mut a = [[0.0f32; 12]; 12];
+        let mut x = [0.0f32; 12];
+        for (s, &l) in order.iter().enumerate() {
+            for c in 0..3 { a[6 * s + c][6 * s + c] = weights.m[l] as f32; }
+            let i = &weights.inertia[l];
+            for r in 0..3 { for c in 0..3 { a[6 * s + 3 + r][6 * s + 3 + c] = i[c * 3 + r] as f32; } }
+        }
+        for (row, &k) in rows.iter().zip(k32) {
+            // The active set of the f64 path's evaluate at rest: a one-sided row keeps its penalty and pushes only when its
+            // target does; a bounded row whose target leaves its bounds drops out.
+            let y = row.k * row.target;
+            let (kept, push) = if row.kind == Kind::Normal { (true, y > 0.0) } else { let on = y > row.lo && y < row.hi; (on, on) };
+            if !kept { continue; }
+            let shift = row.shift as f32;
+            let p = if !push { 0.0 } else if velocity { k * (shift / h) } else { k * shift };
+            for sa in 0..2 {
+                if row.local[sa] == FIXED { continue; }
+                let oa = slot(row.local[sa]);
+                for r in 0..6 {
+                    let ja = row.j[sa][r] as f32;
+                    if ja == 0.0 { continue; }
+                    x[oa + r] += ja * p;
+                    let weight = ja * k;
+                    for sb in 0..2 {
+                        if row.local[sb] == FIXED { continue; }
+                        let ob = slot(row.local[sb]);
+                        for c in 0..6 {
+                            let jb = row.j[sb][c] as f32;
+                            if jb != 0.0 { a[oa + r][ob + c] += weight * jb; }
+                        }
+                    }
+                }
+            }
+        }
+        // LDLᵀ, right-looking: l = a_ik/d, then a_ij −= l·a_jk with a_jk not yet scaled (d2 = a22 − l·a12 on the pair).
+        for k in 0..12 {
+            let d = a[k][k];
+            if !(d > 0.0 && d.is_finite()) { return None; }
+            let mut l = [0.0f32; 12];
+            for i in k + 1..12 { l[i] = a[i][k] / d; }
+            for i in k + 1..12 {
+                if l[i] == 0.0 { continue; }
+                for j in k + 1..=i { a[i][j] -= l[i] * a[j][k]; }
+            }
+            for i in k + 1..12 { a[i][k] = l[i]; }
+        }
+        for i in 0..12 { for k in 0..i { if a[i][k] != 0.0 { x[i] -= a[i][k] * x[k]; } } }
+        for i in 0..12 { x[i] /= a[i][i]; }
+        for k in (0..12).rev() { for i in k + 1..12 { if a[i][k] != 0.0 { x[k] -= a[i][k] * x[i]; } } }
+        let mut correction = vec![[0.0f32; 6]; 2];
+        for (s, &l) in order.iter().enumerate() {
+            correction[l] = std::array::from_fn(|c| if velocity { x[6 * s + c] } else { x[6 * s + c] / h });
+        }
+        Some(correction)
     }
 
 }

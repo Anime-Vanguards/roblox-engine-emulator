@@ -17,11 +17,12 @@ pub(super) fn emit(pair: &Pair, rows: &mut Rows<'_>, rest: f32, gains: Gains, tr
         stop.position_cap = Some(f32::INFINITY);
         if length <= lower {
             stop.block = 1;
-            stop.min_impulse = 0.0;
+            stop.min_impulse = if std::env::var_os("REE_B_EXP_STICKY_STOP").is_some() { f32::NEG_INFINITY } else { 0.0 };
             stop.error = Some(0.7 * (length - lower + 0.05).min(0.0));
         } else if length >= upper {
             stop.block = 2;
             stop = upper_stop(stop, 0.7 * (length - upper - 0.05).max(0.0), 0.0);
+            if std::env::var_os("REE_B_EXP_STICKY_STOP").is_some() { stop.min_impulse = f32::NEG_INFINITY; }
         } else { return; }
         rows.push(stop);
     }
