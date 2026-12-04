@@ -1138,6 +1138,8 @@
 | `fuzz-reduce-c1/r1372-upright` | Reduction of FUZZ round-006 seed 1372: rotations removed. | `fuzz`, `reduction`, `composite` |
 | `fuzz-reduce-c1/r1373-nocontact` | Reduction of FUZZ round-006 seed 1373: floor and debris removed. | `fuzz`, `reduction`, `composite` |
 | `fuzz-reduce-c1/r1373-notorque` | Reduction of FUZZ round-006 seed 1373: Torque removed. | `fuzz`, `reduction`, `composite` |
+| `fuzz-reduce-c1/r1347-nocontact` | Reduction of FUZZ round-006 seed 1347: floor and debris removed. | `fuzz`, `reduction`, `composite` |
+| `fuzz-reduce-c1/r1347-nogyro` | Reduction of FUZZ round-006 seed 1347: BodyGyro removed. | `fuzz`, `reduction`, `composite` |
 
 ## Minimized fuzz regressions
 
