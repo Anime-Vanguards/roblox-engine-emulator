@@ -323,9 +323,11 @@ fn nextgen_only_a_contact_normal_shares_its_penalty_with_its_tangents() {
         scale: JOINT_PENALTY, position_scale: JOINT_PENALTY, positional: false, sign: 1.0, boundary: 0.0, boundary_pose: 0.0, write: Write::None, active: true, p: 0.0, h: [0.0; 3] };
     // A rope's one-sided row followed by a spring row, then a contact point.
     let mut eqs = [row(Kind::Normal, true, 20.0), row(Kind::Force, true, 3.0), row(Kind::Bounded, true, 7.0),
-        row(Kind::Normal, false, 5.0), row(Kind::Tangent, false, 1.0), row(Kind::TangentSecond, false, 1.0)];
+        row(Kind::Normal, false, 5.0), Eq { alpha: 0.05, ..row(Kind::Tangent, false, 1.0) }, Eq { alpha: 0.3, ..row(Kind::TangentSecond, false, 1.0) }];
     super::NextGen::share_tangent_penalties(&mut eqs);
-    assert_eq!(eqs.map(|eq| eq.k), [20.0, 3.0, 7.0, 5.0, 5.0, 5.0]);
+    // The tangents take the normal's ρ = 5 and each its own compliance: 1/(1/5 + 0.05) = 4 and 1/(1/5 + 0.3) = 2.
+    assert_eq!(eqs.map(|eq| eq.rho), [20.0, 3.0, 7.0, 5.0, 5.0, 5.0]);
+    assert_eq!(eqs.map(|eq| eq.k), [20.0, 3.0, 7.0, 5.0, 4.0, 2.0]);
 }
 
 #[test]
