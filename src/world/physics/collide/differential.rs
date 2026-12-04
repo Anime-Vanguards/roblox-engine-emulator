@@ -23,8 +23,8 @@ fn old_box_edge_reclips_until_the_first_positive_gap() {
             let mut cache = crate::world::physics::contact::Cache::default();
             let mut plain_hint = base::BoxEdge::default();
             let fixed = live::Pose { pos: Vec3::new(side * 21.0, -0.5, 0.0), rot: Mat3::IDENTITY };
-            for (height, supported) in [(1.0, true), (0.996095598, true), (0.995441139, true),
-                                       (1.00434947, false), (0.958103299, false)] {
+            for (height, supported) in [(1.0, true), (0.996_095_6, true), (0.995_441_14, true),
+                                       (1.004_349_5, false), (0.958_103_3, false)] {
                 let moving = live::Pose { pos: Vec3::Y * height, rot: Mat3::IDENTITY };
                 let (sa, pa, sb, pb, ra, rb) = if reverse {
                     (&cube, &moving, &base_shape, &fixed, &ref_cube, &ref_base)
