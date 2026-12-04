@@ -74,10 +74,12 @@ impl Velocity {
             Target::Line { axis, speed } => self.limit.drive(step, rows, motion, &[basis * axis], Vec3::new(speed, 0.0, 0.0), dt),
             Target::Plane { axes, speed } => self.limit.drive(step, rows, motion, &[basis * axes[0], basis * axes[1]], speed.extend(0.0), dt),
         }
-        // TEMP (REE_B_EXP_HOLD_MOVERS): Studio 0.749 zz-probe/plane-lv-* and plane-mv-lv-moving (CONSTRAINTS-B-O): a Plane birth
+        // Studio 0.749 zz-probe/plane-lv-* and plane-mv-lv-moving (CONSTRAINTS-B-O): a Plane birth
         // snap turns the body about a LinearVelocity's attachment, bit-identical at MaxForce 10, 1000 and unlimited and at
         // VectorVelocity 0 or 6; BodyVelocity and AngularVelocity leave the snap alone. The point rows hold in the position stage.
-        if step.next_generation && matches!(self.at, At::Points) && std::env::var_os("REE_B_EXP_HOLD_MOVERS").is_some() {
+        // measure-contact/mover-deep-overlap-holds: held 2.05 studs into the floor at MaxForce 1, the block climbs 0.02741,
+        // 0.02703, 0.02666 on PH20-22 where a free one climbs 0.5665. TEMP switch REE_HOLD_MOVERS_OFF (strip before landing).
+        if step.next_generation && matches!(self.at, At::Points) && std::env::var_os("REE_HOLD_MOVERS_OFF").is_none() {
             for row in &mut rows[first..] { if row.error.is_none() && row.position_target.is_none() { row.position_target = Some(0.0); } }
         }
         // 0.747 control-edge-cases: after a nominal start from rest at 60 Hz, both legacy

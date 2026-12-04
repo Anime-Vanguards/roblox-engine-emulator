@@ -193,11 +193,13 @@ impl Alignment {
             }
             return;
         }
-        // TEMP (REE_B_EXP_HOLD_MOVERS): a soft AlignPosition's rows hold their point in the position stage (Studio 0.749
-        // zz-probe/plane-mv-alignpos); a soft AlignOrientation's do not (plane-mv-alignori).
+        // A soft AlignPosition's rows hold their point in the position stage (Studio 0.749 zz-probe/plane-mv-alignpos);
+        // a soft AlignOrientation's do not (plane-mv-alignori), nor a legacy BodyPosition's: in measure-contact/
+        // mover-deep-overlap-holds a default BodyPosition 2.05 studs into the floor climbs 0.5659 at PH20, as with no mover.
+        // TEMP switch REE_HOLD_MOVERS_OFF (strip before landing).
         let hold_first = rows.len();
-        let hold = step.next_generation && matches!(self.goal, Goal::Position { .. }) && !matches!(at, At::Angular)
-            && std::env::var_os("REE_B_EXP_HOLD_MOVERS").is_some();
+        let hold = step.next_generation && matches!(self.goal, Goal::Position { parent: false, .. }) && !matches!(at, At::Angular)
+            && std::env::var_os("REE_HOLD_MOVERS_OFF").is_none();
         let mut relative = motion.relative_speed();
         // 0.749 align-incoming-speed: the radial controller kept +3 studs/s toward
         // the goal and started from zero at −3, including on an already running drive.
