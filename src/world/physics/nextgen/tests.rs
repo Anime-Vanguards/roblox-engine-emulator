@@ -1165,6 +1165,23 @@ fn nextgen_swim_controller_brakes_a_stopped_command_by_its_force() {
 }
 
 #[test]
+fn nextgen_an_unloaded_contact_at_rest_keeps_its_friction_stiffness() {
+    use super::{Eq, Kind, Local};
+    let row = |kind: Kind, k: f64| Eq { friction: 0.5, ..equation(kind, false, k) };
+    // A cold contact under a body at rest: no normal impulse yet and no trial friction impulse. The pair sticks with
+    // its stiffness and no force (Roblox's first solve of a box born resting on a slope, FRICTION-O t10/t11).
+    let mut eqs = [row(Kind::Normal, 5.0), row(Kind::Tangent, 4.0), row(Kind::TangentSecond, 2.0)];
+    super::NextGen::evaluate(&Local::default(), &mut eqs);
+    assert_eq!(eqs.map(|eq| eq.p), [0.0; 3]);
+    assert_eq!(eqs[1].h, [4.0, 0.0, 2.0]);
+    // Slipping with no load, the pair is free.
+    eqs[1].target = 1.0;
+    super::NextGen::evaluate(&Local::default(), &mut eqs);
+    assert_eq!(eqs.map(|eq| eq.p), [0.0; 3]);
+    assert_eq!(eqs[1].h, [0.0; 3]);
+}
+
+#[test]
 fn nextgen_fast_slide_rises_to_the_allowance_floor_from_the_start_of_step_overlap() {
     // A frictionless 3x1x2 box written to 30 stud/s (Roblox's solver trace, 60 and 240 Hz): each step lifts it by
     // f·0.1·(d − a) with d its overlap at the start of the step, f = 4K/(A + 4K) = 0.950254 and a = −0.0025262. The
