@@ -611,17 +611,16 @@ fs.writeFile(args[2], roblox.serializePlace(roblox.deserializePlace(fs.readFile(
 	}
 	const clockId = randomUUID();
 	const sessionDir = path.join(scratch, "session");
-	// A solver-trace session runs on Studio's own clock: under the frame clock Studio stopped within 8-19 traced frames
-	// (Studio 0.749, 2026-12-04: lockstep_late after 30 s, three sessions in a row), while the trace records each step.
-	const clockArgs = timing || trace ? ["--role-env", "ROBLOX_SIM_TIME_SCALE=", "--role-env", "ROBLOX_SIM_FRAME_CLOCK_SHARE="] : ["--frame-clock"];
+	// A solver-trace session runs on the frame clock like a scored take (the session tool since 2026-12-04 holds each frame until
+	// its Heartbeat has run, also in an --exploit session with the log on).
+	const clockArgs = timing ? ["--role-env", "ROBLOX_SIM_TIME_SCALE=", "--role-env", "ROBLOX_SIM_FRAME_CLOCK_SHARE="] : ["--frame-clock"];
 	const sim = session(exe, ["session", place, "--studio", studioExe, "--clients", String(clients), ...(clients ? ["--launch-delay-ms", "500"] : []),
 		"--trim-every-s", "0", ...clockArgs, ...(solver.identity ? ["--identity", String(solver.identity)] : []),
 		...(trace ? ["--exploit", "--role-env", "ROBLOX_SIM_FAST_LOG=" + traceLog] : []), "--server-script", server, "--session-dir", sessionDir], !timing && !calibration ? sessionDir : null);
 	const errors = {};
 	let completed = 0, lastProgress = Date.now();
 	const clientReason = "The leading client acknowledged the frame clock and reproduced 60 Hz physical steps.";
-	const serverReason = trace ? "A solver-trace take runs on Studio's own clock; its trace records every step's dt."
-		: "Every role acknowledged the frame clock and reproduced all fixed free-flight intervals.";
+	const serverReason = "Every role acknowledged the frame clock and reproduced all fixed free-flight intervals.";
 	let sharedTicks = false;
 	const activations = [];
 	let solverEvidence = null;
@@ -637,8 +636,7 @@ return solverWitness()`;
 			solverFlags: flags.solverFlags, simulationFlags: flags.simulationFlags, identity: solver.identity, roles };
 	}
 	async function selectResidue() {
-		// On Studio's own clock a traced take cannot be steered to a residue: record() retakes until one lands on it.
-		if (creationResidue == null || trace) return;
+		if (creationResidue == null) return;
 		if (!sharedTicks) throw new Error("A targeted creation residue needs an acknowledged native frame clock.");
 		for (let attempt=0;attempt<24;attempt++) {
 			const dgt=await sim.run(1,'return string.format("%.17g", workspace.DistributedGameTime)',15);
@@ -658,7 +656,7 @@ return solverWitness()`;
 			fs.mkdirSync(path.dirname(destination), { recursive: true });
 			const rejected = [];
 			let raw;
-			const attempts = trace && creationResidue != null ? 16 : 4;
+			const attempts = 4;
 			for (let attempt = 1; attempt <= attempts; attempt++) {
 				await selectResidue();
 				const result = attempt === 1 && initial ? initial : await take(sim, 1, s, timing, birthWitness, serverOnly, trace ? `${s.name} take ${n} attempt ${attempt}` : null);
@@ -675,8 +673,6 @@ return solverWitness()`;
 					} else if (cadence.slow) poor = { side, ...cadence.slow };
 					if (poor) break;
 				}
-				// The trace slows Studio's physics: a traced take keeps an irregular cadence as evidence instead of retrying.
-				if (poor && trace) { result.traceCadence = poor; console.error(`${s.name} take ${n + 1}: traced with irregular cadence (${poor.side} frame ${poor.frame}, dt ${poor.step.toFixed(5)} s)`); poor = null; }
 				if (!poor) { raw = result; break; }
 				rejected.push({ attempt, ...poor });
 				const reason = `${poor.side} frame ${poor.frame}, dt ${poor.step.toFixed(5)} s, ${clock === "frame" ? "game" : "wall"} ${poor.elapsed.toFixed(5)} s`;
@@ -702,8 +698,8 @@ return solverWitness()`;
 	try {
 		await sim.ready;
 		await witnessSolver();
-		const clientClock = timing || trace ? "normal" : "frame";
-		if (!timing && !trace) {
+		const clientClock = timing ? "normal" : "frame";
+		if (!timing) {
 			const evidence = await selectClock(sim, clients, scratch, calibration);
 			sharedTicks = true;
 			if (calibration && clientClock === "frame" && evidence.seed?.frame) {
@@ -761,8 +757,7 @@ return solverWitness()`;
 		const { cacheDirectory, atomic, keepAcceptedTakes } = await import("./truth.mjs");
 		const cache = cacheDirectory();
 		const file = path.join(scratch, "clock.json");
-		// A solver-trace session skips the frame-clock selection: its evidence says so and stays out of the cache.
-		const evidence = trace ? { clock: "normal", lockstep: false, reason: "solver trace on Studio's own clock" } : JSON.parse(fs.readFileSync(file, "utf8"));
+		const evidence = JSON.parse(fs.readFileSync(file, "utf8"));
 		if (calibration) {
 			if (cache && evidence.seed && evidence.clock === "frame") {
 				const seed = scenarios().find(s => s.name === evidence.seed.name);
@@ -776,6 +771,7 @@ return solverWitness()`;
 		if (native.clockChecks) evidence.checks = native.clockChecks;
 		if (creationResidue != null) Object.assign(evidence,{creationResidue,activations});
 		atomic(file, JSON.stringify(evidence));
+		// (a solver-trace session's evidence stays out of the shared clock cache)
 		if (cache && !trace) atomic(path.join(cache, studio, "clock", clockId + ".json"), JSON.stringify(evidence));
 	}
 	if (Object.keys(errors).length && !trace) {

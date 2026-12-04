@@ -243,12 +243,8 @@ function traceCapture(items, opts, scratch) {
 		const target = path.join(out, s.name);
 		fs.mkdirSync(target, { recursive: true });
 		atomic(path.join(target, n + ".flog"), body.join("\n") + "\n");
-		// Studio's FLog output slows its physics (NEXTGEN-MEASURE, 2026-12-04: both primal flags fall to one step every
-		// 3-4 frames), so a solve's PH and anything counted in frames belong to this traced take only.
-		atomic(path.join(target, n + ".json"), JSON.stringify({ ...raw, traceTiming: { frameLocked: false,
-			note: "Studio's own clock with FLog on: per-solve data (dt, rows, iterations, objective) holds; the PH a solve lands in, rate holds and edits at PH n are not the frame-locked behaviour of a scored take." },
-			traceBirth: traceBirth(raw.birth?.server) }));
-		written.push(`${s.name} take ${n + 1}: ${body.length} lines, not frame-locked${raw.traceCadence ? `, irregular cadence at ${raw.traceCadence.side} frame ${raw.traceCadence.frame}` : ""}, residue ${timeResidue(raw.birth?.server?.sceneDgt)}`);
+		atomic(path.join(target, n + ".json"), JSON.stringify({ ...raw, traceBirth: traceBirth(raw.birth?.server) }));
+		written.push(`${s.name} take ${n + 1}: ${body.length} lines, residue ${timeResidue(raw.birth?.server?.sceneDgt)}`);
 	}
 	for (const line of written) console.log(line);
 	console.log(`Solver traces in ${out}; nothing was published as truth.`);
