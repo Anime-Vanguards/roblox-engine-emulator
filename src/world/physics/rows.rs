@@ -39,6 +39,8 @@ pub struct CorrectionRateInputs {
     /// Begin on fine steps for this body's linear correction. Its component can
     /// return to the ordinary grid once the delivered correction subsides.
     pub initially_fine: Vec<BodyId>,
+    /// Bodies a drive keeps awake through this frame's sleep check.
+    pub awake: Vec<BodyId>,
 }
 
 impl CorrectionRateInputs {
@@ -854,6 +856,7 @@ impl Sources {
         self.correction_rates.inputs.linear.clear();
         self.correction_rates.inputs.angular.clear();
         self.correction_rates.inputs.initially_fine.clear();
+        self.correction_rates.inputs.awake.clear();
         let step = Step::new(state, bodies, broad, &self.world_clock, &self.invalid_rotations, schedule, self.next_generation);
         for source in &mut self.list {
             if !source.active() { continue; }

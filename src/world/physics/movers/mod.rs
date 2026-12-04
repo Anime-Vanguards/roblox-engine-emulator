@@ -89,6 +89,13 @@ impl Source for Movers {
         _rates: &mut Vec<([rows::BodyId; 2], usize)>, corrections: &mut rows::CorrectionRateInputs) {
         for (entry, connection) in self.borrow().connections() {
             out.push(connection);
+            // Studio 0.749 measure-contact/mover-deep-overlap-sleep: blocks pushed 0.5 stud into the floor at PH20 under a
+            // MaxForce 1 LinearVelocity climb identically, but with VectorVelocity 0 they sleep on PH51 (0.37 still in the
+            // floor, like the VectorForce control) while (−3, −3, 0.5) and (−3, 0, 0.5) keep climbing to PH120.
+            // TEMP switch REE_DRIVEN_AWAKE_OFF (strip before landing).
+            if let Drive::Velocity(velocity) = &entry.drive && velocity.keeps_awake() && std::env::var_os("REE_DRIVEN_AWAKE_OFF").is_none() {
+                corrections.awake.extend(connection.bodies.into_iter().filter(|&id| step.awake(id)));
+            }
             let Drive::Alignment(align) = &entry.drive else { continue };
             // Studio 0.749 FUZZ 1263 cut (movers-o-probe/r1263-cut): a free truss under a rigid
             // OneAttachment AlignOrientation turning 0.2 rad per frame took frame 2 as one old-width

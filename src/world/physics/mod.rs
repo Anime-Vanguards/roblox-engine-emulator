@@ -983,6 +983,7 @@ impl Physics {
             m.contact = false;
             m.constrained = false;
             m.humanoid = false;
+            m.driven_awake = false;
             m.support = None;
             let parts = &b.parts[m.parts.clone()];
             m.held = m.world == workspace && !gravity::within_reach(state, setup, parts, m.root, stream, &self.foci, &mut self.spheres);
@@ -1250,6 +1251,9 @@ impl Physics {
                     self.bodies.drive_samples.anchored_support(body, frame.schedule.first);
                 }
                 self.sources.requested_rates.push((connection.bodies, 1));
+            }
+            for &id in &self.sources.correction_rates.inputs.awake {
+                if self.bodies.live(id) { self.bodies.meta[id].driven_awake = true; }
             }
             self.nextgen_rates(frame);
             self.bodies.drive_samples.select(&self.bodies.meta, frame.schedule.first);

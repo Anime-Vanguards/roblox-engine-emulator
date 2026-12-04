@@ -44,7 +44,7 @@ impl SleepChecks {
                 *history = History { admitted_at: frame.first, ..History::default() };
             }
             let support_moved = std::mem::take(&mut history.support_moved);
-            if m.held || m.humanoid { continue; }
+            if m.held || m.humanoid || m.driven_awake { continue; }
             history.root = Some(m.root);
             history.next_tick = Some(frame.first.wrapping_add(frame.count));
             let clock = m.clock();

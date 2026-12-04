@@ -65,6 +65,12 @@ impl Velocity {
         Self { frame, target, limit, at: At::Points, reaction: frame == Frame::Second && p.boolean(k.reaction_force), legacy: false }
     }
 
+    /// A LinearVelocity with a nonzero Vector target keeps its bodies awake (measure-contact/mover-deep-overlap-sleep).
+    /// Line and Plane drives and AngularVelocity are unmeasured.
+    pub fn keeps_awake(&self) -> bool {
+        !self.legacy && matches!(self.at, At::Points) && matches!(self.target, Target::Vector(v) if v != Vec3::ZERO)
+    }
+
     pub fn emit(&self, step: &Step<'_>, rows: &mut Vec<Row>, pair: Pair, dt: f32) {
         let basis = self.frame.basis(pair);
         let motion = Axes { pair, at: self.at, reaction: self.reaction };
