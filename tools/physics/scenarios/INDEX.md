@@ -918,6 +918,8 @@
 | `workspace-settings/stepping-stiff-spring` | A light block hangs from a very stiff, undamped spring and a soft damped one beside it; capture with --stepping Fixed and Adaptive to see whether the step rate changes the oscillation. | `stepping`, `spring`, `stiff` |
 | `workspace-settings/touchgroups-debris-self` | The game's debris idiom: shards in a self-ignoring group are spawned overlapping and fly through each other while a sensor part in the same group counts Touched and GetTouchingParts. Capture with --touches-use-collision-groups on and off. | `touch`, `collision-groups`, `touches-use-collision-groups` |
 | `workspace-settings/touchgroups-pass-through` | Blocks in a group that does not collide with the slab's group fall through it; a CanCollide-off block falls through beside them as a control. Capture with --touches-use-collision-groups on and off to see which Touched events fire. | `touch`, `collision-groups`, `touches-use-collision-groups` |
+| `joint-breaks/weld-c0-write-flight` | Joint frames rewritten under motion: a spinning Weld pair in flight has C0 moved at PH20 and C1 turned at PH40, and a Motor6D-held arm on a resting body has its C0 swung at PH60 while it carries a block. | `weld`, `motor6d`, `joints` |
+| `mesh-shapes/mesh-on-mesh-precise` | Two free L-shaped meshes fall onto each other, as PreciseConvexDecomposition in one lane and as Hull in the other, so the upper L lands in the lower L's inner corner and both settle. | `mesh`, `editable-mesh`, `concave` |
 
 ## Minimized fuzz regressions
 
