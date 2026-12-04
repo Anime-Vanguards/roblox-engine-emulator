@@ -60,6 +60,40 @@ fn old_box_edge_reclips_until_the_first_positive_gap() {
     }
 }
 
+#[test]
+fn tilted_cube_retains_the_finite_support_edge() {
+    // At PH19 in the single-edge fixture, the cube's lowest corner hangs over the opening.
+    let ledge = live::Shape::Box { half: Vec3::new(20.0, 0.5, 20.0) };
+    let cube = live::Shape::Box { half: Vec3::ONE };
+    let fixed = live::Pose { pos: Vec3::new(-21.0, -0.5, 0.0), rot: Mat3::IDENTITY };
+    let poses = [
+        live::Pose { pos: Vec3::Y, rot: Mat3::IDENTITY },
+        live::Pose {
+            pos: Vec3::new(0.0002484254, 0.99584717, -2.17409e-10),
+            rot: Mat3::from_quat(Quat::from_xyzw(-1.23348e-10, -3.1253e-12, -0.0001244525, 1.0).normalize()),
+        },
+    ];
+    for reverse in [false, true] {
+        let mut cache = crate::world::physics::contact::Cache::default();
+        for (i, moving) in poses.iter().enumerate() {
+            let (a, pa, b, pb) = if reverse { (&cube, moving, &ledge, &fixed) } else { (&ledge, &fixed, &cube, moving) };
+            let mut out = live::Manifold::default();
+            assert!(cache.nextgen_manifold(a, pa, b, pb, &mut out));
+            assert_eq!(out.len, 2);
+            let up = if reverse { -out.normal.y } else { out.normal.y };
+            assert!(up > 0.99999);
+            for p in &out.points[..2] {
+                assert!((p.pos.x + 1.0).abs() < 2e-6);
+                assert!((p.pos.z.abs() - 1.0).abs() < 2e-6);
+                let depth = if i == 0 { 0.0 } else { 0.0039038984 };
+                assert!((p.depth - depth).abs() < 2e-6);
+            }
+            cache.refresh(&out, pa, pb, 0.05);
+        }
+    }
+}
+
+
 #[derive(Clone)]
 struct Rng(u64);
 impl Rng {
