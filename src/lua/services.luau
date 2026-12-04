@@ -3232,4 +3232,14 @@ do
 	end)
 end
 
+-- (below every line a warning's trace names, so those lines stay where they were: client_profile_script_tests.rs)
+-- A client that did not arrive by a teleport has no arriving GUI: nil, at once, a SetTeleportGui of its own not taken for one
+-- (measured, a 0.747 playing client: tools/parity/probes/teleport_arriving.luau). Not measured on a server: reported there.
+Method("TeleportService", "GetArrivingTeleportGui", function()
+	if R.Side ~= "client" then
+		Missing("TeleportService", "GetArrivingTeleportGui")
+	end
+	return nil
+end)
+
 return true

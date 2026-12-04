@@ -1,0 +1,8 @@
+# engine: Roblox Studio 0.747.0.7471481, a headless playing client (script identity 2; Workspace.SignalBehavior Deferred)
+# captured: 2026-12-03
+arriving: 1 [nil]
+arriving pcall: 2 [boolean,nil]
+arriving dot: 2 [boolean,nil]
+set: 1 [boolean]
+arriving after set: 1 [nil]
+yielded false
