@@ -3241,5 +3241,25 @@ Method("TeleportService", "GetArrivingTeleportGui", function()
 	end
 	return nil
 end)
+-- UserSettings():IsUserFeatureEnabled: the user features Roblox's player scripts ask (their FlagUtil reads each in a pcall, an
+-- error as false), as a 0.747 playing client and a server answered them on 2026-12-04 (tools/parity/probes/user_features.luau;
+-- Roblox turns them remotely); a name ree has no feature of raises as a client does for one it has no flag of, the name read as
+-- a string parameter ("Flag 5 does not exist", "Flag {} does not exist")
+local USER_FEATURES = {
+	UserAllowAbilityControls = true, UserAllowAbilityControlsBonus = true, UserClickToMoveSupportAgentCanClimb2 = true,
+	UserCurrentCameraUpdate2 = true, UserDynamicThumbstickSafeAreaUpdate = true, UserExcludeNonCollidableForPathfinding = true,
+	UserFixCameraFPError = true, UserFixOrbitalCameraAzimuth = true, UserFixStuckShiftLock = true, UserFixVRCameraGamepadReset = true,
+	UserFixVRImmersionAutoRotate = false, UserPSFixCameraControllerReset = true, UserPSSinkUnknownTouchEvents = false,
+	UserPSTextboxResetCameraInput = true, UserPlayerConnectionMemoryLeak = true, UserPlayerScriptsSupportMicroGamepad = true,
+	UserPlayerScriptsSupportTVRemoteKeycodes = true, UserRaycastUpdateAPI2 = true, UserVRRecenterOnExternalTeleport = true,
+}
+Method("UserSettings", "IsUserFeatureEnabled", function(_, Name)
+	local Text = StringParam.Read(Name, 1)
+	local Enabled = USER_FEATURES[Text]
+	if Enabled == nil then
+		error(`Flag {Text} does not exist`, 0)
+	end
+	return Enabled
+end)
 
 return true

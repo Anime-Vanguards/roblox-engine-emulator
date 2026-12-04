@@ -1,0 +1,28 @@
+# engine: Roblox Studio 0.747.0.7471481, a headless playing client (script identity 2; Workspace.SignalBehavior Deferred)
+# captured: 2026-12-04
+UserAllowAbilityControls ok true
+UserAllowAbilityControlsBonus ok true
+UserClickToMoveSupportAgentCanClimb2 ok true
+UserCurrentCameraUpdate2 ok true
+UserDynamicThumbstickSafeAreaUpdate ok true
+UserExcludeNonCollidableForPathfinding ok true
+UserFixCameraFPError ok true
+UserFixOrbitalCameraAzimuth ok true
+UserFixStuckShiftLock ok true
+UserFixVRCameraGamepadReset ok true
+UserFixVRImmersionAutoRotate ok false
+UserPSFixCameraControllerReset ok true
+UserPSSinkUnknownTouchEvents ok false
+UserPSTextboxResetCameraInput ok true
+UserPlayerConnectionMemoryLeak ok true
+UserPlayerScriptsSupportMicroGamepad ok true
+UserPlayerScriptsSupportTVRemoteKeycodes ok true
+UserRaycastUpdateAPI2 ok true
+UserVRRecenterOnExternalTeleport ok true
+UserDoStuff error Flag UserDoStuff does not exist
+NotAUserName error Flag NotAUserName does not exist
+ error Flag  does not exist
+number error Flag 5 does not exist
+nothing error Argument 1 missing or nil
+table error Flag {} does not exist
+on the game settings error IsUserFeatureEnabled is not a valid member of UserGameSettings "GameSettings"
