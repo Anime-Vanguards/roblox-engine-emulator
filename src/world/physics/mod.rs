@@ -2244,6 +2244,32 @@ mod tests {
     }
 
     #[test]
+    fn a_saved_place_turns_on_fluid_forces_with_its_air() {
+        // Workspace.FluidForces has no script access: only the place sets it (the scored fluid-forces scenes run so).
+        let engine = Engine::new(Options { physics: true, mode: "play".into(), run_context: RunContext::Server, local_player: false, ..Options::default() }).unwrap();
+        let vm = mlua::Lua::new();
+        lua::start(&vm, &engine).unwrap();
+        let saved = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/data/physics-fluid.rbxlx");
+        crate::project::load_snapshot(&engine, &saved, engine.world().game).unwrap();
+        run(&vm, &engine, r#"
+            assert(math.abs(workspace.AirDensity - 0.0024) < 1e-9, tostring(workspace.AirDensity))
+            assert(workspace.GlobalWind == Vector3.new(0, 0, 3), tostring(workspace.GlobalWind))
+            local p = Instance.new("Part")
+            p.Name, p.Size, p.Position = "Plate", Vector3.new(4, 0.2, 4), Vector3.new(0, 100, 0)
+            p.CustomPhysicalProperties = PhysicalProperties.new(0.1, 0.3, 0.5, 1, 1)
+            p.Parent = workspace
+            p.AssemblyLinearVelocity = Vector3.new(40, 0, 0)
+        "#);
+        for _ in 0..3 { crate::scheduler::step(&vm, &engine, Some(1.0 / 60.0)).unwrap(); }
+        // A 4x0.2x4 plate of density 0.1 flat at 40 studs/s: edge drag slows it, the wind pushes it along z.
+        run(&vm, &engine, r#"
+            local v = workspace.Plate.AssemblyLinearVelocity
+            assert(v.X < 39.99 and v.X > 30, tostring(v))
+            assert(v.Z > 0, tostring(v))
+        "#);
+    }
+
+    #[test]
     fn rigid_physics_replays_each_measured_birth_phase_on_independent_free_cubes() {
         assert_eq!(birth_ticks("0"), Some(0));
         assert_eq!(birth_ticks("3"), Some(3));
