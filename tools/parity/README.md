@@ -20,7 +20,7 @@ REE_PARITY_CAPTURE="<command>" node tools/parity/run.mjs --capture [probe ...]
 
 `cargo test --release --test parity` enforces the exact same checks across client, server, and loopback sets: any line that previously matched must keep matching, any remaining discrepancy must be recorded in `known*.json`, and newly matching entries are flagged so you can remove them from `known*.json`.
 
-- **One process:** ree's probes run as the jobs of one `ree run --batch` process (up to four at a time, one more for every twelve probes; each with its own engine, VM and `DataModel`, the arguments and the wall-clock cap a `ree run` of its own would have, and its harness text given with the job, so no file is written). A probe whose job did not end as a run of its own ends with a summary (the cap, a crash of the batch) runs again in a process of its own, so what is reported for it is what `--no-batch` reports. `--no-batch` runs every probe that way; `node --test tools/parity/test.mjs` (in `cargo test --test standalone`) checks both read the same.
+- **One process:** ree's probes run as the jobs of one `ree run --batch` process (up to four at a time, one more for every twelve probes; each with its own engine, VM and `DataModel`, the arguments and the wall-clock cap a `ree run` of its own would have, and its harness text given with the job, so no file is written). A probe whose job did not end with a summary, as a run of its own does (because the job hit the cap or the batch crashed), runs again in a process of its own, so what is reported for it is what `--no-batch` reports. `--no-batch` runs every probe that way; `node --test tools/parity/test.mjs` (in `cargo test --test standalone`) checks both read the same.
 - **`--server`:** Runs eligible probes with `--run-context server` (skipping device/renderer probes).
 - **`--loopback`:** Runs paired probes (`probes/loopback/`) with `--run-context loopback`, testing server+client interaction in one session. The `character_tools` and `character_spawn` probes load the anchored floor from `places/baseplate.project.json` so their rigs stand at the same floor height as in the captures.
 
@@ -31,7 +31,7 @@ Each `probes/loopback/<name>.luau` file contains shared code at the top, followe
 - `P.player()` returns the local player on the client, or waits for the first player to join on the server.
 - `P.meet(Tag)` synchronizes both sides at a barrier and yields to a scheduler resumption point. Frame counts are tracked per side and never compared across processes.
 - At completion, the server forwards its collected lines to the client, which outputs `server: <line>` followed by `client: <line>`.
-- Always capture loopback probes 3 times and keep only lines identical across all 3 runs—cross-process frame phase jitter makes single-send frame counts noisy.
+- Always capture loopback probes 3 times and keep only lines identical across all 3 runs, because cross-process frame phase jitter makes single-send frame counts noisy.
 
 ## Animation assets
 

@@ -4,7 +4,7 @@ Local Windows service used by `ree ... --profile hw` to read CPU performance mon
 
 ## How it works
 
-- **Two-step install:** Run `powershell -NoProfile -ExecutionPolicy Bypass -File setup.ps1` from a standard (non-elevated) PowerShell. It compiles the binary and prints an exact elevated install command pinned by SHA-256 of both the executable and script. Pass `-Uninstall` to remove it.
+- **Two-step install:** Run `powershell -NoProfile -ExecutionPolicy Bypass -File setup.ps1` from a standard (non-elevated) PowerShell. It compiles the binary and prints the exact command that installs it elevated, pinned by the SHA-256 of both the executable and the script. Pass `-Uninstall` to remove it.
 - **Scoping & concurrency:** Counts only threads belonging to processes owned by the installing user (one connection per process). Up to 8 clients can share a single active kernel PMU session: the first client starts the session with its requested counters, additional clients may sample any subset of those counters (requesting a different set returns busy), and the session stops when the last client disconnects.
 - **Shared definitions:** Wire protocol, client, and counter tables (including AMD event definitions) are shared directly from `src/profiler/hw/` (`protocol.rs`, `client.rs`, `counters.rs`). Re-run `setup.ps1` after editing counter tables to update the installed service.
 
