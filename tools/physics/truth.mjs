@@ -1027,6 +1027,50 @@ export function matchingRecording(s, prior, candidates) {
 	return !upgraded && isDeepStrictEqual(measured, original) ? null : matched;
 }
 
+// A NextGen fixture's takes come from several sessions, so it is never rebuilt from one raw recording. Where decoding
+// its physical step clock reads a raw witness from the take cache (clocks that disagree, or changing gravity), the
+// clock that witness gives is stored in the fixture itself, so a checkout without the cache (CI) decodes the same clock.
+// The witness is the one the fixture pinned (rawSha256, clock and session ids); every decoded clock is checked before
+// the fixture is written. Returns the number of take roles whose clock was stored.
+export function storeMeasuredClocks(s, cache) {
+	if (!cache) throw new Error("Set REE_PHYSICS_TRUTH_CACHE to the raw recording cache.");
+	const truth = readTruth(s);
+	const columns = [...truth.columns], byColumn = new Map(columns.map((c, i) => [traceJson(c), i]));
+	const column = values => {
+		const c = pack(values), key = traceJson(c);
+		if (!byColumn.has(key)) { byColumn.set(key, columns.length); columns.push(c); }
+		return byColumn.get(key);
+	};
+	const measured = truth.takes.map((take, i) => Object.fromEntries(Object.entries(take).map(([side]) => [side, motionClock(s, truth, side, i, cache)])));
+	let stored = 0;
+	const takes = truth.takes.map((take, i) => Object.fromEntries(Object.entries(take).map(([side, record]) => {
+		const clock = measured[i][side];
+		if (!record.stepClock || isDeepStrictEqual(motionClock(s, truth, side, i, null), clock)) return [side, record];
+		if (!clock.dt || !clock.integrations) throw new Error(`${s.name}: take ${i + 1} ${side}: the measured clock has no callback or integration series to store.`);
+		const { column: _ticks, halfColumn: _half, coarseColumn: _coarse, callbackColumn: _dt, horizontalFrames: _h, independent: _i, held: _held,
+			unknown: _unknown, reasons: _reasons, unresolvedStrides: _strides, ...pinned } = record.stepClock;
+		const horizontal = clock.horizontalFrames;
+		const everyFrame = Array.isArray(horizontal) && horizontal.length === s.frames && horizontal.every((ph, k) => ph === k + 1);
+		stored++;
+		return [side, { ...record, stepClock: { ...pinned, column: column(clock.ticks.map(n => n ?? -1)),
+			held: clock.ticks.filter(n => n === 0).length, unknown: clock.ticks.filter(n => n == null).length, reasons: clock.reasons,
+			...(clock.independent ? { independent: clock.independent } : {}),
+			...(horizontal ? { horizontalFrames: everyFrame ? true : horizontal } : {}),
+			callbackColumn: column(clock.dt), halfColumn: column(clock.integrations.map(v => v?.half ?? -1)),
+			coarseColumn: column(clock.integrations.map(v => v?.coarse ?? -1)), unresolvedStrides: clock.integrations.filter(v => !v).length } }];
+	})));
+	if (!stored) return 0;
+	const next = { ...truth, columns, takes };
+	const check = (decoded, what) => decoded.takes.forEach((take, i) => Object.keys(take).forEach(side => {
+		if (!isDeepStrictEqual(motionClock(s, decoded, side, i, null), measured[i][side]))
+			throw new Error(`${s.name}: take ${i + 1} ${side}: ${what} does not decode to the clock its raw witness gives. Nothing was written.`);
+	}));
+	check(next, "the stored clock");
+	writeFixture(s, next);
+	check(readTruth(s), "the written fixture (restore it with git)");
+	return stored;
+}
+
 export function restoreStoredCapture(s, cache, count) {
 	let prior;
 	try { prior = readTruth(s); }

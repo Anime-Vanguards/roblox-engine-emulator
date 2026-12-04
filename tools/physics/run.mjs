@@ -9,7 +9,7 @@ import { runBatch } from "../parity/run.mjs";
 import { compareNativeBranches, nativeBranchEvidence, matchesWarm } from "./branch-scoring.mjs";
 import { here, scenarios, scenariosAsync, scenariosDirect, reeRun, studio, solver, digest, useSolver } from "./scenario.mjs";
 import { attestedSession, throughQueue } from "./capture.mjs";
-import { useExpected, atomic, budget, bytes, bytesAsync, cacheDirectory, cachedResidueTakes, publishCaptures, compactCorpus, decode, keepAcceptedTakes, prefetchTruths, protectFixture, readPrefetchedTimingTruth, readPrefetchedTruth, readTimingTruth, readTruth, recordedTimings, referenceLocation, restoreCapture, restoreStoredCapture, resumeTakes, saveCaptures, timingTakes } from "./truth.mjs";
+import { useExpected, atomic, budget, bytes, bytesAsync, cacheDirectory, cachedResidueTakes, publishCaptures, compactCorpus, decode, keepAcceptedTakes, prefetchTruths, protectFixture, readPrefetchedTimingTruth, readPrefetchedTruth, readTimingTruth, readTruth, recordedTimings, referenceLocation, restoreCapture, restoreStoredCapture, resumeTakes, storeMeasuredClocks, saveCaptures, timingTakes } from "./truth.mjs";
 import { partialMotionSummary } from "./partial-motion.mjs";
 import { pairedBoards } from "./solver-boards.mjs";
 import { explainedRegressions, regressionLines, regressions, regressionThresholds } from "./regressions.mjs";
@@ -116,7 +116,7 @@ export function options(argv) {
 	}
 	opts.solver ??= opts.ci && supportsNextgen(reePath(opts)) ? "both" : "legacy";
 	if (opts.solver === "both" && (opts.capture || opts.clock || opts.perf || opts.restore || opts.bodies || opts.explain || opts.compact)) throw new Error("Use --solver both with run or --ci.");
-	if (opts.solver !== "legacy" && opts.restore) throw new Error("--solver " + opts.solver + " supports capture, clock, compact, run, explain and perf.");
+	if (opts.solver !== "legacy" && opts.solver !== "nextgen" && opts.restore) throw new Error("--solver " + opts.solver + " supports capture, clock, compact, run, explain and perf.");
 	return opts;
 }
 
@@ -888,6 +888,14 @@ export async function main(argv) {
 	try {
 		if (opts.restore) {
 			let changed = 0;
+			if (opts.solver === "nextgen") {
+				for (const s of items) {
+					const stored = storeMeasuredClocks(s, cacheDirectory());
+					if (stored) { changed++; console.log(`${s.name}: stored the measured step clock of ${stored} take role${stored === 1 ? "" : "s"}.`); }
+				}
+				console.log(`Stored measured step clocks in ${changed} of ${items.length} fixtures. ${items.length - changed} already decode the same clock without the raw cache.`);
+				console.log("Next: " + command + " run"); return;
+			}
 			for (const s of items) if (restoreStoredCapture(s, cacheDirectory(), opts.takes)) changed++;
 			console.log(`Restored ${changed} of ${items.length} recordings from the raw cache. ${items.length - changed} already retained every measured value.`);
 			console.log("Next: " + command + " run"); return;
