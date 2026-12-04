@@ -1668,12 +1668,46 @@ impl Physics {
                     self.solver.step(b, &mut self.contacts, &mut self.islands, &mut self.sources.rows, &self.sources.point_starts, tick);
                 }
                 if emit || substep == 0 { self.sources.solved(); }
+                // TEMP (REE_B_EXP_ISLAND): Studio 0.749 fuzz-reduce-c1/r1382-nocontact (CONSTRAINTS-B-O): a TorsionSpring
+                // joins two free cubes. In f15 the 1-stud pivot passes its 120 Hz cut and both bodies take a half step
+                // over the old step's last half: vy is off by exactly g/120 on both and y by 1.635/120. r1314, r1279 and
+                // r1326 show the same with an anchored pivot. A constraint island re-selects its linear rate after each step,
+                // as an independent drive does.
+                let mut island_next: Vec<(body::BodyId, usize)> = Vec::new();
+                if next_generation && !fixed && std::env::var_os("REE_B_EXP_ISLAND").is_some() {
+                    for i in 0..b.awake.len() {
+                        let id = b.awake[i];
+                        let m = &b.meta[id];
+                        if !m.near || m.rate_link != rate::RateLink::Source || m.pair_epoch == b.pair_epoch { continue; }
+                        let Some((stride, _)) = tick.duration(m.clock()) else { continue };
+                        let next = rate::nextgen_linear_stride(b, id);
+                        if next >= stride { continue; }
+                        let root = self.islands.root(id);
+                        match island_next.iter_mut().find(|entry| entry.0 == root) {
+                            Some(entry) => entry.1 = entry.1.min(next),
+                            None => island_next.push((root, next)),
+                        }
+                    }
+                }
                 for i in 0..b.awake.len() {
                     let id = b.awake[i];
                     if !b.meta[id].near { continue; }
                     let clock = b.meta[id].clock();
                     let Some((stride, dt)) = tick.duration(clock) else { continue };
                     let mut pose_width = stride;
+                    if !island_next.is_empty() && b.meta[id].rate_link == rate::RateLink::Source && b.meta[id].pair_epoch != b.pair_epoch {
+                        let root = self.islands.root(id);
+                        if let Some(&(_, next)) = island_next.iter().find(|entry| entry.0 == root) && next < stride {
+                            let m = &mut b.meta[id];
+                            m.rate_change = Some(rows::RateChange::hold(tick.index + next, m.rate_change, next));
+                            if next < m.stride {
+                                m.stride = next;
+                                if substep + next < steps { pose_width = next; }
+                                emit_mask |= b.meta[id].clock().emission_mask(schedule);
+                                self.sources.world_clock.reset(false);
+                            }
+                        }
+                    }
                     if b.meta[id].rate_link.has_source() { b.meta[id].last_source_width = stride as u8; }
                     if let Some(faster) = clock.promotion_at(tick.index) {
                         // 0.749 pivot-rate-gap PH9 uses the entire old impulse.

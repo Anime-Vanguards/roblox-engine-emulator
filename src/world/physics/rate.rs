@@ -301,6 +301,11 @@ fn nextgen_stride(bodies: &super::Bodies, id: super::body::BodyId) -> usize {
         && let super::FlightShape::Cuboid { speed_cut } = bodies.meta[id].flight_shape {
         return super::swept_box_stride(velocity, speed_cut).min(nextgen_angular_stride(bodies.velocity.spin[id]));
     }
+    nextgen_linear_stride(bodies, id).min(nextgen_angular_stride(bodies.velocity.spin[id]))
+}
+
+pub(super) fn nextgen_linear_stride(bodies: &super::Bodies, id: super::body::BodyId) -> usize {
+    let velocity = bodies.velocity.linear[id];
     let speed = velocity.length();
     // Studio 0.749 slab controls at 60 studs/s along X: four studs along
     // motion gave 60 Hz and one stud gave 120 Hz.
@@ -315,8 +320,7 @@ fn nextgen_stride(bodies: &super::Bodies, id: super::body::BodyId) -> usize {
         }
     }
     let extent = if extent > 0.0 { extent } else { bodies.meta[id].min_edge };
-    let linear = super::box_stride(speed, super::linear_speed_cut(extent));
-    linear.min(nextgen_angular_stride(bodies.velocity.spin[id]))
+    super::box_stride(speed, super::linear_speed_cut(extent))
 }
 
 fn nextgen_angular_stride(spin: glam::Vec3) -> usize {
