@@ -125,6 +125,10 @@ struct Eq {
     boundary_pose: f64,
     /// −1 for a row authored with bounds [−∞, 0], solved flipped as a one-sided row; its impulse is written back negated.
     sign: f64,
+    /// `Row::position_arm`: each end's arm to the point its position-stage point block moves.
+    arm: Option<[[f64; 3]; 2]>,
+    /// `Row::position_span`: a distance row's span from end 0's point to end 1's.
+    span: Option<[f64; 3]>,
     write: Write,
     /// Validated width of a velocity impulse disk or ball, stored on its first equation.
     magnitude_axes: u8,
@@ -456,7 +460,7 @@ impl NextGen {
                 let make = |axis: Vec3, target: f64, kind: Kind, lagged: f64| {
                     let mut eq = Eq { body: [FIXED; 2], local: [FIXED; 2], j: [[0.0; 6]; 2], target, lo: 0.0, hi: f64::INFINITY, capped: false,
                         alpha: 0.0, rho: 0.0, k: 0.0, mu: 0.0, kind, curved: false, friction: f64::from(friction), mass, lagged, shift: 0.0,
-                        angular: false, joint: false, owner: None, block: 0, scale: JOINT_PENALTY, position_scale: JOINT_PENALTY, positional: false, sign: 1.0, boundary: 0.0, boundary_pose: 0.0, write: Write::None, magnitude_axes: 1, active: false, p: 0.0, h: [0.0; 3] };
+                        angular: false, joint: false, owner: None, block: 0, scale: JOINT_PENALTY, position_scale: JOINT_PENALTY, positional: false, sign: 1.0, boundary: 0.0, boundary_pose: 0.0, arm: None, span: None, write: Write::None, magnitude_axes: 1, active: false, p: 0.0, h: [0.0; 3] };
                     let jac = [row6(-axis, offsets[0].cross(-axis)), row6(axis, offsets[1].cross(axis))];
                     for side in 0..2 {
                         if solved[side] {
@@ -548,6 +552,8 @@ impl NextGen {
                     .or_else(|| row.position_target.map(|t| f64::from(t) * f64::from(dt) / fraction)).map_or(0.0, |shift| shift.clamp(-limit, limit)),
                 angular, joint: true, owner: row.mechanism, block: row.block, scale: row.penalty_scale.map_or(JOINT_PENALTY, f64::from),
                 position_scale: row.position_penalty_scale.or(row.penalty_scale).map_or(JOINT_PENALTY, f64::from), positional: row.error.is_some() || row.position_target.is_some(), sign: 1.0, boundary: 0.0, boundary_pose: 0.0,
+                arm: row.position_arm.map(|arms| arms.map(|arm| [f64::from(arm.x), f64::from(arm.y), f64::from(arm.z)])),
+                span: row.position_span.map(|span| [f64::from(span.x), f64::from(span.y), f64::from(span.z)]),
                 write, magnitude_axes: 1, active: false, p: 0.0, h: [0.0; 3] };
             let cached_dt = if row.impulse_dt > 0.0 { row.impulse_dt } else { dt };
             eq.lagged = (f64::from(row.impulse) / f64::from(cached_dt)).abs();
@@ -840,7 +846,7 @@ impl NextGen {
             // One Newton step per dual iteration, from the previous iterate. A slack unilateral row keeps its penalty in
             // the matrix and only loses its force, so a body leaving a warm contact moves a fraction μ/(μ+K) of the way
             // per iteration (NEXTGEN-MEASURE round 4: a leaving ball's push 3.27·r^28 = 0.797101 measured exactly).
-            let linear_stats = Self::newton(local, eqs, &self.distances, &mut self.grad, &mut self.delta, &mut self.dense, &mut self.diag, &mut self.pcr, &mut self.blocks, n, cap, &self.pivots, dt);
+            let linear_stats = Self::newton(local, eqs, &self.distances, &mut self.grad, &mut self.delta, &mut self.dense, &mut self.diag, &mut self.pcr, &mut self.blocks, n, cap, &self.pivots, dt, &[]);
             point::Pivot::limit_step(&self.pivots, eqs, &self.grad, &mut self.delta, dt);
             // A distance row limits the whole island step, including contacts sharing that island.
             let fraction = distance::step_fraction(&self.distances, eqs, &self.grad, &self.delta, dt);
@@ -1051,7 +1057,7 @@ impl NextGen {
     /// Returns the linear iterations, the linear residual and the mass-normalised gradient norm.
     #[allow(clippy::too_many_arguments)]
     fn newton(local: &Local, eqs: &mut [Eq], distances: &[distance::ActiveDistance], grad: &mut Vec<f64>, delta: &mut Vec<f64>, dense: &mut Vec<f64>, diag: &mut Vec<f64>,
-        pcr: &mut linear::Pcr, blocks: &mut Blocks, n: usize, cap: usize, pivots: &[point::Pivot], dt: f64) -> (usize, f64, f64) {
+        pcr: &mut linear::Pcr, blocks: &mut Blocks, n: usize, cap: usize, pivots: &[point::Pivot], dt: f64, extra: &[(usize, [f64; 6])]) -> (usize, f64, f64) {
         Self::evaluate(local, eqs);
         let dof = 6 * n;
         grad.clear();
@@ -1114,6 +1120,9 @@ impl NextGen {
                 distance.add_tension(eqs, |_, row, weight| Self::add_outer(dense, dof, row, row, weight));
             }
             delta.copy_from_slice(rhs);
+            for (l, g) in extra {
+                for (c, g) in g.iter().enumerate() { dense[(6 * l + c) * dof + 6 * l + c] += g; }
+            }
             if !linear::cholesky(dense, delta, dof) { delta.fill(0.0); }
             return (0, 0.0, gradient);
         }
@@ -1125,6 +1134,9 @@ impl NextGen {
         });
         for distance in distances {
             distance.add_tension(eqs, |index, row, weight| blocks.add(blocks.eq_block[index], row, row, weight));
+        }
+        for (l, g) in extra {
+            for (c, g) in g.iter().enumerate() { blocks.diag[*l][7 * c] += g; }
         }
         if blocks.pairs.is_empty() {
             // No row couples two solved bodies: Roblox switches to its per-body direct solve (Direct_BlockDiagonal)
@@ -1353,8 +1365,44 @@ impl NextGen {
             }
             e = end;
         }
+        // The penalty's curvature, K·C·∇²C (NEXTGEN-MEASURE, FUZZ 1038; CONSTRAINTS-B-O rod probes): Studio lumps it onto
+        // the diagonal, each solved coordinate taking the length of its row of the exact matrix over the solved coordinates
+        // (`lumped_curvature`). A point block with arms (a pin, a rigid AlignPosition) curves through its ends' rotations;
+        // a distance row with a span (a rod) through its direction as well.
+        let mut extra: Vec<(usize, [f64; 6])> = Vec::new();
+        let mut e = 0;
+        while e < rows.len() {
+            let mut end = e + 1;
+            let free = rows[e].local.map(|l| l != FIXED);
+            if let (Some(arms), Some(span)) = (rows[e].arm, rows[e].span) {
+                let curvature = distance_curvature(span, arms, (rows[e].target * dt).abs() * rows[e].k);
+                for side in 0..2 {
+                    if free[side] { extra.push((rows[e].local[side] as usize, lumped_curvature(&curvature, free, side))); }
+                }
+            } else if let Some(arms) = rows[e].arm {
+                while end < rows.len() && rows[end].arm == rows[e].arm && rows[end].span.is_none() && rows[end].owner == rows[e].owner
+                    && rows[end].block == rows[e].block { end += 1; }
+                let mut curvature = [[0.0; 12]; 12];
+                for side in 0..2 {
+                    if !free[side] { continue; }
+                    let mut u = [0.0; 3];
+                    // The whole correction's force acts at each end's own arm (equal and opposite through J's sign), as the
+                    // exact Hessian of ½K|C|² gives; it isn't shared between the ends.
+                    for row in &rows[e..end] {
+                        for (wanted, j) in u.iter_mut().zip(&row.j[side][..3]) { *wanted += j * row.target; }
+                    }
+                    let block = point_curvature(u, arms[side], rows[e].k, dt);
+                    for r in 0..3 { for c in 0..3 { curvature[6 * side + 3 + r][6 * side + 3 + c] = block[3 * r + c]; } }
+                }
+                for side in 0..2 {
+                    if free[side] { extra.push((rows[e].local[side] as usize, lumped_curvature(&curvature, free, side))); }
+                }
+            }
+            e = end;
+        }
         // Exact arithmetic is unchanged: the same solution as the f64 solve of u = Δx/dt, scaled; only the rounding moves.
-        if n == 2 && !rows.is_empty() && rows.iter().all(|row| row.joint)
+        // A curved island (`extra` non-empty) takes the f64 solve; every other two-body joint island keeps Direct_TwoBody.
+        if n == 2 && !rows.is_empty() && rows.iter().all(|row| row.joint) && extra.is_empty()
             && let Some(correction) = Self::direct_two_body(&weights, &rows, &k32, dt) {
             let shift = correction.iter().map(|c| std::array::from_fn(|i| f64::from(c[i]) * dt)).collect();
             return (shift, Some(correction));
@@ -1363,7 +1411,7 @@ impl NextGen {
             blocks.structure(&rows);
             blocks.prepare(&weights, &rows, n);
         }
-        let _ = Self::newton(&weights, &mut rows, &[], grad, delta, dense, diag, pcr, blocks, n, cap, &[], dt);
+        let _ = Self::newton(&weights, &mut rows, &[], grad, delta, dense, diag, pcr, blocks, n, cap, &[], dt, &extra);
         ((0..n).map(|l| std::array::from_fn(|c| delta[6 * l + c] * dt)).collect(), None)
     }
 
@@ -1440,4 +1488,62 @@ impl NextGen {
         Some(correction)
     }
 
+}
+
+/// The curvature of a penalised point displacement through its end's rotation: dt·k·[(u·a)I − ½(u aᵀ + a uᵀ)], row-major,
+/// for a point at arm `a` asked to move with velocity `u` under penalty `k`.
+fn point_curvature(u: [f64; 3], a: [f64; 3], k: f64, dt: f64) -> [f64; 9] {
+    let along = u[0] * a[0] + u[1] * a[1] + u[2] * a[2];
+    std::array::from_fn(|i| {
+        let (r, c) = (i / 3, i % 3);
+        dt * k * ((if r == c { along } else { 0.0 }) - 0.5 * (u[r] * a[c] + a[r] * u[c]))
+    })
+}
+
+/// `scale`·∇²|p₁ − p₀| over both ends' (linear, angular) coordinates, p_b = x_b + θ_b × a_b, for a span `d` = p₁ − p₀:
+/// the direction's turn (I − n nᵀ)/|d| through each point's motion, and each end's rotation curving its point along ±n.
+fn distance_curvature(d: [f64; 3], arms: [[f64; 3]; 2], scale: f64) -> [[f64; 12]; 12] {
+    let length = (d[0] * d[0] + d[1] * d[1] + d[2] * d[2]).sqrt();
+    let mut h = [[0.0; 12]; 12];
+    if length <= 0.0 || scale == 0.0 { return h; }
+    let n = d.map(|x| x / length);
+    let unit = |i: usize, j: usize| if i == j { 1.0 } else { 0.0 };
+    // δp_b = δx_b − [a_b]× δθ_b: the point's response to each coordinate; ∂C/∂p_b = ±n.
+    let point = |side: usize| -> [[f64; 6]; 3] {
+        let a = arms[side];
+        let skew = [[0.0, -a[2], a[1]], [a[2], 0.0, -a[0]], [-a[1], a[0], 0.0]];
+        std::array::from_fn(|i| std::array::from_fn(|c| if c < 3 { unit(i, c) } else { -skew[i][c - 3] }))
+    };
+    let p = [point(0), point(1)];
+    let sign = [-1.0, 1.0];
+    for (s0, p0) in p.iter().enumerate() {
+        for (s1, p1) in p.iter().enumerate() {
+            for r in 0..6 { for c in 0..6 {
+                let mut v = 0.0;
+                for i in 0..3 { for j in 0..3 { v += p0[i][r] * (unit(i, j) - n[i] * n[j]) * p1[j][c]; } }
+                h[6 * s0 + r][6 * s1 + c] = scale * sign[s0] * sign[s1] * v / length;
+            } }
+        }
+    }
+    for side in 0..2 {
+        let (g, a) = (n.map(|x| sign[side] * x), arms[side]);
+        let along = g[0] * a[0] + g[1] * a[1] + g[2] * a[2];
+        for r in 0..3 { for c in 0..3 {
+            h[6 * side + 3 + r][6 * side + 3 + c] += scale * (0.5 * (g[r] * a[c] + a[r] * g[c]) - along * unit(r, c));
+        } }
+    }
+    h
+}
+
+/// Studio's lumped curvature (CONSTRAINTS-B-O rod probes): end `side`'s six diagonal entries, each the length of its row of
+/// `h` over the solved ends' coordinates. A rod's one solve then tilts towards its larger world components (0 on an axis
+/// and on the diagonals, 10.7° at 22.5°) and stops short on a diagonal: fifteen traced first solves of a ball on a rod,
+/// every direction and error 0.05–0.3, to 1e-7; two balls on a rod to 4 digits; an attachment 0.3 off the centre, turned
+/// or not, to 1e-6 in both the move and the turn. Never negative: a rod born short curves its solve as one born long
+/// (corr 0.294598 traced and replayed, 0.318744 with a signed term).
+fn lumped_curvature(h: &[[f64; 12]; 12], free: [bool; 2], side: usize) -> [f64; 6] {
+    std::array::from_fn(|r| {
+        let row = &h[6 * side + r];
+        (0..12).filter(|&c| free[c / 6]).map(|c| row[c] * row[c]).sum::<f64>().sqrt()
+    })
 }

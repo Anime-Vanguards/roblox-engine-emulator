@@ -376,7 +376,7 @@ fn equation(kind: super::Kind, joint: bool, k: f64) -> super::Eq {
     use super::{Eq, Write, FIXED, JOINT_PENALTY};
     Eq { body: [FIXED; 2], local: [FIXED; 2], j: [[0.0; 6]; 2], target: 0.0, lo: 0.0, hi: f64::INFINITY, capped: false,
         alpha: 0.0, rho: k, k, mu: 0.0, kind, curved: false, friction: 0.0, mass: 1.0, lagged: 0.0, shift: 0.0, angular: false, joint, owner: None, block: 0,
-        scale: JOINT_PENALTY, position_scale: JOINT_PENALTY, positional: false, sign: 1.0, boundary: 0.0, boundary_pose: 0.0, write: Write::None, magnitude_axes: 1, active: true, p: 0.0, h: [0.0; 3] }
+        scale: JOINT_PENALTY, position_scale: JOINT_PENALTY, positional: false, sign: 1.0, boundary: 0.0, boundary_pose: 0.0, arm: None, span: None, write: Write::None, magnitude_axes: 1, active: true, p: 0.0, h: [0.0; 3] }
 }
 
 #[test]
@@ -520,4 +520,40 @@ fn nextgen_direct_two_body_matches_roblox_plane_pair_bits() {
     assert_eq!(solve(4), (-0.99999887f32, -0.9999989f32));
     assert_eq!(solve(6), solve(4));
     assert_eq!(solve(3), (-0.9999988f32, -0.999999f32));
+}
+
+#[test]
+fn nextgen_lumped_curvature_of_a_rod_matches_studios_traced_solves() {
+    use super::{distance_curvature, lumped_curvature};
+    // CONSTRAINTS-B-O zz-probe/rod-xy-*: one free ball (end 0) on a rod to an anchored pivot, no arm, C 0.3. The linear
+    // diagonal is |C|/|d|·√(1 − n_i²) per unit penalty, the length of row i of I − n nᵀ.
+    let d = [4.0, 2.0, 1.0];
+    let length = 21f64.sqrt();
+    let h = distance_curvature(d, [[0.0; 3]; 2], 0.3);
+    let one = lumped_curvature(&h, [true, false], 0);
+    for i in 0..3 {
+        let n = d[i] / length;
+        assert!((one[i] - 0.3 / length * (1.0 - n * n).sqrt()).abs() < 1e-12);
+    }
+    assert_eq!(one[3..], [0.0; 3]);
+    // Two free balls (rod-born-violated): each row also holds the other end's −(I − n nᵀ), so √2 times as much.
+    let two = lumped_curvature(&h, [true, true], 1);
+    for i in 0..3 { assert!((two[i] - std::f64::consts::SQRT_2 * one[i]).abs() < 1e-12); }
+    // An attachment off the centre (rod-arm-y03): the rotation rows fill in too.
+    let arm = distance_curvature(d, [[0.0, 0.3, 0.0], [0.0; 3]], 0.3);
+    assert!(lumped_curvature(&arm, [true, false], 0)[3..].iter().all(|&g| g > 0.0));
+}
+
+#[test]
+fn nextgen_point_curvature_lumps_to_its_planar_part_on_the_normal_axis() {
+    use super::{lumped_curvature, point_curvature};
+    // A goal and arm in the xy plane (FUZZ 1038's rigid AlignPosition sweep): the z row is (0, 0, dt·k·u·a), so the turn
+    // about z gets exactly dt·k·|u·a|.
+    let (k, dt) = (100.0, 1.0 / 240.0);
+    let block = point_curvature([2.0, 0.5, 0.0], [0.5, 0.25, 0.0], k, dt);
+    let mut h = [[0.0; 12]; 12];
+    for r in 0..3 { for c in 0..3 { h[3 + r][3 + c] = block[3 * r + c]; } }
+    let g = lumped_curvature(&h, [true, false], 0);
+    assert!((g[5] - dt * k * (2.0 * 0.5 + 0.5 * 0.25)).abs() < 1e-12);
+    assert_eq!(g[..3], [0.0; 3]);
 }
