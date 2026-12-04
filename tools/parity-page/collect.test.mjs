@@ -1,12 +1,15 @@
-// node --test tools/parity-page/collect.test.mjs: ree's collect.mjs reads the physics scoreboards as run.mjs --ci --out
-// writes them, for one solver or both, and refuses anything else.
+// node --test tools/parity-page/collect.test.mjs: ree's collect.mjs reads the probe records tests/parity.rs writes, with
+// each probe's results, and the physics scoreboards as run.mjs --ci --out writes them, for one solver or both, and
+// refuses anything else.
 import assert from 'node:assert/strict';
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { spawnSync } from 'node:child_process';
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import test from 'node:test';
-import { physicsCategories, physicsCategory } from './collect.mjs';
-import { ENGINES, renderEngine } from './render.mjs';
+import { fileURLToPath } from 'node:url';
+import { physicsCategories, physicsCategory, probeGroup } from './collect.mjs';
+import { renderSite, validate, validateResults } from './render.mjs';
 
 const row = (name, status, storage = 'repository') => ({ name, status, reference: { storage, coverage: 'full' } });
 const board = (solver, studio) => ({ solver, studio, rows: [row('drop/cube', 'exact'), row('drop/ball', 'diverged'), row('drop/big', 'exact', 'local archive')] });
@@ -83,12 +86,77 @@ test('a missed scenario is a small bar of its frames before it diverges, or that
 	]);
 	assert.equal(category.groups[0].failing[0].path, 'tools/physics/scenarios/chaos/chain.luau');
 	const data = { schema: 1, engine: 'ree', repo: 'owner/roblox-engine-emulator', commit: '0'.repeat(40), version: null, measured: '2026-12-03T00:00:00Z', categories: [category] };
-	const html = renderEngine(ENGINES[0], data);
-	assert.match(html, /<li title="7 of 142 frames match">/);
+	assert.deepEqual(validate(data), []);
+	const html = renderSite(data).find((p) => p.dir === 'physics-nextgen/chaos/').html;
+	assert.match(html, /<span class="name">chain<\/span><span class="bar critical"[^>]*><span style="width:4\.93%"><\/span><\/span><span class="share">4\.9%<\/span><span class="count">7 \/ 142<\/span>/);
 	assert.doesNotMatch(html, /0\.00037|incomplete time coverage/);
+	// (no frame by frame results: a scenario is a row without a link)
+	assert.doesNotMatch(html, /<a class="row"/);
 });
 
 test('an outcome the page does not know fails', () => {
 	const rows = [{ name: 'drop/cube', status: 'matches-b', reference: { storage: 'repository', coverage: 'full' } }];
 	assert.throws(() => physicsCategory({ solver: 'nextgen', studio: '0.749', rows }, 'nextgen'), /unknown nextgen outcome matches-b/);
+});
+
+test('a matched scenario is listed by name among the matching ones', () => {
+	const category = physicsCategory(board('legacy', '0.747.0.1'), 'legacy');
+	assert.deepEqual(category.groups[0].passing, [{ name: 'cube', path: 'tools/physics/scenarios/drop/cube.luau' }]);
+});
+
+// (real probes, as probeGroup reads each one's file for the rendered directive)
+const probe = (name, lines, differ) => ({ name, total: lines.length, missing: differ.length, lines, differ });
+
+test('every probe is a case with its results: the ones that differ with their counts, the others by name', () => {
+	const rows = [probe('animation_clips', ['a', 'b', 'c'], [[1, 'B']]), probe('arg_checks', ['x'], []), probe('errors', ['e1', 'e2'], [[0, null], [1, null]])];
+	const made = probeGroup('client', 'Client', rows);
+	assert.deepEqual(made.group, {
+		name: 'Client',
+		total: 3,
+		match: 1,
+		failing: [
+			{ name: 'animation_clips', path: 'tools/parity/probes/animation_clips.luau', match: 2, total: 3 },
+			{ name: 'errors', path: 'tools/parity/probes/errors.luau', match: 0, total: 2 },
+		],
+		passing: [{ name: 'arg_checks', path: 'tools/parity/probes/arg_checks.luau' }],
+	});
+	assert.deepEqual({ ...made.results }, {
+		animation_clips: { lines: ['a', 'b', 'c'], differ: [[1, 'B']] },
+		arg_checks: { lines: ['x'], differ: [] },
+		errors: { lines: ['e1', 'e2'], differ: [[0, null], [1, null]] },
+	});
+	const data = { schema: 1, engine: 'ree', repo: 'o/r', commit: 'c', measured: 'm', categories: [{ id: 'scripts', name: 'Script API', match: 'm', roblox: 'r', groups: [made.group] }] };
+	assert.deepEqual(validate(data), []);
+	assert.deepEqual(validateResults(data, { schema: 1, engine: 'ree', commit: 'c', categories: { scripts: { Client: made.results } } }), []);
+	// (loopback probes live in their own folder)
+	assert.equal(probeGroup('loopback', 'Client and server', [probe('character_placement', ['a'], [])]).group.passing[0].path, 'tools/parity/probes/loopback/character_placement.luau');
+});
+
+test('the command writes parity.json and, with --results, the results that go with it', () => {
+	const records = layout({
+		'probes-client.json': [probe('animation_clips', ['a', 'b', 'c'], [[1, 'B']]), probe('arg_checks', ['x'], [])],
+		'probes-server.json': [probe('animation_clips', ['a'], [])],
+		'probes-loopback.json': [probe('character_placement', ['a'], [[0, null]])],
+		'physics/scoreboard.json': board('legacy', '0.747.0.1'),
+	});
+	try {
+		const out = join(records, 'parity.json'), results = join(records, 'results.json');
+		const run = spawnSync(process.execPath, [fileURLToPath(new URL('./collect.mjs', import.meta.url)), '--records', records, '--out', out, '--results', results, '--repo', 'o/r', '--commit', 'c'], { encoding: 'utf8' });
+		assert.equal(run.status, 0, run.stderr);
+		const data = JSON.parse(readFileSync(out, 'utf8')), written = JSON.parse(readFileSync(results, 'utf8'));
+		assert.deepEqual(validate(data), []);
+		assert.deepEqual(validateResults(data, written), []);
+		assert.deepEqual(data.categories.map((c) => c.id), ['scripts', 'physics']);
+		assert.deepEqual(Object.keys(written.categories.scripts), ['Client', 'Server', 'Client and server']);
+		assert.deepEqual(written.categories.scripts.Client.animation_clips, { lines: ['a', 'b', 'c'], differ: [[1, 'B']] });
+	} finally {
+		rmSync(records, { recursive: true, force: true });
+	}
+});
+
+test('records without lines give counts alone, and records whose lines disagree with their counts fail', () => {
+	const made = probeGroup('server', 'Server', [{ name: 'animation_clips', total: 3, missing: 1 }]);
+	assert.equal(made.group.failing[0].match, 2);
+	assert.deepEqual(Object.keys(made.results), []);
+	assert.throws(() => probeGroup('server', 'Server', [{ ...probe('animation_clips', ['a', 'b'], [[1, null]]), missing: 2 }]), /counts 2 \/ 2 but lists 1 \/ 2/);
 });

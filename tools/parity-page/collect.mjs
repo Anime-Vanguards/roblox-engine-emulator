@@ -3,9 +3,11 @@
 // set: probes-client.json, probes-server.json and probes-loopback.json (tests/parity.rs) and the physics scoreboards
 // in physics/ (tests/physics.rs: tools/physics/run.mjs --ci --out).
 //
-//   node tools/parity-page/collect.mjs --records <dir> --out <parity.json> [--repo <owner/name>] [--commit <sha>]
+//   node tools/parity-page/collect.mjs --records <dir> --out <parity.json> [--results <results.json>]
+//     [--repo <owner/name>] [--commit <sha>]
 //
-// --repo and --commit default to CI's GITHUB_REPOSITORY and GITHUB_SHA.
+// --results writes each probe's results (its expected lines and the ones ree printed differently, which the probe
+// records carry) for build.mjs's results pages. --repo and --commit default to CI's GITHUB_REPOSITORY and GITHUB_SHA.
 import { existsSync, readFileSync, writeFileSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -32,19 +34,28 @@ function rendered(rel) {
 	return /^-- parity:.*\brendered\b/m.test(text(rel));
 }
 
-function probeGroup(set, name, rows) {
+export function probeGroup(set, name, rows) {
 	const probes = set === 'loopback' ? `${PARITY}/probes/loopback` : `${PARITY}/probes`;
 	const expected = set === 'client' ? `${PARITY}/expected` : `${PARITY}/expected/${set}`;
 	const scored = rows.filter((row) => !rendered(`${probes}/${row.name}.luau`));
+	const path = (row) => `${probes}/${row.name}.luau`;
 	const failing = scored.filter((row) => row.missing > 0).map((row) => ({
 		name: row.name,
-		path: `${probes}/${row.name}.luau`,
+		path: path(row),
 		// (the page draws the probe's share of matching results as a small bar)
 		match: row.total - row.missing,
 		total: row.total,
 	}));
+	const passing = scored.filter((row) => row.missing === 0).map((row) => ({ name: row.name, path: path(row) }));
+	// (each probe's lines and the ones ree printed differently, when its record carries them)
+	const results = Object.create(null);
+	for (const row of scored.filter((r) => Array.isArray(r.lines))) {
+		if (row.lines.length !== row.total || row.differ?.length !== row.missing) throw new Error(`collect: the ${set} record of ${row.name} counts ${row.missing} / ${row.total} but lists ${row.differ?.length} / ${row.lines.length}`);
+		results[row.name] = { lines: row.lines, differ: row.differ };
+	}
 	return {
-		group: { name, total: scored.length, match: scored.length - failing.length, failing },
+		group: { name, total: scored.length, match: passing.length, failing, passing },
+		results,
 		files: scored.map((row) => `${expected}/${row.name}.txt`),
 	};
 }
@@ -54,13 +65,14 @@ export function collect(records, { repo, commit, measured = new Date().toISOStri
 	const categories = [];
 
 	const sets = [['client', 'Client'], ['server', 'Server'], ['loopback', 'Client and server']];
-	const groups = [], files = [];
+	const groups = [], files = [], scripts = {};
 	for (const [set, name] of sets) {
 		const file = join(records, `probes-${set}.json`);
 		if (!existsSync(file)) throw new Error(`collect: no ${file}: run tests/parity.rs with REE_PARITY_RECORDS set`);
 		const made = probeGroup(set, name, read(file));
 		groups.push(made.group);
 		files.push(...made.files);
+		if (Object.keys(made.results).length) scripts[name] = made.results;
 	}
 	categories.push({
 		id: 'scripts',
@@ -75,7 +87,9 @@ export function collect(records, { repo, commit, measured = new Date().toISOStri
 	// mixed, and the Next Generation one appears only when CI scored it.
 	categories.push(...physicsCategories(join(records, 'physics')));
 
-	return { schema: 1, engine: 'ree', repo, commit, version, measured, categories };
+	// (the results file goes with this commit's data alone: build.mjs refuses any other)
+	const data = { schema: 1, engine: 'ree', repo, commit, version, measured, categories };
+	return { data, results: { schema: 1, engine: 'ree', commit, categories: Object.keys(scripts).length ? { scripts } : {} } };
 }
 
 const SOLVERS = {
@@ -104,11 +118,12 @@ export function physicsCategory(report, solver) {
 		// (an outcome this page does not know might be a match or a miss: refuse it rather than guess)
 		if (!['exact', 'within-spread', 'diverged', 'error'].includes(row.status)) throw new Error(`collect: ${row.name} has the unknown ${solver} outcome ${row.status}`);
 		const group = row.name.split('/')[0];
-		if (!byGroup.has(group)) byGroup.set(group, { name: group, total: 0, match: 0, failing: [] });
+		if (!byGroup.has(group)) byGroup.set(group, { name: group, total: 0, match: 0, failing: [], passing: [] });
 		const g = byGroup.get(group);
 		g.total++;
-		if (row.timeCoverage !== 'partial' && (row.status === 'exact' || row.status === 'within-spread')) g.match++;
-		else g.failing.push({ name: row.name.split('/').slice(1).join('/') || row.name, path: `${PHYSICS}/scenarios/${row.name}.luau`, ...physicsMiss(row) });
+		const scenario = { name: row.name.split('/').slice(1).join('/') || row.name, path: `${PHYSICS}/scenarios/${row.name}.luau` };
+		if (row.timeCoverage !== 'partial' && (row.status === 'exact' || row.status === 'within-spread')) { g.match++; g.passing.push(scenario); }
+		else g.failing.push({ ...scenario, ...physicsMiss(row) });
 	}
 	if (byGroup.size === 0) throw new Error(`collect: the ${solver} scoreboard has no scenario with its Roblox takes in the repository`);
 	const { id, name, roblox } = SOLVERS[solver];
@@ -141,9 +156,11 @@ export function physicsMiss(row) {
 function main(argv) {
 	const opts = { repo: process.env.GITHUB_REPOSITORY, commit: process.env.GITHUB_SHA };
 	for (let i = 0; i < argv.length; i += 2) opts[argv[i].replace(/^--/, '')] = argv[i + 1];
-	if (!opts.records || !opts.out || !opts.repo || !opts.commit) throw new Error('usage: collect.mjs --records <dir> --out <parity.json> [--repo <owner/name>] [--commit <sha>]');
-	const data = collect(opts.records, opts);
+	if (!opts.records || !opts.out || !opts.repo || !opts.commit) throw new Error('usage: collect.mjs --records <dir> --out <parity.json> [--results <results.json>] [--repo <owner/name>] [--commit <sha>]');
+	const { data, results } = collect(opts.records, opts);
 	writeFileSync(opts.out, `${JSON.stringify(data, null, '\t')}\n`);
+	// (compact: the probes' lines are most of a run's output)
+	if (opts.results) writeFileSync(opts.results, `${JSON.stringify(results)}\n`);
 }
 
 if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {

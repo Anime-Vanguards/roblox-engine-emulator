@@ -16,15 +16,35 @@ use std::{
 
 static SCRATCH_SEQ: AtomicU64 = AtomicU64::new(0);
 
-/// Writes what a set of probes printed against the real engine's lines (`[{name, total, missing}]`: expected lines,
-/// and those ree did not print, known differences included) to `$REE_PARITY_RECORDS/probes-<set>.json`, for the parity
-/// page (tools/parity-page). Without the variable nothing is written.
-fn record(set: &str, rows: &[(String, usize, usize)]) {
+/// What one probe printed against the real engine's lines: the expected lines, in order, and the ones ree did not
+/// print (known differences included), each with the line ree printed in its place ([`differences`]).
+struct Row {
+    name: String,
+    expected: Vec<String>,
+    differ: Vec<(usize, Option<String>)>,
+}
+
+/// Writes what a set of probes printed to `$REE_PARITY_RECORDS/probes-<set>.json`, for the parity page
+/// (tools/parity-page): per probe `{name, total, missing, lines, differ}`, where `total` and `missing` count the
+/// expected lines and those ree did not print, `lines` are the expected lines and `differ` lists the missing ones as
+/// `[index, ree's line or null]`. Without the variable nothing is written.
+fn record(set: &str, rows: &[Row]) {
     let Some(dir) = std::env::var_os("REE_PARITY_RECORDS") else { return };
-    let rows: Vec<serde_json::Value> = rows.iter().map(|(name, total, missing)| serde_json::json!({ "name": name, "total": total, "missing": missing })).collect();
+    let rows: Vec<serde_json::Value> = rows
+        .iter()
+        .map(|row| {
+            serde_json::json!({
+                "name": row.name,
+                "total": row.expected.len(),
+                "missing": row.differ.len(),
+                "lines": row.expected,
+                "differ": row.differ,
+            })
+        })
+        .collect();
     let dir = PathBuf::from(dir);
     std::fs::create_dir_all(&dir).unwrap();
-    std::fs::write(dir.join(format!("probes-{set}.json")), serde_json::to_string_pretty(&rows).unwrap()).unwrap();
+    std::fs::write(dir.join(format!("probes-{set}.json")), serde_json::to_string(&rows).unwrap()).unwrap();
 }
 
 fn scratch_dir(label: &str) -> PathBuf {
@@ -108,6 +128,14 @@ fn expected_lines(text: &str) -> Vec<String> {
 
 /// Expected lines missing from `actual`, in order (the lines a longest common subsequence leaves out).
 fn missing(expected: &[String], actual: &[String]) -> Vec<String> {
+    differences(expected, actual).into_iter().map(|(index, _)| expected[index].clone()).collect()
+}
+
+/// The expected lines a longest common subsequence with `actual` leaves out, by index, each with the line ree printed
+/// in its place: between two lines both printed, the expected lines left out and ree's lines left out pair up in order
+/// (`None` for an expected line past the last of ree's there). ree's lines past the last expected one in a gap pair
+/// with nothing.
+fn differences(expected: &[String], actual: &[String]) -> Vec<(usize, Option<String>)> {
     let (n, m) = (expected.len(), actual.len());
     let mut table = vec![vec![0u32; m + 1]; n + 1];
     for i in (0..n).rev() {
@@ -115,19 +143,55 @@ fn missing(expected: &[String], actual: &[String]) -> Vec<String> {
             table[i][j] = if expected[i] == actual[j] { table[i + 1][j + 1] + 1 } else { table[i + 1][j].max(table[i][j + 1]) };
         }
     }
-    let (mut i, mut j, mut out) = (0, 0, Vec::new());
-    while i < n {
-        if j < m && expected[i] == actual[j] {
+    let mut out = Vec::new();
+    let (mut lost, mut extra): (Vec<usize>, Vec<usize>) = (Vec::new(), Vec::new());
+    let mut close_gap = |lost: &mut Vec<usize>, extra: &mut Vec<usize>| {
+        for (k, index) in lost.drain(..).enumerate() {
+            out.push((index, extra.get(k).map(|&j| actual[j].clone())));
+        }
+        extra.clear();
+    };
+    let (mut i, mut j) = (0, 0);
+    while i < n || j < m {
+        if i < n && j < m && expected[i] == actual[j] {
+            close_gap(&mut lost, &mut extra);
             i += 1;
             j += 1;
-        } else if j < m && table[i][j + 1] >= table[i + 1][j] {
+        } else if j < m && (i == n || table[i][j + 1] >= table[i + 1][j]) {
+            extra.push(j);
             j += 1;
         } else {
-            out.push(expected[i].clone());
+            lost.push(i);
             i += 1;
         }
     }
+    close_gap(&mut lost, &mut extra);
     out
+}
+
+/// Each expected line ree left out pairs with ree's line in its gap between lines both printed, in order
+#[test]
+fn differences_pair_each_lost_line_with_rees_line_in_the_same_gap() {
+    let lines = |text: &str| text.split(' ').filter(|line| !line.is_empty()).map(str::to_owned).collect::<Vec<_>>();
+    let some = |line: &str| Some(line.to_owned());
+    // one changed line in each of two gaps; ree's extra line in the second gap pairs with nothing
+    assert_eq!(differences(&lines("a b c d"), &lines("a x c y z")), vec![(1, some("x")), (3, some("y"))]);
+    // ree printed fewer lines in the gap than it left out
+    assert_eq!(differences(&lines("a b c d"), &lines("a x d")), vec![(1, some("x")), (2, None)]);
+    // ree stopped early
+    assert_eq!(differences(&lines("a b c"), &lines("a")), vec![(1, None), (2, None)]);
+    // ree printed nothing
+    assert_eq!(differences(&lines("a b"), &[]), vec![(0, None), (1, None)]);
+    // ree's extra lines alone are no difference
+    assert!(differences(&lines("a b"), &lines("x a y b z")).is_empty());
+    assert!(differences(&lines("a b c"), &lines("a b c")).is_empty());
+    // two lines swapped: one of them is left out, and ree printed it earlier, so nothing pairs with it
+    assert_eq!(differences(&lines("a b c d"), &lines("a c b d")), vec![(2, None)]);
+    // the same lines as missing() leaves out, in the same order
+    let (expected, actual) = (lines("p q r s t u"), lines("q x r y t u"));
+    let lost: Vec<String> = differences(&expected, &actual).into_iter().map(|(index, _)| expected[index].clone()).collect();
+    assert_eq!(lost, missing(&expected, &actual));
+    assert_eq!(differences(&expected, &actual), vec![(0, None), (3, some("y"))]);
 }
 
 /// The probe's print collects its lines and the harness prints them when the probe has ended, as the real engine's test
@@ -317,13 +381,13 @@ fn paired_probes_print_what_a_real_server_and_client_printed() {
         let actual = printed_lines(&result["summary"]);
         let allowed: HashSet<&str> =
             known[name].as_array().map(|list| list.iter().filter_map(|entry| entry["line"].as_str()).collect()).unwrap_or_default();
-        let lost = missing(&expected, &actual);
-        rows.push((name.to_string(), expected.len(), lost.len()));
-        for line in lost {
+        let differ = differences(&expected, &actual);
+        for line in differ.iter().map(|&(index, _)| &expected[index]) {
             if !allowed.iter().any(|prefix| line.starts_with(prefix)) {
                 failures.push(format!("{name}: the real engine printed `{line}`"));
             }
         }
+        rows.push(Row { name: name.to_string(), expected, differ });
     }
     let _ = std::fs::remove_dir_all(&scratch);
     record("loopback", &rows);
@@ -443,13 +507,13 @@ fn check(server: bool, real_assets: bool) {
         if let Some(prefixes) = physics_off["probes"][name].as_array() {
             allowed.extend(prefixes.iter().filter_map(serde_json::Value::as_str));
         }
-        let lost = missing(&expected, &actual);
-        rows.push((name.to_string(), expected.len(), lost.len()));
-        for line in lost {
+        let differ = differences(&expected, &actual);
+        for line in differ.iter().map(|&(index, _)| &expected[index]) {
             if !allowed.iter().any(|prefix| line.starts_with(prefix)) {
                 failures.push(format!("{name}: the real engine printed `{line}`"));
             }
         }
+        rows.push(Row { name: name.to_string(), expected, differ });
     }
     let _ = std::fs::remove_dir_all(&scratch);
     if !real_assets {
