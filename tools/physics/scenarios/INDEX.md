@@ -956,6 +956,72 @@
 | `ball-band/throw-d8-diag90` | Diameter 8 ball thrown 45 deg down in X-Y at /v/ = 0.9 x cut. Swept-box product (1-vx/2cut)(1-vy/2cut) < 0.5 promotes on the diagonal from /v/ = 0.828 cut; a plain speed cut from /v/ = cut. | `ball-band`, `flight`, `ball` |
 | `ball-band/throw-d8-h105` | Diameter 8 ball thrown horizontally at 1.05 x cut (270.9 studs/s) under gravity 96. Swept-box rule promotes when vy ~ 0.19 cut for 0.95; a plain speed cut at vy ~ 0.31 cut. | `ball-band`, `flight`, `ball` |
 | `ball-band/throw-d8-h95` | Diameter 8 ball thrown horizontally at 0.95 x cut (245.1 studs/s) under gravity 96. Swept-box rule promotes when vy ~ 0.095 cut for 0.95; a plain speed cut at vy ~ 0.31 cut. | `ball-band`, `flight`, `ball` |
+| `events/touch-substep-onset` | Which pose inside a frame a Touched/TouchEnded is seen on: block or ball movers at 30 studs/s (0.125 stud per 240 Hz substep) cross an anchored wall, either as CanCollide=false or held apart by a NoCollisionConstraint. Lane gaps put the first overlap (0.0625 deep) after substep 1, 2, 3 or 4 of the same frame when the motion starts in PH2's step (the traces say where it really falls); "Born" lanes move from creation. | `touch`, `filters` |
+| `events/touch-substep-start` | Follow-up to touch-substep-onset: there, blocks set moving at PH2 were seen on a world-phase-dependent pose inside the frame, while blocks moving from creation were seen only on frame-start poses. Here CanCollide=false blocks at 30 studs/s cross an anchored wall after being set moving at PH1, PH2 or PH3 ("Start"), moving from creation ("Born"), or moving from creation, stopped at PH2 and set moving again at PH3 ("Restart"). Lane gaps put the first overlap (0.0625 deep) one, two, three or four substeps into a frame for the scripted starts; the traces give the rest. | `touch`, `filters` |
+| `fuzz-reduce-c1/r1025-nospring` | Reduction of FUZZ round-005 seed 1025: spring removed. | `fuzz`, `reduction`, `springconstraint` |
+| `fuzz-reduce-c1/r1025-nothrust-nolimits` | Reduction of FUZZ round-005 seed 1025: thrust removed, limits removed. | `fuzz`, `reduction`, `springconstraint` |
+| `fuzz-reduce-c1/r1025-nothrust-origin` | Reduction of FUZZ round-005 seed 1025: thrust removed, attachment at the centre. | `fuzz`, `reduction`, `springconstraint` |
+| `fuzz-reduce-c1/r1025-nothrust-plain` | Reduction of FUZZ round-005 seed 1025: thrust removed, default physical properties, no rotations. | `fuzz`, `reduction`, `springconstraint` |
+| `fuzz-reduce-c1/r1025-nothrust` | Reduction of FUZZ round-005 seed 1025: thrust removed. | `fuzz`, `reduction`, `springconstraint` |
+| `fuzz-reduce-c1/r1037-block` | Reduction of FUZZ round-005 seed 1037: block instead of the original shape. | `fuzz`, `reduction`, `angularvelocity` |
+| `fuzz-reduce-c1/r1037-min-rest` | Reduction of fuzz seed 1037: an upright CanCollide-false Ice 1.5x5x5 block in zero gravity, an AngularVelocity (World, 0,0,24, MaxTorque 4) on an attachment at its centre, at rest. | `fuzz`, `reduction`, `angularvelocity` |
+| `fuzz-reduce-c1/r1037-min` | Reduction of fuzz seed 1037: an upright CanCollide-false Ice 1.5x5x5 block in zero gravity, an AngularVelocity (World, 0,0,24, MaxTorque 4) on an attachment at its centre, spinning at 0.5 rad/s about Z from the start. | `fuzz`, `reduction`, `angularvelocity` |
+| `fuzz-reduce-c1/r1037-oneaxis` | Reduction of FUZZ round-005 seed 1037: target spin on one axis. | `fuzz`, `reduction`, `angularvelocity` |
+| `fuzz-reduce-c1/r1037-upright` | Reduction of FUZZ round-005 seed 1037: rotations removed. | `fuzz`, `reduction`, `angularvelocity` |
+| `fuzz-reduce-c1/r1037-world` | Reduction of FUZZ round-005 seed 1037: RelativeTo World. | `fuzz`, `reduction`, `angularvelocity` |
+| `fuzz-reduce-c1/r1038-com` | Reduction of FUZZ round-005 seed 1038: ApplyAtCenterOfMass with an offset attachment. | `fuzz`, `reduction`, `alignposition` |
+| `fuzz-reduce-c1/r1038-nogravity` | Reduction of FUZZ round-005 seed 1038: zero gravity. | `fuzz`, `reduction`, `alignposition` |
+| `fuzz-reduce-c1/r1038-norigid` | Reduction of FUZZ round-005 seed 1038: RigidityEnabled false. | `fuzz`, `reduction`, `alignposition` |
+| `fuzz-reduce-c1/r1038-origin` | Reduction of FUZZ round-005 seed 1038: attachment at the centre. | `fuzz`, `reduction`, `alignposition` |
+| `fuzz-reduce-c1/r1038-plain` | Reduction of FUZZ round-005 seed 1038: default physical properties, no rotations. | `fuzz`, `reduction`, `alignposition` |
+| `fuzz-reduce-c1/r1046-block` | Reduction of FUZZ round-005 seed 1046: block instead of the original shape. | `fuzz`, `reduction`, `rocketpropulsion` |
+| `fuzz-reduce-c1/r1046-min` | Reduction of fuzz seed 1046: an upright 2x2x2 block in zero gravity fires a RocketPropulsion (MaxThrust 16, MaxSpeed 12, ThrustP 1, ThrustD 0, MaxTorque 0) at an anchored target 4 studs along X and 1 up. | `fuzz`, `reduction`, `rocketpropulsion` |
+| `fuzz-reduce-c1/r1046-nod` | Reduction of FUZZ round-005 seed 1046: ThrustD 0. | `fuzz`, `reduction`, `rocketpropulsion` |
+| `fuzz-reduce-c1/r1046-plainpivot` | Reduction of FUZZ round-005 seed 1046: unrotated pivot. | `fuzz`, `reduction`, `rocketpropulsion` |
+| `fuzz-reduce-c1/r1046-upright` | Reduction of FUZZ round-005 seed 1046: rotations removed. | `fuzz`, `reduction`, `rocketpropulsion` |
+| `fuzz-reduce-c1/r1055-block` | Reduction of FUZZ round-005 seed 1055: block instead of the original shape. | `fuzz`, `reduction`, `ramp` |
+| `fuzz-reduce-c1/r1055-min-rot` | Reduction of fuzz seed 1055: a 0.2x5x5 block rotated (90, 30, 90) degrees falls from rest under gravity 24, alone; checks the sign of its zero angular velocity. | `fuzz`, `reduction`, `signed-zero` |
+| `fuzz-reduce-c1/r1055-min` | Reduction of fuzz seed 1055: an upright 0.2x5x5 block falls from rest under gravity 24, alone; checks the sign of its zero angular velocity. | `fuzz`, `reduction`, `signed-zero` |
+| `fuzz-reduce-c1/r1055-nocpp` | Reduction of FUZZ round-005 seed 1055: default physical properties. | `fuzz`, `reduction`, `ramp` |
+| `fuzz-reduce-c1/r1055-nofloor` | Reduction of FUZZ round-005 seed 1055: floor removed. | `fuzz`, `reduction`, `ramp` |
+| `fuzz-reduce-c1/r1067-flight-upright` | Reduction of FUZZ round-005 seed 1067: alone in flight, rotations removed. | `fuzz`, `reduction`, `filter` |
+| `fuzz-reduce-c1/r1067-flight` | Reduction of FUZZ round-005 seed 1067: alone in flight. | `fuzz`, `reduction`, `filter` |
+| `fuzz-reduce-c1/r1071-noweld` | Reduction of fuzz seed 1071: a 1x0.2x0.2 cylinder at (0,0.5,0) rotated (0,90,-15) with no weld (control), falling from rest under gravity 96; compares the body's pose at PH0 after the weld joins the assembly. | `fuzz`, `reduction`, `weldconstraint` |
+| `fuzz-reduce-c1/r1071-weld-plainballast` | Reduction of fuzz seed 1071: a 1x0.2x0.2 cylinder at (0,0.5,0) rotated (0,90,-15) welded to a unrotated unit block ballast at (2,1,0), falling from rest under gravity 96; compares the body's pose at PH0 after the weld joins the assembly. | `fuzz`, `reduction`, `weldconstraint` |
+| `fuzz-reduce-c1/r1071-weld-plainbody` | Reduction of fuzz seed 1071: an unrotated 1x0.2x0.2 block at (0,0.5,0) welded to a rotated unit cylinder ballast at (2,1,0), falling from rest under gravity 96; compares the body's pose at PH0 after the weld joins the assembly. | `fuzz`, `reduction`, `weldconstraint` |
+| `fuzz-reduce-c1/r1071-weld` | Reduction of fuzz seed 1071: a 1x0.2x0.2 cylinder at (0,0.5,0) rotated (0,90,-15) welded to a rotated unit cylinder ballast at (2,1,0), falling from rest under gravity 96; compares the body's pose at PH0 after the weld joins the assembly. | `fuzz`, `reduction`, `weldconstraint` |
+| `fuzz-reduce-c1/r1072-flight-upright` | Reduction of FUZZ round-005 seed 1072: alone in flight, rotations removed. | `fuzz`, `reduction`, `touch` |
+| `fuzz-reduce-c1/r1072-flight` | Reduction of FUZZ round-005 seed 1072: alone in flight. | `fuzz`, `reduction`, `touch` |
+| `fuzz-reduce-c1/r1081-noblast-block` | Reduction of FUZZ round-005 seed 1081: explosion removed, block instead of the original shape. | `fuzz`, `reduction`, `explosion` |
+| `fuzz-reduce-c1/r1081-noblast-upright` | Reduction of FUZZ round-005 seed 1081: explosion removed, rotations removed. | `fuzz`, `reduction`, `explosion` |
+| `fuzz-reduce-c1/r1081-noblast` | Reduction of FUZZ round-005 seed 1081: explosion removed. | `fuzz`, `reduction`, `explosion` |
+| `fuzz-reduce-c1/r1085-noballast-block` | Reduction of FUZZ round-005 seed 1085: ballast and weld removed, block instead of the original shape. | `fuzz`, `reduction`, `hingeconstraint` |
+| `fuzz-reduce-c1/r1085-noballast-none` | Reduction of FUZZ round-005 seed 1085: ballast and weld removed, ActuatorType None. | `fuzz`, `reduction`, `hingeconstraint` |
+| `fuzz-reduce-c1/r1085-noballast-small` | Reduction of FUZZ round-005 seed 1085: ballast and weld removed, smaller body. | `fuzz`, `reduction`, `hingeconstraint` |
+| `fuzz-reduce-c1/r1085-noballast` | Reduction of FUZZ round-005 seed 1085: ballast and weld removed. | `fuzz`, `reduction`, `hingeconstraint` |
+| `fuzz-reduce-c1/r1093-noprism-upright` | Reduction of FUZZ round-005 seed 1093: prismatic removed, rotations removed. | `fuzz`, `reduction`, `prismaticconstraint` |
+| `fuzz-reduce-c1/r1093-noprism` | Reduction of FUZZ round-005 seed 1093: prismatic removed. | `fuzz`, `reduction`, `prismaticconstraint` |
+| `fuzz-reduce-c1/r1119-flight` | Reduction of FUZZ round-005 seed 1119: alone in flight. | `fuzz`, `reduction`, `nocollisionconstraint` |
+| `fuzz-reduce-c1/r1119-plainfloor` | Reduction of FUZZ round-005 seed 1119: plain floor. | `fuzz`, `reduction`, `nocollisionconstraint` |
+| `fuzz-reduce-c1/r1119-upright` | Reduction of FUZZ round-005 seed 1119: rotations removed. | `fuzz`, `reduction`, `nocollisionconstraint` |
+| `fuzz-reduce-c1/r1121-noballast-block` | Reduction of FUZZ round-005 seed 1121: ballast and weld removed, block instead of the original shape. | `fuzz`, `reduction`, `animationconstraint` |
+| `fuzz-reduce-c1/r1121-noballast-origin` | Reduction of FUZZ round-005 seed 1121: ballast and weld removed, attachment at the centre. | `fuzz`, `reduction`, `animationconstraint` |
+| `fuzz-reduce-c1/r1121-noballast-upright` | Reduction of FUZZ round-005 seed 1121: ballast and weld removed, rotations removed. | `fuzz`, `reduction`, `animationconstraint` |
+| `fuzz-reduce-c1/r1121-noballast` | Reduction of FUZZ round-005 seed 1121: ballast and weld removed. | `fuzz`, `reduction`, `animationconstraint` |
+| `fuzz-reduce-c1/r1126-block` | Reduction of FUZZ round-005 seed 1126: block instead of the original shape. | `fuzz`, `reduction`, `torque` |
+| `fuzz-reduce-c1/r1126-nocpp` | Reduction of FUZZ round-005 seed 1126: default physical properties. | `fuzz`, `reduction`, `torque` |
+| `fuzz-reduce-c1/r1126-on` | Reduction of FUZZ round-005 seed 1126: enabled from frame 0. | `fuzz`, `reduction`, `torque` |
+| `fuzz-reduce-c1/r1126-origin` | Reduction of FUZZ round-005 seed 1126: attachment at the centre. | `fuzz`, `reduction`, `torque` |
+| `fuzz-reduce-c1/r1126-upright` | Reduction of FUZZ round-005 seed 1126: rotations removed. | `fuzz`, `reduction`, `torque` |
+| `fuzz-reduce-c1/r1138-birth-aniso-free` | Birth-frame probe for MOVERS-O: a CanCollide-false block of size 3, 1, 0.5 driven by AngularVelocity (World, target (8,2,-3), MaxTorque 1e7) from creation, zero gravity, unrotated, torque effectively unbounded. Captured at creation residues 0-3, so the birth frame's fine starts vary. | `fuzz`, `reduction`, `angularvelocity` |
+| `fuzz-reduce-c1/r1138-birth-aniso-rot` | Birth-frame probe for MOVERS-O: a CanCollide-false block of size 3, 1, 0.5 driven by AngularVelocity (World, target (8,2,-3), MaxTorque 256) from creation, zero gravity, rotated (0.4, 0.9, -0.3). Captured at creation residues 0-3, so the birth frame's fine starts vary. | `fuzz`, `reduction`, `angularvelocity` |
+| `fuzz-reduce-c1/r1138-birth-aniso` | Birth-frame probe for MOVERS-O: a CanCollide-false block of size 3, 1, 0.5 driven by AngularVelocity (World, target (8,2,-3), MaxTorque 256) from creation, zero gravity, unrotated. Captured at creation residues 0-3, so the birth frame's fine starts vary. | `fuzz`, `reduction`, `angularvelocity` |
+| `fuzz-reduce-c1/r1138-birth-iso` | Birth-frame probe for MOVERS-O: a CanCollide-false block of size 1.5, 1.5, 1.5 driven by AngularVelocity (World, target (8,2,-3), MaxTorque 256) from creation, zero gravity, isotropic control. Captured at creation residues 0-3, so the birth frame's fine starts vary. | `fuzz`, `reduction`, `angularvelocity` |
+| `fuzz-reduce-c1/r1138-block` | Reduction of FUZZ round-005 seed 1138: block instead of the original shape. | `fuzz`, `reduction`, `angularvelocity` |
+| `fuzz-reduce-c1/r1138-nocpp` | Reduction of FUZZ round-005 seed 1138: default physical properties. | `fuzz`, `reduction`, `angularvelocity` |
+| `fuzz-reduce-c1/r1138-origin` | Reduction of FUZZ round-005 seed 1138: attachment at the centre. | `fuzz`, `reduction`, `angularvelocity` |
+| `fuzz-reduce-c1/r1138-upright` | Reduction of FUZZ round-005 seed 1138: rotations removed. | `fuzz`, `reduction`, `angularvelocity` |
+| `fuzz-reduce-c1/r1138-world` | Reduction of FUZZ round-005 seed 1138: RelativeTo World. | `fuzz`, `reduction`, `angularvelocity` |
 
 ## Minimized fuzz regressions
 
