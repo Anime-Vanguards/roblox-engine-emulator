@@ -10,6 +10,56 @@ use std::collections::BTreeMap;
 use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::sync::{Arc, Mutex};
 
+#[test]
+fn old_box_edge_reclips_until_the_first_positive_gap() {
+    // At PH19 the centered cube has sunk below the ledge. Both 0.749 takes still
+    // support it. A downward velocity on PH20 makes it rebound, clearing the edge.
+    for side in [-1.0, 1.0] {
+        for reverse in [false, true] {
+            let base_shape = live::Shape::Box { half: Vec3::new(20.0, 0.5, 20.0) };
+            let cube = live::Shape::Box { half: Vec3::ONE };
+            let ref_base = base::Shape::Box { half: Vec3::new(20.0, 0.5, 20.0) };
+            let ref_cube = base::Shape::Box { half: Vec3::ONE };
+            let mut cache = crate::world::physics::contact::Cache::default();
+            let mut plain_hint = base::BoxEdge::default();
+            let fixed = live::Pose { pos: Vec3::new(side * 21.0, -0.5, 0.0), rot: Mat3::IDENTITY };
+            for (height, supported) in [(1.0, true), (0.996095598, true), (0.995441139, true),
+                                       (1.00434947, false), (0.958103299, false)] {
+                let moving = live::Pose { pos: Vec3::Y * height, rot: Mat3::IDENTITY };
+                let (sa, pa, sb, pb, ra, rb) = if reverse {
+                    (&cube, &moving, &base_shape, &fixed, &ref_cube, &ref_base)
+                } else { (&base_shape, &fixed, &cube, &moving, &ref_base, &ref_cube) };
+                let (ap, bp) = (base::Pose { pos: pa.pos, rot: pa.rot }, base::Pose { pos: pb.pos, rot: pb.rot });
+                let mut m = live::Manifold::default();
+                let mut r = base::Manifold::default();
+                let hit = cache.nextgen_manifold(sa, pa, sb, pb, &mut m);
+                let plain_hit = base::collide(ra, &ap, rb, &bp, 0.0, &mut r);
+                assert_eq!(hit, plain_hit);
+                if !hit {
+                    assert!(height > 1.0);
+                    plain_hint = Default::default();
+                    cache.len = 0;
+                    continue;
+                }
+                plain_hint.refresh(ra, &ap, rb, &bp, 0.05, &mut r);
+                assert_eq!(Out::new(true, m.len, m.normal, m.points.iter().map(|p| (p.depth, p.pos, p.id))),
+                           Out::new(true, r.len, r.normal, r.points.iter().map(|p| (p.depth, p.pos, p.id))));
+                if supported {
+                    assert_eq!(m.normal, if reverse { Vec3::NEG_Y } else { Vec3::Y });
+                    assert_eq!(m.len, 2);
+                    for p in &m.points[..2] {
+                        assert_eq!((p.pos.x, p.pos.z.abs()), (side, 1.0));
+                        assert!((p.depth - (1.0 - height)).abs() < 2e-6);
+                    }
+                } else {
+                    assert_eq!(m.normal.y, 0.0);
+                }
+                cache.refresh(&m, pa, pb, 0.05);
+            }
+        }
+    }
+}
+
 #[derive(Clone)]
 struct Rng(u64);
 impl Rng {

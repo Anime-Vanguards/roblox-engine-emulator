@@ -1,5 +1,5 @@
 use glam::Vec3;
-use super::{body::Bodies, broad::Pair, collide::{Manifold, Pose}};
+use super::{body::Bodies, broad::Pair, collide::{BoxEdge, Manifold, Pose, Shape, collide}, solver::{MARGIN, SLOP}};
 
 #[derive(Clone, Copy)]
 pub(super) struct Material {
@@ -39,10 +39,20 @@ pub(super) struct Cache {
     pub normal: Vec3,
     pub points: [Impulse; 4],
     anchors: [[Vec3; 2]; 4],
+    nextgen_edge: BoxEdge,
     pub len: usize,
 }
 
 impl Cache {
+    pub fn nextgen_manifold(&mut self, a: &Shape, pa: &Pose, b: &Shape, pb: &Pose, out: &mut Manifold) -> bool {
+        if !collide(a, pa, b, pb, MARGIN, out) {
+            self.nextgen_edge = Default::default();
+            return false;
+        }
+        self.nextgen_edge.refresh(a, pa, b, pb, SLOP, out);
+        true
+    }
+
     pub fn refresh(&mut self, manifold: &Manifold, a: &Pose, b: &Pose, slop: f32) {
         let points = &manifold.points[..manifold.len as usize];
         let (ra, rb) = (a.rot.transpose(), b.rot.transpose());
