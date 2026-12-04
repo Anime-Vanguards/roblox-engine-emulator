@@ -523,10 +523,9 @@ impl NextGen {
                 cache.len = 0;
                 continue;
             }
-            // A box created exactly touching another gets its contact one 240 Hz tick late; a ball's comes at once
-            // (NEXTGEN-MEASURE round 2; solver-probes/rest-creep frame 1: the boxes fell 0.0034 stud, the ball crept).
-            if cache.len == 0 && matches!((&a.shape, &b.shape), (super::collide::Shape::Box { .. }, super::collide::Shape::Box { .. }))
-                && manifold.points[..manifold.len as usize].iter().all(|p| p.depth <= 1e-4) {
+            // A new contact may have to wait for overlap first (`first_contact_tolerance`).
+            if cache.len == 0 && let Some(touch) = Self::first_contact_tolerance(&a.shape, &b.shape)
+                && manifold.points[..manifold.len as usize].iter().all(|p| p.depth <= touch) {
                 continue;
             }
             cache.refresh(&manifold, poses[0], poses[1], SLOP);
@@ -750,6 +749,27 @@ impl NextGen {
         }
         self.solves += self.groups.sizes().len() as u64;
         if let Some(trace) = &mut self.trace { trace.flush(); }
+    }
+
+    /// How deep a new contact must be before it counts; `None` when it counts on touching.
+    /// - A ball on a flat-faced solid counts at once (FRICTION-O rule 1, shapes/*-on-* frame 1 at all four residues;
+    ///   NEXTGEN-MEASURE round 2, solver-probes/rest-creep frame 1).
+    /// - Every other pair needs strict overlap, so one created exactly touching gets its contact one 240 Hz tick
+    ///   late: a wedge set on a floor first falls 0.8175/240 (shapes/wedge-on-*, drop/wedge-flat-low).
+    /// - The one exception: box on box keeps a 1e-4 tolerance. ree's box–box depth reads 0 < d < 1 ulp at an exact
+    ///   zero gap where Studio's reads 0, so a strict test would admit co-falling stacked boxes a tick early (TRIAGE-O
+    ///   floor3; EVENTS-O floor3 and servo3; perf-baseline/tower-ten-high top 0.754 against 6.2e-4). Studio's own
+    ///   test is strict there too: boxes at y = 0.5, 1.5, 2.5, 3.5 falling together leave L3 1.19e-7 into L2, which it
+    ///   admits on tick 3 (nextgen-triage/stack-touching-three and -four). Box on box joins the strict rule once its
+    ///   depth is read in float32 in the reference box's frame (collide/framed.rs::round_to_faces).
+    fn first_contact_tolerance(a: &super::collide::Shape, b: &super::collide::Shape) -> Option<f32> {
+        use super::collide::Shape::{self, Ball, Box, CornerWedge, Hull, Wedge};
+        let faced = |s: &Shape| matches!(s, Box { .. } | Wedge { .. } | CornerWedge { .. } | Hull { .. });
+        match (a, b) {
+            (Ball { .. }, s) | (s, Ball { .. }) if faced(s) => None,
+            (Box { .. }, Box { .. }) => Some(1e-4),
+            _ => Some(0.0),
+        }
     }
 
     /// The mass a row's penalty is scaled by: its solved end's, the lighter of two solved ends'.

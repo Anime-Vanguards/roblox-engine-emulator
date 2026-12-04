@@ -658,6 +658,51 @@ fn nextgen_spin_damping_comes_before_an_angular_impulse() {
 }
 
 #[test]
+fn nextgen_first_contact_tolerance_by_pair() {
+    // FRICTION-O rule 1 (shapes/*-on-* frame 1, all four residues): a pair created exactly touching waits one 240 Hz
+    // tick for overlap, except a ball on a box, wedge, corner wedge or hull; box on box keeps its 1e-4 tolerance.
+    use super::super::collide::Shape;
+    use glam::Vec3;
+    let touch = super::NextGen::first_contact_tolerance;
+    let (ball, half) = (Shape::Ball { r: 1.0 }, Vec3::ONE);
+    for faced in [Shape::Box { half }, Shape::Wedge { half }, Shape::CornerWedge { half }] {
+        assert_eq!((touch(&ball, &faced), touch(&faced, &ball)), (None, None), "{faced:?}");
+    }
+    assert_eq!(touch(&Shape::Box { half }, &Shape::Box { half }), Some(1e-4));
+    assert_eq!(touch(&Shape::Wedge { half }, &Shape::Box { half }), Some(0.0));
+    assert_eq!(touch(&Shape::CornerWedge { half }, &Shape::Wedge { half }), Some(0.0));
+    let cylinder = Shape::Cylinder { r: 1.0, half_len: 1.0 };
+    assert_eq!([touch(&ball, &ball), touch(&ball, &cylinder), touch(&cylinder, &ball)], [Some(0.0); 3]);
+    assert_eq!(touch(&cylinder, &Shape::Box { half }), Some(0.0));
+}
+
+#[test]
+fn nextgen_new_contact_waits_for_overlap() {
+    // A wedge set exactly on a floor falls one 240 Hz tick (0.8175/240 = 0.0034 stud) before its contact holds it, as
+    // Studio's shapes/wedge-on-* do on frame 1. A box waits within its 1e-4 tolerance (5e-5 into the floor) and is
+    // held at once beyond it (2e-4).
+    let (vm, engine) = make(Some(PhysicsSolver::NextGeneration));
+    run(&vm, &engine, r#"
+        workspace.Gravity = 196.2
+        local floor = Instance.new("Part")
+        floor.Anchored, floor.Size, floor.Position, floor.Parent = true, Vector3.new(100, 2, 100), Vector3.new(0, -1, 0), workspace
+        local wedge = Instance.new("WedgePart")
+        wedge.Name, wedge.Size, wedge.Position, wedge.Parent = "Wedge", Vector3.new(3, 2, 3), Vector3.new(-20, 1, 0), workspace
+        local low = Instance.new("Part")
+        low.Name, low.Size, low.Position, low.Parent = "Low", Vector3.new(3, 2, 3), Vector3.new(0, 1 - 5e-5, 0), workspace
+        local deep = Instance.new("Part")
+        deep.Name, deep.Size, deep.Position, deep.Parent = "Deep", Vector3.new(3, 2, 3), Vector3.new(20, 1 - 2e-4, 0), workspace
+    "#);
+    frames(&vm, &engine, 1);
+    run(&vm, &engine, r#"
+        local wedge, low, deep = workspace.Wedge.Position.Y, workspace.Low.Position.Y, workspace.Deep.Position.Y
+        assert(1 - wedge > 0.0033, "wedge " .. wedge)
+        assert(1 - 5e-5 - low > 0.0033, "box within the tolerance " .. low)
+        assert(1 - 2e-4 - deep < 0.001, "deep box " .. deep)
+    "#);
+}
+
+#[test]
 fn nextgen_sliding_box_loses_mu_g_dt_per_step() {
     // solver-probes/friction: a box sliding on a μ = 0.2 floor loses μ·g·dt of speed per 60 Hz step (within 0.2 %).
     let script = r#"
