@@ -202,10 +202,14 @@ export function canarySelection(items, { matched = new Set(), gaps = new Set(), 
 	return items.filter(s => chosen.has(s));
 }
 
+const isNode = name => /^node(\.exe)?$/i.test(name ?? "");
+
 // Why an interactive scoring run stays in the foreground, or null when it detaches. Gates and the merge train (their
 // GATE_* environment, or AV_MERGETRAIN=1), CI, tests/physics.rs (--ci), runs already inside an agent job
-// (AV_AGENT_JOB) and anything that reads --json or checks --previous always wait for their scores.
-export function foregroundReason(opts, env = process.env, { scenes = Infinity } = {}) {
+// (AV_AGENT_JOB; AGENT_JOB_LINE/AGENT_JOB_CWD from older agent-job versions), anything that reads --json or checks
+// --previous, and a run another node script started (it reads the --out board when the run returns) always wait for
+// their scores. `parents` is parentNames()'s answer: undefined when not looked up yet, null when it could not be read.
+export function foregroundReason(opts, env = process.env, { scenes = Infinity, parents } = {}) {
 	if (env.AV_ASYNC_SCORE === "0") return "AV_ASYNC_SCORE=0";
 	if (opts.fg) return "--fg";
 	if (opts.ci) return "--ci";
@@ -215,10 +219,37 @@ export function foregroundReason(opts, env = process.env, { scenes = Infinity } 
 	if (opts.capture || opts.perf || opts.clock || opts.restore || opts.compact || opts.bodies || opts.explain || opts.help) return "not a scoring run";
 	if (env.CI || env.GITHUB_ACTIONS) return "CI";
 	if (env.AV_MERGETRAIN === "1" || env.GATE_WT || env.GATE_OUT || env.GATE_PHYSICS_WT) return "merge train or gate";
-	if (env.AV_AGENT_JOB) return "already an agent job";
+	if (env.AV_AGENT_JOB || env.AGENT_JOB_LINE || env.AGENT_JOB_CWD) return "already an agent job";
 	if (![env.AV_AGENT_ID, env.T3CODE_THREAD_ID, env.CLAUDE_CODE_SESSION_ID].some(Boolean)) return "not an agent session";
 	if (scenes <= 20) return `${scenes} scenes`;
+	if (parents === null) return "parent process unknown";
+	if (parents && (isNode(parents[0]) || (/^(cmd\.exe|sh)$/i.test(parents[0] ?? "") && isNode(parents[1])))) return "started by a node script";
 	return null;
+}
+
+// The executable name of this process's parent, and of its parent too when the parent is the shell a script's
+// execSync starts (cmd.exe, sh): ["bash.exe"] for an agent's shell, ["node.exe"] or ["cmd.exe", "node.exe"] for a
+// node script. Null when it cannot be read. Windows: one CIM query through PowerShell (about 2 s), so only runs that
+// would otherwise detach ask.
+export function parentNames(pid = process.ppid) {
+	try {
+		if (process.platform === "win32") {
+			const query = `$p = Get-CimInstance Win32_Process -Filter "ProcessId=${Number(pid)}"; $n = @($p.Name); ` +
+				`if ($p.Name -ieq 'cmd.exe') { $n += (Get-CimInstance Win32_Process -Filter ("ProcessId=" + $p.ParentProcessId)).Name }; $n -join '|'`;
+			const r = spawnSync("powershell.exe", ["-NoProfile", "-NonInteractive", "-Command", query], { encoding: "utf8", windowsHide: true, timeout: 20_000 });
+			const names = r.status === 0 ? r.stdout.trim().split("|").filter(Boolean) : [];
+			return names.length ? names : null;
+		}
+		const read = p => {
+			const m = /^\s*(\d+)\s+(.+?)\s*$/.exec(spawnSync("ps", ["-o", "ppid=,comm=", "-p", String(p)], { encoding: "utf8" }).stdout ?? "");
+			return m && { ppid: Number(m[1]), name: path.basename(m[2]) };
+		};
+		const parent = read(pid);
+		if (!parent) return null;
+		return parent.name === "sh" ? [parent.name, read(parent.ppid)?.name ?? ""] : [parent.name];
+	} catch {
+		return null;
+	}
 }
 
 function agentJobPath() {
@@ -237,6 +268,7 @@ async function detachRun(argv, opts) {
 	if (foregroundReason(opts, process.env)) return false;
 	const scenes = opts.names.length ? selected(await scenariosAsync(), opts.names).length : Infinity;
 	if (foregroundReason(opts, process.env, { scenes })) return false;
+	if (foregroundReason(opts, process.env, { scenes, parents: parentNames() })) return false;
 	const agentJob = agentJobPath();
 	if (!agentJob) return false;
 	const stamp = new Date().toISOString().replace(/[:.]/g, "-");

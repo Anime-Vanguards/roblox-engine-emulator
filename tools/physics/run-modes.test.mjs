@@ -1,6 +1,7 @@
 // run.mjs's run modes that change no score: the auto-detach rule, --sweep-env's switch sets and table, --canary's
 // selection. node --test tools/physics/run-modes.test.mjs
 import assert from "node:assert/strict";
+import { spawnSync } from "node:child_process";
 import test from "node:test";
 import { canarySelection, foregroundReason, options, sweepMatrix, sweepTable } from "./run.mjs";
 
@@ -25,6 +26,24 @@ test("an interactive 200-scene run detaches; --ci, --fg, gates, the merge train,
 	assert.equal(foregroundReason(run, agent, { scenes: 20 }), "20 scenes");
 	assert.equal(foregroundReason(options(["capture", "seed/ball-drop"]), agent, { scenes: 200 }), "not a scoring run");
 	assert.equal(foregroundReason(options(["explain", "seed/ball-drop"]), agent, { scenes: 200 }), "not a scoring run");
+	// Jobs from agent-job versions older than its AV_AGENT_JOB marker.
+	for (const key of ["AGENT_JOB_LINE", "AGENT_JOB_CWD"]) assert.equal(foregroundReason(run, { ...agent, [key]: "x" }, { scenes: 200 }), "already an agent job");
+});
+
+test("a run a node script starts stays in the foreground, so the script finds its --out board when the run returns", () => {
+	const out = options(["run", "contact", "--out", "board"]);
+	for (const parents of [["node.exe"], ["node"], ["cmd.exe", "node.exe"], ["sh", "node"]])
+		assert.equal(foregroundReason(out, agent, { scenes: 200, parents }), "started by a node script", parents.join(" > "));
+	for (const parents of [["bash.exe"], ["pwsh.exe"], ["powershell.exe"], ["cmd.exe", "explorer.exe"], ["zsh"]])
+		assert.equal(foregroundReason(out, agent, { scenes: 200, parents }), null, parents.join(" > "));
+	assert.equal(foregroundReason(out, agent, { scenes: 200, parents: null }), "parent process unknown");
+	// The lookup itself, from a child this test's node process starts the way a script would (spawnSync).
+	const url = new URL("./run.mjs", import.meta.url).href;
+	const child = spawnSync(process.execPath, ["--input-type=module", "-e", `const m = await import(${JSON.stringify(url)}); process.stdout.write(JSON.stringify(m.parentNames()));`], { encoding: "utf8", windowsHide: true, timeout: 60_000 });
+	assert.equal(child.status, 0, child.stderr);
+	const names = JSON.parse(child.stdout);
+	assert.match(names[0], /^node(\.exe)?$/i, child.stdout);
+	assert.equal(foregroundReason(out, agent, { scenes: 200, parents: names }), "started by a node script");
 });
 
 test("--sweep-env builds the base arm plus one arm per set; + joins switches, a bare name is 1, NAME= unsets", () => {
