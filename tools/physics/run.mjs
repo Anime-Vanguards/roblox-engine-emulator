@@ -24,6 +24,7 @@ import { compareBirthPhases, replayBirthPhases } from "./birth-comparison.mjs";
 import { prepareTimeComparison } from "./time-alignment.mjs";
 import { setupDeltas, setupYields, creationInventory, birthMeasurement, stepMeasurement, timeResidue } from "./birth.mjs";
 import { distributionMarkdown, latestDiagnostic, scoreDistributions } from "./score-distribution.mjs";
+import { readCachedRow, runKey, sceneKey, scoreCacheDirectory, scoreCacheOff, scorerDigest, writeCachedRow } from "./score-cache.mjs";
 
 const statuses = ["error", "diverged", "within-spread", "exact"];
 const passes = status => ["exact", "within-spread"].includes(status);
@@ -499,8 +500,8 @@ function takeClocks(s, truth, decoded) {
 
 // Prefetch, decompress, and pre-decode expected/archived truths into dense Float64Array takes
 // while `ree` executes asynchronously in its child process, yielding periodically so stdout drains.
-async function prepareTruthsAsync(items, keepFullTruthSet) {
-	const prefetched = await prefetchTruths(items);
+async function prepareTruthsAsync(items, keepFullTruthSet, prefetchedAlready = null) {
+	const prefetched = prefetchedAlready ?? await prefetchTruths(items);
 	const prepared = new Map();
 	const yieldTick = () => new Promise(resolve => setImmediate(resolve));
 	for (let j = 0; j < items.length; j++) {
@@ -978,28 +979,51 @@ export async function main(argv) {
 		const extra = active ? ["--physics", "on"] : [];
 		fs.mkdirSync(path.join(scratch, "empty"));
 		const previousFile = path.join(boardRoot, "scoreboard.json");
+		// Rows already scored with this exact executable, scorer, environment and truth (score-cache.mjs) skip ree.
+		const scoreVersion = solver.name === "nextgen" ? 3 : 1;
+		const cacheOff = timed.size ? "--perf" : scoreCacheOff(opts);
+		const cacheDir = cacheOff ? null : scoreCacheDirectory();
+		let work = items, keys = null, hits = null, prefetchedAll = null;
+		if (cacheDir) {
+			prefetchedAll = await prefetchTruths(items);
+			const shared = runKey({ build: inspectReeBinary(ree, true).build, scoreVersion, birthTicks: opts.birthTicks, scorer: scorerDigest() });
+			keys = new Map(items.map(s => [s.name, sceneKey(s, shared, prefetchedAll.get(s.name))]));
+			hits = new Map();
+			for (const s of items) {
+				const row = readCachedRow(cacheDir, keys.get(s.name));
+				if (row) hits.set(s.name, row);
+			}
+			work = items.filter(s => !hits.has(s.name));
+		}
 		const [runs, previous, truthPrep, expectedBytes] = await Promise.all([
-			runPhysicsBatchAsync(ree, items, scratch, extra, opts.birthTicks),
+			runPhysicsBatchAsync(ree, work, scratch, extra, opts.birthTicks),
 			needPrevious
 				? fsp.readFile(previousFile, "utf8").then(JSON.parse).catch(err => (err.code === "ENOENT" ? null : Promise.reject(err)))
 				: Promise.resolve(null),
-			prepareTruthsAsync(items, timed),
+			prepareTruthsAsync(work, timed, prefetchedAll),
 			opts.ci ? bytesAsync() : Promise.resolve(null),
 		]);
-		const { prefetched, prepared } = truthPrep;
-		const replays = await replayBirthPhases(items, runs, prepared, opts.birthTicks,
+		const { prepared } = truthPrep, prefetched = prefetchedAll ?? truthPrep.prefetched;
+		const replays = await replayBirthPhases(work, runs, prepared, opts.birthTicks,
 			(members, count, observeSteps, worldPhase) => runPhysicsBatchAsync(ree, members, scratch, extra, count, observeSteps, worldPhase));
 		const saved = new Map((previous?.studio === studio && previous?.build === build ? previous?.rows ?? [] : []).map(r => [r.name, storedTiming(r.perf)]));
+		const workIndex = new Map(work.map((s, j) => [s, j]));
 		const rows = [];
-		for (let j = 0; j < items.length; j++) {
-			const s = items[j];
-			const messages = [runs[j], ...(replays.get(s)?.values() ?? [])].flatMap(run => run.messages);
-			const missing = [...new Set(messages.filter(message => /\bmissing:|is not a valid member of/.test(message)))];
-			const prepEntry = prepared.get(s.name);
-			let row, truth = null;
-			try { ({ row, truth } = score(s, runs[j], prepEntry, prefetched, replays.get(s), opts.birthTicks)); }
-			catch (err) { row = { name: s.name, context: s.context, tags: [...s.tags], status: "error", error: err.message,
-				...(err instanceof ArchiveUnavailable ? { reference: err.reference } : {}) }; }
+		for (const s of items) {
+			const cached = hits?.get(s.name);
+			let row, truth = null, scored = false, missing = null, prepEntry = null;
+			if (cached) row = cached;
+			else {
+				const j = workIndex.get(s);
+				const messages = [runs[j], ...(replays.get(s)?.values() ?? [])].flatMap(run => run.messages);
+				missing = [...new Set(messages.filter(message => /\bmissing:|is not a valid member of/.test(message)))];
+				prepEntry = prepared.get(s.name);
+				try { ({ row, truth } = score(s, runs[j], prepEntry, prefetched, replays.get(s), opts.birthTicks)); scored = true; }
+				catch (err) { row = { name: s.name, context: s.context, tags: [...s.tags], status: "error", error: err.message,
+					...(err instanceof ArchiveUnavailable ? { reference: err.reference } : {}) }; }
+				// (holds perf's place among the row's fields, so a cached row writes out the same bytes)
+				row.perf = undefined;
+			}
 			try {
 				const previousTiming = saved.get(s.name);
 				const evidence = supplemental.get(s) ?? (previousTiming?.coverage === "declared PH windows" ? cohortEvidence(s) : null);
@@ -1020,6 +1044,11 @@ export async function main(argv) {
 					else if (previousTiming?.key === key) row.perf = previousTiming;
 				}
 			} catch (err) { row.perf = { error: err.message }; }
+			if (cached) {
+				if (row.perf === null) row.perf = undefined;
+				rows.push(row);
+				continue;
+			}
 			if (solver.flagFile && row.status !== "error") {
 				const gated = gatedMembers(s.text);
 				const identities = gated.length ? [...new Set(readTruth(s).takes.flatMap(t => Object.values(t).map(v => v.identity ?? null)))] : [];
@@ -1038,12 +1067,15 @@ export async function main(argv) {
 					: { ...row, birthWitness };
 			}
 			const ref = prefetched.get(s.name);
-			rows.push({ ...row, missing, source:s.hash, fixture:ref?.hash ?? null,
-				...(ref?.hashLF && ref.hashLF !== ref.hash ? {fixtureLF:ref.hashLF} : {}) });
+			row = { ...row, missing, source:s.hash, fixture:ref?.hash ?? null,
+				...(ref?.hashLF && ref.hashLF !== ref.hash ? {fixtureLF:ref.hashLF} : {}) };
+			if (scored && cacheDir) writeCachedRow(cacheDir, keys.get(s.name), { ...row, perf: null });
+			rows.push(row);
 		}
+		if (hits?.size) console.log(`${hits.size} of ${items.length} scenes reused their scores from ${cacheDir} (same ree, scorer, environment and truth; AV_SCORE_CACHE=0 rescores them).`);
 		rows.sort(order);
 		const totals = Object.fromEntries(statuses.map(st => [st, rows.filter(r => r.status === st).length]));
-		const report = { scoreVersion: solver.name === "nextgen" ? 3 : 1, solver: opts.solver, startup: solver.startup, studio, flagFile: solver.flagFile ?? null, engine: active ? "physics on" : "legacy free flight", build,
+		const report = { scoreVersion, solver: opts.solver, startup: solver.startup, studio, flagFile: solver.flagFile ?? null, engine: active ? "physics on" : "legacy free flight", build,
 			...(roundTwo ? {timingReference: "round-2"} : {}),
 			...(opts.birthTicks != null ? { requestedBirthTicks: opts.birthTicks } : {}), ...(gateScope ? { scope: "regression gate" } : {}), totals, rows };
 		if (writeScoreboard || opts.json) {

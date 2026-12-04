@@ -1789,3 +1789,63 @@ test("each not-comparable change says what the groups aligned alike did", () => 
 		"a/none: earlier divergence 13 → 1 (not comparable: alignment); no group aligned alike on both boards",
 		"a/still: earlier divergence 6 → 5 (not comparable: alignment); 1 of 2 groups aligned alike, unchanged"]);
 });
+
+test("the score cache stays off where a run must score from scratch, and keys a row on everything that can change it", async () => {
+	const { reeEnvironment, sceneKey, scoreCacheOff, scorerDigest } = await import("./score-cache.mjs");
+	assert.equal(scoreCacheOff({}, {}), null);
+	for (const [opts, env] of [[{}, { AV_SCORE_CACHE: "0" }], [{ ci: true }, {}], [{ capture: true }, {}], [{ perf: true }, {}],
+		[{}, { GATE_EXPLAINED: "why.txt" }], [{}, { AV_MERGE_TRAIN_CARGO_FREE: "1" }], [{}, { AV_MERGETRAIN: "1" }]]) assert.ok(scoreCacheOff(opts, env), JSON.stringify([opts, env]));
+	assert.deepEqual(reeEnvironment({ REE_B: "2", PATH: "x", REE_A: "1" }), [["REE_A", "1"], ["REE_B", "2"]]);
+
+	const scene = (name, text) => ({ name, context: "server", frames: 60, hash: "h-" + name, text });
+	const ref = (hash, archived) => ({ hash, ...(archived === undefined ? {} : { archivedFile: "object", archivedBuf: archived }) });
+	const base = sceneKey(scene("a/one", "x"), ["run"], ref("t1"));
+	assert.equal(sceneKey(scene("a/one", "x"), ["run"], ref("t1")), base);
+	for (const other of [sceneKey(scene("a/one", "y"), ["run"], ref("t1")), sceneKey(scene("a/one", "x"), ["run2"], ref("t1")),
+		sceneKey(scene("a/one", "x"), ["run"], ref("t2")), sceneKey(scene("a/two", "x"), ["run"], ref("t1")),
+		sceneKey(scene("a/one", "x"), ["run"], ref("t1", Buffer.from("full"))), sceneKey(scene("a/one", "x"), ["run"], ref("t1", null))]) assert.notEqual(other, base);
+	assert.notEqual(sceneKey(scene("a/one", "x"), ["run"], ref("t1", Buffer.from("full"))), sceneKey(scene("a/one", "x"), ["run"], ref("t1", null)));
+	assert.equal(sceneKey(scene("a/one", "x"), ["run"], { readErr: new Error("EACCES") }), null);
+
+	// A scene or truth edit is not a scorer change: only the modules and Luau helpers beside run.mjs are.
+	const dir = fs.mkdtempSync(path.join(os.tmpdir(), "score-cache-"));
+	try {
+		fs.mkdirSync(path.join(dir, "scenarios"));
+		fs.writeFileSync(path.join(dir, "run.mjs"), "1");
+		fs.writeFileSync(path.join(dir, "prelude.luau"), "1");
+		fs.writeFileSync(path.join(dir, "scenarios", "a.luau"), "1");
+		const before = scorerDigest(dir);
+		fs.writeFileSync(path.join(dir, "scenarios", "a.luau"), "2");
+		assert.equal(scorerDigest(dir), before);
+		fs.writeFileSync(path.join(dir, "prelude.luau"), "2");
+		assert.notEqual(scorerDigest(dir), before);
+	} finally {
+		fs.rmSync(dir, { recursive: true, force: true });
+	}
+});
+
+test("a board scored from the score cache is byte-identical to one scored from scratch", (t) => {
+	const ree = process.env.REE_BIN || path.join(here, "../../target/release", process.platform === "win32" ? "ree.exe" : "ree");
+	if (!fs.existsSync(ree)) return t.skip("set REE_BIN to a built ree");
+	const names = ["core-review/world-roots-client", "events/explosion-extent", "events/touch-mute", "filters/anchored-touch-tangency",
+		"nextgen-edge/density-minimum", "nextgen-edge2/recover-pose-nan", "measure-constraints/spring-rate-sweep", "shapes/cylinder-on-cylinder"];
+	const dir = fs.mkdtempSync(path.join(os.tmpdir(), "score-cache-board-"));
+	try {
+		const env = Object.fromEntries(Object.entries(process.env).filter(([k]) => !/^GATE_|^AV_MERGE_?TRAIN|^AV_SCORE_CACHE/i.test(k)));
+		const board = (arm, extra) => {
+			const run = spawnSync(process.execPath, [path.join(here, "run.mjs"), "run", "--solver", "nextgen", ...names, "--ree", ree, "--out", path.join(dir, arm)],
+				{ encoding: "utf8", env: { ...env, AV_SCORE_CACHE_DIR: path.join(dir, "cache"), ...extra } });
+			assert.equal(run.status, 0, run.stdout + run.stderr);
+			return { out: run.stdout, json: fs.readFileSync(path.join(dir, arm, "scoreboard.json")), md: fs.readFileSync(path.join(dir, arm, "scoreboard.md")) };
+		};
+		const fresh = board("fresh", { AV_SCORE_CACHE: "0" }), filled = board("filled", {}), cached = board("cached", {});
+		assert.doesNotMatch(fresh.out + filled.out, /reused/);
+		assert.match(cached.out, new RegExp(`${names.length} of ${names.length} scenes reused`));
+		for (const other of [filled, cached]) {
+			assert.ok(other.json.equals(fresh.json), "scoreboard.json differs");
+			assert.ok(other.md.equals(fresh.md), "scoreboard.md differs");
+		}
+	} finally {
+		fs.rmSync(dir, { recursive: true, force: true });
+	}
+});
