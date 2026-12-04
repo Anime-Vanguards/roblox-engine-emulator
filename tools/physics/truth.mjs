@@ -461,6 +461,18 @@ function motionClock(s, truth, side, index, cache) {
 		} else if (record.cadence) result.dt=unpack(truth.columns[record.cadence.dtColumn],s.frames);
 		if (record.stepClock.independent) result.independent = record.stepClock.independent;
 		const horizontal = record.stepClock.horizontalFrames;
+		if (cache && reasons?.["gravity and translation clocks disagree"]) {
+			const witness = recordedStepWitness(s,record,side,index,cache);
+			const updated = witness && measuredPhysicalClock(witness,s.frames,result.dt);
+			// Fixtures written before the rate-increase rule (birth.mjs) left those frames unknown.
+			// Use the raw witness only where it reproduces every step the fixture resolved.
+			if (updated && result.ticks.every((n,i) => n === null || n === updated.ticks[i])) {
+				const { horizontalFrames, ...rest } = result;
+				return {...rest,ticks:updated.ticks,integrations:updated.integrations,reasons:updated.reasons,
+					...(updated.horizontalOnly.length ? {horizontalFrames:updated.horizontalOnly} : {}),
+					...(updated.independent ? {independent:updated.independent} : {})};
+			}
+		}
 		if (horizontal) {
 			result.horizontalFrames = horizontal === true ? Array.from({length:s.frames}, (_,i)=>i+1) : horizontal;
 			if (!Array.isArray(result.horizontalFrames) || result.horizontalFrames.some((ph,i,list) =>
@@ -493,19 +505,24 @@ function motionClock(s, truth, side, index, cache) {
 }
 
 // Historical compact clocks retained the SHA of every sample and both birth endpoints.
+// A fixture's takes can come from several sessions (one per creation residue), so
+// any numbered take of a complete session may hold the original witness.
 function recordedStepWitness(s, record, side, index, cache) {
 	const parent = path.join(cache, studio, s.hash, preludeHash);
 	if (!fs.existsSync(parent)) return null;
 	for (const entry of fs.readdirSync(parent, {withFileTypes:true})) {
 		if (!entry.isDirectory()) continue;
 		const dir = path.join(parent, entry.name);
-		if (!fs.existsSync(path.join(dir,"complete.json")) || !fs.existsSync(path.join(dir,index+".json"))) continue;
-		const raw = read(path.join(dir,index+".json"));
-		const witness = raw.birth?.[side];
-		if (raw.hash !== s.hash || raw.studio !== studio || raw.preludeHash !== preludeHash ||
-			raw.clockId !== record.birth?.clockId || raw.nativeSession !== record.birth?.sessionId ||
-			!witness?.samples || digest(witness.samples) !== record.stepClock.rawSha256) continue;
-		if (isDeepStrictEqual(birthMeasurement(witness).witness,record.birth.witness)) return witness;
+		if (!fs.existsSync(path.join(dir,"complete.json"))) continue;
+		const numbered = fs.readdirSync(dir).filter(f => /^\d+\.json$/.test(f)).map(f => parseInt(f, 10));
+		for (const take of numbered.sort((a,b) => (a !== index) - (b !== index) || a - b)) {
+			const raw = read(path.join(dir,take+".json"));
+			const witness = raw.birth?.[side];
+			if (raw.hash !== s.hash || raw.studio !== studio || raw.preludeHash !== preludeHash ||
+				raw.clockId !== record.birth?.clockId || raw.nativeSession !== record.birth?.sessionId ||
+				!witness?.samples || digest(witness.samples) !== record.stepClock.rawSha256) continue;
+			if (isDeepStrictEqual(birthMeasurement(witness).witness,record.birth.witness)) return witness;
+		}
 	}
 	return null;
 }

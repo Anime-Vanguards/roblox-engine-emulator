@@ -766,6 +766,22 @@ function endpointParts(traces, frames) {
 	return parts;
 }
 
+// The free witness's physics steps in one PH: every take measured the same count
+// and ree measured another (such as a held witness while Roblox's advances). The
+// two engines then simulate different time in that PH, which is a divergence even
+// where the remaining comparison has no shared time to sample.
+export function clockDivergence(actual, takes) {
+	const ree = actual.motionClock?.ticks, native = takes.map(t => t.motionClock?.ticks);
+	if (!ree || native.some(t => !t || t.length !== ree.length)) return null;
+	// PH1 carries the birth ticks, which depend on the creation phase (scored by phase groups).
+	for (let i = 1; i < ree.length; i++) {
+		const n = native[0][i];
+		if (ree[i] == null || n == null || native.some(t => t[i] !== n) || ree[i] === n) continue;
+		return { frame: i + 1, label: "physics clock", field: "witness steps", ree: ree[i], roblox: native.map(t => t[i]) };
+	}
+	return null;
+}
+
 export function compare(s, actual, takes) {
 	if (!takes.some(t => t.motionClock)) {
 		const result=compareOnGrid(s,actual,takes);
@@ -778,7 +794,12 @@ export function compare(s, actual, takes) {
 	result.precision=precisionOnGrid(aligned.actual,aligned.takes,aligned.frames,angleArr);
 	if (aligned.summary.coverage!=="full") result.precision.bitExact=false;
 	if (result.first) result.first.time = aligned.describe(result.first);
-	if (aligned.summary.coverage === "partial" && result.status !== "diverged") {
+	const clockMiss = aligned.summary.coverage === "partial" && result.status !== "diverged" && clockDivergence(actual, takes);
+	if (clockMiss) {
+		result.assessedStatus = result.status;
+		result.status = "diverged";
+		result.first = clockMiss;
+	} else if (aligned.summary.coverage === "partial" && result.status !== "diverged") {
 		result.assessedStatus = result.status;
 		result.status = "error";
 		result.error = "incomplete simulated-time coverage";

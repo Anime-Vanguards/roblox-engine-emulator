@@ -4,7 +4,7 @@ import test from "node:test";
 import { spawnSync } from "node:child_process";
 import { digest, here, studio, preludeHash, cohortRanges, reeRun, scenarios, scenariosAsync, scenariosDirect, scenariosDirectAsync, useSolver } from "./scenario.mjs";
 import { windowRate } from "./cohorts.mjs";
-import { parseTrace, compare, frameCadence } from "./trace.mjs";
+import { parseTrace, compare, frameCadence, clockDivergence } from "./trace.mjs";
 import { birthMeasurement, creationInventory, heartbeatWait, isFrameDelta, stepMeasurement, timeResidue, setupDeltas } from "./birth.mjs";
 import { compareBirthPhases, effectivePhase, phaseGroups } from "./birth-comparison.mjs";
 import { close32, rotationExcess, spacing } from "./precision.mjs";
@@ -218,6 +218,14 @@ test("cold and warm follow native process order and require complete measurement
 	assert.equal(score(a,[a,b],[{},{}]).error,"branch unconfirmed");
 	assert.equal(score(a,[a,b],[cold("first"),warm]).error,"branch unconfirmed");
 	assert.equal(score(a,[a],[{}]).error,"branch unconfirmed");
+	// Takes that agree through PH1 and split at PH2: ree leaving them at PH1 diverged
+	// where Roblox repeats itself; ree leaving them only at the split stays unconfirmed.
+	const path2 = (x1, x2) => clocked(trace([row(0), row(1, x1), row(2, x2)]));
+	const splitTakes = [path2(1,1), path2(1,5)];
+	const early = score(path2(9,9), splitTakes, [{},{}]);
+	assert.equal(early.status,"diverged"); assert.equal(early.first.frame,1);
+	assert.equal(early.branches.primary,"before native split"); assert.equal(early.branches.nativeSplitFrame,2);
+	assert.equal(score(path2(1,9), splitTakes, [{},{}]).error,"branch unconfirmed");
 	assert.equal(score(a,[a,b],[cold("first"),cold("second")]).status,"within-spread");
 	assert.equal(score(clocked(trace(cube(20))),[a,b],[cold("first"),cold("second")]).status,"diverged");
 	const evidence = nativeBranchEvidence(scene,[a,a],[{},{}]);
@@ -1032,6 +1040,46 @@ test("chunked parseTrace, direct scenario lookup, and async byte sizing match sy
 	assert.deepStrictEqual(directGroup, syncAll.filter(x => x.name.startsWith("seed/")));
 	assert.equal(await scenariosDirectAsync(["ball-drop"]), null);
 	assert.equal(await bytesAsync(), bytes());
+});
+
+test("a witness step count every take agrees on and ree misses is a divergence", () => {
+	const clock = ticks => ({ motionClock: { source: "measured fine steps", ticks } });
+	const takes = [clock([6,4,4,4]), clock([6,4,4,4])];
+	assert.deepEqual(clockDivergence(clock([6,0,0,0]), takes), { frame: 2, label: "physics clock", field: "witness steps", ree: 0, roblox: [4,4] });
+	// PH1 holds the creation phase's birth ticks; unknown or disputed frames prove nothing.
+	assert.equal(clockDivergence(clock([7,4,4,4]), takes), null);
+	assert.equal(clockDivergence(clock([6,null,4,4]), takes), null);
+	assert.equal(clockDivergence(clock([6,0,4,4]), [clock([6,4,4,4]), clock([6,0,4,4])]), null);
+});
+
+test("the free witness times a NextGen rate increase whose first step keeps the old step's gravity", () => {
+	// [ticks of time, ticks of gravity] per step: two coarse frames, two half frames
+	// starting with a lagged coarse impulse, then fine frames starting with a lagged half one.
+	const frames = [[[4,4]], [[4,4]], [[2,4],[2,2]], [[2,2],[2,2]], [[1,2],[1,1],[1,1],[1,1]], [[1,1],[1,1],[1,1],[1,1]]];
+	const witness = excess => {
+		let x=0, y=600, vy=0, tick=0;
+		const at=()=>({p:[x,y,3],v:[15,vy,0],g:240,distributedGameTime:String(tick/240)});
+		const initial=at(), samples=[];
+		let first;
+		for (const [f, steps] of frames.entries()) {
+			for (const [s, [time, gravity]] of steps.entries()) {
+				vy=Math.fround(vy-gravity-(f===4 && s===0 ? excess : 0));
+				y=Math.fround(y+vy*time/240); x+=time/16; tick+=time;
+			}
+			first??=at();
+			samples.push([x,y,3,15,vy,0,240,240,Math.fround(1/60),tick/240,1].join(","));
+		}
+		return {version:2,sampleFormat:2,signal:"Heartbeat",sceneDgt:"0",born:initial,ph0:initial,ph1:first,
+			preGravity:240,setupPosts:0,dt:Math.fround(1/60),samples:samples.join(" ")};
+	};
+	const measured = stepMeasurement(witness(0), frames.length);
+	assert.deepEqual(measured.ticks, [4,4,4,4,4,4]);
+	assert.deepEqual(measured.rateIncreases, [3,5]);
+	assert.deepEqual(measured.integrations.map(v=>[v.fine,v.half,v.coarse]), [[0,0,1],[0,0,1],[0,2,0],[0,2,0],[4,0,0],[4,0,0]]);
+	// An excess that is not the drop from the previous stride stays unknown.
+	const odd = stepMeasurement(witness(1), frames.length);
+	assert.deepEqual(odd.unknown, [5]);
+	assert.equal(odd.frameReasons[4], "gravity and translation clocks disagree");
 });
 
 test("the free witness distinguishes fine, half and coarse integrations at equal callback deltas", () => {

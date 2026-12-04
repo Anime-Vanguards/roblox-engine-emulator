@@ -53,6 +53,21 @@ export function compareNativeBranches(scene, actual, takes, clocks, evidence = n
 	const result = compare(strict, actual, [primary ?? takes[0]]);
 	result.branches = branches;
 	if (scoringClass === "unconfirmed" || !primary) {
+		// Up to the takes' first bit difference every take is one and the same
+		// recording. ree diverging before it left Roblox where Roblox repeats itself,
+		// whichever branch the later frames belong to.
+		const split = nativeSplit(scene, takes);
+		const all = split == null ? null : compare(strict, actual, takes);
+		// (on a grid whose frames are the native PH, so the two frame numbers compare)
+		const samePH = !all?.alignment || ["matching measured physics steps", "verified 60 Hz"].includes(all.alignment.method) ||
+			all.first?.label === "physics clock";
+		if (all?.status === "diverged" && samePH && all.first && all.first.frame < split) {
+			branches.primary = "before native split";
+			branches.nativeSplitFrame = split;
+			all.branches = branches;
+			all.precision.bitExact = false;
+			return all;
+		}
 		branches.primary = "unconfirmed";
 		result.status = "error";
 		result.error = "branch unconfirmed";
@@ -77,6 +92,17 @@ export function compareNativeBranches(scene, actual, takes, clocks, evidence = n
 	result.status = mismatch ? "diverged" : "exact";
 	result.first = mismatch;
 	return result;
+}
+
+// The first PH at which any take differs bit for bit from the first one, or null
+// for a single take or takes that never differ.
+export function nativeSplit(scene, takes) {
+	let split = null;
+	for (const take of takes.slice(1)) {
+		const first = firstBitDifference(takes[0], take, scene.frames);
+		if (first && (split == null || first.frame < split)) split = first.frame;
+	}
+	return split;
 }
 
 export function matchesWarm(results, fullCoverage = true) {
