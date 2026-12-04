@@ -79,7 +79,7 @@ impl Rocket {
         // frame 1 (0.308, 0.093, 0.021) stud/s against (0.366, 0.122, 0.025) for the end-of-frame spin.
         // Thrust alone and a block (centre at the origin) matched ree exactly, so the thrust reads the
         // velocity of the part's origin.
-        let velocity = if step.next_generation && std::env::var_os("REE_ROCKET_ORIGIN_OFF").is_none() {
+        let velocity = if step.next_generation {
             a.linear + a.spin.cross(a.pose.pos - a.centre)
         } else { a.linear };
         let demand = self.thrust_fraction(direction, velocity, g, step.inverse_mass(a.body));
@@ -107,7 +107,7 @@ impl Rocket {
         // inertia gives (0.45, -2.26, 1.97), error 1.97 -> 0.033 rad/s. The diagonal is read in the
         // part's own axes: in the body's creation frame a block born turned (FUZZ r1214-block) has
         // products, and dropping those moved it 0.006 -> 0.066 stud from Studio.
-        let impulse = if step.next_generation && std::env::var_os("REE_ROCKET_DIAG_OFF").is_none() {
+        let impulse = if step.next_generation {
             step.diagonal_angular_impulse(a.body, a.pose.rot, turn * dt)
         } else { step.angular_impulse(a.body, turn * dt) };
         Axes { at: At::Angular, ..motion }.apply(rows, impulse);

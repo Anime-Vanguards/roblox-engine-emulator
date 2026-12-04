@@ -561,7 +561,7 @@ impl Bodies {
     /// Torque spin-up promoted from 60 to 120 Hz, with 1.5 old impulses) fits that to 1.0e-3 of the rotation matrix, where
     /// a half-width trapezoid is 1.5e-2 off. The fraction is sharp (0.49 and 0.51 are 1.0e-2 and 7.9e-3 off).
     pub fn integrate_trimmed_pose(&mut self, id: BodyId, dt: f32, step_dt: f32) {
-        let whole = self.next_generation && step_dt > dt && std::env::var_os("REE_TRIM_TURN_OFF").is_none();
+        let whole = self.next_generation && step_dt > dt;
         self.turn_dt = if whole { step_dt } else { 0.0 };
         self.integrate_pose_from(id, self.pos[id], dt, dt);
         self.turn_dt = 0.0;

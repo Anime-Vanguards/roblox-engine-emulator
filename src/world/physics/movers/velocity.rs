@@ -92,10 +92,8 @@ impl Velocity {
         // Plane birth snap matches Studio to 3.6e-4 stud free and misses by 1.4 studs held. mover-awake-rules: Vector (also
         // blocked, also MaxForce 0) and Plane drives hold, push-out 1.594e-2 on PH1 where Line, Enabled false and a
         // drive relative to Attachment1 climb 0.1496 like the VectorForce control.
-        // TEMP switch REE_HOLD_MOVERS_OFF (strip before landing).
         if step.next_generation && matches!(self.at, At::Points) && self.frame != Frame::Second
-            && matches!(self.target, Target::Vector(_) | Target::Plane { .. })
-            && std::env::var_os("REE_HOLD_MOVERS_OFF").is_none() {
+            && matches!(self.target, Target::Vector(_) | Target::Plane { .. }) {
             for row in &mut rows[first..] { if row.error.is_none() && row.position_target.is_none() { row.position_target = Some(0.0); } }
             // mover-awake-rules NoForce: MaxForce 0 holds exactly like MaxForce 1 (1.594e-2 on PH1) though it drives nothing.
             // Its rows get the smallest nonzero bounds: zero bounds would also pin them in the position stage.

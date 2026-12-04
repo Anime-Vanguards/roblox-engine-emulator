@@ -92,8 +92,7 @@ impl Source for Movers {
             // Studio 0.749 measure-contact/mover-deep-overlap-sleep: blocks pushed 0.5 stud into the floor at PH20 under a
             // MaxForce 1 LinearVelocity climb identically, but with VectorVelocity 0 they sleep on PH51 (0.37 still in the
             // floor, like the VectorForce control) while (−3, −3, 0.5) and (−3, 0, 0.5) keep climbing to PH120.
-            // TEMP switch REE_DRIVEN_AWAKE_OFF (strip before landing).
-            if let Drive::Velocity(velocity) = &entry.drive && velocity.keeps_awake() && std::env::var_os("REE_DRIVEN_AWAKE_OFF").is_none() {
+            if let Drive::Velocity(velocity) = &entry.drive && velocity.keeps_awake() {
                 corrections.awake.extend(connection.bodies.into_iter().filter(|&id| step.awake(id)));
             }
             let Drive::Alignment(align) = &entry.drive else { continue };
@@ -101,7 +100,7 @@ impl Source for Movers {
             // OneAttachment AlignOrientation turning 0.2 rad per frame took frame 2 as one old-width
             // start plus three fine starts (vy -1.6 -> -4.4 = 1.75 frames of gravity, y 3.92) and stayed
             // fine. Without the mover it stayed coarse. Its solved turn feeds the angular correction test.
-            if align.rigid_orientation() && std::env::var_os("REE_RIGID_TURN_RATE_OFF").is_none() {
+            if align.rigid_orientation() {
                 corrections.angular.push(connection.bodies);
             }
             let Some((world, centre)) = align.rigid_position_target() else { continue };
@@ -154,10 +153,7 @@ impl Source for Movers {
             if feedback { feedback_rows.push((index, first - source_start, emitted.len())); }
             for row in &mut rows[first..] { row.mechanism = Some(entry.id); }
         }
-        // TEMP scoring switch, strip before landing: REE_GYRO_ROWS=1 keeps the unshifted rows.
-        if std::env::var_os("REE_GYRO_ROWS").is_none() {
-            for (body, own) in gyros { gyro_targets_follow_forces(step, &mut rows[source_start..], body, own); }
-        }
+        for (body, own) in gyros { gyro_targets_follow_forces(step, &mut rows[source_start..], body, own); }
     }
 
     fn solved(&mut self, rows: &[Row]) {

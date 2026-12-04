@@ -197,7 +197,7 @@ impl Alignment {
             return;
         }
         if step.next_generation && matches!(self.goal, Goal::Position { parent: false, .. }) && error.is_finite()
-            && error.length() <= NEAR_GOAL && std::env::var_os("REE_HOLD_MOVERS_OFF").is_none() {
+            && error.length() <= NEAR_GOAL {
             self.near_goal(step, rows, motion, &axes, error, dt);
             return;
         }
@@ -277,10 +277,8 @@ impl Alignment {
     /// 2.05 deep, where a free block climbs 0.566. A legacy BodyPosition does not (mover-deep-overlap-holds).
     /// The share is per physical step, not per second: align-near-goal-free's Side006 birth frame (four 1/240 starts)
     /// closed 0.5656, against 0.59 for 0.2 a start and 0.185 for 12/s; coarse frames close 0.1992.
-    /// TEMP: REE_ALIGN_NEAR_RATE=<per second> restores a rate law for A/B; REE_HOLD_MOVERS_OFF the plain drive (strip both).
     fn near_goal(&self, step: &Step<'_>, rows: &mut Vec<Row>, motion: Axes, axes: &[Vec3; 3], error: Vec3, dt: f32) {
-        let share = std::env::var("REE_ALIGN_NEAR_RATE").ok().and_then(|v| v.parse::<f32>().ok()).map_or(0.2, |rate| (rate * dt).min(1.0));
-        let shift = error * share;
+        let shift = error * 0.2;
         let caps = match self.limit {
             Limit::Magnitude(force) => Vec3::splat(force),
             Limit::PerAxis(force) => force,
@@ -385,17 +383,6 @@ impl Gyro {
             // In the 0.749 legacy-movers probe the damped cube's next spin
             // follows the freely decayed spin plus the pre-damping PD increment.
             let wanted = (to_local * a.spin) * (-0.051295 * dt).exp() + delta;
-            // TEMP scoring switch, strip before landing: REE_GYRO_IMPULSE=1 applies the clamped impulse of build4.
-            if std::env::var_os("REE_GYRO_IMPULSE").is_some() {
-                let change = step.angular_impulse(a.body, a.pose.rot * wanted - a.spin);
-                let mut local = to_local * change;
-                for (i, axis) in columns(a.pose.rot).into_iter().enumerate() {
-                    let cap = (axis.dot(step.angular_impulse(a.body, axis)) * limit[i]).max(0.0);
-                    local[i] = local[i].clamp(-cap, cap);
-                }
-                motion.apply(rows, a.pose.rot * local);
-                return;
-            }
             // The registry adds the spin other movers' fixed impulses give this body in the same step to these targets
             // (`gyro_targets_follow_forces`).
             for (i, axis) in columns(a.pose.rot).into_iter().enumerate() {
