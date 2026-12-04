@@ -3,7 +3,7 @@ import fsp from "node:fs/promises";
 import path from "node:path";
 import { createHash } from "node:crypto";
 import { fileURLToPath } from "node:url";
-import { heartbeatWait, useRateIncreaseRule } from "./birth.mjs";
+import { heartbeatWait, useRateIncreaseRule, yieldingCalls } from "./birth.mjs";
 import { solvers, startupProfile, solverPlace } from "./solver.mjs";
 
 export const here = path.dirname(fileURLToPath(import.meta.url));
@@ -184,7 +184,31 @@ local function runCase(frames, perf, write, firstTimedFrame, setPhase, scenario,
 	PH.flush()
 end`;
 export function caseFunction(s, side) {
-	return `function(write, perf, setPhase, onSetup)\nrunCase(${s.frames}, perf, write, ${s.perfFrom ?? 1}, setPhase, function(PH, Instance)\n${section(s.text, side)}\nend, onSetup)\nend`;
+	return `function(write, perf, setPhase, onSetup)\nrunCase(${s.frames}, perf, write, ${s.perfFrom ?? 1}, setPhase, function(PH, Instance)\n${setupYieldReplay(section(s.text, side), s.setupYields)}\nend, onSetup)\nend`;
+}
+
+// A birth replay spends the frames the take spent in each part-making Async call (birth.mjs setupYields): every
+// `x:SubtractAsync(` or `x.SubtractAsync` in the scene goes through a wrapper that calls the method and then waits
+// that call's frames, in call order.
+export function setupYieldReplay(text, yields) {
+	if (!yields?.some(n => n > 0)) return text;
+	const method = new RegExp(String.raw`([A-Za-z_]\w*(?:\.[A-Za-z_]\w*)*)\s*([:.])\s*(${yieldingCalls.join("|")})\b(\s*\(\s*(\)?))?`, "g");
+	const calls = text.replace(method, (_, target, access, name, call, empty) => {
+		const wrapped = `__PhysicsYielding(${target}.${name})`;
+		if (access === ".") return wrapped + (call ?? "");
+		if (call == null) return _;
+		return `${wrapped}(${target}${empty ? ")" : ", "}`;
+	});
+	return `local __PhysicsYields, __PhysicsCall = {${yields.join(", ")}}, 0
+local function __PhysicsYielding(method)
+	return function(...)
+		local result = table.pack(method(...))
+		__PhysicsCall += 1
+		for _ = 1, __PhysicsYields[__PhysicsCall] or 0 do task.wait() end
+		return table.unpack(result, 1, result.n)
+	end
+end
+${calls}`;
 }
 
 export function reeRun(s, scratch, extra = [], repeats = 1, profiled = false, observeSteps = false) {

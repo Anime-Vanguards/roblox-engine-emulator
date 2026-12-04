@@ -51,7 +51,8 @@ export function nativeJobTimeout(native) {
 
 export async function recoverTimeouts(manifest, items, run, cache = cacheDirectory()) {
 	const { scratch, takes } = manifest, mode = manifest.timing ? "timing" : "trace";
-	const local = cache || path.join(scratch, "recovery-cache");
+	// Traced takes never reach the shared raw cache.
+	const local = (manifest.trace ? null : cache) || path.join(scratch, "recovery-cache");
 	let best = Object.values(manifest.resumed || {}).reduce((a, n) => a + n, 0), stalled = 0;
 	for (let attempt = 1; ; attempt++) {
 		try { return await run(manifest); }

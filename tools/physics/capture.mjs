@@ -198,6 +198,9 @@ local function observeCase(scenario, write, timed, frames, wantBirth)
 		return constructors
 	end
 	local ok, problem = pcall(scenario, write, timed, function(on, frame)
+		-- capture --solver-trace: frame markers in the same log as Studio's solver trace.
+		local tag = shared.__PhysicsTraceTag
+		if tag then print(string.format("PHX %s %s %d", tag, if on then "PRE" else "POST", frame)) end
 		if not on and sampleBodies then sampleBodies(frame) end
 		if not on and frame == frames then last = index end
 	end, if wantBirth then setup else nil)
@@ -261,7 +264,14 @@ end
 remote.Parent = game:GetService("ReplicatedStorage")`;
 }
 
-function localJob(s, timing, wantBirth, side = "client") {
+// Studio's solver trace (spec: the engine's own solver trace). The flags are switched on inside the take's own job,
+// so no extra job shifts the creation residue, and off again before the job returns.
+export const traceFlags = ["DFFlagDebugSimPrimalConvergenceLogging", "DFFlagDebugSimPrimalObjectiveLogging"];
+const traceSwitch = on => traceFlags.map(flag => `setfflag("${flag}", "${on ? "True" : "False"}")`).join("\n");
+
+function localJob(s, timing, wantBirth, side = "client", traceTag = null) {
+	const traceOn = traceTag ? `shared.__PhysicsTraceTag = ${literal(traceTag)}\n${traceSwitch(true)}\nprint(${literal("PHX " + traceTag + " BEGIN")})\n` : "";
+	const traceOff = traceTag ? `${traceSwitch(false)}\nprint(${literal("PHX " + traceTag + " END")})\nshared.__PhysicsTraceTag = nil\n` : "";
 	return `${factory}
 ${observe}
 ${cleanup}
@@ -269,8 +279,8 @@ local clean = sceneCleanup()
 local chunks = {}
 shared.__PhysicsChunks = chunks
 local scenario = ${caseFunction(s, side)}
-local ok, result, birth = pcall(observeCase, scenario, function(chunk) table.insert(chunks, chunk) end, ${timing}, ${s.frames}, ${JSON.stringify(wantBirth || false)})
-clean()
+${traceOn}local ok, result, birth = pcall(observeCase, scenario, function(chunk) table.insert(chunks, chunk) end, ${timing}, ${s.frames}, ${JSON.stringify(wantBirth || false)})
+${traceOff}clean()
 if not ok then error(result, 0) end
 return { count = #chunks, studio = version(), cadence = result, birth = birth, head = table.concat(chunks, "\\n", 1, math.min(12, #chunks)) }`;
 }
@@ -359,7 +369,7 @@ export function session(exe, args, sharedDirectory) {
 
 // Include rejected attempts in process history: they warmed the same Studio session.
 const sessionSources = new WeakMap();
-async function take(sim, client, s, timing, wantBirth = false, serverOnly = false) {
+async function take(sim, client, s, timing, wantBirth = false, serverOnly = false, traceTag = null) {
 	const order = {};
 	const session = sessionSources.get(sim) ?? {};
 	if (solver.name === "nextgen") {
@@ -372,12 +382,12 @@ async function take(sim, client, s, timing, wantBirth = false, serverOnly = fals
 	}
 	const records = {}, cadence = {}, birth = {};
 	const hasServer = s.context !== "client" && !serverOnly;
-	const seconds = timing || s.tags.has("perf") ? 300 : Math.max(45, Math.ceil(s.frames / 30) + 35);
+	const seconds = timing || traceTag || s.tags.has("perf") ? 300 : Math.max(45, Math.ceil(s.frames / 30) + 35);
 	if (hasServer) await sim.run(client, serverCall("begin", s.name));
 	try {
 		for (const side of s.context === "loopback" ? ["client", "server"] : [s.context]) {
 			const remote = side === "server" && hasServer;
-			const info = await sim.run(client, remote ? serverCall("finish") : localJob(s, timing, wantBirth, side), seconds);
+			const info = await sim.run(client, remote ? serverCall("finish") : localJob(s, timing, wantBirth, side, traceTag), seconds);
 			if (!info || (info.studio !== "?" && info.studio !== studioBuild) || info.problem || !Number.isSafeInteger(info.count) || info.count < 1)
 				throw new Error(`invalid ${side} capture (version ${info?.studio}, pages ${info?.count}): ${info?.problem || "check the running build and PH.run()"}`);
 			if (typeof info.head !== "string") throw new Error("missing first trace page");
@@ -495,7 +505,7 @@ async function capture(file) {
 	await recoverTimeouts(manifest, items, attempt => captureSession(attempt, items));
 }
 
-async function captureSession({ takes, resumed = {}, scratch, ree: requestedRee, timing, calibration, birthWitness, creationResidue }, items) {
+async function captureSession({ takes, resumed = {}, scratch, ree: requestedRee, timing, calibration, birthWitness, creationResidue, trace }, items) {
 	let exe = process.env.REE_PHYSICS_SIM, studioExe = process.env.REE_PHYSICS_STUDIO;
 	if (!exe) throw new Error("Simulator executable unavailable. Check the simulator installation and retry capture.");
 	if (!studioExe || !fs.existsSync(studioExe)) throw new Error("Set REE_PHYSICS_STUDIO to the simulator’s Studio " + studioBuild + " executable and retry capture");
@@ -526,6 +536,8 @@ fs.writeFile(args[2], roblox.serializePlace(roblox.deserializePlace(fs.readFile(
 		throw new Error("Frame clock unavailable: " + detail.replace(/\s+/g," ").slice(0,180) + ". Update the simulator to a build with --frame-clock, then retry capture.");
 	}
 	const serverOnly = !timing && !calibration && items.length > 0 && items.every(s => s.context === "server");
+	if (trace && !serverOnly) throw new Error("capture --solver-trace records server scenes in a server-only session.");
+	const traceLog = trace ? path.join(scratch, "solver-trace.log") : null;
 	const clients = serverOnly ? 0 : 1;
 	let idlePercent = null;
 	if (calibration) {
@@ -542,13 +554,17 @@ fs.writeFile(args[2], roblox.serializePlace(roblox.deserializePlace(fs.readFile(
 	}
 	const clockId = randomUUID();
 	const sessionDir = path.join(scratch, "session");
-	const clockArgs = timing ? ["--role-env", "ROBLOX_SIM_TIME_SCALE=", "--role-env", "ROBLOX_SIM_FRAME_CLOCK_SHARE="] : ["--frame-clock"];
+	// A solver-trace session runs on Studio's own clock: under the frame clock Studio stopped within 8-19 traced frames
+	// (Studio 0.749, 2026-12-04: lockstep_late after 30 s, three sessions in a row), while the trace records each step.
+	const clockArgs = timing || trace ? ["--role-env", "ROBLOX_SIM_TIME_SCALE=", "--role-env", "ROBLOX_SIM_FRAME_CLOCK_SHARE="] : ["--frame-clock"];
 	const sim = session(exe, ["session", place, "--studio", studioExe, "--clients", String(clients), ...(clients ? ["--launch-delay-ms", "500"] : []),
-		"--trim-every-s", "0", ...clockArgs, ...(solver.identity ? ["--identity", String(solver.identity)] : []), "--server-script", server, "--session-dir", sessionDir], !timing && !calibration ? sessionDir : null);
+		"--trim-every-s", "0", ...clockArgs, ...(solver.identity ? ["--identity", String(solver.identity)] : []),
+		...(trace ? ["--exploit", "--role-env", "ROBLOX_SIM_FAST_LOG=" + traceLog] : []), "--server-script", server, "--session-dir", sessionDir], !timing && !calibration ? sessionDir : null);
 	const errors = {};
 	let completed = 0, lastProgress = Date.now();
 	const clientReason = "The leading client acknowledged the frame clock and reproduced 60 Hz physical steps.";
-	const serverReason = "Every role acknowledged the frame clock and reproduced all fixed free-flight intervals.";
+	const serverReason = trace ? "A solver-trace take runs on Studio's own clock; its trace records every step's dt."
+		: "Every role acknowledged the frame clock and reproduced all fixed free-flight intervals.";
 	let sharedTicks = false;
 	const activations = [];
 	let solverEvidence = null;
@@ -564,7 +580,8 @@ return solverWitness()`;
 			solverFlags: flags.solverFlags, simulationFlags: flags.simulationFlags, identity: solver.identity, roles };
 	}
 	async function selectResidue() {
-		if (creationResidue == null) return;
+		// On Studio's own clock a traced take cannot be steered to a residue: record() retakes until one lands on it.
+		if (creationResidue == null || trace) return;
 		if (!sharedTicks) throw new Error("A targeted creation residue needs an acknowledged native frame clock.");
 		for (let attempt=0;attempt<24;attempt++) {
 			const dgt=await sim.run(1,'return string.format("%.17g", workspace.DistributedGameTime)',15);
@@ -584,11 +601,13 @@ return solverWitness()`;
 			fs.mkdirSync(path.dirname(destination), { recursive: true });
 			const rejected = [];
 			let raw;
-			for (let attempt = 1; attempt <= 4; attempt++) {
+			const attempts = trace && creationResidue != null ? 16 : 4;
+			for (let attempt = 1; attempt <= attempts; attempt++) {
 				await selectResidue();
-				const result = attempt === 1 && initial ? initial : await take(sim, 1, s, timing, birthWitness, serverOnly);
+				const result = attempt === 1 && initial ? initial : await take(sim, 1, s, timing, birthWitness, serverOnly, trace ? `${s.name} take ${n} attempt ${attempt}` : null);
+				if (trace) result.traceTag = `${s.name} take ${n} attempt ${attempt}`;
 				if (creationResidue != null && timeResidue(result.birth?.[s.context]?.sceneDgt)!==creationResidue) {
-					if (attempt===4) throw new Error("Native scene creation missed the requested residue on all four attempts.");
+					if (attempt===attempts) throw new Error(`Native scene creation missed the requested residue on all ${attempts} attempts.`);
 					continue;
 				}
 				let poor;
@@ -599,11 +618,13 @@ return solverWitness()`;
 					} else if (cadence.slow) poor = { side, ...cadence.slow };
 					if (poor) break;
 				}
+				// The trace slows Studio's physics: a traced take keeps an irregular cadence as evidence instead of retrying.
+				if (poor && trace) { result.traceCadence = poor; console.error(`${s.name} take ${n + 1}: traced with irregular cadence (${poor.side} frame ${poor.frame}, dt ${poor.step.toFixed(5)} s)`); poor = null; }
 				if (!poor) { raw = result; break; }
 				rejected.push({ attempt, ...poor });
 				const reason = `${poor.side} frame ${poor.frame}, dt ${poor.step.toFixed(5)} s, ${clock === "frame" ? "game" : "wall"} ${poor.elapsed.toFixed(5)} s`;
 				fs.writeFileSync(destination + ".rejected-" + attempt, JSON.stringify(result.cadence));
-				if (attempt === 4) throw new Error(`four rejected takes on the ${clock} clock (${reason}). Retry the capture to reuse accepted takes.`);
+				if (attempt === attempts) throw new Error(`${attempts} rejected takes on the ${clock} clock (${reason}). Retry the capture to reuse accepted takes.`);
 				console.error(`Dropped ${s.name} take ${n + 1} (${reason}), retrying.`);
 			}
 			const roles = Object.fromEntries(Object.keys(raw.sides).map(side => [side, clock === "frame"
@@ -624,8 +645,8 @@ return solverWitness()`;
 	try {
 		await sim.ready;
 		await witnessSolver();
-		const clientClock = timing ? "normal" : "frame";
-		if (!timing) {
+		const clientClock = timing || trace ? "normal" : "frame";
+		if (!timing && !trace) {
 			const evidence = await selectClock(sim, clients, scratch, calibration);
 			sharedTicks = true;
 			if (calibration && clientClock === "frame" && evidence.seed?.frame) {
@@ -683,7 +704,8 @@ return solverWitness()`;
 		const { cacheDirectory, atomic, keepAcceptedTakes } = await import("./truth.mjs");
 		const cache = cacheDirectory();
 		const file = path.join(scratch, "clock.json");
-		const evidence = JSON.parse(fs.readFileSync(file, "utf8"));
+		// A solver-trace session skips the frame-clock selection: its evidence says so and stays out of the cache.
+		const evidence = trace ? { clock: "normal", lockstep: false, reason: "solver trace on Studio's own clock" } : JSON.parse(fs.readFileSync(file, "utf8"));
 		if (calibration) {
 			if (cache && evidence.seed && evidence.clock === "frame") {
 				const seed = scenarios().find(s => s.name === evidence.seed.name);
@@ -697,9 +719,9 @@ return solverWitness()`;
 		if (native.clockChecks) evidence.checks = native.clockChecks;
 		if (creationResidue != null) Object.assign(evidence,{creationResidue,activations});
 		atomic(file, JSON.stringify(evidence));
-		if (cache) atomic(path.join(cache, studio, "clock", clockId + ".json"), JSON.stringify(evidence));
+		if (cache && !trace) atomic(path.join(cache, studio, "clock", clockId + ".json"), JSON.stringify(evidence));
 	}
-	if (Object.keys(errors).length) {
+	if (Object.keys(errors).length && !trace) {
 		const { cacheDirectory, keepAcceptedTakes } = await import("./truth.mjs");
 		for (const s of items.filter(item => errors[item.name])) {
 			try {

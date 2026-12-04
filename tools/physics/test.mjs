@@ -2,15 +2,15 @@ import { compareNativeBranches, nativeBranchEvidence, matchesWarm } from "./bran
 import assert from "node:assert/strict";
 import test from "node:test";
 import { spawnSync } from "node:child_process";
-import { digest, here, studio, preludeHash, cohortRanges, reeRun, scenarios, scenariosAsync, scenariosDirect, scenariosDirectAsync, useSolver } from "./scenario.mjs";
+import { digest, here, studio, preludeHash, cohortRanges, reeRun, scenarios, scenariosAsync, scenariosDirect, scenariosDirectAsync, setupYieldReplay, useSolver } from "./scenario.mjs";
 import { windowRate } from "./cohorts.mjs";
 import { parseTrace, compare, frameCadence, clockDivergence } from "./trace.mjs";
-import { birthMeasurement, creationInventory, heartbeatWait, isFrameDelta, stepMeasurement, timeResidue, setupDeltas, useRateIncreaseRule } from "./birth.mjs";
+import { birthMeasurement, creationInventory, heartbeatWait, isFrameDelta, stepMeasurement, timeResidue, setupDeltas, setupYields, useRateIncreaseRule } from "./birth.mjs";
 import { compareBirthPhases, effectivePhase, phaseGroups } from "./birth-comparison.mjs";
 import { close32, rotationExcess, spacing } from "./precision.mjs";
 import { prepareTimeComparison } from "./time-alignment.mjs";
 import { bytes, bytesAsync, decode, expandFixture, fixture, matchingRecording, readTimingTruth, serializeFixture, timingTakes, useExpected } from "./truth.mjs";
-import { markdown, regression, timingSamplesKey, timingSelection, updateKnown } from "./run.mjs";
+import { markdown, options, regression, timingSamplesKey, timingSelection, updateKnown } from "./run.mjs";
 import { compareBoards } from "./solver-boards.mjs";
 import { scoreDistributions } from "./score-distribution.mjs";
 import { timingWindow } from "./performance.mjs";
@@ -1425,6 +1425,30 @@ test("Studio 0.749 startup profiles isolate truth and verify the streaming radiu
 			}
 		}
 		assert.equal(startupProfile("nextgen").key, "nextgen");
+		// Pinned place settings: their own truth folder, written into the place, checked in the place and on each role.
+		const pinned = useSolver("nextgen", { method: "Fixed", touchGroups: "on" });
+		assert.equal(pinned.key, "nextgen-enabled-streaming-off-stepping-fixed-touchgroups-on");
+		assert.deepEqual(pinned.startup, { setting: "Enabled", radius: null, method: "Fixed", touchGroups: true });
+		assert.ok(!keys.has(studio));
+		const pinnedPlace = solverPlace(xml, pinned);
+		assert.ok(pinnedPlace.includes(`<token name="PhysicsSteppingMethod">1</token>`) && pinnedPlace.includes(`<bool name="TouchesUseCollisionGroups">true</bool>`));
+		const enumProp = (name, v) => Buffer.concat([Buffer.from(name), Buffer.from([0x12,0,0,0,v])]);
+		const placeBytes = (method, groups) => Buffer.concat([enumProp("NextGenerationPhysicsSolver", 2), enumProp("PhysicsSteppingMethod", method),
+			Buffer.from("TouchesUseCollisionGroups"), Buffer.from([0x02, groups])]);
+		checkSolverPlace(placeBytes(1, 1), pinned);
+		assert.throws(() => checkSolverPlace(placeBytes(2, 1), pinned), /PhysicsSteppingMethod/);
+		assert.throws(() => checkSolverPlace(placeBytes(1, 0), pinned), /TouchesUseCollisionGroups/);
+		const seen = { property: "unreadable", springY: "295", streaming: false, radius: "unreadable", method: "Fixed", touchGroups: true };
+		assert.equal(checkWitness("server", seen, pinned).method, "Fixed");
+		assert.throws(() => checkWitness("server", { ...seen, method: "Adaptive" }, pinned), /place witness/);
+		assert.throws(() => checkWitness("server", { ...seen, touchGroups: false }, pinned), /place witness/);
+		assert.equal(checkWitness("server", { ...seen, method: "unreadable", touchGroups: "unreadable" }, pinned).method, "unreadable");
+		assert.throws(() => checkWitness("server", { ...seen, property: "Enabled", radius: null, method: "unreadable" }, { ...pinned, identity: 8 }), /place witness/);
+		assert.equal(startupProfile("nextgen", { method: "Adaptive" }).key, "nextgen-enabled-streaming-off-stepping-adaptive");
+		assert.equal(startupProfile("nextgen", { touchGroups: false }).key, "nextgen-enabled-streaming-off-touchgroups-off");
+		assert.throws(() => startupProfile("nextgen", { method: "Variable" }), /--stepping/);
+		assert.throws(() => startupProfile("nextgen", { touchGroups: "maybe" }), /collision-groups/);
+		assert.throws(() => startupProfile("legacy", { method: "Fixed" }), /require/);
 		assert.throws(() => startupProfile("nextgen", { setting:"Off" }), /solver-setting/);
 		assert.throws(() => startupProfile("legacy", { setting:"Enabled" }), /require/);
 		for (const radius of ["foo", 0, -1, 1.5, 2147483648]) assert.throws(() => startupProfile("nextgen",{radius}), /integer/);
@@ -1440,4 +1464,53 @@ test("only an acknowledged clock fills empty setup frames using its measured gam
 	assert.equal(setupDeltas({...witness, setupPosts:1}, [], true), null);
 	assert.equal(setupDeltas(witness, [7+dt/2], true), null);
 	assert.deepEqual(setupDeltas({...witness, setupTimes:[7+dt,7+2*dt,7+3*dt]}), [dt,dt,dt]);
+});
+
+test("a motion capture records the birth witness unless told not to, and the scorer flags takes without one", () => {
+	assert.equal(options(["capture", "seed/ball-drop"])["birth-witness"], true);
+	assert.equal(options(["capture", "seed/ball-drop", "--independent-clock"])["birth-witness"], "independent");
+	assert.equal(options(["capture", "seed/ball-drop", "--no-birth-witness"])["birth-witness"], undefined);
+	assert.equal(options(["capture", "seed/ball-drop", "--creation-residue", "0,1,2,3"]).creationResidues.length, 4);
+	assert.equal(options(["perf", "perf/pile-10"])["birth-witness"], undefined);
+	// --pending keeps existing fixtures without a witness unless the witness is asked for by name.
+	assert.equal(options(["capture"]).requestedBirthWitness, false);
+	assert.equal(options(["capture", "--birth-witness"]).requestedBirthWitness, true);
+	assert.throws(() => options(["capture", "seed/ball-drop", "--birth-witness", "--no-birth-witness"]), /no-birth-witness/);
+	assert.throws(() => options(["run", "--no-birth-witness"]), /no-birth-witness/);
+	assert.equal(regression({ name: "x", status: "error", error: "missing birth witness" }, { matched: [], gaps: {} }, true), false);
+});
+
+test("capture --solver-trace records server scenes at one residue and never publishes truth", () => {
+	const traced = options(["capture", "drop/block-flat-low", "--solver-trace", "out", "--creation-residue", "0"]);
+	assert.equal(traced.solver, "nextgen");
+	assert.equal(traced["birth-witness"], true);
+	assert.equal(traced.creationResidue, 0);
+	for (const argv of [["capture", "--solver-trace", "out"], ["capture", "x", "--solver-trace", "out", "--solver", "legacy"],
+		["capture", "x", "--solver-trace", "out", "--creation-residue", "0,1"], ["run", "x", "--solver-trace", "out"],
+		["capture", "x", "--solver-trace", "out", "--no-birth-witness"]])
+		assert.throws(() => options(argv), /solver-trace/);
+});
+
+test("setup frames spent in part-making Async calls are attributed to each call and replayed after it", () => {
+	const t0 = 7, dt = 1/60, at = n => String(t0 + n * dt);
+	const witness = { setupPosts: 3, sceneDgt: at(0), setupTimes: [at(1), at(2), at(3)] };
+	// Floor and BallHull enter before any frame passes; LHull returns at once, LPrecise three frames later.
+	const strings = ["Part", "Floor", "MeshPart", "LHull", "BallHull", "LPrecise", "BallPrecise"];
+	const times = [at(0), at(3)];
+	const rows = [[1,1,0,1,1,2], [1,3,0,1,1,2], [2,1,0,1,1,5], [3,3,0,1,3,4], [2,3,0,1,1,5], [4,1,0,2,1,7], [5,3,0,2,3,6], [4,3,0,2,1,7]];
+	assert.deepEqual(setupYields(witness, [strings, times, rows]), [0, 3]);
+	assert.deepEqual(setupYields({ setupPosts: 0 }, null), []);
+	// Frames spent anywhere but such a call (here before the first part) leave the setup unattributed.
+	assert.equal(setupYields(witness, [strings, [at(0), at(2)], rows]), null);
+	assert.equal(setupYields({ ...witness, setupTimes: undefined }, [strings, times, rows]), null);
+	// A MeshPart made through a constructor is no Async call.
+	assert.equal(setupYields(witness, [strings, times, [...rows.slice(0, 5), [5,2,0,2,3,6], ...rows.slice(5)]]), null);
+
+	const scene = 'local a = AssetService:CreateMeshPartAsync(Content.fromObject(m), { CollisionFidelity = f })\nlocal ok, holed = pcall(plate.SubtractAsync, plate, { cutter })\nlocal u = x.y:UnionAsync()';
+	assert.equal(setupYieldReplay(scene, [0, 0]), scene);
+	const replay = setupYieldReplay(scene, [0, 3, 1]);
+	assert.match(replay, /__PhysicsYields, __PhysicsCall = \{0, 3, 1\}, 0/);
+	assert.match(replay, /local a = __PhysicsYielding\(AssetService\.CreateMeshPartAsync\)\(AssetService, Content\.fromObject\(m\)/);
+	assert.match(replay, /pcall\(__PhysicsYielding\(plate\.SubtractAsync\), plate, \{ cutter \}\)/);
+	assert.match(replay, /local u = __PhysicsYielding\(x\.y\.UnionAsync\)\(x\.y\)/);
 });

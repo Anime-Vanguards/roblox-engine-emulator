@@ -15,7 +15,7 @@ export function phaseGroups(clocks) {
 		const key = worldPhase === null ? "birth/" + ticks :
 			"phase/" + worldPhase + "/" + ticks + "/" + (clock.scheduleKey ?? "unavailable")+(birth.witness.independentClock?"/independent":"");
 		const group = cohorts.get(key) ?? { key, ticks, worldPhase, scheduleKey:clock.scheduleKey ?? null,
-			frameClock:clock.clock === "frame", setupPosts:birth.witness.setupPosts, schedule:clock.schedule, setupSchedule:clock.setupSchedule, height:birth.witness.born.p[1], independentClock:Boolean(birth.witness.independentClock), witnessVersion:birth.witness.version, indices:[] };
+			frameClock:clock.clock === "frame", setupPosts:birth.witness.setupPosts, schedule:clock.schedule, setupSchedule:clock.setupSchedule, setupYields:clock.setupYields, height:birth.witness.born.p[1], independentClock:Boolean(birth.witness.independentClock), witnessVersion:birth.witness.version, indices:[] };
 		group.indices.push(index);
 		cohorts.set(key,group);
 	}
@@ -46,8 +46,11 @@ export function compareBirthPhases(clocks, requested, getClock, compareGroup, co
 		const group = { ticks, worldPhase, scheduleKey, takes: indices.map(i => i + 1), sessions: [...new Set(indices.map(i => clocks[i].birth.sessionId))], effective: clock ?? null };
 		groups.push(group);
 		if (!effectivePhase(clock,ticks,cohort)) { group.reason = worldPhase == null ? "ree did not confirm the requested birth count" : "ree did not confirm the measured creation residue and callback schedule"; continue; }
+		// Takes whose setup frames fell in different part-making Async calls (birth.mjs setupYields) start
+		// from different scenes: they are not process-history branches of one another.
+		const sameYields = g => JSON.stringify(g.setupYields?.length ? g.setupYields : []) === JSON.stringify(cohort.setupYields?.length ? cohort.setupYields : []);
 		const phaseIndices = [...cohorts.values()].filter(g => worldPhase == null
-			? g.worldPhase == null && g.ticks === ticks : g.worldPhase === worldPhase).flatMap(g => g.indices);
+			? g.worldPhase == null && g.ticks === ticks : g.worldPhase === worldPhase && sameYields(g)).flatMap(g => g.indices);
 		const result = compareGroup(ticks, indices, cohort, phaseIndices);
 		group.result = result;
 		assessed.push(group);
@@ -136,7 +139,7 @@ export async function replayBirthPhases(items, runs, prepared, requested, runPha
 	}
 	for (const {count, phase, members, observeSteps} of byPhase.values()) {
 		const specs = members.map(({s,cohort}) => ({...s, replayFrameClock:cohort.frameClock && cohort.schedule != null, witnessHeight:cohort.height, independentClock:cohort.independentClock,
-			...(cohort.worldPhase != null && cohort.schedule ? {replayDt:cohort.schedule,setupDt:cohort.setupSchedule} : {})}));
+			...(cohort.worldPhase != null && cohort.schedule ? {replayDt:cohort.schedule,setupDt:cohort.setupSchedule,setupYields:cohort.setupYields} : {})}));
 		const measured = await runPhase(specs, count, observeSteps, phase);
 		for (const [j,{s,cohort}] of members.entries()) {
 			const groups = replays.get(s) ?? new Map();

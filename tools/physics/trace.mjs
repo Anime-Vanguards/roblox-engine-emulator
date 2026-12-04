@@ -794,7 +794,11 @@ export function compare(s, actual, takes) {
 	result.precision=precisionOnGrid(aligned.actual,aligned.takes,aligned.frames,angleArr);
 	if (aligned.summary.coverage!=="full") result.precision.bitExact=false;
 	if (result.first) result.first.time = aligned.describe(result.first);
-	const clockMiss = aligned.summary.coverage === "partial" && result.status !== "diverged" && clockDivergence(actual, takes);
+	// ree's own physics clock leaving Roblox's (a step of a different length after PH1) is reported on every row:
+	// from that PH on the trajectories are compared at equal simulated time, across frames that no longer pair up.
+	const clock = clockDivergence(actual, takes);
+	if (clock) result.clockDivergence = clock;
+	const clockMiss = aligned.summary.coverage === "partial" && result.status !== "diverged" && clock;
 	if (clockMiss) {
 		result.assessedStatus = result.status;
 		result.status = "diverged";

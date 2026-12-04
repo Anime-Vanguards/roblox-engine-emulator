@@ -16,6 +16,7 @@ import { createHash } from "node:crypto";
 const sha256 = bytes => createHash("sha256").update(bytes).digest("hex");
 
 const rollout = { Default: 0, Disabled: 1, Enabled: 2 };
+const stepping = { Default: 0, Fixed: 1, Adaptive: 2 }; // Enum.PhysicsSteppingMethod
 
 export const solvers = {
 	legacy: { name: "legacy", build: "0.747.0.7471481", studioFolder: "version-63eb6055af4e4688" },
@@ -37,21 +38,31 @@ export const solvers = {
 	},
 };
 
-export function startupProfile(name, { setting, radius } = {}) {
+// Place settings a capture can pin besides the solver property and streaming: Workspace.PhysicsSteppingMethod
+// (--stepping) and Workspace.TouchesUseCollisionGroups (--touches-use-collision-groups). Each pinned setting
+// adds to the profile key, so its truth has its own folder; ree reads both from the profile's place.
+export function startupProfile(name, { setting, radius, method, touchGroups } = {}) {
 	if (!Object.hasOwn(solvers, name)) throw new Error("Choose --solver legacy or nextgen");
 	const base = solvers[name];
 	if (name === "legacy") {
-		if (setting != null || radius != null) throw new Error("Startup settings require --solver nextgen (Studio 0.749).");
+		if (setting != null || radius != null || method != null || touchGroups != null) throw new Error("Startup settings require --solver nextgen (Studio 0.749).");
 		return base;
 	}
 	setting ??= "Enabled";
 	if (!Object.hasOwn(rollout, setting)) throw new Error("Choose --solver-setting Enabled, Default or Disabled.");
 	if (radius != null && (!/^\d+$/.test(String(radius)) || !Number.isSafeInteger(Number(radius)) || Number(radius) < 1 || Number(radius) > 2147483647))
 		throw new Error("--streaming requires a positive integer target radius in studs.");
+	if (method != null && !Object.hasOwn(stepping, method)) throw new Error("Choose --stepping Fixed, Adaptive or Default.");
+	if (touchGroups != null && typeof touchGroups !== "boolean") {
+		if (!["on", "off", "true", "false"].includes(String(touchGroups))) throw new Error("Choose --touches-use-collision-groups on or off.");
+		touchGroups = ["on", "true"].includes(String(touchGroups));
+	}
 	const streamingRadius = radius == null ? null : Number(radius);
-	const key = setting === "Enabled" && streamingRadius == null ? name :
-		`${name}-${setting.toLowerCase()}-streaming-${streamingRadius ?? "off"}`;
-	return { ...base, key, property: rollout[setting], startup: { setting, radius: streamingRadius } };
+	const places = (method != null ? `-stepping-${method.toLowerCase()}` : "") + (touchGroups != null ? `-touchgroups-${touchGroups ? "on" : "off"}` : "");
+	const key = setting === "Enabled" && streamingRadius == null && !places ? name :
+		`${name}-${setting.toLowerCase()}-streaming-${streamingRadius ?? "off"}${places}`;
+	return { ...base, key, property: rollout[setting], startup: { setting, radius: streamingRadius,
+		...(method != null ? { method } : {}), ...(touchGroups != null ? { touchGroups } : {}) } };
 }
 
 // Provenance only: hashes of the solver's own flags and of the wider simulation family in a flag file, with
@@ -115,17 +126,29 @@ export function solverPlace(xml, profile) {
 	if (!xml.includes(marker)) throw new Error("empty.rbxlx lost its Workspace properties");
 	const radius = profile.startup?.radius;
 	const streaming = radius == null ? marker : `<bool name="StreamingEnabled">true</bool>\n\t\t<int name="StreamingTargetRadius">${radius}</int>`;
-	return xml.replace(marker, `${streaming}\n\t\t<token name="NextGenerationPhysicsSolver">${profile.property}</token>`);
+	const { method, touchGroups } = profile.startup ?? {};
+	const places = (method != null ? `\n\t\t<token name="PhysicsSteppingMethod">${stepping[method]}</token>` : "") +
+		(touchGroups != null ? `\n\t\t<bool name="TouchesUseCollisionGroups">${touchGroups}</bool>` : "");
+	return xml.replace(marker, `${streaming}\n\t\t<token name="NextGenerationPhysicsSolver">${profile.property}</token>${places}`);
+}
+
+// PROP chunk of the single Workspace: name, then the type (0x12 Enum, one big-endian u32; 0x02 Bool, one byte).
+function placeValue(bytes, property, type) {
+	const name = Buffer.from(property);
+	const at = bytes.indexOf(name);
+	const value = at < 0 ? null : bytes.subarray(at + name.length, at + name.length + (type === 0x12 ? 5 : 2));
+	return !value || value.length < 2 || value[0] !== type ? null : type === 0x12 ? value.readUInt32BE(1) : value[1];
 }
 
 export function checkSolverPlace(bytes, profile) {
 	if (profile.property == null) return;
-	const name = Buffer.from("NextGenerationPhysicsSolver");
-	const at = bytes.indexOf(name);
-	// PROP chunk: name, then type 0x12 (Enum), then one big-endian u32 for the single Workspace.
-	const value = at < 0 ? null : bytes.subarray(at + name.length, at + name.length + 5);
-	if (!value || value[0] !== 0x12 || value.readUInt32BE(1) !== profile.property)
+	if (placeValue(bytes, "NextGenerationPhysicsSolver", 0x12) !== profile.property)
 		throw new Error("The capture place does not carry Workspace.NextGenerationPhysicsSolver = " + profile.property);
+	const { method, touchGroups } = profile.startup ?? {};
+	if (method != null && placeValue(bytes, "PhysicsSteppingMethod", 0x12) !== stepping[method])
+		throw new Error("The capture place does not carry Workspace.PhysicsSteppingMethod = " + method);
+	if (touchGroups != null && placeValue(bytes, "TouchesUseCollisionGroups", 0x02) !== Number(touchGroups))
+		throw new Error("The capture place does not carry Workspace.TouchesUseCollisionGroups = " + touchGroups);
 }
 
 // Property read-back plus a behaviour no other solver shows: a 0.01-density ball on a stiff spring
@@ -160,8 +183,11 @@ export const solverWitness = `local function solverWitness()
 	local y = ball.Position.Y
 	folder:Destroy()
 	local okRadius, radius = pcall(function() return workspace.StreamingTargetRadius end)
+	local okMethod, method = pcall(function() return workspace.PhysicsSteppingMethod.Name end)
+	local okGroups, groups = pcall(function() return workspace.TouchesUseCollisionGroups end)
 	return { property = if okRead then value.Name else "unreadable", springY = string.format("%.9g", y),
-		streaming = workspace.StreamingEnabled, radius = if okRadius then radius else "unreadable" }
+		streaming = workspace.StreamingEnabled, radius = if okRadius then radius else "unreadable",
+		method = if okMethod then method else "unreadable", touchGroups = if okGroups then groups else "unreadable" }
 end`;
 
 export function checkWitness(role, result, profile) {
@@ -178,6 +204,13 @@ export function checkWitness(role, result, profile) {
 	if (profile.name === "nextgen" && (result.streaming !== (profile.startup?.radius != null) ||
 		(result.streaming && !radiusUnread && result.radius !== profile.startup.radius)))
 		throw new Error(`${role} startup witness: streaming=${result.streaming}, target radius=${result.radius}`);
+	const { method, touchGroups } = profile.startup ?? {};
+	// A game script cannot read either setting (COVERAGE-O, 2026-12-04): at identity 2 the binary place check is the evidence.
+	const readable = value => !(value === "unreadable" && profile.identity === 2);
+	if ((method != null && readable(result.method) && result.method !== method) ||
+		(touchGroups != null && readable(result.touchGroups) && result.touchGroups !== touchGroups))
+		throw new Error(`${role} place witness: PhysicsSteppingMethod=${result.method}, TouchesUseCollisionGroups=${result.touchGroups}`);
 	return { property, springY: result.springY, solver: held ? "nextgen" : "legacy",
-		streaming: result.streaming, radius: result.radius };
+		streaming: result.streaming, radius: result.radius, ...(method != null ? { method: result.method } : {}),
+		...(touchGroups != null ? { touchGroups: result.touchGroups } : {}) };
 }

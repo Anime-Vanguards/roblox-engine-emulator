@@ -50,6 +50,36 @@ export function setupDeltas(witness, creationTimes = [], frameClock = false) {
 	return frameClock && !deltas.every(isFrameDelta) ? null : deltas;
 }
 
+// The frames each part-making Async call (CreateMeshPartAsync, SubtractAsync, UnionAsync, IntersectAsync) spent
+// before returning, in call order, from one take's creation table (`creationInventory(...).table`). Roblox cooks
+// the new part's collision asynchronously: a Box or Hull mesh returns at once, a Default or
+// PreciseConvexDecomposition one after one to several frames, a count that varies between takes (Studio 0.749,
+// 2026-12-04: 0/0/1/3-4 frames for the four fidelities; SubtractAsync 2-4). ree makes the part at once, so its
+// replay waits the recorded frames after each call (scenario.mjs setupYieldReplay). Such a part enters the
+// workspace with no constructor reading before it (an entry-only row of its class), so its entry time marks its
+// call's return. null when the recorded setup frames are not all spent in those calls.
+export const yieldingCalls = ["CreateMeshPartAsync", "SubtractAsync", "UnionAsync", "IntersectAsync"];
+const yieldedClasses = new Set(["MeshPart", "UnionOperation", "IntersectOperation", "NegateOperation", "PartOperation"]);
+export function setupYields(witness, table) {
+	if (!witness || !(witness.setupPosts > 0)) return [];
+	const posts = (witness.setupTimes ?? []).map(Number);
+	if (!table || posts.length !== witness.setupPosts) return null;
+	const [strings, times, rows] = table;
+	const constructed = new Set(rows.filter(row => row[1] !== 3).map(row => row[0])), entered = new Set();
+	const yields = [];
+	let spent = 0;
+	for (const [id, kind, , time, cls] of rows) {
+		if (kind !== 3 || constructed.has(id) || entered.has(id) || !yieldedClasses.has(strings[cls - 1])) continue;
+		entered.add(id);
+		const at = Number(times[time - 1]);
+		const frames = posts.filter(t => t <= at).length;
+		if (frames < spent) return null;
+		yields.push(frames - spent);
+		spent = frames;
+	}
+	return spent === witness.setupPosts ? yields : null;
+}
+
 export function creationInventory(raw, frames) {
 	if (!raw) return null;
 	const { strings, times, rows } = raw;

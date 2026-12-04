@@ -10,6 +10,7 @@ import { isDeepStrictEqual } from "node:util";
 import { here, studio, solver, preludeHash, digest } from "./scenario.mjs";
 import { checkCadence, createFastItem, parseTrace } from "./trace.mjs";
 import { checkWitness } from "./solver.mjs";
+import { gatedMembers } from "./security.mjs";
 import { measuredPhysicalClock } from "./body-history.mjs";
 import { birthMeasurement, creationInventory, isFrameDelta, stepMeasurement, timeResidue } from "./birth.mjs";
 
@@ -861,6 +862,8 @@ export function cachedResidueTakes(s, count, cache, residue, requireBirth = true
 		if (info.count < count || info.mode !== "trace") continue;
 		const raws = Array.from({ length: count }, (_, i) => read(path.join(folder, i + ".json")));
 		if (!raws.every(raw => raw.nativeSession && sides.every(side => timeResidue(raw.birth?.[side]?.sceneDgt) === residue))) continue;
+		// A scene that uses a member gated for game scripts keeps only takes from a session at the capture's identity.
+		if (solver.flagFile && gatedMembers(s.text).length && !raws.every(raw => raw.solver?.identity === solver.identity)) continue;
 		try { if (!witnessedTakes(fixture(s, raws), requireBirth)) continue; }
 		catch { continue; }
 		residueTakes.set(key, raws);

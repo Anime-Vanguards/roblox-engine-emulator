@@ -21,7 +21,7 @@ import { heavyCpuPercent, referenceClockGhz, storedTiming, timingFlag, timingLan
 import { cohortEvidence, compactCohorts, importCohorts } from "./cohorts.mjs";
 import { compareBirthPhases, replayBirthPhases } from "./birth-comparison.mjs";
 import { prepareTimeComparison } from "./time-alignment.mjs";
-import { setupDeltas, birthMeasurement, stepMeasurement } from "./birth.mjs";
+import { setupDeltas, setupYields, creationInventory, birthMeasurement, stepMeasurement, timeResidue } from "./birth.mjs";
 import { distributionMarkdown, latestDiagnostic, scoreDistributions } from "./score-distribution.mjs";
 
 const statuses = ["error", "diverged", "within-spread", "exact"];
@@ -38,12 +38,13 @@ const guide = [
 	`${command} perf                   Time the performance scenarios`,
 	`${command} capture --solver nextgen group/name   Record the Next Generation Physics Solver`,
 	`${command} capture group/name --solver nextgen --solver-setting Default --streaming 256`,
+	`${command} capture group/name --solver nextgen --stepping Fixed --touches-use-collision-groups on`,
 ].join("\n");
 
-function options(argv) {
+export function options(argv) {
 	// Suggested commands can put the solver before the verb.
 	let leading = 0;
-	while (["--solver", "--solver-setting", "--streaming"].includes(argv[leading]) && argv[leading + 1] && !argv[leading + 1].startsWith("--")) leading += 2;
+	while (["--solver", "--solver-setting", "--streaming", "--stepping", "--touches-use-collision-groups"].includes(argv[leading]) && argv[leading + 1] && !argv[leading + 1].startsWith("--")) leading += 2;
 	if (leading) argv = [...argv.slice(leading), ...argv.slice(0, leading)];
 	const opts = { names: [], takes: 2, workers: 4 };
 	const verb = argv[0];
@@ -59,8 +60,8 @@ function options(argv) {
 		const arg = argv[i];
 		if (!arg.startsWith("--")) { opts.names.push(arg); continue; }
 		const key = arg.slice(2);
-		if (["perf", "capture", "ci", "pending", "help", "decimal", "ree-only", "birth-witness", "independent-clock"].includes(key)) opts[key] = true;
-		else if (["takes", "workers", "ree", "json", "explain", "out", "previous", "body", "resume", "import-timing", "birth-ticks", "creation-residue", "solver", "solver-setting", "streaming"].includes(key) && argv[i + 1] && !argv[i + 1].startsWith("--")) opts[key] = argv[++i];
+		if (["perf", "capture", "ci", "pending", "help", "decimal", "ree-only", "birth-witness", "no-birth-witness", "independent-clock"].includes(key)) opts[key] = true;
+		else if (["takes", "workers", "ree", "json", "explain", "out", "previous", "body", "resume", "import-timing", "birth-ticks", "creation-residue", "solver", "solver-setting", "streaming", "stepping", "touches-use-collision-groups", "solver-trace"].includes(key) && argv[i + 1] && !argv[i + 1].startsWith("--")) opts[key] = argv[++i];
 		else throw new Error(`Invalid or incomplete option ${arg}. Run ${command} help for the accepted options.`);
 	}
 	for (const [key, min, max] of [["takes", 2, 100], ["workers", 1, 4]]) {
@@ -81,12 +82,24 @@ function options(argv) {
 	if (opts["independent-clock"]) opts["birth-witness"] = "independent";
 	if (opts["birth-witness"] && (!opts.capture || opts.perf || opts.clock || opts["import-timing"]))
 		throw new Error("Use capture --birth-witness group/name for an instrumented motion recording.");
+	if (opts["no-birth-witness"] && (opts["birth-witness"] || !opts.capture || opts.perf))
+		throw new Error("--no-birth-witness opts a motion capture out of the birth witness; it cannot combine with --birth-witness or --independent-clock.");
+	// A motion capture records the birth witness unless told not to: without it the scorer cannot replay ree at
+	// the take's world phase. `--pending` still treats an existing fixture without one as current unless
+	// --birth-witness is given explicitly, so the default never recaptures the corpus.
+	opts.requestedBirthWitness = opts["birth-witness"] ?? false;
+	if (opts.capture && !opts.perf && !opts.clock && !opts["import-timing"] && !opts["no-birth-witness"]) opts["birth-witness"] ??= true;
 	if (opts["creation-residue"] != null) {
 		if (!opts["birth-witness"] || !/^[0-3](,[0-3])*$/.test(opts["creation-residue"]) || !opts.names.length || opts.pending || opts.resume)
 			throw new Error("Use capture group/name --birth-witness --creation-residue 0..3 (or a list such as 0,1,2,3) for a fresh native phase control.");
 		const residues = [...new Set(opts["creation-residue"].split(",").map(Number))];
 		if (residues.length > 1) opts.creationResidues = residues;
 		else opts.creationResidue = residues[0];
+	}
+	if (opts["solver-trace"] != null) {
+		opts.solver ??= "nextgen";
+		if (!opts.capture || opts.perf || opts.resume || opts.pending || !opts.names.length || opts.solver !== "nextgen" || opts.creationResidues || opts["no-birth-witness"])
+			throw new Error("Use capture group/name --solver nextgen --solver-trace <directory> [--creation-residue 0..3] for Studio's solver trace.");
 	}
 	if (opts["ree-only"] && (!opts.perf || opts.capture || opts.clock || opts.restore || opts.compact || opts.ci || opts.explain || opts.out))
 		throw new Error("Use perf --ree-only [group/name] with --json file to save the local PH timings.");
@@ -95,10 +108,10 @@ function options(argv) {
 	if (opts.resume && !opts.capture) throw new Error("Use capture --resume with the retained capture diagnostics directory");
 	if (opts["import-timing"] && (!opts.capture || opts.names.length !== 1)) throw new Error("Use capture <scenario> --import-timing <recording manifest>");
 	if (verb === "capture" && !opts.names.length && !opts.resume) opts.pending = true;
-	if (opts["solver-setting"] != null || opts.streaming != null) {
+	if (opts["solver-setting"] != null || opts.streaming != null || opts.stepping != null || opts["touches-use-collision-groups"] != null) {
 		opts.solver ??= "nextgen";
 		if (opts.solver !== "nextgen") throw new Error("Startup settings require --solver nextgen.");
-		opts.startup = { setting: opts["solver-setting"], radius: opts.streaming };
+		opts.startup = { setting: opts["solver-setting"], radius: opts.streaming, method: opts.stepping, touchGroups: opts["touches-use-collision-groups"] };
 	}
 	opts.solver ??= opts.ci && supportsNextgen(reePath(opts)) ? "both" : "legacy";
 	if (opts.solver === "both" && (opts.capture || opts.clock || opts.perf || opts.restore || opts.bodies || opts.explain || opts.compact)) throw new Error("Use --solver both with run or --ci.");
@@ -134,6 +147,7 @@ function capture(items, opts, scratch) {
 		console.log(`${items[0].name}: retained ${e.cohorts.length} cohort windows from ${Object.values(e.roles).reduce((n, ts) => n + ts.length, 0)} native takes.`);
 		return;
 	}
+	if (opts["solver-trace"] != null) return traceCapture(items, opts, scratch);
 	const cache = cacheDirectory();
 	if (opts.perf) items = timingSelection(items, opts.names.length > 0);
 	const mode = opts.perf ? "timing" : "trace";
@@ -151,7 +165,7 @@ function capture(items, opts, scratch) {
 		try {
 			const truth = opts.perf ? readTimingTruth(s) : readTruth(s, true);
 			const takes = opts.perf ? recordedTimings(s, truth, cache) : truth.takes;
-			const hasBirth = !opts["birth-witness"] || takes.every(t => Object.values(t).every(v => v.birth?.sessionId && v.birth.witness.sampleFormat===2 && v.creation && v.stepClock && v.bodyHistory && Boolean(v.stepClock.independent)===(opts["birth-witness"]==="independent")));
+			const hasBirth = !opts.requestedBirthWitness || takes.every(t => Object.values(t).every(v => v.birth?.sessionId && v.birth.witness.sampleFormat===2 && v.creation && v.stepClock && v.bodyHistory && Boolean(v.stepClock.independent)===(opts["birth-witness"]==="independent")));
 			if (takes.length >= opts.takes && hasBirth && (!opts.perf || !s.cohorts.length || takes.every(t => Object.values(t).every(v => v.timing?.series)))) return false;
 		} catch { /* Missing or stale. */ }
 		if (!restoreCapture(s, opts.takes, cache, opts.perf, undefined, opts["birth-witness"])) return true;
@@ -185,6 +199,46 @@ function capture(items, opts, scratch) {
 	}
 	if (Object.keys(problems).length) throw new Error(Object.entries(problems).map(([name, error]) => name + ": " + error).join("\n"));
 	console.log(`${items.length} scenarios, ${opts.takes} takes each, ${bytes()} bytes of truth`);
+}
+
+// capture --solver-trace: Studio's own solver trace for each take, written to the chosen directory and never
+// published as truth (the trace slows Studio's physics, so a traced take may keep an irregular cadence).
+// One file per take holds the trace lines between its BEGIN and END markers, with PHX <scene> take <n> attempt
+// <a> PRE|POST <frame> markers for every PH; the raw take beside it carries the clock, cadence and birth witness.
+function traceCapture(items, opts, scratch) {
+	if (!items.length || items.some(s => s.context !== "server")) throw new Error("capture --solver-trace records server scenes.");
+	const out = path.resolve(opts["solver-trace"]);
+	fs.mkdirSync(out, { recursive: true });
+	const manifest = path.join(scratch, "capture.json");
+	atomic(manifest, JSON.stringify({ solver: opts.solver, startup: solver.startup, studio, names: items.map(s => s.name), takes: opts.takes, resumed: {}, workers: 1, scratch,
+		timing: false, birthWitness: opts["birth-witness"] || true, creationResidue: opts.creationResidue, trace: true, ree: opts.ree && path.resolve(opts.ree) }));
+	let failure = null;
+	try { throughQueue(manifest, false); } catch (error) { failure = error; }
+	const log = path.join(scratch, "solver-trace.log");
+	const lines = fs.existsSync(log) ? fs.readFileSync(log, "utf8").split(/\r?\n/) : [];
+	const written = [];
+	for (const s of items) for (let n = 0; n < opts.takes; n++) {
+		const file = path.join(scratch, s.name, n + ".json");
+		if (!fs.existsSync(file)) continue;
+		const raw = read(file);
+		const tag = raw.traceTag;
+		const begin = lines.findIndex(line => line.includes(`PHX ${tag} BEGIN`)), end = lines.findIndex(line => line.includes(`PHX ${tag} END`));
+		if (begin < 0 || end < begin) throw new Error(`${tag}: the solver trace has no BEGIN/END markers. Check that ROBLOX_SIM_FAST_LOG reached the server.`);
+		const body = lines.slice(begin, end + 1);
+		if (!body.some(line => /PrimalConvergenceTrace|PrimalObjective/.test(line)))
+			throw new Error(`${tag}: no solver trace lines between the markers. setfflag did not switch the trace on in this Studio build.`);
+		const target = path.join(out, s.name);
+		fs.mkdirSync(target, { recursive: true });
+		atomic(path.join(target, n + ".flog"), body.join("\n") + "\n");
+		// Studio's FLog output slows its physics (NEXTGEN-MEASURE, 2026-12-04: both primal flags fall to one step every
+		// 3-4 frames), so a solve's PH and anything counted in frames belong to this traced take only.
+		atomic(path.join(target, n + ".json"), JSON.stringify({ ...raw, traceTiming: { frameLocked: false,
+			note: "Studio's own clock with FLog on: per-solve data (dt, rows, iterations, objective) holds; the PH a solve lands in, rate holds and edits at PH n are not the frame-locked behaviour of a scored take." } }));
+		written.push(`${s.name} take ${n + 1}: ${body.length} lines, not frame-locked${raw.traceCadence ? `, irregular cadence at ${raw.traceCadence.side} frame ${raw.traceCadence.frame}` : ""}, residue ${timeResidue(raw.birth?.server?.sceneDgt)}`);
+	}
+	for (const line of written) console.log(line);
+	console.log(`Solver traces in ${out}; nothing was published as truth.`);
+	if (failure) throw failure;
 }
 
 // Several creation residues: one shared session per residue for the scenes the raw cache lacks at that residue,
@@ -420,9 +474,12 @@ function takeClocks(s, truth, decoded) {
 		};
 		if (v.birth && schedule) {
 			const setup=setupDeltas(v.birth.witness,v.creation?.table?.[1],v.clock === "frame");
-			clock.scheduleKey=digest(JSON.stringify([v.clock, v.birth.witness.setupPosts, setup, schedule]));
+			const yields=setupYields(v.birth.witness,v.creation?.table);
+			// Takes whose setup frames fall in different CreateMeshPartAsync calls replay apart.
+			clock.scheduleKey=digest(JSON.stringify([v.clock, v.birth.witness.setupPosts, setup, schedule, ...(yields?.length ? [yields] : [])]));
 			clock.setupKnown=setup !== null;
 			Object.defineProperty(clock,"setupSchedule",{value:setup});
+			Object.defineProperty(clock,"setupYields",{value:yields});
 			Object.defineProperty(clock,"schedule",{value:schedule});
 		}
 		return [side,clock];
@@ -512,12 +569,16 @@ function score(s, ran, preparedEntry, prefetched, replays, requestedPhase) {
 				const measured=witness && birthMeasurement(witness);
 				const dt=witness?.samples && group.schedule && stepMeasurement(witness,s.frames).dt;
 				const replaySetup = setupDeltas(witness);
-				const sameSetup = replaySetup != null && group.setupSchedule != null &&
+				// A replay that waited in CreateMeshPartAsync calls must have entered each MeshPart on the take's frame.
+				const replayYields = group.setupYields?.length ? setupYields(witness, creationInventory(witness.creations, s.frames)?.table) : null;
+				const sameYields = !group.setupYields?.length || JSON.stringify(replayYields) === JSON.stringify(group.setupYields);
+				const sameSetup = replaySetup != null && group.setupSchedule != null && sameYields &&
 					replaySetup.length === group.setupSchedule.length &&
 					replaySetup.every((value,i) => Math.fround(value) === Math.fround(group.setupSchedule[i]));
 				const mismatch = dt?.findIndex((value,i) => Math.fround(value) !== Math.fround(group.schedule[i])) ?? -1;
 				return { ...clock, measuredBirthTicks: measured?.ticks ?? measured?.horizontalBirthTicks ?? null, measuredWorldPhase:measured?.worldPhase ?? null,
 					setupRecorded:group.setupSchedule != null,
+					...(group.setupYields?.length ? {setupYields:group.setupYields, replaySetupYields:replayYields} : {}),
 					setupDeltasConfirmed:sameSetup, replaySetupFrames:replaySetup?.length ?? null, expectedSetupFrames:group.setupSchedule?.length ?? null,
 					setupPosts:witness.setupPosts, replayCallbacks:dt?.length ?? 0, expectedCallbacks:group.schedule?.length ?? 0,
 					firstCallbackMismatch:mismatch < 0 ? null : {ph:mismatch + 1, measured:group.schedule[mismatch], replay:dt[mismatch]},
@@ -594,7 +655,7 @@ function supportsNextgen(ree) {
 
 export function regression(row, known, active, previouslyMatched = false) {
 	if (known.matched.includes(row.name) || previouslyMatched) return !passes(row.status) || row.timeCoverage === "partial" || Boolean(row.reference && row.reference.coverage !== "full");
-	if (row.error === "branch unconfirmed" || row.error === "incomplete simulated-time coverage" || row.error === "incomplete birth-phase coverage") return false;
+	if (row.error === "branch unconfirmed" || row.error === "missing birth witness" || row.error === "incomplete simulated-time coverage" || row.error === "incomplete birth-phase coverage") return false;
 	if (row.reference?.coverage === "unavailable") return false;
 	if (Object.hasOwn(known.gaps, row.name)) return row.status === "error";
 	return active && row.status === "error" && row.error !== "missing truth";
@@ -665,10 +726,13 @@ function scoreSummary(totals, rows) {
 	const phase = rows.filter(r => r.error === "incomplete birth-phase coverage").length;
 	const unavailable = rows.filter(r => r.reference?.coverage === "unavailable").length;
 	const unconfirmed = rows.filter(r => r.error === "branch unconfirmed").length;
+	const unwitnessed = rows.filter(r => r.error === "missing birth witness").length;
+	const phaseZero = rows.filter(r => r.birthWitness?.missing && r.status !== "error").length;
 	const divergedPartial = rows.filter(r => r.status === "diverged" && r.timeCoverage === "partial").length;
-	const other = totals.error - missing - partial - phase - unavailable - unconfirmed;
+	const other = totals.error - missing - partial - phase - unavailable - unconfirmed - unwitnessed;
 	return `${totals.exact} exact, ${totals["within-spread"]} within spread, ${totals.diverged} diverged${divergedPartial ? ` (${divergedPartial} with incomplete time coverage)` : ""}, ${missing} missing capture${missing === 1 ? "" : "s"}, ${partial} unresolved time comparison${partial === 1 ? "" : "s"}` +
-		(unconfirmed ? `, ${unconfirmed} branch unconfirmed` : "") + (phase ? `, ${phase} incomplete birth-phase comparisons` : "") + (unavailable ? `, ${unavailable} unavailable references` : "") + `, ${other} other errors`;
+		(unconfirmed ? `, ${unconfirmed} branch unconfirmed` : "") + (unwitnessed ? `, ${unwitnessed} without a birth witness (recapture)` : "") +
+		(phaseZero ? `, ${phaseZero} scored with ree at world phase 0 for lack of a birth witness` : "") + (phase ? `, ${phase} incomplete birth-phase comparisons` : "") + (unavailable ? `, ${unavailable} unavailable references` : "") + `, ${other} other errors`;
 }
 
 export function markdown(report) {
@@ -705,12 +769,20 @@ export function markdown(report) {
 }
 
 function explain(r) {
+	if (r.birthWitness?.missing) console.log(`WARNING: a take has no birth witness, so ree ran at world phase 0 whatever phase Roblox created the scene in${r.error ? " (no verdict)" : " (verdict unreliable)"}. Recapture: ${r.birthWitness.recapture}`);
 	if (r.sides) console.log("Alignment: " + timeLabel(r));
 	if (r.timeCoverage === "partial") console.log(partialMotionSummary(r));
 	for (const [side, data] of Object.entries(r.sides ?? {})) {
 		const phase = data.birthPhase;
 		if (!phase) continue;
-		for (const group of phase.groups) console.log(`${side} birth ${group.ticks}: Studio takes ${group.takes.join(", ")}, ree ${group.effective?.birthTicks ?? "unknown"} (${group.effective?.source ?? "unreported"}), ${group.result?.status ?? group.status ?? group.reason}.`);
+		for (const group of phase.groups) {
+			const e = group.effective, clock = (group.result ?? (phase.groups.length === 1 ? data : null))?.clockDivergence;
+			const ree = group.worldPhase != null && e?.phaseSource === "override"
+				? `ree world phase ${e.measuredWorldPhase ?? e.worldPhase}, birth ${e.measuredBirthTicks ?? "unmeasured"}, schedule ${e.scheduleConfirmed ? "confirmed" : "unconfirmed"}`
+				: `ree ${e?.birthTicks ?? "unknown"} (${e?.source ?? "unreported"})`;
+			console.log(`${side} birth ${group.ticks}${group.worldPhase != null ? ` (world phase ${group.worldPhase})` : ""}: Studio takes ${group.takes.join(", ")}, ${ree}, ${group.result?.status ?? group.status ?? group.reason}.` +
+				(clock ? ` ree's clock leaves Roblox's at PH${clock.frame}: ${clock.ree} ticks, Roblox ${clock.roblox.join("/")}; later frames compare at equal simulated time.` : ""));
+		}
 		if (phase.unknown.length) console.log(`${side} unclassified takes: ${phase.unknown.map(t => t.take + " (" + t.reason + ")").join(", ")}.`);
 	}
 	if (r.sampling) console.log("Roblox outcomes: " + outcomeCounts(r));
@@ -749,6 +821,8 @@ export async function main(argv) {
 	if (key !== solver.name) {
 		command += " --solver-setting " + solver.startup.setting;
 		if (solver.startup.radius != null) command += " --streaming " + solver.startup.radius;
+		if (solver.startup.method != null) command += " --stepping " + solver.startup.method;
+		if (solver.startup.touchGroups != null) command += " --touches-use-collision-groups " + (solver.startup.touchGroups ? "on" : "off");
 	}
 	const profileRoot = opts.solver === "legacy" ? here : path.join(here, key);
 	const boardRoot = opts.solver === "nextgen" ? path.join(profileRoot,"v2") : profileRoot;
@@ -920,6 +994,16 @@ export async function main(argv) {
 				if (identities.some(id => id !== 2)) row = { ...row, status: "error", error: "branch unconfirmed", scoredAs: row.status,
 					unconfirmed: { reason: "taken at script identity " + identities.map(id => id ?? "8 (unrecorded)").join(", ") + "; uses " + gated.join(", "), gated } };
 			}
+			// A take without a birth witness leaves ree at world phase 0, whatever phase Roblox created the scene in.
+			if (Array.isArray(row.clocks) && row.clocks.some(t => Object.values(t).some(v => !v?.birth))) {
+				const recapture = `node tools/physics/run.mjs${solver.name === "legacy" ? "" : " --solver " + solver.name} capture ${s.name}` +
+					(s.context === "loopback" ? "" : " --creation-residue 0,1,2,3");
+				const birthWitness = { missing: true, reeWorldPhase: 0, recapture };
+				// Under the NextGen solver the first steps depend on the creation phase: no verdict without the witness.
+				row = solver.name === "nextgen" && row.status !== "error"
+					? { ...row, status: "error", error: "missing birth witness", scoredAs: row.status, birthWitness }
+					: { ...row, birthWitness };
+			}
 			const ref = prefetched.get(s.name);
 			rows.push({ ...row, missing, source:s.hash, fixture:ref?.hash ?? null,
 				...(ref?.hashLF && ref.hashLF !== ref.hash ? {fixtureLF:ref.hashLF} : {}) });
@@ -945,7 +1029,11 @@ export async function main(argv) {
 			const slowest = timedRows.filter(r => Number.isFinite(r.perf.ratio)).sort((a,b) => b.perf.ratio - a.perf.ratio)[0];
 			const flagged = timedRows.filter(r => timingFlag(r.perf)).length;
 			console.log(`${timedRows.length} timed with one ree worker, ${flagged} flagged, ${rows.length - timedRows.length} timing errors.${slowest ? " Highest comparable ree/Roblox ratio " + fmt(slowest.perf.ratio) + "× in " + slowest.name + "." : ""}`);
-		} else console.log(`${rows.length} scenarios: ${scoreSummary(totals, rows)}. Worst: ${worst?.name ?? "none"}${worst?.error ? " — " + worst.error : worst?.first ? " at frame " + worst.first.frame + ", max " + fmt(worst.max.position) + " studs" + (worst.timeCoverage === "partial" ? " over the aligned window only" : "") : ""}.`);
+		} else {
+			const unwitnessed = rows.filter(r => r.birthWitness?.missing);
+			if (unwitnessed.length) console.error(`WARNING: ${unwitnessed.length} scenario${unwitnessed.length === 1 ? " has" : "s have"} takes without a birth witness; ree ran them at world phase 0. Recapture, e.g. ${unwitnessed.slice(0, 3).map(r => r.birthWitness.recapture).join(" ; ")}`);
+			console.log(`${rows.length} scenarios: ${scoreSummary(totals, rows)}. Worst: ${worst?.name ?? "none"}${worst?.error ? " — " + worst.error : worst?.first ? " at frame " + worst.first.frame + ", max " + fmt(worst.max.position) + " studs" + (worst.timeCoverage === "partial" ? " over the aligned window only" : "") : ""}.`);
+		}
 		if (worst?.timeCoverage === "partial" && !opts.explain) console.log(partialMotionSummary(worst));
 		console.log(referenceSummary(rows));
 		if (opts.explain) explain(rows[0]);
