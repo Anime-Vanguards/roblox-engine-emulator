@@ -45,7 +45,8 @@ test('both solvers: each one\'s own board, never the paired summary above them',
 	const dir = layout({ 'scoreboard.json': paired, 'legacy/scoreboard.json': board('legacy', '0.747.0.7471481'), 'nextgen/scoreboard.json': board('nextgen', '0.749.0.7491426+nextgen.bd28') });
 	try {
 		const categories = physicsCategories(dir);
-		assert.deepEqual(categories.map((c) => [c.id, c.roblox]), [['physics', 'Roblox Studio 0.747, default solver'], ['physics-nextgen', 'Roblox Studio 0.749, Next Generation solver']]);
+		// (the Next Generation solver, ree's target, first and named plainly Physics)
+		assert.deepEqual(categories.map((c) => [c.id, c.name, c.roblox]), [['physics-nextgen', 'Physics', 'Roblox Studio 0.749'], ['physics', 'Physics, old solver', 'Roblox Studio 0.747, default solver']]);
 	} finally {
 		rmSync(dir, { recursive: true, force: true });
 	}
@@ -95,6 +96,26 @@ test('a missed scenario is a small bar of its frames before it diverges, or that
 	assert.doesNotMatch(html, /0\.00037|incomplete time coverage/);
 	// (no frame by frame results: a scenario is a row without a link)
 	assert.doesNotMatch(html, /<a class="row"/);
+});
+
+test('a scenario the scorer could not score shows its class: missing, unconfirmed, incomplete or error', () => {
+	const reference = { storage: 'repository', coverage: 'full' };
+	const rows = [
+		{ name: 'drop/cube', reference, status: 'exact' },
+		{ name: 'drop/near', reference, status: 'within-spread' },
+		// (no Roblox takes yet: counted, though it has no reference at all)
+		{ name: 'drop/new', status: 'error', error: 'missing truth' },
+		{ name: 'drop/branch', reference, status: 'error', error: 'branch unconfirmed' },
+		{ name: 'drop/old', reference, status: 'error', error: 'missing birth witness' },
+		{ name: 'drop/short', reference, status: 'error', error: 'incomplete simulated-time coverage' },
+		{ name: 'drop/phase', reference, status: 'error', error: 'incomplete birth-phase coverage' },
+		{ name: 'drop/odd', reference, status: 'error', error: 'Full reference unavailable. Restore object 0123' },
+		// (takes only in a local archive: a CI runner cannot score it, so it is left out)
+		{ name: 'drop/far', reference: { storage: 'local archive', coverage: 'full' }, status: 'error', error: 'branch unconfirmed' },
+	];
+	const [group] = physicsCategory({ solver: 'nextgen', studio: '0.749.0.7491426', rows }, 'nextgen').groups;
+	assert.deepEqual([group.match, group.total], [2, 8]);
+	assert.deepEqual(group.failing.map((f) => [f.name, f.note]), [['new', 'missing'], ['branch', 'unconfirmed'], ['old', 'unconfirmed'], ['short', 'incomplete'], ['phase', 'incomplete'], ['odd', 'error']]);
 });
 
 test('an outcome the page does not know fails', () => {

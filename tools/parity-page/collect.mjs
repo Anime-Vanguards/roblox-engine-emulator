@@ -193,9 +193,10 @@ export function networkingCategory(rows) {
 	return { category, results };
 }
 
+// The Next Generation solver is ree's target, so it is "Physics" and comes first; the ids keep the pages' URLs.
 const SOLVERS = {
-	legacy: { id: 'physics', name: 'Physics', roblox: 'default solver' },
-	nextgen: { id: 'physics-nextgen', name: 'Physics, new solver', roblox: 'Next Generation solver' },
+	nextgen: { id: 'physics-nextgen', name: 'Physics', roblox: null },
+	legacy: { id: 'physics', name: 'Physics, old solver', roblox: 'default solver' },
 };
 
 // The physics categories from run.mjs --ci --out <dir>. With one solver, <dir>/scoreboard.json is that solver's board.
@@ -205,7 +206,7 @@ export function physicsCategories(dir) {
 	const board = (...parts) => join(dir, ...parts, 'scoreboard.json');
 	const paired = ['legacy', 'nextgen'].filter((solver) => existsSync(board(solver)));
 	if (paired.length === 1) throw new Error(`collect: ${dir} has a ${paired[0]} scoreboard without the other solver's`);
-	if (paired.length === 2) return paired.map((solver) => physicsCategory(read(board(solver)), solver));
+	if (paired.length === 2) return Object.keys(SOLVERS).map((solver) => physicsCategory(read(board(solver)), solver));
 	if (!existsSync(board())) throw new Error(`collect: no physics scoreboard in ${dir}: run tests/physics.rs with REE_PARITY_RECORDS set`);
 	return [physicsCategory(read(board()), 'legacy')];
 }
@@ -214,10 +215,11 @@ export function physicsCategory(report, solver) {
 	if (report.solver !== solver) throw new Error(`collect: the ${solver} scoreboard scores the ${report.solver} solver`);
 	const byGroup = new Map();
 	for (const row of report.rows) {
-		// (only scenarios whose Roblox takes are in the repository: the others cannot be scored on a CI runner)
-		if (row.reference?.storage !== 'repository' || row.reference?.coverage !== 'full') continue;
 		// (an outcome this page does not know might be a match or a miss: refuse it rather than guess)
 		if (!['exact', 'within-spread', 'diverged', 'error'].includes(row.status)) throw new Error(`collect: ${row.name} has the unknown ${solver} outcome ${row.status}`);
+		// (a scenario with no Roblox takes yet counts as missing; one whose takes are elsewhere than the repository cannot
+		// be scored on a CI runner and is left out)
+		if (physicsClass(row) !== 'missing' && (row.reference?.storage !== 'repository' || row.reference?.coverage !== 'full')) continue;
 		const group = row.name.split('/')[0];
 		if (!byGroup.has(group)) byGroup.set(group, { name: group, total: 0, match: 0, failing: [], passing: [] });
 		const g = byGroup.get(group);
@@ -228,14 +230,27 @@ export function physicsCategory(report, solver) {
 	}
 	if (byGroup.size === 0) throw new Error(`collect: the ${solver} scoreboard has no scenario with its Roblox takes in the repository`);
 	const { id, name, roblox } = SOLVERS[solver];
+	const studio = `Roblox Studio ${report.studio.split('.').slice(0, 2).join('.')}`;
 	return {
 		id,
 		name,
 		match: 'A scenario matches when every frame stays within Roblox\'s own run-to-run spread.',
-		roblox: `Roblox Studio ${report.studio.split('.').slice(0, 2).join('.')}, ${roblox}`,
+		roblox: roblox ? `${studio}, ${roblox}` : studio,
 		// (the groups with most matching first, then by name)
 		groups: [...byGroup.values()].sort((a, b) => b.match / b.total - a.match / a.total || a.name.localeCompare(b.name)),
 	};
+}
+
+// The scorer's class of a scenario: exact, within-spread or diverged as scored, and for a scenario it could not score,
+// missing (no Roblox takes yet), unconfirmed (the takes or ree's replay could not confirm the run's schedule, or the
+// takes lack the birth witness), incomplete (ree's and Roblox's runs did not share enough simulated time) or error.
+export function physicsClass(row) {
+	if (row.status !== 'error') return row.status;
+	const error = row.error ?? '';
+	if (error === 'missing truth') return 'missing';
+	if (error === 'branch unconfirmed' || error === 'missing birth witness') return 'unconfirmed';
+	if (error.startsWith('incomplete')) return 'incomplete';
+	return 'error';
 }
 
 // How far a scenario that misses gets, for its small bar on the page: the frames before its first divergence, or the
@@ -243,7 +258,7 @@ export function physicsCategory(report, solver) {
 // one-word note. The full detail stays in the scoreboard CI writes.
 export function physicsMiss(row) {
 	const frames = Number.isInteger(row.frames) && row.frames > 0 ? row.frames : null;
-	if (row.status === 'error') return { note: 'error' };
+	if (row.status === 'error') return { note: physicsClass(row) };
 	if (frames && Number.isInteger(row.first?.frame) && row.first.frame >= 0) return { match: Math.min(row.first.frame, frames - 1), total: frames, unit: 'frames' };
 	const shared = Object.values(row.sides ?? {}).map((side) => side.alignment).filter((a) => a?.coverage === 'partial' && Number.isInteger(a.lastGridFrame) && Number.isInteger(a.requestedFrames));
 	if (shared.length) {
