@@ -1630,6 +1630,99 @@ fn a_bindable_functions_callback_error_is_logged_until_it_yields() {
     );
 }
 
+/// The script an error names (ScriptContext.Error's third argument, a deferred thread's script) is read from each frame's
+/// environment raw: a frame whose environment has no `script` of its own is read through its metatables' `__index` tables (a
+/// proxy over a script's environment names that script), and one whose `__index` is a function, or a chain that loops, names
+/// none, so the outer frames' or the thread's script is named. No `__index` function runs, so one that raises, yields or writes
+/// the DataModel changes nothing, in a spawned thread's error, a deferred one's, a BindableFunction's callback's, a dead
+/// thread's refused resume and R.RunAs's runs (its first, and the one that reuses its thread). On main each report ran the
+/// environment's `__index`.
+#[test]
+fn a_frames_script_is_read_from_its_environment_without_running_its_metamethods() {
+    const SOURCE: &str = r##"
+        local Reported, Calls = {}, 0
+        game:GetService("ScriptContext").Error:Connect(function(Message, _, Script)
+            table.insert(Reported, Message .. "@" .. (if Script then Script.Name else "none"))
+        end)
+        local function Module(Name, Source)
+            local Made = Instance.new("ModuleScript")
+            Made.Name = Name
+            __setSource(Made, Source)
+            Made.Parent = workspace
+            return require(Made)
+        end
+        -- (Mod's frames sit outside the failing ones; Chained's environment is what a chain reaches)
+        local Outer = Module("Mod", "return { Call = function(F, ...) F(...) end }")
+        local ChainedEnv = Module("Chained", "return getfenv()")
+        local Indexes = {
+            errors = function() Calls += 1 error("index ran", 0) end,
+            yields = function() Calls += 1 coroutine.yield() end,
+            writes = function() Calls += 1 workspace.Name = "Written" end,
+        }
+        local Env
+        if Kind == "loop" then
+            Env = {}
+            setmetatable(Env, { __index = Env })
+        elseif Kind == "chained-function" then
+            Env = setmetatable({}, { __index = setmetatable({}, { __index = Indexes.errors }) })
+        elseif Kind == "chain" then
+            Env = setmetatable({}, { __index = setmetatable({}, { __index = ChainedEnv }) })
+        else
+            Env = setmetatable({}, { __index = Indexes[Kind] })
+        end
+        -- (functions in Env read only upvalues, so nothing but the error report reads Env)
+        local Raise, Defer, RunAs, Me = error, task.defer, __RunAs, coroutine.running()
+        local function Failing(Text)
+            local F = function() Raise(Text, 0) end
+            setfenv(F, Env)
+            return F
+        end
+        task.spawn(Failing("spawned"))
+        task.spawn(Outer.Call, Failing("nested"))
+        local Late = Failing("deferred")
+        local Deferring = function() Defer(Late) end
+        setfenv(Deferring, Env)
+        Outer.Call(Deferring)
+        task.wait()
+        local Function = Instance.new("BindableFunction")
+        local Invoked = Failing("invoked")
+        Function.OnInvoke = function() Outer.Call(Invoked) end
+        pcall(Function.Invoke, Function)
+        local Dead = coroutine.create(Outer.Call)
+        coroutine.resume(Dead, Failing("dead"))
+        task.spawn(Dead)
+        print(RunAs(Me, Outer.Call, Failing("run-as"), nil))
+        print(RunAs(Me, Outer.Call, function() end, nil))
+        print(RunAs(Me, Outer.Call, Failing("run-as-reused"), nil))
+        task.wait()
+        print(Calls, workspace.Name, table.concat(Reported, " | "))
+    "##;
+    for kind in ["errors", "yields", "writes", "loop", "chained-function", "chain"] {
+        let (lua, engine) = start_with(Options { mode: "play".into(), ..Options::default() });
+        // (R.RunAs, which the Studio VM's request handlers run through: lua/stubs.rs)
+        let stubs: LuaTable = lua.named_registry_value("ree.stubs").expect("stubs");
+        let shared = engine.lua.borrow().shared.clone().expect("shared globals");
+        shared.raw_set("__RunAs", stubs.raw_get::<LuaFunction>("RunAs").expect("RunAs")).expect("__RunAs");
+        let output = run(&lua, &engine, &format!("local Kind = {kind:?}\n{SOURCE}"));
+        // (the thread's script where no frame names one, else the outer frame's: Mod's)
+        let (thread, outer) = if kind == "chain" { ("Chained", "Chained") } else { ("Test", "Mod") };
+        let reported = [
+            format!("spawned@{thread}"),
+            format!("nested@{outer}"),
+            format!("deferred@{outer}"),
+            format!("invoked@{outer}"),
+            format!("{}@{outer}", scheduler::NOT_SUSPENDED),
+            format!("run-as@{outer}"),
+            format!("run-as-reused@{outer}"),
+        ];
+        let want = format!("print: 0 Workspace {}", reported.join(" | "));
+        assert!(output.contains(&want), "{kind}\n{output:#?}");
+        for result in ["print: true run-as", "print: true", "print: true run-as-reused"] {
+            assert!(output.iter().any(|line| line == result), "{kind}: {result}\n{output:#?}");
+        }
+    }
+}
+
 /// A table an event or a curve key copies is walked on the Lua stack above the call's own values (the outermost at the
 /// frame's height, an array's table one slot up, a dictionary's two), and one above slot 300 raises "Max lua stack size
 /// reached" without a position, before a cycle through it does (measured in a 0.747 playing client and server,
@@ -12892,6 +12985,51 @@ fn a_full_reference_stack_is_the_resumed_threads_error() {
         "{output:?}"
     );
     assert!(!output.contains(&"print: never".to_string()), "{output:?}");
+}
+
+/// An error raised with mlua's reference stack full names its script as any error does (lua/mod.rs script_of_thread), also from a
+/// frame whose environment's `__index` is a function: the outer frame's script, the function never run. So in a spawned thread
+/// (the reference stack's own error) and in a run of R.RunAs on the thread it reuses (the error the run raised, "out of Lua stack").
+#[test]
+fn a_full_reference_stack_names_its_script_without_running_environment_metamethods() {
+    let (lua, engine) = start();
+    let stubs: LuaTable = lua.named_registry_value("ree.stubs").expect("stubs");
+    let shared = engine.lua.borrow().shared.clone().expect("shared globals");
+    shared.raw_set("__RunAs", stubs.raw_get::<LuaFunction>("RunAs").expect("RunAs")).expect("__RunAs");
+    run(
+        &lua,
+        &engine,
+        r#"
+        local Reported, Calls = {}, 0
+        game:GetService("ScriptContext").Error:Connect(function(_, _, Script)
+            table.insert(Reported, if Script then Script.Name else "none")
+        end)
+        local Mod = Instance.new("ModuleScript")
+        Mod.Name = "Mod"
+        __setSource(Mod, "return { Call = function(F, ...) F(...) end }")
+        Mod.Parent = workspace
+        local Outer = require(Mod)
+        local Strings = table.create(999950, "")
+        for Index = 1, #Strings do
+            Strings[Index] = tostring(Index)
+        end
+        local Cancel, Unpack, RunAs, Me = task.cancel, table.unpack, __RunAs, coroutine.running()
+        local function Exhausting() Cancel(Unpack(Strings)) end
+        setfenv(Exhausting, setmetatable({}, { __index = function() Calls += 1 error("index ran", 0) end }))
+        task.spawn(Outer.Call, Exhausting)
+        task.wait()
+        RunAs(Me, Outer.Call, function() end, nil)
+        print("run-as", RunAs(Me, Outer.Call, Exhausting, nil))
+        task.wait()
+        print("reported", Calls, table.concat(Reported, " | "))
+        "#,
+    );
+    let output = lines(&engine);
+    let refused = "error: too many threads and values held for scripts (ree holds at most 1000000)";
+    assert_eq!(output.iter().filter(|line| *line == refused).count(), 1, "{output:#?}");
+    assert_eq!(output.iter().filter(|line| line.starts_with("error: ")).count(), 2, "{output:#?}");
+    assert!(output.iter().any(|line| line.starts_with("print: run-as true out of Lua stack")), "{output:#?}");
+    assert!(output.contains(&"print: reported 0 Mod | Mod".to_string()), "{output:#?}");
 }
 
 /// ReflectionService:GetClasses and GetClass as a game script gets them (measured in a playing client and a server game

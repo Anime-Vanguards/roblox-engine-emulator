@@ -423,8 +423,13 @@ pub unsafe fn script_traceback_on(state: *mut mlua::ffi::lua_State) -> String {
     trace
 }
 
-/// The innermost script `Instance` on `state`'s call stack (read from each non-engine Luau frame's `fenv.script`),
-/// for `ScriptContext.Error`'s third argument.
+/// How many tables [`script_of_thread`] follows past a frame's environment through `__index` for its `script`
+const ENV_INDEX_CHAIN: usize = 8;
+
+/// The innermost script `Instance` on `state`'s call stack (each non-engine Luau frame's environment's `script`, read by
+/// [`env_script`]), for `ScriptContext.Error`'s third argument. It runs no Luau, so the error reporters, `task.defer` and the
+/// RunAs callbacks call it where no protected call is open, and it uses at most three slots of `state`'s stack, leaving it as
+/// it found it.
 ///
 /// # Safety
 /// `state` must be a live thread of the running VM.
@@ -444,19 +449,46 @@ pub unsafe fn script_of_thread(state: *mut mlua::ffi::lua_State) -> Option<Insta
                 };
             if is_script {
                 ffi::lua_getfenv(state, -1);
-                if ffi::lua_type(state, -1) == ffi::LUA_TTABLE {
-                    ffi::lua_getfield(state, -1, c"script".as_ptr());
-                    let found = raw::stack_instance(state, -1);
-                    ffi::lua_pop(state, 3); // script, env, func
-                    if found.is_some() {
-                        return found;
-                    }
-                    continue;
+                let found = env_script(state);
+                ffi::lua_pop(state, 2); // env (or the last table of its chain), func
+                if found.is_some() {
+                    return found;
                 }
-                ffi::lua_pop(state, 2); // env, func
                 continue;
             }
             ffi::lua_pop(state, 1); // func
+        }
+    }
+    None
+}
+
+/// The `script` the environment on top of `state`'s stack names, read raw: where the environment has none of its own, the
+/// tables its metatables' `__index` chain to (read raw, up to [`ENV_INDEX_CHAIN`] of them) are asked in turn, as a proxy
+/// environment over a script's (`setmetatable({}, {__index = getfenv()})`) reads it. An `__index` that is no table ends the
+/// search with none, so no metamethod runs. The top slot is left holding the last table read (one slot more at most while
+/// reading), so the caller pops one value either way.
+///
+/// # Safety
+/// `state` must be a live thread of the running VM with the environment (any value) on top.
+unsafe fn env_script(state: *mut mlua::ffi::lua_State) -> Option<InstanceId> {
+    use mlua::ffi;
+    unsafe {
+        for _ in 0..=ENV_INDEX_CHAIN {
+            if ffi::lua_type(state, -1) != ffi::LUA_TTABLE {
+                return None;
+            }
+            if ffi::lua_rawgetfield(state, -1, c"script".as_ptr()) != ffi::LUA_TNIL {
+                let found = raw::stack_instance(state, -1);
+                ffi::lua_pop(state, 1); // script
+                return found;
+            }
+            ffi::lua_pop(state, 1); // nil
+            if ffi::lua_getmetatable(state, -1) == 0 {
+                return None;
+            }
+            ffi::lua_replace(state, -2); // (table, metatable) -> (metatable)
+            ffi::lua_rawgetfield(state, -1, c"__index".as_ptr());
+            ffi::lua_replace(state, -2); // (metatable, __index) -> (__index)
         }
     }
     None
