@@ -11,6 +11,9 @@ pub(super) struct FallenParts {
     /// moved one whole frame (60 studs/s -> 1 stud) in its first frame, while a stored, cloned, new or
     /// newly unanchored part took the birth interval (1.25 studs).
     pub stepped: rustc_hash::FxHashSet<InstanceId>,
+    /// Stepped roots whose part has left Workspace since. Only these come back without the birth interval: a weld made or
+    /// broken inside Workspace rebuilds the body with its birth interval as before (machines/overhead-pickup).
+    pub departed: rustc_hash::FxHashSet<InstanceId>,
 }
 
 impl FallenParts {
@@ -20,6 +23,7 @@ impl FallenParts {
             plane: reflection.name_id("FallHeightEnabled").zip(reflection.name_id("FallenPartsDestroyHeight")),
             parts: Vec::new(),
             stepped: rustc_hash::FxHashSet::default(),
+            departed: rustc_hash::FxHashSet::default(),
         }
     }
 

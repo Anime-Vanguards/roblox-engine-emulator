@@ -233,9 +233,17 @@ pub(super) fn install(engine: &Rc<Engine>) {
     hooks.hierarchy_changed.push(Box::new(move |state, id, old, new| {
         let Some(workspace) = state.collection.departures.workspace() else { return };
         let Some(scene) = &mut state.physics else { return };
-        if scene.dirty { return; }
         let in_workspace = |parent| parent == workspace || state.dom.home(parent) == Some(workspace) && state.dom.get(parent).is_some_and(|obj| !roots[obj.class as usize]);
-        if !old.is_some_and(in_workspace) && !new.is_some_and(in_workspace) { return; }
+        let (was, is) = (old.is_some_and(in_workspace), new.is_some_and(in_workspace));
+        if was && !is && !scene.fallen.stepped.is_empty() {
+            scene.hierarchy_scratch.push(id);
+            while let Some(node) = scene.hierarchy_scratch.pop() {
+                if scene.fallen.stepped.remove(&node) { scene.fallen.departed.insert(node); }
+                if let Some(obj) = state.dom.get(node) { obj.children.copy_to(&mut scene.hierarchy_scratch); }
+            }
+        }
+        if scene.dirty { return; }
+        if !was && !is { return; }
         scene.hierarchy_scratch.push(id);
         while let Some(node) = scene.hierarchy_scratch.pop() {
             let Some(obj) = state.dom.get(node) else { continue };
@@ -330,6 +338,7 @@ pub(super) fn install(engine: &Rc<Engine>) {
         if let Some(scene) = &mut state.physics {
             scene.events.freed(&state.dom, id);
             scene.fallen.stepped.remove(&id);
+            scene.fallen.departed.remove(&id);
             if exclusion == Some(state.dom.at(id).class) { scene.exclusions_changed = true; }
             scene.bodies.endpoints.mark(id);
             scene.bodies.endpoints.mark_root(id);
@@ -534,7 +543,7 @@ impl Physics {
         let id = b.install(reuse, world, parts, mass, anchored.then_some(root), p);
         b.visual_count(id, assembly.len() - parts.len());
         if !anchored && mass.mass.is_nan() { self.fallen.invalid_mass.add(root); }
-        let readmitted = self.next_generation() && self.fallen.stepped.contains(&self.bodies.meta[id].root);
+        let readmitted = self.next_generation() && self.fallen.departed.contains(&self.bodies.meta[id].root);
         let b = &mut self.bodies;
         if !anchored && b.meta[id].first && b.meta[id].rate_change.is_none() && !readmitted {
             let start = self.clock.frame_first;
@@ -1596,7 +1605,10 @@ impl Physics {
             } else {
                 gravity::publish(state, &engine.reflection, &hooks, setup, parts, m.root, motion);
             }
-            if m.first && !m.anchored { self.fallen.stepped.insert(m.root); }
+            if m.first && !m.anchored {
+                self.fallen.departed.remove(&m.root);
+                self.fallen.stepped.insert(m.root);
+            }
             m.first = false;
         }
         if self.sleep_changed { b.compact_awake(&self.sleep); }
