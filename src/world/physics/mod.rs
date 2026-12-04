@@ -2107,6 +2107,7 @@ fn simulate(engine: &Engine, delta: f64) -> (bool, bool) {
         if schedule.count > 0 {
             if !scene.conveyors.items.is_empty() { scene.keep_conveyor_motion(engine, &mut state, &setup); }
             scene.advance(engine, &mut state, &setup, schedule, steady_scene);
+            scene.sources.after_frame(&state, &scene.bodies, &scene.broad, schedule);
             scene.sources.end_frame(&mut state);
         }
     }

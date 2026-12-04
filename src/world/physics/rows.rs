@@ -823,6 +823,8 @@ pub trait Source {
     fn emit(&mut self, step: &Step<'_>, rows: &mut Vec<Row>);
     /// Solved impulses in emission order, for warm starting and force readings.
     fn solved(&mut self, _rows: &[Row]) {}
+    /// After the frame's last step, with its final poses, before `end_frame`.
+    fn after_frame(&mut self, _step: &Step<'_>) {}
     /// Publish deferred effects after all body poses and velocities have been written for this frame.
     fn end_frame(&mut self, _state: &mut State) {}
     /// Riders linked to a floor across a gap in the most recent emission.
@@ -957,6 +959,14 @@ impl Sources {
         for (source, &end) in self.list.iter_mut().zip(&self.ends) {
             source.solved(&self.rows[start..end]);
             start = end;
+        }
+    }
+
+    pub fn after_frame(&mut self, state: &State, bodies: &Bodies, broad: &Broad, schedule: Schedule) {
+        if !self.list.iter().any(|source| source.active()) { return; }
+        let step = Step::new(state, bodies, broad, &self.world_clock, &self.distances, &self.invalid_rotations, schedule, self.next_generation);
+        for source in &mut self.list {
+            if source.active() { source.after_frame(&step); }
         }
     }
 

@@ -87,6 +87,9 @@ struct Memory {
     ladder_sensed: Option<u64>,
     ladder: Option<Floor>,
     publish_ladder: Option<InstanceId>,
+    /// The floor and ladder the sensors show: sensed again from the frame's final pose.
+    shown: Option<Floor>,
+    shown_ladder: Option<Floor>,
     /// The floor or ladder body the last step's rows leaned on, solved in the root's island.
     support: Option<BodyId>,
     /// The rows' solved force and torque in the last step, and that step's length: the next step's warm start.
@@ -312,10 +315,8 @@ impl Controllers {
                 // s14nosensorhigh, x01nosensorfloorlow: without a GroundSensor the controller still finds a floor 3.05 studs
                 // below the cast origin and not 3.52; GroundOffset + 1 is assumed.
                 let search = sensor.map_or_else(|| Self::number(state, controller, n.ground_offset) + 1.0, |s| Self::number(state, s, n.search_distance));
-                let previous = memory.floor.map(|f| f.part);
                 memory.floor = Self::sense(step, body, pose, size, search).map(|(part, floor_body, point, normal, material)| Floor {
                     part, body: floor_body, point, normal, material, velocity: Self::floor_velocity(step, floor_body, point) });
-                if memory.floor.map(|f| f.part) != previous || memory.floor.is_some() { memory.publish = sensor; }
             }
             memory.support = None;
             if ground {
@@ -391,7 +392,6 @@ impl Controllers {
                     let search = climb_sensor.map_or(0.0, |s| Self::number(state, s, n.search_distance));
                     memory.ladder = truss.and_then(|truss| Self::sense_ladder(step, body, pose, search, truss)).map(|(part, ladder_body, point, normal, material)| Floor {
                         part, body: ladder_body, point, normal, material, velocity: Self::floor_velocity(step, ladder_body, point) });
-                    memory.publish_ladder = climb_sensor;
                 }
                 self.last_active.insert(controller, memory.ladder.is_some());
                 let Some(ladder) = memory.ladder else { continue };
@@ -432,6 +432,40 @@ impl Controllers {
                 row.penalty_scale = Some(CONTROLLER_PENALTY);
                 row.warm = true;
                 row.impulse = (row.jacobian[0].linear.dot(carried_force) + row.jacobian[0].angular.dot(carried_torque)) * dt;
+            }
+        }
+    }
+
+    /// Sense again from the frame's final pose for the sensors to show (sensor-step-walk: the HitFrame a script reads in
+    /// frame N is the root's position at the end of frame N − 1, while the rows and `Active` used the start-of-frame sense).
+    /// A sensor is written when it sees a part or stops seeing one.
+    fn after_frame(&mut self, step: &Step<'_>) {
+        if !self.switches.on || !step.next_generation { return; }
+        let state = step.state;
+        let frame = state.sched.frame;
+        for index in 0..self.managers.len() {
+            let id = self.managers[index];
+            let Some(&Memory { sensed, ladder_sensed, .. }) = self.memory.get(&id) else { continue };
+            if sensed != Some(frame) && ladder_sensed != Some(frame) { continue; }
+            let n = &self.names;
+            let Some(root) = self.reference(state, id, n.root_part) else { continue };
+            let Some(body) = step.body(root) else { continue };
+            let Some(pose) = step.part_pose(root) else { continue };
+            let size = Self::vector(state, root, n.size);
+            let sensor = self.reference(state, id, n.ground_sensor).filter(|_| sensed == Some(frame));
+            let ladder_sensor = self.reference(state, id, n.climb_sensor).filter(|_| ladder_sensed == Some(frame));
+            let floor = sensor.and_then(|s| Self::sense(step, body, pose, size, Self::number(state, s, n.search_distance)));
+            let ladder = ladder_sensor.zip(self.classes.truss).and_then(|(s, truss)| Self::sense_ladder(step, body, pose, Self::number(state, s, n.search_distance), truss));
+            let floor = floor.map(|(part, floor_body, point, normal, material)| Floor { part, body: floor_body, point, normal, material, velocity: Self::floor_velocity(step, floor_body, point) });
+            let ladder = ladder.map(|(part, ladder_body, point, normal, material)| Floor { part, body: ladder_body, point, normal, material, velocity: Self::floor_velocity(step, ladder_body, point) });
+            let Some(memory) = self.memory.get_mut(&id) else { continue };
+            if let Some(sensor) = sensor {
+                if floor.is_some() || floor.map(|f| f.part) != memory.shown.map(|f| f.part) { memory.publish = Some(sensor); }
+                memory.shown = floor;
+            }
+            if let Some(sensor) = ladder_sensor {
+                if ladder.is_some() || ladder.map(|f| f.part) != memory.shown_ladder.map(|f| f.part) { memory.publish_ladder = Some(sensor); }
+                memory.shown_ladder = ladder;
             }
         }
     }
@@ -489,7 +523,7 @@ impl Controllers {
         let reflection = self.reflection.clone();
         let n = &self.names;
         for (_, memory) in self.memory.iter_mut() {
-            for (sensor, floor) in [(memory.publish.take(), memory.floor), (memory.publish_ladder.take(), memory.ladder)] {
+            for (sensor, floor) in [(memory.publish.take(), memory.shown), (memory.publish_ladder.take(), memory.shown_ladder)] {
                 let Some(sensor) = sensor else { continue };
                 if state.dom.get(sensor).is_none() { continue; }
                 let part = floor.map_or(Value::Nil, |f| Value::Instance(f.part));
@@ -564,6 +598,10 @@ impl rows::Source for Source {
 
     fn solved(&mut self, rows: &[Row]) {
         self.0.borrow_mut().solved(rows);
+    }
+
+    fn after_frame(&mut self, step: &Step<'_>) {
+        self.0.borrow_mut().after_frame(step);
     }
 
     fn end_frame(&mut self, state: &mut State) {
