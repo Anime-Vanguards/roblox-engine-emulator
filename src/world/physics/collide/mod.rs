@@ -34,6 +34,7 @@ mod differential;
 mod tests;
 
 pub use poly::Hull;
+pub(super) use boxes::BoxEdge;
 
 #[derive(Clone, Debug)]
 pub enum Shape {
