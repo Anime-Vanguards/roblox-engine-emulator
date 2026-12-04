@@ -193,6 +193,11 @@ impl Alignment {
             }
             return;
         }
+        // TEMP (REE_B_EXP_HOLD_MOVERS): a soft AlignPosition's rows hold their point in the position stage (Studio 0.749
+        // zz-probe/plane-mv-alignpos); a soft AlignOrientation's do not (plane-mv-alignori).
+        let hold_first = rows.len();
+        let hold = step.next_generation && matches!(self.goal, Goal::Position { .. }) && !matches!(at, At::Angular)
+            && std::env::var_os("REE_B_EXP_HOLD_MOVERS").is_some();
         let mut relative = motion.relative_speed();
         // 0.749 align-incoming-speed: the radial controller kept +3 studs/s toward
         // the goal and started from zero at −3, including on an already running drive.
@@ -220,6 +225,7 @@ impl Alignment {
             let axes = if radial == Vec3::ZERO { axes } else { position_axes(radial) };
             let speed = radial.dot(wanted).clamp(-self.speed, self.speed);
             Limit::PerAxis(Vec3::splat(force)).drive(step, rows, motion, &axes, Vec3::X * speed, dt);
+            if hold { for row in &mut rows[hold_first..] { if row.error.is_none() && row.position_target.is_none() { row.position_target = Some(0.0); } } }
             return;
         }
         if step.next_generation && matches!(self.goal, Goal::Orientation { kind: AlignType::All, .. })
@@ -259,6 +265,7 @@ impl Alignment {
             };
             limit.drive(step, rows, motion, &axes[..dimensions], command, dt);
         }
+        if hold { for row in &mut rows[hold_first..] { if row.error.is_none() && row.position_target.is_none() { row.position_target = Some(0.0); } } }
     }
 
     fn emit_twist(&self, rows: &mut Vec<Row>, motion: Axes, axis: Vec3) {

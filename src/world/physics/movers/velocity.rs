@@ -74,6 +74,12 @@ impl Velocity {
             Target::Line { axis, speed } => self.limit.drive(step, rows, motion, &[basis * axis], Vec3::new(speed, 0.0, 0.0), dt),
             Target::Plane { axes, speed } => self.limit.drive(step, rows, motion, &[basis * axes[0], basis * axes[1]], speed.extend(0.0), dt),
         }
+        // TEMP (REE_B_EXP_HOLD_MOVERS): Studio 0.749 zz-probe/plane-lv-* and plane-mv-lv-moving (CONSTRAINTS-B-O): a Plane birth
+        // snap turns the body about a LinearVelocity's attachment, bit-identical at MaxForce 10, 1000 and unlimited and at
+        // VectorVelocity 0 or 6; BodyVelocity and AngularVelocity leave the snap alone. The point rows hold in the position stage.
+        if step.next_generation && matches!(self.at, At::Points) && std::env::var_os("REE_B_EXP_HOLD_MOVERS").is_some() {
+            for row in &mut rows[first..] { if row.error.is_none() && row.position_target.is_none() { row.position_target = Some(0.0); } }
+        }
         // 0.747 control-edge-cases: after a nominal start from rest at 60 Hz, both legacy
         // drives reached 3.999974–3.999976 for a target of 4, then 4 at the next physical step.
         if self.legacy && !step.next_generation {
