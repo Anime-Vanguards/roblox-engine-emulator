@@ -1,8 +1,7 @@
 -- physics: frames=90 context=server tags=stepping,ccd,thin,impact,workspace-settings
--- Small balls at 150, 300 and 600 studs/s fly at a 0.2-stud anchored wall in zero gravity; capture with --stepping Fixed and Adaptive to see which pass through.
+-- Small balls at 150, 300 and 600 studs/s fly at a 0.2-stud anchored wall under normal gravity (so the birth witness can place the takes); capture with --stepping Fixed and Adaptive to see which pass through.
 local V = Vector3.new
 
-workspace.Gravity = 0
 PH.part({ Name = "Wall", Size = V(0.2, 20, 40), Position = V(10, 10, 0), Anchored = true })
 local balls = {}
 for i, speed in { 150, 300, 600 } do
