@@ -751,10 +751,16 @@ pub(super) fn physical_properties(state: &State, setup: &Setup, part: InstanceId
     item.and_then(|id| setup.materials.get(&id).copied()).unwrap_or(crate::derived::MATERIAL_PHYSICAL_PROPERTIES[0].1)
 }
 
+/// The smallest extent a primitive part's mass properties count along each axis. Studio 0.749 NextGen and 0.747 legacy
+/// (shapes/thin-mass) give a Block, Ball, Cylinder, WedgePart or CornerWedgePart 0.001 to 0.02 studs thick, on one axis or
+/// all three, the Mass, GetMass, AssemblyMass, centre of mass and AngularAccelerationToTorque of the same part 0.05 thick:
+/// a 0.001 x 1 x 1 plastic cylinder weighs 0.0274889357, a 0.005 cube 8.75e-5. Size itself reads back unchanged.
+const MASS_MIN_SIZE: f32 = 0.05;
+
 /// A part's mass, Massless or not ([`massless`] says when it counts), its inertia tensor about its centre of mass and that centre,
 /// in its own frame: a box's from its Size, a sphere's for a Ball, a cylinder's (along X) for a Cylinder, each about the part's
 /// position; a wedge's and a corner wedge's own, half and a third of the box's volume, about their own centres (world/convex.rs
-/// mass_properties: measured, Studio 0.747, client and server).
+/// mass_properties: measured, Studio 0.747, client and server). A primitive counts each axis as at least [`MASS_MIN_SIZE`].
 fn part_body<const SCALED_INERTIA: bool>(state: &State, setup: &Setup, part: InstanceId) -> (f32, Mat3, Vec3) {
     let size = match setup.size.and_then(|name| state.dom.raw_get(part, name)) {
         Some(Value::Vector3(v)) => Vec3::new(v.x, v.y, v.z),
@@ -765,6 +771,7 @@ fn part_body<const SCALED_INERTIA: bool>(state: &State, setup: &Setup, part: Ins
     if let Some(properties) = crate::meshes_collision::mass(state, part, size, density) {
         return properties;
     }
+    let size = size.max(Vec3::splat(MASS_MIN_SIZE));
     let shape = setup.shape.and_then(|name| state.dom.raw_get(part, name)).and_then(|value| match value {
         Value::EnumItem(item) => Some(*item),
         _ => None,

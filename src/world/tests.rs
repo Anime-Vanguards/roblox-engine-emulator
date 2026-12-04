@@ -10071,6 +10071,53 @@ fn a_parts_mass_is_its_volume_times_its_density() {
     );
 }
 
+/// Studio 0.749 NextGen and 0.747 legacy alike (shapes/thin-mass): a primitive 0.001 to 0.02 studs thick, on one axis or on all three,
+/// has the mass, centre and inertia of the same part 0.05 thick, while its Size reads back as written.
+#[test]
+fn a_thin_parts_mass_counts_each_axis_as_at_least_a_twentieth() {
+    check_running(
+        "play",
+        r#"
+        local function part(class, shape, size)
+            local P = Instance.new(class)
+            if shape then P.Shape = shape end
+            P.Size = size
+            P.Material = Enum.Material.Plastic
+            P.Anchored = false
+            P.CanCollide = false
+            P.CFrame = CFrame.new(0, 500, 0)
+            P.Parent = workspace
+            return P
+        end
+        local function near(a, b) return math.abs(a - b) <= 1e-6 * math.abs(b) end
+        local function inertia(p)
+            return p:AngularAccelerationToTorque(Vector3.xAxis).X, p:AngularAccelerationToTorque(Vector3.yAxis).Y,
+                p:AngularAccelerationToTorque(Vector3.zAxis).Z
+        end
+        local Plate = part("Part", nil, Vector3.new(0.001, 1, 1))
+        assert(Plate.Size.X < 0.0011, `size {Plate.Size}`)
+        assert(near(Plate.Mass, 0.0350000001) and near(Plate:GetMass(), 0.0350000001) and near(Plate.AssemblyMass, 0.0350000001),
+            `plate {Plate.Mass}`)
+        local x, y, z = inertia(Plate)
+        assert(near(x, 0.00583333289) and near(y, 0.00292395824) and near(z, 0.00292395824), `plate inertia {x} {y} {z}`)
+        assert(near(part("Part", nil, Vector3.one * 0.005).Mass, 8.75000042e-05), "cube")
+        assert(near(part("Part", Enum.PartType.Ball, Vector3.new(1, 0.01, 1)).Mass, 4.58148934e-05), "ball")
+        local Disc = part("Part", Enum.PartType.Cylinder, Vector3.new(0.001, 1, 1))
+        x, y = inertia(Disc)
+        assert(near(Disc.Mass, 0.0274889357) and near(x, 0.00343611743) and near(y, 0.00172378554), `disc {Disc.Mass} {x} {y}`)
+        local Rod = part("Part", Enum.PartType.Cylinder, Vector3.new(1, 0.02, 1))
+        x, y = inertia(Rod)
+        assert(near(Rod.Mass, 0.00137444679) and near(x, 4.29514728e-07) and near(y, 0.000114752009), `rod {Rod.Mass} {x} {y}`)
+        local Wedge = part("WedgePart", nil, Vector3.new(1, 1, 0.001))
+        local centre = Wedge.CFrame:PointToObjectSpace(Wedge.AssemblyCenterOfMass)
+        assert(near(Wedge.Mass, 0.0175000001) and near(centre.Y, -0.166667938) and near(centre.Z, 0.00833320618), `wedge {Wedge.Mass} {centre}`)
+        assert(near(part("CornerWedgePart", nil, Vector3.one * 0.001).Mass, 2.91666693e-05), "corner")
+        assert(near(part("Part", nil, Vector3.one * 0.1).Mass, 0.0007), "a tenth is above the floor")
+        "#,
+        0.2,
+    );
+}
+
 /// An assembly's mass and velocities read as a playing client's (Studio 0.747, client and server; tools/parity/probes/
 /// assembly_mass.luau): inf for an assembly holding an anchored part, from the write's own frame, its centre still its parts';
 /// each anchored part its own assembly; a Massless part weighing as its assembly's root or outside every world; and a velocity
