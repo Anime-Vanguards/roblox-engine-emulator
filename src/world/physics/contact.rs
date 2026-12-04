@@ -1,5 +1,5 @@
 use glam::Vec3;
-use super::{body::Bodies, broad::Pair, collide::{BoxEdge, Manifold, Pose, Shape, collide_rounded}, solver::{MARGIN, SLOP}};
+use super::{body::Bodies, broad::Pair, collide::{BoxEdge, Manifold, Pose, Shape, WitnessPatch, collide_rounded}, solver::{MARGIN, SLOP}};
 
 #[derive(Clone, Copy)]
 pub(super) struct Material {
@@ -42,6 +42,7 @@ pub(super) struct Cache {
     pub points: [Impulse; 4],
     anchors: [[Vec3; 2]; 4],
     nextgen_edge: BoxEdge,
+    nextgen_witness: WitnessPatch,
     pub len: usize,
 }
 
@@ -54,9 +55,11 @@ impl Cache {
     pub fn nextgen_manifold_with(&mut self, a: &Shape, pa: &Pose, b: &Shape, pb: &Pose, margin: f32, out: &mut Manifold) -> bool {
         if !collide_rounded(a, pa, b, pb, margin, out) {
             self.nextgen_edge = Default::default();
+            self.nextgen_witness = Default::default();
             return false;
         }
         self.nextgen_edge.refresh(a, pa, b, pb, SLOP, out);
+        self.nextgen_witness.update(a, pa, b, pb, margin, out);
         true
     }
 

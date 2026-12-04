@@ -29,6 +29,7 @@ mod proximity;
 pub(crate) use proximity::{closest_features, point_cast, point_cast_axis, proximity, query_primitive, Proximity};
 mod sat;
 mod support;
+mod witness;
 #[cfg(test)]
 mod reference;
 #[cfg(test)]
@@ -39,6 +40,7 @@ mod tests;
 pub use cores::collide_rounded;
 pub use framed::round_to_faces;
 pub use poly::Hull;
+pub use witness::WitnessPatch;
 pub(super) use boxes::BoxEdge;
 
 #[derive(Clone, Debug)]

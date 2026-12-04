@@ -32,7 +32,7 @@ const INSET: f32 = 0.05;
 /// shape again: a ball set exactly on a cylinder's side has no overlap and gets its contact a tick late, as on any
 /// other part (shapes/ball-on-cylinder and cylinder-on-ball, every residue). A ball is its own core: it is exact as a
 /// core plus a margin, and its normal stays through its centre (fo-cyl/ball-rim: no spin, as in Studio).
-fn core(shape: &Shape) -> Option<(Shape, f32)> {
+pub(super) fn core(shape: &Shape) -> Option<(Shape, f32)> {
     let inset = |thinnest: f32, largest: f32| largest - (largest - INSET.min(0.9 * thinnest));
     match *shape {
         Shape::Ball { r } => Some((Shape::Ball { r }, 0.0)),

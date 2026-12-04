@@ -1708,3 +1708,42 @@ fn nextgen_friction_basis_crosses_z_only_when_the_normal_leads_along_x() {
         assert_eq!(super::NextGen::friction_basis(n, true), (t1, d.cross(t1)), "{n}");
     }
 }
+
+#[test]
+fn nextgen_lying_cylinder_rolls_and_rocks_from_its_first_witness() {
+    // TRIAGE-O fuzz-nextgen-cuts: a 2x2x2 cylinder set at rest on a 240x1x240 floor starts from one point, an
+    // early-stopped GJK witness. At the origin it sits 1.727e-3 across the axis and Studio rolls the cylinder about
+    // its axis at 0.2256 rad/s² (ω_x −9.420e-3 after frame 2, −2.071e-2 after frame 5, vz = ω_x·r). At (5, 1, −1.5)
+    // under gravity 96 it sits 0.0393 along the axis and the cylinder rocks about the vertical (ω_z −0.0397 a frame)
+    // until the far end's point comes, then stops (Studio: ω_z −0.0597 after frame 1, +1.0e-3 after frame 2).
+    for (gravity, at) in [(196.2, "Vector3.new(0, 1, 0)"), (96.0, "Vector3.new(5, 1, -1.5)")] {
+        let (vm, engine) = make(Some(PhysicsSolver::NextGeneration));
+        run(&vm, &engine, &format!(r#"
+            workspace.Gravity = {gravity}
+            local floor = Instance.new("Part")
+            floor.Name, floor.Anchored, floor.Size, floor.Position = "Floor", true, Vector3.new(240, 1, 240), Vector3.new(0, -0.5, 0)
+            floor.Parent = workspace
+            local c = Instance.new("Part")
+            c.Name, c.Shape, c.Size, c.Position = "Cyl", Enum.PartType.Cylinder, Vector3.new(2, 2, 2), {at}
+            c.Parent = workspace
+        "#));
+        let record = |name: &str| run(&vm, &engine, &format!("workspace:SetAttribute('{name}', workspace.Cyl.AssemblyAngularVelocity)"));
+        frames(&vm, &engine, 1);
+        record("w1");
+        frames(&vm, &engine, 1);
+        record("w2");
+        frames(&vm, &engine, 3);
+        run(&vm, &engine, &format!(r#"
+            local c, w1, w2 = workspace.Cyl, workspace:GetAttribute("w1"), workspace:GetAttribute("w2")
+            local w5 = c.AssemblyAngularVelocity
+            if {gravity} > 100 then
+                local gained = w5.X - w2.X
+                assert(gained < -0.0102 and gained > -0.0124, string.format("ω_x gained %.5f over frames 3-5", gained))
+                assert(math.abs(c.AssemblyLinearVelocity.Z - w5.X) < 0.001, string.format("vz %.5f against ω_x %.5f", c.AssemblyLinearVelocity.Z, w5.X))
+            else
+                assert(w1.Z < -0.03 and w1.Z > -0.07, string.format("ω_z %.5f after frame 1", w1.Z))
+                assert(math.abs(w5.Z - w2.Z) < 0.01, string.format("ω_z %.5f after frame 2 and %.5f after frame 5", w2.Z, w5.Z))
+            end
+        "#));
+    }
+}
