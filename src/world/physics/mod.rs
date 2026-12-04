@@ -1023,7 +1023,7 @@ impl Physics {
                 let isotropic = input.blast_twist == Vec3::ZERO && *inertia == Mat3::from_diagonal(Vec3::splat(inertia.x_axis.x));
                 // A NextGen anisotropic part turns by the implicit trapezoid from its stored frame (gravity::trapezoid_step).
                 let frame = (next_generation && !isotropic)
-                    .then(|| (Mat3::from(crate::world::frame::affine_of(state.dom.raw_get(parts[0], setup.cframe)).matrix3), *inertia));
+                    .then(|| (gravity::stored_rotation(state, setup, parts[0]), *inertia));
                 Some(gravity::SinglePartFlight {
                     centre: m.start, mass: *mass, isotropic,
                     centred: b.part_pose[m.parts.start].pos == Vec3::ZERO, frame,

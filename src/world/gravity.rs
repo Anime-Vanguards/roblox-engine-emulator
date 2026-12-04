@@ -1335,6 +1335,11 @@ pub(super) struct SinglePartFlight {
     pub frame: Option<(Mat3, Mat3)>,
 }
 
+/// A part's stored float32 rotation.
+pub(super) fn stored_rotation(state: &State, setup: &Setup, part: InstanceId) -> Mat3 {
+    Mat3::from(frame::affine_of(state.dom.raw_get(part, setup.cframe)).matrix3)
+}
+
 /// Last physical translation, retained if a faster step starts before its end.
 #[derive(Default)]
 pub(super) struct FlightDrift {
