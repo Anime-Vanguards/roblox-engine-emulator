@@ -393,6 +393,13 @@ fn mat(m: Mat3) -> [f64; 9] {
     std::array::from_fn(|i| f64::from(c[i]))
 }
 
+/// REE_FORCE_FLAT=0: a saturated force row keeps the curvature k·MaxForce/|f| and settles on the interior force, as
+/// before the flat rule (see Kind::Force in NextGen::evaluate).
+fn force_flat_off() -> bool {
+    static OFF: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    *OFF.get_or_init(|| std::env::var("REE_FORCE_FLAT").as_deref() == Ok("0"))
+}
+
 #[inline]
 fn mul3(m: &[f64; 9], v: [f64; 3]) -> [f64; 3] {
     // Column-major, as glam stores it.
@@ -1226,8 +1233,14 @@ impl NextGen {
                 Kind::Force => {
                     let eq = &mut eqs[e];
                     let free = -(eq.alpha + eq.k * (Self::jv(local, eq, &local.v) - eq.target));
+                    // A saturated force is flat: its full bound with no curvature, so each dual iteration's Newton step
+                    // applies ±MaxForce·h from the force at the previous iterate, and a stiff or damped row can flip side
+                    // every iteration and end on whichever bound the 28th takes. CONSTRAINTS-B-O zz-probe spring-{sat64,
+                    // sat20,soft64} (Studio 0.749, 2 takes each, 60 frames): this rule gives every frame's axial Δv to
+                    // 1e-6, the bang-bang frames and the interior ones; the old curvature k·hi/|f| settled inside.
                     if free.abs() <= eq.hi { eq.p = free; eq.h = [eq.k, 0.0, 0.0]; }
-                    else { eq.p = free.signum() * eq.hi; eq.h = [eq.k * eq.hi / free.abs(), 0.0, 0.0]; }
+                    else if force_flat_off() { eq.p = free.signum() * eq.hi; eq.h = [eq.k * eq.hi / free.abs(), 0.0, 0.0]; }
+                    else { eq.p = free.signum() * eq.hi; eq.h = [0.0; 3]; }
                     e += 1;
                 }
                 Kind::Prescribed => {
