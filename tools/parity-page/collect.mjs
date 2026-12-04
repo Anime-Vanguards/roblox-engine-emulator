@@ -272,7 +272,8 @@ export function physicsMiss(row) {
 // The page with this Next Generation category in place of its own (or without one, given null), ahead of the old
 // solver's category.
 export function withNextgen(data, category) {
-	const categories = data.categories.filter((c) => c.id !== SOLVERS.nextgen.id);
+	// (a page published before the rename still calls the legacy category plain "Physics")
+	const categories = data.categories.filter((c) => c.id !== SOLVERS.nextgen.id).map((c) => (c.id === SOLVERS.legacy.id ? { ...c, name: SOLVERS.legacy.name } : c));
 	if (category) {
 		const at = categories.findIndex((c) => c.id === SOLVERS.legacy.id);
 		categories.splice(at < 0 ? categories.length : at, 0, category);

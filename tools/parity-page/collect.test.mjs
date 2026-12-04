@@ -209,6 +209,12 @@ test('CI keeps the published Next Generation category, and the corpus workflow p
 		assert.deepEqual(ids(next), ids(corpus));
 		assert.equal(JSON.parse(readFileSync(next, 'utf8')).commit, 'd');
 		assert.notEqual(collectCli('--nextgen', join(records, 'corpus.json'), '--out', next).status, 0);
+		// (a page published before the rename: legacy first, as plain "Physics")
+		const old = JSON.parse(readFileSync(first, 'utf8')), legacy = old.categories.find((c) => c.id === 'physics');
+		old.categories = [old.categories[0], { ...legacy, name: 'Physics' }, old.categories.find((c) => c.id === 'physics-nextgen')];
+		writeFileSync(join(records, 'old.json'), JSON.stringify(old));
+		assert.equal(collectCli('--nextgen', join(records, 'corpus.json'), '--published', join(records, 'old.json'), '--out', corpus).status, 0);
+		assert.deepEqual(JSON.parse(readFileSync(corpus, 'utf8')).categories.map((c) => [c.id, c.name]), [['scripts', 'Script API'], ['physics-nextgen', 'Physics'], ['physics', 'Physics, old solver']]);
 	} finally {
 		rmSync(records, { recursive: true, force: true });
 	}
