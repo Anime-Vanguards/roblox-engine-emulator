@@ -1157,6 +1157,22 @@
 | `fuzz-reduce-c1/r1416-nomover` | Reduction of FUZZ round-006 seed 1416: mover removed. | `fuzz`, `reduction`, `composite` |
 | `fuzz-reduce-c1/r1420-nocontact` | Reduction of FUZZ round-006 seed 1420: floor and debris removed. | `fuzz`, `reduction`, `composite` |
 | `fuzz-reduce-c1/r1420-nodebris` | Reduction of FUZZ round-006 seed 1420: falling debris removed. | `fuzz`, `reduction`, `composite` |
+| `fuzz-reduce-c1/r1382-nocontact` | Reduction of FUZZ round-006 seed 1382: floor and debris removed. | `fuzz`, `reduction`, `composite` |
+| `fuzz-reduce-c1/r1382-nodebris` | Reduction of FUZZ round-006 seed 1382: falling debris removed. | `fuzz`, `reduction`, `composite` |
+| `fuzz-reduce-c1/r1385-nocontact` | Reduction of FUZZ round-006 seed 1385: floor and debris removed. | `fuzz`, `reduction`, `composite` |
+| `fuzz-reduce-c1/r1385-nomover` | Reduction of FUZZ round-006 seed 1385: mover removed. | `fuzz`, `reduction`, `composite` |
+| `fuzz-reduce-c1/r1386-nocontact-nomover` | Reduction of FUZZ round-006 seed 1386: floor and debris removed, mover removed. | `fuzz`, `reduction`, `composite` |
+| `fuzz-reduce-c1/r1386-nocontact` | Reduction of FUZZ round-006 seed 1386: floor and debris removed. | `fuzz`, `reduction`, `composite` |
+| `fuzz-reduce-c1/r1386-nomover` | Reduction of FUZZ round-006 seed 1386: mover removed. | `fuzz`, `reduction`, `composite` |
+| `fuzz-reduce-c1/r1387-nocontact` | Reduction of FUZZ round-006 seed 1387: floor and debris removed. | `fuzz`, `reduction`, `composite` |
+| `fuzz-reduce-c1/r1387-nomover` | Reduction of FUZZ round-006 seed 1387: mover removed. | `fuzz`, `reduction`, `composite` |
+| `fuzz-reduce-c1/r1393-nocontact` | Reduction of FUZZ round-006 seed 1393: floor and debris removed. | `fuzz`, `reduction`, `composite` |
+| `fuzz-reduce-c1/r1401-nohumanoid-nofloor` | Reduction of FUZZ round-006 seed 1401: humanoid (and any knockback) removed, floor removed. | `fuzz`, `reduction`, `composite` |
+| `fuzz-reduce-c1/r1401-nohumanoid` | Reduction of FUZZ round-006 seed 1401: humanoid (and any knockback) removed. | `fuzz`, `reduction`, `composite` |
+| `fuzz-reduce-c1/r1404-nomover` | Reduction of FUZZ round-006 seed 1404: mover removed. | `fuzz`, `reduction`, `composite` |
+| `fuzz-reduce-c1/r1404-noweld` | Reduction of FUZZ round-006 seed 1404: weld removed. | `fuzz`, `reduction`, `composite` |
+| `fuzz-reduce-c1/r1406-nocontact` | Reduction of FUZZ round-006 seed 1406: floor and debris removed. | `fuzz`, `reduction`, `composite` |
+| `fuzz-reduce-c1/r1406-nodebris` | Reduction of FUZZ round-006 seed 1406: falling debris removed. | `fuzz`, `reduction`, `composite` |
 
 ## Minimized fuzz regressions
 
