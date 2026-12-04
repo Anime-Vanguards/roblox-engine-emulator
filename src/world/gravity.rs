@@ -1399,7 +1399,7 @@ pub(super) fn gravity_delta(g: Vec3, dt: f32, mass: Option<(f32, f32)>) -> Vec3 
 fn free_flight(input: Input, body: Option<Body>, g: Vec3, dt: f32) -> (Motion, Vec3, Vec3) {
     let steps = if input.first { 4 } else { 1 };
     let mut ticks = std::iter::repeat_n(dt / steps as f32, steps);
-    flight_steps::<false>(input, body, || g, None, &mut FlightDrift::default(), false, |_, _| ticks.next().map(|dt| (dt, 0.0)))
+    flight_steps::<false>(input, body, || g, None, &mut FlightDrift::default(), false, None, |_, _| ticks.next().map(|dt| (dt, 0.0)))
 }
 
 type M64 = [[f64; 3]; 3];
@@ -1560,9 +1560,10 @@ impl Trapezoid {
 }
 
 pub(super) fn flight_steps<const RIGID: bool>(input: Input, body: Option<Body>, mut gravity: impl FnMut() -> Vec3, part: Option<SinglePartFlight>, drift: &mut FlightDrift, next_generation: bool,
-    mut next: impl FnMut(Vec3, Vec3) -> Option<(f32, f32)>) -> (Motion, Vec3, Vec3) {
+    aero: Option<super::aero::Flight<'_>>, mut next: impl FnMut(Vec3, Vec3) -> Option<(f32, f32)>) -> (Motion, Vec3, Vec3) {
     let Input { mut linear, spin, push, twist, mut blast_twist, .. } = input;
-    let wants_spin = spin != Vec3::ZERO || twist != Vec3::ZERO || blast_twist != Vec3::ZERO;
+    // (an aerodynamic body turns under its torque whether or not it started spinning)
+    let wants_spin = spin != Vec3::ZERO || twist != Vec3::ZERO || blast_twist != Vec3::ZERO || aero.is_some();
     if let Some(body) = &body && push != Vec3::ZERO && body.mass > 0.0 {
         linear += push / body.mass;
     }
@@ -1576,7 +1577,7 @@ pub(super) fn flight_steps<const RIGID: bool>(input: Input, body: Option<Body>, 
     let mut momentum = turning.map(|body| body.inertia * spin + twist).unwrap_or(Vec3::ZERO);
     // Both 0.749 spin-shape-rod controls damp a free turn about a principal
     // axis directly. Its angular velocity and momentum stay parallel.
-    let principal = next_generation && twist == Vec3::ZERO && blast_twist == Vec3::ZERO
+    let principal = next_generation && twist == Vec3::ZERO && blast_twist == Vec3::ZERO && aero.is_none()
         && spin.cross(momentum) == Vec3::ZERO;
     let scalar_spin = part.is_some_and(|p| p.isotropic || principal) && turning.is_some();
     let mut free_spin = spin;
@@ -1625,10 +1626,40 @@ pub(super) fn flight_steps<const RIGID: bool>(input: Input, body: Option<Body>, 
             }
         }
         *drift = FlightDrift { start: position, dt: h };
-        linear += gravity_delta(gravity(), h, mass);
+        let g = gravity();
+        linear += gravity_delta(g, h, mass);
+        // Aerodynamics (world/aero.rs): implicit, at the velocities this step ends with.
+        let mut aero_impulse = (Vec3::ZERO, Vec3::ZERO);
+        if let Some(flight) = &aero {
+            let rotation = Mat3::from_quat(turn) * flight.start_rot;
+            let centre = flight.start_centre + (position - origin);
+            let rho = flight.air.density_at(centre.y);
+            let wind = flight.air.wind_at(centre.y);
+            let world_inverse = if turning.is_some() { let r = Mat3::from_quat(turn); r * inverse * r.transpose() } else { Mat3::ZERO };
+            // A fluid-forced NextGen body takes no generic spin damping (below).
+            let end_spin = if turning.is_none() { Vec3::ZERO } else if scalar_spin {
+                free_spin + angular_kick
+            } else {
+                let factor = if next_generation { 1.0 } else { (-SPIN_DECAY * h).exp() };
+                spin_at(turn, momentum * factor + blast_twist)
+            };
+            let (buoyancy, lift) = flight.body.buoyancy(rotation, g, rho);
+            let inverse_mass = flight.mass.recip();
+            for _ in 0..12 {
+                let (force, torque) = flight.body.evaluate(rotation, linear + aero_impulse.0 * inverse_mass,
+                    end_spin + world_inverse * aero_impulse.1, wind, rho);
+                let impulse = ((force + buoyancy) * h, (torque + lift) * h);
+                let settled = (impulse.0 - aero_impulse.0).length() <= 1e-7 * impulse.0.length().max(1e-12)
+                    && (impulse.1 - aero_impulse.1).length() <= 1e-7 * impulse.1.length().max(1e-12);
+                aero_impulse = impulse;
+                if settled { break; }
+            }
+            linear += aero_impulse.0 * inverse_mass;
+        }
         position += linear * h;
         if turning.is_some() {
-            let factor = if next_generation { physical_spin_damping(h) } else if scalar_spin {
+            // Studio 0.749: a fluid-forced body takes no generic spin damping (rod-spin replays exactly without it).
+            let factor = if next_generation && aero.is_some() { 1.0 } else if next_generation { physical_spin_damping(h) } else if scalar_spin {
                 // Legacy free-spin-40 measured these three multipliers and the first undamped impulse.
                 if h == 1.0 / 240.0 { f32::from_bits(0x3f7ff1fd) }
                 else if h == 1.0 / 120.0 { f32::from_bits(0x3f7fe3fd) }
@@ -1644,11 +1675,16 @@ pub(super) fn flight_steps<const RIGID: bool>(input: Input, body: Option<Body>, 
             }
             let omega = if scalar_spin {
                 free_spin = free_spin * factor + std::mem::take(&mut angular_kick);
+                if aero_impulse.1 != Vec3::ZERO {
+                    let r = Mat3::from_quat(turn);
+                    free_spin += r * inverse * r.transpose() * aero_impulse.1;
+                }
                 free_spin
             } else {
                 momentum *= factor;
                 // Studio 0.747 events/explosion-joints: the first impulse enters after damping.
                 if blast_twist != Vec3::ZERO { momentum += std::mem::take(&mut blast_twist); }
+                momentum += aero_impulse.1;
                 spin_at(turn, momentum)
             };
             prior_spin = omega;

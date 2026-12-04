@@ -18,6 +18,7 @@
 //! Rotation = CFrame:ToEulerAnglesXYZ() in degrees, an attachment's World* = its parent part's
 //! CFrame times its own); their change events fire after the CFrame's.
 
+pub mod aero;
 pub mod broadphase;
 pub mod camera;
 pub(crate) mod character_sounds;

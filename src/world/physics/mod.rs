@@ -1,4 +1,5 @@
 //! Rigid assemblies, integrated after PreSimulation. Geometry and script writes enter the solver at frame boundaries.
+mod aero_names;
 mod body;
 mod broad;
 pub mod collide;
@@ -88,6 +89,7 @@ struct Names {
     group: NameId,
     gravity: NameId,
     fixed: Option<(NameId, crate::reflection::EnumItemId)>,
+    fluid: aero_names::Fluid,
     spring: Option<ClassId>,
     hinge: Option<ClassId>,
     torsion: Option<ClassId>,
@@ -104,6 +106,8 @@ struct Frame<'a> {
     dt: f32,
     fixed: bool,
     schedule: rows::Schedule,
+    /// Air for aerodynamics, when the world has Workspace.FluidForces Experimental.
+    air: Option<crate::world::aero::Air>,
 }
 
 #[derive(Clone, Copy)]
@@ -167,6 +171,9 @@ pub(crate) struct Physics {
     gravity: f32,
     clock: rows::FineClock,
     bodies: Bodies,
+    /// Aerodynamic surface per body id (world/aero.rs), when the world has Workspace.FluidForces Experimental. Engine
+    /// side, beside the body store: only free flight (world::gravity) reads it. Every install writes its entry.
+    aero: Vec<Option<Rc<crate::world::aero::AeroBody>>>,
     broad: Broad,
     sleep: Sleep,
     sleep_changed: bool,
@@ -213,11 +220,11 @@ pub(super) fn install(engine: &Rc<Engine>) {
         engine.state.borrow_mut().sched.set_initial_game_time(f64::from(clock.origin) / 240.0);
     }
     engine.state.borrow_mut().physics = Some(Box::new(Physics {
-        names: Names { shape, world_root, part, terrain, participation, group, gravity, fixed, spring: r.class_id("SpringConstraint"), hinge: r.class_id("HingeConstraint"), torsion: r.class_id("TorsionSpringConstraint"), humanoid: r.class_id("Humanoid"),
+        names: Names { shape, world_root, part, terrain, participation, group, gravity, fixed, fluid: aero_names::Fluid::resolve(r), spring: r.class_id("SpringConstraint"), hinge: r.class_id("HingeConstraint"), torsion: r.class_id("TorsionSpringConstraint"), humanoid: r.class_id("Humanoid"),
             align_position: r.class_id("AlignPosition").zip(r.name_id("Responsiveness")) }, dirty: true, masks_changed: false, written_groups: 0, exclusions_changed: true,
         pending: Parts::default(), candidates: Parts::default(), conveyors: Parts::default(), reanchored: Parts::default(), roots: Parts::default(), retiring: Vec::new(), departing: Vec::new(), reserved: Vec::new(), next: Vec::new(), pieces: body::Pieces::default(), members: Vec::new(),
         hierarchy_scratch: Vec::new(), reframed: Vec::new(), rate_writes: Parts::default(), rate_members: Vec::new(), driven_bodies: Vec::new(), prepared: 0, awake_parts: 0, awake_lag: Vec::new(), gravity: 196.2, clock,
-        bodies: Bodies::default(), broad: Broad::default(), sleep: Sleep::default(), sleep_changed: true,
+        bodies: Bodies::default(), aero: Vec::new(), broad: Broad::default(), sleep: Sleep::default(), sleep_changed: true,
         islands: Islands::default(), contacts: Contacts::default(), events: events::Events::new(r), solver: Solver::default(),
         nextgen: nextgen::NextGen::new(), nextgen_sleep: nextgen::SleepChecks::default(), solver_override: engine.options.physics_solver.map(|s| s == crate::PhysicsSolver::NextGeneration), place_solver: 0, sources: rows::Sources::default(), foci: Vec::new(), spheres: Vec::new(),
         fallen: fallen::FallenParts::new(r),
@@ -530,6 +537,7 @@ impl Physics {
         let mut box_bounds = (!anchored && !carries_visuals && parts.len() > 1)
             .then_some((Vec3::splat(f32::INFINITY), Vec3::splat(f32::NEG_INFINITY)));
         let mut min_edge = f32::INFINITY;
+        let mut aero_body = (!anchored && valid && names.fluid.active(state, world)).then(crate::world::aero::AeroBody::default);
         for (index, &member) in parts.iter().enumerate() {
             let solid = query::solid_with(state, &engine.reflection, &names.shape, member);
             if assembly.len() == 1 {
@@ -539,6 +547,17 @@ impl Physics {
             let edge = 2.0 * solid.half_extents().min_element();
             if edge > 0.0 { min_edge = min_edge.min(edge); }
             let frame = Pose { pos: Vec3::from(solid.frame.translation) - mass.centre, rot: Mat3::from(solid.frame.matrix3) };
+            if let Some(aero) = &mut aero_body {
+                let forces = names.fluid.part_enabled(state, member);
+                match solid.shape {
+                    query::Shape::Ball(r) => aero.add_ball(frame.pos, 2.0 * r, forces),
+                    query::Shape::Box(half) | query::Shape::Truss(half) => aero.add_box(frame.pos, frame.rot, half, forces, 1.0),
+                    // (not measured yet: a wedge, corner wedge or cylinder flies as its box with its own volume)
+                    query::Shape::Wedge(half) => aero.add_box(frame.pos, frame.rot, half, forces, 0.5),
+                    query::Shape::CornerWedge(half) => aero.add_box(frame.pos, frame.rot, half, forces, 1.0 / 3.0),
+                    query::Shape::Cylinder(length, radius) => aero.add_box(frame.pos, frame.rot, Vec3::new(length, radius, radius), forces, std::f32::consts::FRAC_PI_4),
+                }
+            }
             if let Some((lo, hi)) = &mut box_bounds {
                 if let query::Shape::Box(half) = solid.shape {
                     let extent = frame.rot.x_axis.abs() * half.x + frame.rot.y_axis.abs() * half.y + frame.rot.z_axis.abs() * half.z;
@@ -586,6 +605,8 @@ impl Physics {
             FlightShape::WeldedBoxes { launch_cut: (hi - lo + Vec3::splat(0.6)) * 30.0 }
         } else { flight_shape };
         b.meta[id].min_edge = min_edge;
+        if self.aero.len() <= id { self.aero.resize(id + 1, None); }
+        self.aero[id] = aero_body.filter(|a| !a.is_empty()).map(Rc::new);
         if fixed {
             let input = motion_input(gravity::take_motion::<true>(state, setup, parts, root));
             b.velocity.linear[id] = input.linear;
@@ -966,7 +987,7 @@ impl Physics {
     }
 
     fn prepare(&mut self, state: &mut State, setup: &gravity::Setup, frame: Frame<'_>, contact_wake: bool) {
-        let Frame { workspace, gravity: g, stream, fixed, schedule, .. } = frame;
+        let Frame { workspace, gravity: g, stream, fixed, schedule, air, .. } = frame;
         let next_generation = self.next_generation();
         let b = &mut self.bodies;
         for &id in &b.awake[self.prepared..] {
@@ -1011,6 +1032,7 @@ impl Physics {
             m.last_spin = input.spin;
             m.start = b.pos[id];
             m.start_rot = b.rot[id];
+            let aero_body = air.and(self.aero.get(id).cloned().flatten());
             let mut body = if input.blast_twist != Vec3::ZERO {
                 let assembly;
                 let members = if m.visual_parts == 0 { parts } else {
@@ -1018,7 +1040,7 @@ impl Physics {
                     &assembly
                 };
                 Some(gravity::body_for_blast(state, setup, members, &mut self.mass_parts))
-            } else if input.spin != Vec3::ZERO || input.twist != Vec3::ZERO || input.push != Vec3::ZERO {
+            } else if input.spin != Vec3::ZERO || input.twist != Vec3::ZERO || input.push != Vec3::ZERO || aero_body.is_some() {
                 // Script reads use the stored part frames. Recompute the same world inertia for a thrown spinning assembly.
                 if m.visual_parts != 0 {
                     Some(b.world_body(id))
@@ -1032,6 +1054,8 @@ impl Physics {
             if next_generation && (m.visual_parts != 0 || parts.len() > 1) && let Some(body) = &mut body {
                 body.mass = m.mass;
             }
+            let flight = aero_body.as_deref().zip(air).zip(body).map(|((surface, air), body)| crate::world::aero::Flight {
+                body: surface, air, start_rot: Mat3::from_quat(m.start_rot), start_centre: m.start, mass: body.mass });
             let single = if m.visual_parts == 0 && let [(mass, inertia, _)] = &b.part_mass[m.parts.clone()] {
                 let isotropic = input.blast_twist == Vec3::ZERO && *inertia == Mat3::from_diagonal(Vec3::splat(inertia.x_axis.x));
                 // A NextGen anisotropic part turns by the implicit trapezoid from its stored frame (gravity::trapezoid_step).
@@ -1103,7 +1127,7 @@ impl Physics {
                 let mut previous_end = m.flight_end;
                 let mut previous_width = if next_generation && previous_end != 0 { m.flight_drift.fine_ticks() } else { 0 };
                 let mut started_here = false;
-                let result = gravity::flight_steps::<true>(input, body, sample_gravity, single, &mut m.flight_drift, next_generation, |velocity, spin| {
+                let result = gravity::flight_steps::<true>(input, body, sample_gravity, single, &mut m.flight_drift, next_generation, flight, |velocity, spin| {
                     if angular_clock && started_here { m.flight_spin.solved(clock, previous_end - previous_width, previous_width, spin); }
                     let stride = single_cut.map_or(clock.stride, |cut| turned_box_stride(velocity, if next_generation { spin } else { Vec3::ZERO }, cut));
                     let linear_clock = rows::Clock { stride, ..clock };
@@ -1132,7 +1156,7 @@ impl Physics {
                 m.flight_end = 0;
                 let intervals = clock.intervals(first, schedule.count - schedule.slice);
                 let mut ticks = intervals.into_iter().flat_map(|(stride, count)| std::iter::repeat_n(stride as f32 / 240.0, count));
-                gravity::flight_steps::<true>(input, body, sample_gravity, single, &mut gravity::FlightDrift::default(), next_generation, |_, _| ticks.next().map(|dt| (dt, 0.0)))
+                gravity::flight_steps::<true>(input, body, sample_gravity, single, &mut gravity::FlightDrift::default(), next_generation, flight, |_, _| ticks.next().map(|dt| (dt, 0.0)))
             };
             (m.predicted, b.velocity.linear[id], b.velocity.spin[id]) = prediction;
             let angular_impulse = input.twist != Vec3::ZERO || input.blast_twist != Vec3::ZERO;
@@ -1473,7 +1497,8 @@ impl Physics {
         self.nextgen.world_phase = self.clock.origin;
         let h: f32 = 1.0 / 240.0;
         let fixed = self.fixed(state, workspace);
-        let frame = Frame { reflection: &engine.reflection, workspace, gravity: g, stream, dt, fixed, schedule };
+        let air = self.names.fluid.air(state, workspace);
+        let frame = Frame { reflection: &engine.reflection, workspace, gravity: g, stream, dt, fixed, schedule, air };
         if next_generation { self.apply_rate_writes(schedule.first); }
         self.prepare(state, setup, frame, false);
         self.sources.notify(state, &mut self.bodies, &self.broad, schedule);
