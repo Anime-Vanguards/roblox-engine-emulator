@@ -565,7 +565,15 @@ impl Source for Articulations {
 
     fn nextgen_motion_rate_inputs(&mut self, step: &Step<'_>, out: &mut Vec<Connection>,
         rates: &mut Vec<([BodyId; 2], usize)>, corrections: &mut rows::CorrectionRateInputs) {
+        // TEMP (REE_B_EXP_INDEPENDENT=torsion|all): fuzz r1314-nocontact-nomover (Studio 0.749), a body held only by a
+        // TorsionSpring to an anchored pivot, re-selects its speed rate after each step like a free body: at f23 it crosses
+        // to 120 Hz after the 1/60 step from tick 0 and starts a 1/120 step at tick 2 over the old step's last half
+        // (vy +1.635 = g/120, y +1.635/120). A connection whose other end is immobile drives the body independently.
+        let independent = std::env::var("REE_B_EXP_INDEPENDENT").ok();
+        let first = out.len();
+        let mut torsion = Vec::new();
         self.0.borrow_mut().connections(step, out, |joint, bodies| {
+            torsion.push(matches!(joint.settings, Settings::Distance(DistanceJoint::Torsion { .. })));
             let rod = matches!(joint.settings, Settings::Distance(DistanceJoint::Rod { .. }));
             let cable = matches!(joint.settings, Settings::Distance(DistanceJoint::Rope { winch: None, .. }));
             // CORE-O candidate spring birth schedule (REE_CORE_O_ON=spring-birth, Studio 0.749 stepping-stiff-spring).
@@ -601,6 +609,14 @@ impl Source for Articulations {
                 }
             }
         });
+        if let Some(which) = independent.as_deref() {
+            for (connection, torsion) in out[first..].iter_mut().zip(torsion) {
+                if which != "all" && !torsion { continue; }
+                let [a, b] = connection.bodies;
+                let fixed = [a, b].map(|id| step.inverse_mass(id) == 0.0);
+                if fixed[0] != fixed[1] { connection.bodies = if fixed[0] { [b, b] } else { [a, a] }; }
+            }
+        }
     }
 
     fn emit(&mut self, step: &Step<'_>, rows: &mut Vec<Row>) {
