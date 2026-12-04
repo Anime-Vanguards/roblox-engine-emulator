@@ -476,9 +476,6 @@ fn two_authored_blocks_keep_their_visual_mass_at_each_fidelity() {
     }
 }
 
-const SHEET_HULL: &str = "Q1NHUEhTCAAAAAEAKLUv/SCgVQIAlAIBAAAACAAAAAwXBGDAwJqZGb4AAEDAAADAQJqZGT4AAEBAP7UKQD7AQA4gwDAYPRj4kitj2275ZGyD4r5APxhBEAAH8ME26BE=";
-const UNION_DEFAULT: &str = "Q1NHUEhTCAAAAAYAKLUv/WAEAHUDANQDAgAAABAAAAAYAAAACAAAAAwALsBAwAAAwL9AQAAAwD8p7lMLtxsAAAA/AAAAwD/AQIAAwL8APwA/wL+AvxegcNRGxvoGACsg2g5OXJIjcdApLwDZnLf4ub/vy34Yk9PD6Bx4lrXWCdeZwzBT";
-
 #[test]
 fn a_saved_tetrahedron_keeps_its_sharp_query_vertices_when_admitted_to_either_solver() {
     let engine = Engine::new(Options { physics: true, ..Default::default() }).unwrap();
