@@ -48,9 +48,10 @@ function bestLag(view, owner, ownerFirst, f) {
 }
 
 // Per frame: which side simulates the body in one take, from which view follows the other.
-// Returns { owner: Array<"server"|"client"|null>, lags: [{ frame, remote, lag, still }] }.
+// Returns { owner: Array<"server"|"client"|null>, lags: [{ frame, remote, lag, still }], unknown: frames where the
+// views disagree and neither trails the other }.
 export function inferOwners(server, client, frames) {
-	const owner = new Array(frames + 1).fill(null), lags = [];
+	const owner = new Array(frames + 1).fill(null), lags = [], unknown = [];
 	const fs0 = firstIndex(server), fc0 = firstIndex(client);
 	for (let f = Math.max(fs0, fc0); f <= frames; f++) {
 		const s = server[f], c = client[f];
@@ -60,7 +61,7 @@ export function inferOwners(server, client, frames) {
 		const clientBehind = bestLag(client, server, fs0, f), serverBehind = bestLag(server, client, fc0, f);
 		const pick = clientBehind.residual <= serverBehind.residual ? ["client", clientBehind, client] : ["server", serverBehind, server];
 		const [remote, fit, view] = pick;
-		if (fit.residual > tolerance || fit.lag < 1 || fit.lag > maxLag) continue;
+		if (fit.residual > tolerance || fit.lag < 1 || fit.lag > maxLag) { unknown.push(f); continue; }
 		owner[f] = remote === "client" ? "server" : "client";
 		const still = f > 0 && view[f - 1] != null && dist(view[f], view[f - 1]) <= stillStuds;
 		// (a lag is measured only where it is well determined: the owner travels a clear distance per frame then, and the
@@ -71,32 +72,74 @@ export function inferOwners(server, client, frames) {
 		const measured = !still && travel >= measureStep && fit.residual <= travel / 2;
 		lags.push({ frame: f, remote, lag: fit.lag, still, measured });
 	}
-	return { owner, lags };
+	return { owner, lags, unknown };
 }
 
-// Every label traced as a body on both sides of a loopback scene, with each take's owners by frame.
-// remote[side] maps label -> Set of frames where that side shows the body another side simulates, in any take.
+// A scene names the owner where the views cannot: PH.note("owner:<label>", "server" | "client" | "none") on either
+// side holds from its frame until the next such note. It applies only to frames whose owner the lag leaves unknown;
+// "none" keeps them exact on both sides (and no longer counts them as unknown).
+export const ownerNotePrefix = "owner:";
+function notedOwners(traces, label, frames) {
+	const notes = traces.flatMap(t => t?.notes?.get(ownerNotePrefix + label) ?? []).sort((a, b) => a.frame - b.frame);
+	if (!notes.length) return null;
+	const out = new Array(frames + 1).fill(undefined);
+	let at = 0, value;
+	for (let f = 0; f <= frames; f++) {
+		while (at < notes.length && notes[at].frame <= f) value = String(notes[at++].value);
+		out[f] = value;
+	}
+	return out;
+}
+
+// Every label traced as a body on both sides of a loopback scene (and shown by both as one body: some take infers an
+// owner, or the scene notes one), with each take's owners by frame. remote[side] maps label -> Set of frames where
+// that side shows the body another side simulates, in any take; unknown maps label -> Set of frames where the views
+// disagree, the lag names no owner and no note does: those stay in the exact comparison on both sides.
 export function remoteViews(s, decodedBySide) {
-	const result = { labels: {}, remote: { server: new Map(), client: new Map() } };
+	const result = { labels: {}, remote: { server: new Map(), client: new Map() }, unknown: new Map() };
 	if (s.context !== "loopback" || !decodedBySide.server || !decodedBySide.client) return result;
 	const takes = decodedBySide.server.length;
 	const labels = [...decodedBySide.server[0].items.keys()].filter(label => decodedBySide.client[0].items.has(label));
+	const add = (map, label, frame) => { const frames = map.get(label) ?? new Set(); frames.add(frame); map.set(label, frames); };
 	for (const label of labels) {
 		const perTake = [];
+		let noted = false;
 		for (let t = 0; t < takes; t++) {
 			const ps = positions(decodedBySide.server[t], label, s.frames), pc = positions(decodedBySide.client[t], label, s.frames);
 			if (!ps || !pc) { perTake.push(null); continue; }
-			perTake.push(inferOwners(ps, pc, s.frames));
+			const take = inferOwners(ps, pc, s.frames);
+			const notes = notedOwners([decodedBySide.server[t], decodedBySide.client[t]], label, s.frames);
+			if (notes) {
+				noted = true;
+				take.noted = [];
+				take.unknown = take.unknown.filter(f => {
+					const o = notes[f];
+					if (o === "server" || o === "client") { take.owner[f] = o; take.noted.push({ frame: f, remote: o === "server" ? "client" : "server" }); return false; }
+					return o !== "none";
+				});
+			}
+			perTake.push(take);
 		}
-		if (!perTake.some(t => t?.lags.length)) continue;
+		if (!noted && !perTake.some(t => t?.lags.length)) continue;
 		result.labels[label] = perTake;
-		for (const take of perTake) for (const { frame, remote } of take?.lags ?? []) {
-			const frames = result.remote[remote].get(label) ?? new Set();
-			frames.add(frame);
-			result.remote[remote].set(label, frames);
+		for (const take of perTake) {
+			for (const { frame, remote } of [...(take?.lags ?? []), ...(take?.noted ?? [])]) add(result.remote[remote], label, frame);
+			for (const frame of take?.unknown ?? []) add(result.unknown, label, frame);
 		}
 	}
+	// (a frame another take names an owner for is masked, not left exact)
+	for (const [label, frames] of result.unknown) {
+		for (const side of ["server", "client"]) for (const f of result.remote[side].get(label) ?? []) frames.delete(f);
+		if (!frames.size) result.unknown.delete(label);
+	}
 	return result;
+}
+
+// The row's unknown-owner frames: { frames, bodies: { <label>: frames } }, or null when there are none.
+export function unknownOwners(views) {
+	if (!views?.unknown.size) return null;
+	const bodies = Object.fromEntries([...views.unknown].map(([label, frames]) => [label, frames.size]));
+	return { frames: Object.values(bodies).reduce((a, b) => a + b, 0), bodies };
 }
 
 // Lags at frames where the remote view moves (holds excluded), by direction: "server" = the server's view trails.

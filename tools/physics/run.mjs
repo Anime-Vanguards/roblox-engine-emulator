@@ -18,7 +18,7 @@ import { measuredPhysicalClock } from "./body-history.mjs";
 import { ArchiveUnavailable } from "./archive.mjs";
 import { gatedMembers } from "./security.mjs";
 import { parseTrace, compare, quantities, withSamplesFrom } from "./trace.mjs";
-import { readBand, remoteViews, scoreRemoteViews } from "./remote-band.mjs";
+import { readBand, remoteViews, scoreRemoteViews, unknownOwners } from "./remote-band.mjs";
 import { firstBitDifference } from "./precision.mjs";
 import { localPerformance, performance as timePhysics, performanceFromCohorts } from "./performance.mjs";
 import { heavyCpuPercent, referenceClockGhz, storedTiming, timingFlag, timingLaneNotice } from "./timing-host.mjs";
@@ -902,8 +902,12 @@ function score(s, ran, preparedEntry, prefetched, replays, requestedPhase) {
 	if (band) for (const [side, remote] of Object.entries(band.sides)) sides[side].remote = remote;
 	let status = results.some(r => r.status === "diverged") ? "diverged" : statuses.find(st => results.some(r => r.status === st));
 	let first = Object.entries(sides).filter(([, r]) => r.first).map(([side, r]) => ({ side, ...r.first })).sort((a,b) => a.frame - b.frame)[0] ?? null;
+	const errorReason = () => results.find(r => r.error === "incomplete birth-phase coverage")?.error ?? results.find(r=>r.error)?.error ?? "incomplete simulated-time coverage";
+	let note = null;
 	// A remote view outside its band is a divergence: the row is diverged (a band within it never makes a row pass).
+	// An error underneath stays visible in the row's note.
 	if (band?.row.status === "fail" && status !== "diverged") {
+		if (status === "error") note = "band failed; masked owner view: " + errorReason();
 		const [side, label, check] = Object.entries(band.sides).flatMap(([side, r]) => Object.entries(r.bodies).filter(([, c]) => c.status === "outside").map(([label, c]) => [side, label, c]))
 			.sort((a, b) => (a[2].worst?.frame ?? Infinity) - (b[2].worst?.frame ?? Infinity))[0];
 		status = "diverged";
@@ -925,10 +929,10 @@ function score(s, ran, preparedEntry, prefetched, replays, requestedPhase) {
 			return [k,values.length?Math.max(...values):null];
 		})),
 		timeCoverage: results.every(r => r.alignment.coverage === "full") ? "full" : "partial",
-		...(status === "error" ? { error: results.find(r => r.error === "incomplete birth-phase coverage")?.error ?? results.find(r=>r.error)?.error ?? "incomplete simulated-time coverage" } : {}),
+		...(status === "error" ? { error: errorReason() } : {}), ...(note ? { note } : {}),
 		...(distributions.length ? { sampling: { needsMoreTakes: distributions.some(d => d.needsMoreTakes), targetTakes: target,
 			command: `${command} capture ${s.name} --takes ${target}` } } : {}),
-		status, first, max: aggregate("max"), final: aggregate("final"), spread: aggregate("spread"), events, sides, ...(band ? { remoteBand: band.row } : {}) }, truth };
+		status, first, max: aggregate("max"), final: aggregate("final"), spread: aggregate("spread"), events, sides, ...(band ? { remoteBand: band.row } : {}), ...(unknownOwners(views) ? { ownerUnknown: unknownOwners(views) } : {}) }, truth };
 }
 
 // Stat-keyed cache for ree executable SHA-256 and --physics switch detection so repeated
@@ -1086,10 +1090,11 @@ function atClock(perf) {
 	return Number.isFinite(perf?.reeAtClockMs) ? `, ree ${fmt(perf.reeAtClockMs)} at a ${referenceClockGhz} GHz core clock` : "";
 }
 
-// Loopback rows whose remote views were checked against the receive-buffer band (remote-band.mjs), and how many fell outside.
+// Loopback rows whose remote views were checked against the receive-buffer band (remote-band.mjs), how many fell
+// outside, and the frames whose owner neither the lag nor a scene note names (scored exactly on both sides).
 function bandSummary(rows) {
-	const scored = rows.filter(r => r.remoteBand);
-	return `band-scored: ${scored.length} (${scored.filter(r => r.remoteBand.status === "fail").length} outside)`;
+	const scored = rows.filter(r => r.remoteBand), unknown = rows.filter(r => r.ownerUnknown);
+	return `band-scored: ${scored.length} (${scored.filter(r => r.remoteBand.status === "fail").length} outside); owner unknown: ${unknown.reduce((n, r) => n + r.ownerUnknown.frames, 0)} frames in ${unknown.length} rows`;
 }
 
 function timeLabel(row) {
@@ -1147,7 +1152,7 @@ export function markdown(report) {
 		"| Scenario | Status | Matches branch B | Takes | Time alignment | First divergent frame | Aligned max / final position error (studs) | Max rotation error (°) | Max velocity error (studs/s / rad/s) | Roblox position spread (studs) | Events matched / missing / extra | ree / Roblox time | Observed Roblox outcomes and recapture |",
 		"| --- | --- | --- | ---: | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | --- |"];
 	for (const r of report.rows) {
-		const detail = r.error ? ` (${r.error.replace(/[\r\n|]/g, " ").slice(0, 120)})` : "";
+		const detail = r.error ?? r.note ? ` (${(r.error ?? r.note).replace(/[\r\n|]/g, " ").slice(0, 120)})` : "";
 		const partial = partialMotionSummary(r).replace(/[\r\n|]/g, " ");
 		const events = r.events;
 		const takes = r.takes == null ? "—" : String(r.takes) + (r.reference?.storage === "local archive" ? " (archive)" : "");

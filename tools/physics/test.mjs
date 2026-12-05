@@ -1764,6 +1764,31 @@ test("a loopback row whose remote views leave their band regresses", () => {
 	assert.equal(regressions([row(null)], [row("pass")]).length, 0);
 });
 
+test("a loopback body's frames with no owner are counted, and a scene's owner note names one", async () => {
+	const { remoteViews, unknownOwners } = await import("./remote-band.mjs");
+	const frames = 40, scene = { name: "test/unknown", context: "loopback", frames, tags: new Set() };
+	const x = f => Math.max(0, f - 5) * 0.1;
+	const trace = (at, notes = []) => {
+		const rows = new Map();
+		for (let f = 0; f <= frames; f++) rows.set(f, [...at(f), 0, 0, 0, 1, 0, 0, 0, 0, 0, 0]);
+		return { items: new Map([["Body", { kind: "f", rows }]]), notes: new Map(notes.length ? [["owner:Body", notes]] : []) };
+	};
+	// The client shows the server's body 7 frames late, then from frame 25 somewhere no lag explains.
+	const server = notes => trace(f => [x(f), 3, 0], notes);
+	const client = trace(f => f < 25 ? [x(Math.max(0, f - 7)), 3, 0] : [x(f), 8, 0]);
+	const plain = remoteViews(scene, { server: [server()], client: [client] });
+	// (frame 25 itself fits a lag: its 5-stud jump widens that frame's match tolerance by half a step)
+	assert.deepEqual(unknownOwners(plain), { frames: 15, bodies: { Body: 15 } });
+	assert.equal(Math.max(...plain.remote.client.get("Body")), 24);
+	const noted = remoteViews(scene, { server: [server([{ frame: 25, value: "server" }])], client: [client] });
+	assert.equal(unknownOwners(noted), null);
+	assert.equal(Math.max(...noted.remote.client.get("Body")), 40);
+	assert.equal(noted.labels.Body[0].owner[30], "server");
+	const none = remoteViews(scene, { server: [server([{ frame: 25, value: "none" }])], client: [client] });
+	assert.equal(unknownOwners(none), null);
+	assert.equal(Math.max(...none.remote.client.get("Body")), 24);
+});
+
 test("a peak over a shorter window than the base's still regresses; one over a longer window is not compared", () => {
 	const row = (coverage, position) => ({ name: "a/x", status: "diverged", first: { frame: 5 }, max: { position, rotation: 0 }, ...(coverage ? { timeCoverage: coverage } : {}) });
 	assert.equal(regressions([row("partial", 1)], [row(null, 0.1)]).length, 1);
