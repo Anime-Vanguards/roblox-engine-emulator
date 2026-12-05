@@ -695,7 +695,14 @@ impl NextGen {
             // links of 0.0216 under 21.6, residue 2) the second solve's first AL error is 6.31377e-4 from the same start
             // feasibility 3.2274e-4; the lagged penalty gave 6.96e-4. Without it every solve's PCR counts and per-AL errors
             // match the trace through the first position correction.
-            if eq.kind == Kind::Normal && row.penalty_scale.is_some() && super::constraints::rope_chain_rule() { eq.lagged = 0.0; }
+            if eq.kind == Kind::Normal && row.penalty_scale.is_some() && super::constraints::rope_chain_rule() {
+                // A rope that pulled nothing on the previous step adds no curvature: fuzz-reduce-c1/r1387-nocontact (a wedge
+                // born on a rope 1.5 stud past its length, off-centre attachments) matches Studio's first frame to 4.6e-5
+                // stud without it and 0.154 with it, while r1523-nofloor (0.95 -> 0.10) and rotor-pendulum (0.84 -> 0.44
+                // stud peak) need it on the ropes already pulling.
+                if eq.lagged == 0.0 { eq.span = None; eq.arm = None; }
+                eq.lagged = 0.0;
+            }
             if solved[0] && solved[1] { islands.join(a, b); }
             self.eqs.push(eq);
         }

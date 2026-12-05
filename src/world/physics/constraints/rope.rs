@@ -2,8 +2,9 @@ use super::{Pair, Rows};
 use super::distance::upper_stop;
 
 /// The Next Generation rope rule of a chain under load (CONSTRAINTS-B-O, Studio 0.749): the position stage targets 0.7 of
-/// the excess at the rope's own PenaltyScaling 20, and the velocity-stage penalty carries no lagged force (`nextgen`).
-/// REE_ROPE_CHAIN=0 restores the earlier fit (the whole excess at PenaltyScaling 2, penalty raised by the lagged force).
+/// the excess at the rope's own PenaltyScaling 20 and, once the rope pulls, adds its curvature like a rod; the
+/// velocity-stage penalty carries no lagged force (`nextgen`). REE_ROPE_CHAIN=0 restores the earlier fit (the whole
+/// excess at PenaltyScaling 2 with no curvature, penalty raised by the lagged force).
 pub fn chain_rule() -> bool {
     static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
     *ON.get_or_init(|| std::env::var("REE_ROPE_CHAIN").as_deref() != Ok("0"))
@@ -65,6 +66,13 @@ pub(super) fn emit(pair: &Pair, rows: &mut Rows<'_>, limit: f32, restitution: f3
             // on the worst row (0.0119, 0.03349). In nextgen-mech/cable-12-load-1000 the first position step logs
             // feasibility 0.0029675 against an excess of 0.0042393.
             row = upper_stop(row, 0.7 * excess, target);
+            // The rod's curvature k·|C|·∇²|p1 − p0| as well, on a rope that pulled on the previous step (`nextgen` drops it
+            // from one that didn't). Studio 0.749 nextgen-mech/cable-12-load-1000 (residue 2): with it the 1000:1 load
+            // follows Studio's rebound within 0.04 stud through frame 30, 4.8 stud off without.
+            if pair.next_generation {
+                row.position_arm = Some(pair.arms());
+                row.position_span = Some(length * axis);
+            }
         } else {
             row = upper_stop(row, excess, target);
             // The position iteration removes 2/3 of the excess over the allowance.
