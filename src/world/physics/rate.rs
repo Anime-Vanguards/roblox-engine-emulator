@@ -1571,7 +1571,9 @@ mod tests {
         // it. Gap keeps 120 Hz through its landing and joins the 60 Hz grid on the boundary after it. Open: at residues 1
         // and 2 Studio's Gap keeps 120 Hz from the frame start to the 60 Hz grid, where ree has no step; a rule for every
         // contact island that widens off its grid broke measure-contact/step-flight (a 0.2-stud cube at 240 Hz waits).
-        let expected: [(u8, [&[usize]; 2], [&[usize]; 2]); 4] = [
+        // Per residue, Launch's and Gap's step widths in fine ticks on the write frame and the frame after it.
+        type Widths = [&'static [usize]; 2];
+        let expected: [(u8, Widths, Widths); 4] = [
             (0, [&[1, 1, 1, 1], &[4]], [&[1, 1, 2], &[4]]),
             (1, [&[1, 2, 4], &[4]], [&[1, 2, 2], &[2, 4]]),
             (2, [&[1, 1, 4], &[4]], [&[1, 1, 2], &[2, 4]]),
