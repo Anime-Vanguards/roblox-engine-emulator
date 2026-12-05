@@ -100,6 +100,8 @@ pub(in crate::world) struct Feedback {
     sampled: bool,
     pub(in crate::world) seat: Option<InstanceId>,
     pub(in crate::world) ladder: bool,
+    /// Running may enter Climbing on this step (HUMANOID-O's NextGen cadence: every third Humanoid step).
+    ladder_due: bool,
 }
 
 impl Feedback {
@@ -107,7 +109,7 @@ impl Feedback {
         // Studio 0.747 state-requests, ordered state-transitions, ledge-to-floor and E09:
         // the upright trip lasted 2.996–3.029 s. Landed occupied two 60-Hz steps in E09.
         let to = match state {
-            RUNNING | FREEFALL if self.ladder && disabled & (1 << CLIMBING) == 0 => CLIMBING,
+            RUNNING | FREEFALL if self.ladder && (self.ladder_due || state == FREEFALL) && disabled & (1 << CLIMBING) == 0 => CLIMBING,
             FALLING_DOWN if self.age >= 3.0 - 1e-5 => GETTING_UP,
             // ragdoll-threshold: either speed at 1 recovered, 1.005 held. Two 0.8
             // components on one vector held, but separate linear and angular 0.8s recovered.
@@ -166,11 +168,17 @@ struct Rig {
     reported_speed: f32,
     binding: activity::Binding,
     first_observation: Option<(floor::Observation, Option<climb::Ladder>)>,
+    /// Humanoid steps since the controller took the rig or its state last changed, whether it has stepped,
+    /// and whether its last physics step was NextGen.
+    steps: u32,
+    stepped: bool,
+    next_generation: bool,
 }
 
 impl Rig {
     fn change_state(&mut self, next: u8) {
         self.feedback.age = 0.0;
+        if motion::climb_cadence_reset_enabled() { self.steps = 0; }
         self.launch_pending = next == JUMPING;
         self.jumped_from_climb = self.drive.state == CLIMBING && next == JUMPING;
         self.turning.reset();
@@ -207,8 +215,17 @@ impl Rig {
         let ladder = if observation.possible_ladder || drive.state == CLIMBING || !senses && climbs {
             // The slit sweeps held the upright root at its standing clearance.
             // A rising character can face a different partition later in the same frame.
-            let sample_floor = observation.wall_floor.filter(|&y| !drive.is_r15 && drive.state != FREEFALL && drive.can_support
-                && pose.rot.y_axis.y == 1.0 && (pose.pos.y - y - drive.clearance).abs() <= 0.0001);
+            // NextGen (HUMANOID-O): the stations hang from the floor, so a root an impact tipped or pressed a little low still
+            // samples: climbing-slit-contact lane 300 entered Climbing at f58 tipped ~0.003 rad and 0.0018 stud low. A risen
+            // root does not: climbing-slit-probe-facing's rigs left Climbing one or two frames after it lifted them.
+            // REE_HUMANOID_O_CADENCE=0 turns this off with the cadence.
+            let tipped_ok = step.next_generation && climb::wide_samples_enabled() && motion::climb_cadence_enabled();
+            let sample_floor = observation.wall_floor.filter(|&y| {
+                let rise = pose.pos.y - y - drive.clearance;
+                !drive.is_r15 && drive.state != FREEFALL && drive.can_support && if tipped_ok {
+                    pose.rot.y_axis.y >= 0.99999 && (-0.0025..=0.0001).contains(&rise)
+                } else { pose.rot.y_axis.y == 1.0 && rise.abs() <= 0.0001 }
+            });
             climb::find(step, body, &footprint, drive.clearance, drive.is_r15, self.sensor, sample_floor)
         } else { None };
         (observation, ladder)
@@ -255,8 +272,22 @@ impl Controllers {
 
     pub(in crate::world) fn feedback(&mut self, id: InstanceId, delta: f32) -> Option<Feedback> {
         let i = self.index(id)?;
-        self.rigs[i].feedback.age += delta;
-        Some(self.rigs[i].feedback)
+        let r = &mut self.rigs[i];
+        r.feedback.age += delta;
+        // NextGen (HUMANOID-O, Studio 0.749): Running enters Climbing on a rig's first step, then only on
+        // every third Humanoid step counted from its last state change. Rigs created a frame apart in batches of five
+        // started climbing at f58, f56, f57, f58, f56, f57, f58 in climbing-slit-probe-facing and -ghost (same pose and
+        // arrival each); ghost's probe-285 left Climbing at f57, f62, f70, f78, f86, f94 and re-entered at f60, f68, f76,
+        // f84, f92, f97; rigs made just before the run that face an opening climbed on their first step (climbing-slit-
+        // window w25-k22..k27, held55 probe-400..415). Running-to-Climbing gaps after the last state change are multiples
+        // of 3 in climbing-seams 110/110, truss-release 140/168 and climbing-gap-height 234/274; Freefall-to-Climbing
+        // gaps are not (1, 4-7, 14-16 steps; client/upright-diagonal's releases reattach one step into Freefall).
+        // Off with REE_HUMANOID_O_CADENCE=0.
+        r.feedback.ladder_due = !(r.next_generation && motion::climb_cadence_enabled()) || r.steps % 3 == 2
+            || !r.stepped && motion::climb_first_step_enabled();
+        r.steps += 1;
+        r.stepped = true;
+        Some(r.feedback)
     }
 
     fn remove(&mut self, id: InstanceId) {
@@ -363,7 +394,7 @@ impl Controllers {
                     jumped_from_climb: false, floor, material_frame: None, walk_plane: None, saw_air: false, touchdown_brake: false, floor_target: None,
                     in_range: false, floor_part: None, sensed_floor: None, floor_offset: Vec3::ZERO, floor_velocity: Vec3::ZERO, latched_floor: None, floor_lag: Vec3::ZERO, planar_floor_velocity: Vec3::ZERO,
                     relative: Vec3::ZERO, changed: false, reported_speed: 0.0,
-                    binding: activity::Binding::default(), first_observation: None,
+                    binding: activity::Binding::default(), first_observation: None, steps: 0, stepped: false, next_generation: false,
                     support_speed: None, impulse_lift: None, lowering: None, onset: false, pair_speed: None, turning: motion::Turning::default(),
                     settings_dirty: false, input_frame: state.sched.frame });
                 self.translation.added(self.rigs.len());
@@ -472,6 +503,7 @@ impl rows::Source for Motors {
             // drove every tick in the frame, including after a ray crossed the seam.
             if r.material_frame != Some(step.state.sched.frame) { r.walk_plane = observation.walk_plane; }
             r.feedback.ladder = ladder.is_some();
+            r.next_generation = step.next_generation;
             let lift = floor.map_or(0.0, |s| {
                 let height = r.walk_plane.filter(|_| drive.state == RUNNING && step.inverse_mass(s.body) == 0.0)
                     .and_then(|plane| plane.support_height(pose.pos)).unwrap_or(s.height);
