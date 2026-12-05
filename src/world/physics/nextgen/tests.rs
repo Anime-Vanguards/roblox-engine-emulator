@@ -13,6 +13,96 @@ fn frames(vm: &mlua::Lua, engine: &std::rc::Rc<Engine>, count: usize) {
 }
 
 #[test]
+fn nextgen_cone_stop_at_restitution_zero_rebounds_from_its_warm_start() {
+    // zz-probe/stop-rebound-one at creation residue 0: Studio 0.749 stops the rod dead in the 60 Hz impact solve, and the
+    // next solve, warm-started from the stop's force, sends it back at 0.079296 rad/s (0.9912 % of the 8 rad/s swing)
+    // in both takes. Started from zero force the stop gave no rebound (0.000664 rad/s).
+    let (vm, engine) = make(Some(PhysicsSolver::NextGeneration));
+    run(&vm, &engine, r#"
+        workspace.Gravity = 0
+        local origin = Vector3.new(12, 64, 0)
+        local function part(name, size, cframe, anchored)
+            local p = Instance.new("Part")
+            p.Name, p.Size, p.CFrame, p.Anchored = name, size, cframe, anchored
+            p.CanCollide, p.CanTouch, p.CustomPhysicalProperties = false, false, PhysicalProperties.new(1, 0, 0)
+            p.Parent = workspace
+            return p
+        end
+        local base = part("Base", Vector3.one, CFrame.new(origin), true)
+        local rod = part("Rod", Vector3.new(4, 1, 1), CFrame.new(origin) * CFrame.Angles(0, 0, math.rad(10)) * CFrame.new(2, 0, 0), false)
+        local a0, a1 = Instance.new("Attachment"), Instance.new("Attachment")
+        a0.Parent = base
+        a1.CFrame, a1.Parent = CFrame.new(-2, 0, 0), rod
+        local socket = Instance.new("BallSocketConstraint")
+        socket.Attachment0, socket.Attachment1 = a0, a1
+        socket.LimitsEnabled, socket.UpperAngle = true, 30
+        socket.Parent = rod
+        _G.origin = origin
+    "#);
+    frames(&vm, &engine, 8);
+    run(&vm, &engine, r#"
+        local rod, origin = workspace.Rod, _G.origin
+        local pose = CFrame.new(origin) * CFrame.Angles(0, 0, math.rad(30)) * CFrame.new(2, 0, 0)
+        rod.CFrame = pose
+        rod.AssemblyAngularVelocity = Vector3.zAxis * 8
+        rod.AssemblyLinearVelocity = (Vector3.zAxis * 8):Cross(pose.Position - origin)
+    "#);
+    frames(&vm, &engine, 1);
+    run(&vm, &engine, "local z = workspace.Rod.AssemblyAngularVelocity.Z assert(math.abs(z) < 1e-4, z)");
+    frames(&vm, &engine, 1);
+    run(&vm, &engine, "local z = workspace.Rod.AssemblyAngularVelocity.Z assert(math.abs(z + 0.079296) < 2e-6, z)");
+}
+
+#[test]
+fn nextgen_slide_stops_rebound_away_from_either_limit() {
+    // The cone's rule on the other row kind and both signs: a slider driven into its upper or its lower limit at
+    // restitution 0 stops dead, then leaves the stop it hit, in the mirrored direction and at the same small speed.
+    let (vm, engine) = make(Some(PhysicsSolver::NextGeneration));
+    run(&vm, &engine, r#"
+        workspace.Gravity = 0
+        local function part(name, size, cframe, anchored)
+            local p = Instance.new("Part")
+            p.Name, p.Size, p.CFrame, p.Anchored = name, size, cframe, anchored
+            p.CanCollide, p.CanTouch, p.CustomPhysicalProperties = false, false, PhysicalProperties.new(1, 0, 0)
+            p.Parent = workspace
+            return p
+        end
+        for i, name in { "Upper", "Lower" } do
+            local origin = Vector3.new(20 * i, 64, 0)
+            local base = part(name .. "Base", Vector3.one, CFrame.new(origin), true)
+            local slider = part(name, Vector3.new(2, 1, 1), CFrame.new(origin), false)
+            local a0, a1 = Instance.new("Attachment"), Instance.new("Attachment")
+            a0.Parent, a1.Parent = base, slider
+            local slide = Instance.new("PrismaticConstraint")
+            slide.Attachment0, slide.Attachment1 = a0, a1
+            slide.LimitsEnabled, slide.LowerLimit, slide.UpperLimit, slide.Restitution = true, -2, 2, 0
+            slide.Parent = slider
+        end
+    "#);
+    frames(&vm, &engine, 8);
+    run(&vm, &engine, r#"
+        for i, name in { "Upper", "Lower" } do
+            local slider, side = workspace[name], if name == "Upper" then 1 else -1
+            slider.CFrame = CFrame.new(Vector3.new(20 * i + 2 * side, 64, 0))
+            slider.AssemblyLinearVelocity = Vector3.xAxis * 8 * side
+        end
+    "#);
+    frames(&vm, &engine, 1);
+    run(&vm, &engine, r#"
+        for _, name in { "Upper", "Lower" } do
+            local x = workspace[name].AssemblyLinearVelocity.X
+            assert(math.abs(x) < 1e-3, name .. " " .. x)
+        end
+    "#);
+    frames(&vm, &engine, 1);
+    run(&vm, &engine, r#"
+        local up, down = workspace.Upper.AssemblyLinearVelocity.X, workspace.Lower.AssemblyLinearVelocity.X
+        assert(up < -0.008 and up > -0.4, "upper " .. up)
+        assert(math.abs(up + down) < 1e-4 * math.abs(up), string.format("upper %.9f lower %.9f", up, down))
+    "#);
+}
+
+#[test]
 fn nextgen_free_spin_samples_the_physical_damping_interval() {
     let (vm, engine) = make(Some(PhysicsSolver::NextGeneration));
     run(&vm, &engine, r#"

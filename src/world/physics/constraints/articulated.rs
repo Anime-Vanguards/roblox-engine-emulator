@@ -165,6 +165,7 @@ impl Joint {
         let [Some(a), Some(b)] = self.bodies else { return };
         let Some(pair) = Pair::new(step, [a, b], self.ends.map(|end| end.part), self.ends.map(|end| end.local)) else { return };
         self.active = true;
+        self.warm.width = pair.dt;
         let mut rows = Rows { output, warm: &mut self.warm };
         match self.settings {
             Settings::Hinge(j) => j.emit(&pair, &mut rows),

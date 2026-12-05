@@ -15,6 +15,12 @@ const JOINT_COMPLIANCE: f32 = 1.0e-5;
 const POINT: u16 = 0;
 const ALIGNMENT: u16 = 1;
 
+/// REE_STOP_WARM=0: a joint stop starts every solve from zero force, as before stops were warm-started.
+fn cold_stops() -> bool {
+    static COLD: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    *COLD.get_or_init(|| std::env::var("REE_STOP_WARM").as_deref() == Ok("0"))
+}
+
 #[derive(Clone, Copy)]
 #[repr(u16)]
 pub(super) enum Scalar {
@@ -31,6 +37,9 @@ pub(super) struct Warm {
     previous_scalars: u16,
     scalars: u16,
     scalar_impulses: [f32; Scalar::Friction as usize + 1],
+    /// The step width of this emission, and of the solve the scalar impulses came from (Next Generation solver).
+    pub width: f32,
+    scalar_dt: f32,
     /// The step width the pivot's point impulses were solved over (Next Generation solver).
     pub point_dt: f32,
 }
@@ -51,6 +60,7 @@ impl Warm {
             }
         }
         self.previous_scalars = self.scalars;
+        self.scalar_dt = self.width;
     }
 }
 
@@ -83,7 +93,19 @@ impl Rows<'_> {
     pub fn scalar(&mut self, mut row: Row, scalar: Scalar) {
         row.block = 2 + scalar as u16;
         let bit = 1 << (scalar as u16);
-        if self.warm.previous_scalars & bit != 0 { row.impulse = self.warm.scalar_impulses[scalar as usize]; }
+        if self.warm.previous_scalars & bit != 0 {
+            row.impulse = self.warm.scalar_impulses[scalar as usize];
+            // A stop carries force across starts, as a pivot's point rows do: the Next Generation solver starts it from
+            // its last impulse (Row::warm) rescaled to this width. Studio 0.749, zz-probe/stop-rebound-one: the solve after
+            // a restitution-0 impact starts from the impact's multipliers, and the slack stop's penalty lets the rod leave
+            // with 0.9912 % of the swing at 60 Hz, 1.2259 % at 120, 1.3634 % at 240. cone-stop-rate: after a 60 Hz or
+            // 120 Hz impact the 240 Hz rebound is exactly a quarter or a half of the rebound after a 240 Hz one.
+            let stop = !matches!(scalar, Scalar::LinearMotor | Scalar::AngularMotor | Scalar::Friction);
+            if stop && !cold_stops() {
+                if self.warm.scalar_dt > 0.0 && self.warm.width > 0.0 { row.impulse *= self.warm.width / self.warm.scalar_dt; }
+                row.warm = true;
+            }
+        }
         self.warm.scalars |= bit;
         self.push(row);
     }
