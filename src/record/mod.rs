@@ -351,6 +351,8 @@ struct Record {
     /// Kept under one of the scene's own services ([`PLAYERS`], [`TEAMS`]): a player, a team or a player's stat, which leaves by
     /// being parented out
     holder: Option<&'static str>,
+    /// Changed since the last take ([`Inner::touch`])
+    touched: bool,
 }
 
 /// A kept player ([`Inner::players`]): its record and, from the sample it appeared on, the records of what its [`PLAYER_REFS`] name
@@ -992,6 +994,8 @@ struct Inner {
     sampled_once: bool,
     /// Streaming ([`Recorder::stream`]): how much of the recording the takes handed over
     stream: Option<Box<stream::Stream>>,
+    /// The records changed since the last take, each once ([`Inner::touch`])
+    touched: Vec<usize>,
 }
 
 /// Records the Workspace of one engine (create it before the run builds anything, then call
@@ -1558,6 +1562,18 @@ fn same_affine_bits(a: &Affine3A, b: &Affine3A) -> bool {
 }
 
 impl Inner {
+    /// A record to change: every change to a record's lists (its changes, emits, clears, reference changes, parentings and
+    /// motion) goes through here, so that a streaming recorder's take looks at the records changed since the last one and
+    /// the new ones only, not at every record (stream.rs checks in debug builds that no other record grew).
+    fn touch(&mut self, index: usize) -> &mut Record {
+        let record = &mut self.records[index];
+        if !record.touched {
+            record.touched = true;
+            self.touched.push(index);
+        }
+        record
+    }
+
     #[inline]
     fn push_region(&mut self, region: Option<(f64, f64)>) -> u32 {
         match region {
@@ -3132,7 +3148,7 @@ fn backfill_carried(inner: &mut Inner, state: &State, engine: &Engine, index: us
     let keys: Vec<(u32, Affine3A)> = history.into_iter().map(|(f, cframe)| (f, cframe * offset)).collect();
     let mut warnings = std::mem::take(&mut inner.warnings);
     for (f, cframe) in keys {
-        add_motion(&mut inner.records[index], f, cframe, &mut warnings);
+        add_motion(inner.touch(index), f, cframe, &mut warnings);
     }
     inner.warnings = warnings;
 }
@@ -3287,6 +3303,7 @@ fn appear(inner: &mut Inner, state: &State, engine: &Engine, id: InstanceId, par
         screen,
         attachment: is_attachment,
         holder,
+        touched: false,
     };
     if rest.is_some_and(|r| !finite_affine(&r)) {
         inner.warnings.push(format!("{} appeared at a NaN or infinite CFrame: it is drawn where it next moves", record.path));
@@ -3464,14 +3481,14 @@ fn resample(inner: &mut Inner, state: &State, engine: &Engine, index: usize) {
     let id = inner.records[index].id;
     for slot in 0..inner.records[index].refs.len() {
         let now = state.dom.raw_get(id, inner.records[index].refs[slot].0).and_then(Value::as_instance);
-        change_reference(&mut inner.records[index], slot, now, frame);
+        change_reference(inner.touch(index), slot, now, frame);
     }
     for &(name, track, _) in tracked(inner, engine, class).iter() {
         match track {
             Track::Motion => {
                 let cframe = world::world_cframe(state, engine, id);
                 let mut warnings = std::mem::take(&mut inner.warnings);
-                add_motion(&mut inner.records[index], frame, cframe, &mut warnings);
+                add_motion(inner.touch(index), frame, cframe, &mut warnings);
                 inner.warnings = warnings;
             }
             Track::Attachment => {
@@ -3480,7 +3497,7 @@ fn resample(inner: &mut Inner, state: &State, engine: &Engine, index: usize) {
             Track::Effective => {}
             _ => {
                 if let Some(value) = current(state, engine, id, name, track) {
-                    change(&mut inner.records[index], name, track, value, frame);
+                    change(inner.touch(index), name, track, value, frame);
                 }
             }
         }
@@ -3835,12 +3852,12 @@ fn walk_world(inner: &mut Inner, state: &State, engine: &Rc<Engine>, lighting: O
                     } else {
                         parent.map(|p| inner.records[p].path.clone()).unwrap_or_default()
                     };
-                    inner.records[index].parents.push((frame, parent, path.clone()));
+                    inner.touch(index).parents.push((frame, parent, path.clone()));
                     inner.records[index].parent_id = current_parent;
                     inner.records[index].home = path;
                 }
                 if !inner.present.get(index).copied().unwrap_or(false) {
-                    show(&mut inner.records[index], state, engine, frame);
+                    show(inner.touch(index), state, engine, frame);
                     resample(inner, state, engine, index);
                 }
                 mark_seen(inner, &mut found, index, walk);
@@ -3865,7 +3882,7 @@ fn walk_world(inner: &mut Inner, state: &State, engine: &Rc<Engine>, lighting: O
     for &index in &previous {
         if inner.seen[index] != walk {
             inner.present[index] = false;
-            hide(&mut inner.records[index], engine, frame);
+            hide(inner.touch(index), engine, frame);
         }
     }
     let found = std::mem::take(&mut inner.present_list);
@@ -4118,7 +4135,7 @@ fn sample_changes(inner: &mut Inner, state: &State, engine: &Rc<Engine>, lightin
             for index in frames {
                 if inner.present.get(index).copied().unwrap_or(false) {
                     for (property, _, json) in camera_values(state, engine, id) {
-                        change(&mut inner.records[index], property, Track::Plain, json, frame);
+                        change(inner.touch(index), property, Track::Plain, json, frame);
                     }
                 }
             }
@@ -4131,7 +4148,7 @@ fn sample_changes(inner: &mut Inner, state: &State, engine: &Rc<Engine>, lightin
                     entry.push(index);
                 }
                 for (property, _, json) in camera_values(state, engine, camera) {
-                    change(&mut inner.records[index], property, Track::Plain, json, frame);
+                    change(inner.touch(index), property, Track::Plain, json, frame);
                 }
             }
             continue;
@@ -4168,7 +4185,7 @@ fn sample_changes(inner: &mut Inner, state: &State, engine: &Rc<Engine>, lightin
         // an instance reference written after it appeared (a beam given its attachments once parented)
         if let Some(slot) = inner.records[index].refs.iter().position(|&(reference, _)| reference == name) {
             let now = state.dom.raw_get(id, name).and_then(Value::as_instance);
-            change_reference(&mut inner.records[index], slot, now, frame);
+            change_reference(inner.touch(index), slot, now, frame);
             continue;
         }
         if !inner.tracked.contains_key(&class) {
@@ -4191,7 +4208,7 @@ fn sample_changes(inner: &mut Inner, state: &State, engine: &Rc<Engine>, lightin
         if has_views {
             for (view, track) in content_views(inner, engine, class, name) {
                 if let Some(value) = current(state, engine, id, view, track) {
-                    change(&mut inner.records[index], view, track, value, frame);
+                    change(inner.touch(index), view, track, value, frame);
                 }
             }
         }
@@ -4201,7 +4218,7 @@ fn sample_changes(inner: &mut Inner, state: &State, engine: &Rc<Engine>, lightin
                 // `Track::Motion` is only ever `BasePart.CFrame`, whose world CFrame is its own `CFrame`.
                 let cframe = frame::affine_of(state.dom.raw_get(id, name));
                 let mut warnings = std::mem::take(&mut inner.warnings);
-                add_motion(&mut inner.records[index], frame, cframe, &mut warnings);
+                add_motion(inner.touch(index), frame, cframe, &mut warnings);
                 inner.warnings = warnings;
                 if inner.records[index].physics_from.is_none() && state.gravity.moved(id) {
                     inner.records[index].physics_from = Some(frame);
@@ -4215,10 +4232,10 @@ fn sample_changes(inner: &mut Inner, state: &State, engine: &Rc<Engine>, lightin
             }
             Track::Effective => {
                 let value = json!(round(effective_transparency(&state, engine, id)));
-                change(&mut inner.records[index], transparency_name(engine), Track::Plain, value, frame);
+                change(inner.touch(index), transparency_name(engine), Track::Plain, value, frame);
             }
             _ => match current(&state, engine, id, name, track) {
-                Some(value) => change(&mut inner.records[index], name, track, value, frame),
+                Some(value) => change(inner.touch(index), name, track, value, frame),
                 None => {
                     let label = format!("{}.{}", inner.records[index].class_name, engine.reflection.name(name));
                     inner.unsupported.insert(label);
@@ -4229,17 +4246,17 @@ fn sample_changes(inner: &mut Inner, state: &State, engine: &Rc<Engine>, lightin
 
     // Emits and clears of what is in the world
     for (id, count, from) in std::mem::take(&mut inner.emits) {
-        if let Some(&index) = inner.by_id.get(&id) {
-            if is_present(inner, &id) {
-                inner.records[index].emits.push((frame, count, from));
-            }
+        if let Some(&index) = inner.by_id.get(&id)
+            && is_present(inner, &id)
+        {
+            inner.touch(index).emits.push((frame, count, from));
         }
     }
     for id in std::mem::take(&mut inner.clears) {
-        if let Some(&index) = inner.by_id.get(&id) {
-            if is_present(inner, &id) {
-                inner.records[index].clears.push(frame);
-            }
+        if let Some(&index) = inner.by_id.get(&id)
+            && is_present(inner, &id)
+        {
+            inner.touch(index).clears.push(frame);
         }
     }
 
@@ -4253,7 +4270,7 @@ fn sample_changes(inner: &mut Inner, state: &State, engine: &Rc<Engine>, lightin
             backfill_carried(inner, &state, engine, index, frame);
             let cframe = drawn_cframe(&state, engine, id);
             let mut warnings = std::mem::take(&mut inner.warnings);
-            add_motion(&mut inner.records[index], frame, cframe, &mut warnings);
+            add_motion(inner.touch(index), frame, cframe, &mut warnings);
             inner.warnings = warnings;
         }
     }
@@ -4345,7 +4362,7 @@ fn pseudo_records(inner: &mut Inner, state: &State, engine: &Engine, owner: Inst
     for (class, index, shown) in held.iter_mut() {
         if *shown && !wanted.iter().any(|pseudo| pseudo.class == *class) {
             *shown = false;
-            hide(&mut inner.records[*index], engine, frame);
+            hide(inner.touch(*index), engine, frame);
         }
     }
     for pseudo in wanted {
@@ -4361,14 +4378,14 @@ fn pseudo_records(inner: &mut Inner, state: &State, engine: &Engine, owner: Inst
                 let index = *index;
                 if !*shown {
                     *shown = true;
-                    show(&mut inner.records[index], state, engine, frame);
+                    show(inner.touch(index), state, engine, frame);
                 }
                 for &(name, track, _) in tracked(inner, engine, class).iter() {
                     if matches!(track, Track::Motion | Track::Attachment | Track::Effective) {
                         continue;
                     }
                     if let Some(json) = value_of(name).and_then(|value| to_json(engine, value)) {
-                        change(&mut inner.records[index], name, track, json, frame);
+                        change(inner.touch(index), name, track, json, frame);
                     }
                 }
             }
@@ -4437,6 +4454,7 @@ fn pseudo_appear(inner: &mut Inner, state: &State, engine: &Engine, owner: Insta
         screen: false,
         attachment: false,
         holder: None,
+        touched: false,
     };
     if frame > 0 {
         hide_in_file(&mut record, engine);
@@ -4481,6 +4499,7 @@ fn stage_record(id: InstanceId, class: ClassId, class_name: &str, path: &str) ->
         screen: false,
         attachment: false,
         holder: None,
+        touched: false,
     }
 }
 

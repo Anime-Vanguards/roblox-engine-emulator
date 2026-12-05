@@ -89,6 +89,10 @@ pub(super) struct Stream {
     in_motion: FxHashSet<usize>,
     /// The records pinned by a key at 0 (a part that stays put under one that moves)
     pub(super) pinned: FxHashSet<usize>,
+    /// The records handed over as the tree of the records they appeared under: each one's first child and next sibling
+    /// ([`NONE`] for none), to find what is under a record that starts to move
+    first_child: Vec<usize>,
+    next_sibling: Vec<usize>,
     /// Every action handed over, in order: what a written recording's playback holds
     pub(super) actions: Vec<Box<[u8]>>,
     /// The records of the first take: the scene file's own roots (`~StarterGui`, the run's `Lighting`) come after them
@@ -110,7 +114,16 @@ impl Recorder {
     pub fn take(&self) -> Option<Streamed> {
         let mut inner = self.inner.borrow_mut();
         let mut stream = inner.stream.take()?;
-        let taken = inner.sampled_once.then(|| take(&inner, &mut stream));
+        let taken = if inner.sampled_once {
+            // (the records changed since the last take, their marks cleared for the next one)
+            let touched = std::mem::take(&mut inner.touched);
+            for &index in &touched {
+                inner.records[index].touched = false;
+            }
+            Some(take(&inner, &mut stream, touched))
+        } else {
+            None
+        };
         inner.stream = Some(stream);
         taken
     }
@@ -137,7 +150,22 @@ pub(super) fn clock_frame(inner: &mut Inner, engine: &Rc<Engine>, frame: u32) {
     times.push(at);
 }
 
-fn take(inner: &Inner, stream: &mut Stream) -> Streamed {
+/// No record (in [`Stream::first_child`] and [`Stream::next_sibling`]).
+const NONE: usize = usize::MAX;
+
+/// What the takes handed over of each of a record's lists falls short of the record's (a record whose lists grew since).
+fn grew(record: &Record, cursor: &Cursor) -> bool {
+    record.changes.len() != cursor.changes.len()
+        || record.changes.iter().zip(&cursor.changes).any(|((_, _, list), &handed)| list.len() != handed)
+        || record.emits.len() != cursor.emits
+        || record.clears.len() != cursor.clears
+        || record.ref_changes.len() != cursor.ref_changes
+        || record.parents.len() != cursor.parents
+        || record.motion.len() != cursor.motion
+}
+
+/// `touched`: the records changed since the last take ([`super::Inner::touch`]), in any order.
+fn take(inner: &Inner, stream: &mut Stream, touched: Vec<usize>) -> Streamed {
     let from = stream.records;
     let to = inner.records.len();
     let (scene, parents, mut refs) = if to > from || stream.first_take.is_none() { fragment(inner, stream, from, to) } else { (None, Vec::new(), Vec::new()) };
@@ -152,8 +180,23 @@ fn take(inner: &Inner, stream: &mut Stream) -> Streamed {
         }
         _ => true,
     });
+    // the records whose lists grew: those changed since the last take, then the new ones, in the order of the records (the
+    // order every record's actions and keys are handed over in)
+    let mut grown = touched;
+    grown.retain(|&index| index < from);
+    grown.sort_unstable();
+    if cfg!(any(test, debug_assertions)) {
+        for index in 0..from {
+            assert!(
+                grown.binary_search(&index).is_ok() || !grew(&inner.records[index], &stream.cursors[index]),
+                "the record of {} changed without Inner::touch",
+                inner.records[index].path
+            );
+        }
+    }
+    grown.extend(from..to);
     let mut actions: Vec<Box<[u8]>> = Vec::new();
-    for index in 0..to {
+    for &index in &grown {
         record_actions(inner, &inner.records[index], &mut stream.cursors[index], &mut actions);
     }
     if let Some(record) = inner.lighting.as_ref() {
@@ -204,7 +247,7 @@ fn take(inner: &Inner, stream: &mut Stream) -> Streamed {
         }
     }
     stream.core_gui = inner.core_gui.len();
-    let motion = motion(inner, stream, from, to);
+    let motion = motion(inner, stream, from, to, &grown);
     let camera: Vec<Json> = inner.camera[stream.camera..].iter().map(|(frame, cframe, fov)| json!({ "at": time_of(inner, *frame), "cframe": cframe_json(cframe), "fov": round(*fov) })).collect();
     stream.camera = inner.camera.len();
     let frames: Vec<f64> = (stream.frames..=inner.frame).map(|frame| time_of(inner, frame)).collect();
@@ -245,6 +288,9 @@ fn record_actions(inner: &Inner, record: &Record, cursor: &mut Cursor, actions: 
     let target = record.path.as_str();
     cursor.changes.resize(record.changes.len(), 0);
     for ((name, track, list), handed) in record.changes.iter().zip(cursor.changes.iter_mut()) {
+        if *handed == list.len() {
+            continue;
+        }
         let property = inner.property_names.get(name).map_or("", String::as_str);
         for (frame, value) in &list[*handed..] {
             let at = time_of(inner, *frame);
@@ -304,10 +350,12 @@ fn pin_key(rest: &Affine3A) -> MotionKey {
 }
 
 /// The records' new keys, each moving target's in one entry, and the pins of the parts that stay put under one that moves.
-fn motion(inner: &Inner, stream: &mut Stream, from: usize, to: usize) -> Vec<Box<[u8]>> {
+/// `grown`: the records whose lists grew since the last take, in order (every one with new keys among them).
+fn motion(inner: &Inner, stream: &mut Stream, from: usize, to: usize, grown: &[usize]) -> Vec<Box<[u8]>> {
     let mut entries: Vec<Box<[u8]>> = Vec::new();
-    let mut moved_now = false;
-    for index in 0..to {
+    // (the records that move for the first time)
+    let mut moved: Vec<usize> = Vec::new();
+    for &index in grown {
         let record = &inner.records[index];
         let cursor = &mut stream.cursors[index];
         if cursor.motion >= record.motion.len() {
@@ -317,32 +365,72 @@ fn motion(inner: &Inner, stream: &mut Stream, from: usize, to: usize) -> Vec<Box
         cursor.motion = record.motion.len();
         if stream.in_motion.insert(index) {
             stream.motion_order.push(index);
-            moved_now = true;
+            moved.push(index);
         }
         entries.push(serialize_element(&MotionPiece { keys: &keys, physics_from: physics_from(inner, record), target: &record.path }));
     }
-    // (the records that may be pinned now: new ones, and every one once something new moves)
-    let candidates = if moved_now { 0..to } else { from..to };
+    // the tree of the records, with the new ones
+    stream.first_child.resize(to, NONE);
+    stream.next_sibling.resize(to, NONE);
+    for index in from..to {
+        if let Some(parent) = inner.records[index].parent {
+            stream.next_sibling[index] = stream.first_child[parent];
+            stream.first_child[parent] = index;
+        }
+    }
+    // (the records that may be pinned now: the new ones, and what is under a record that moves for the first time. Any other
+    // one was looked at as it came and as each record above it first moved, and a record pinned before that moves now has a
+    // record above it that moved before, so nothing under it is left to pin)
+    let mut candidates: Vec<usize> = (from..to).collect();
+    if !moved.is_empty() {
+        let mut stack = moved;
+        while let Some(above) = stack.pop() {
+            let mut child = stream.first_child[above];
+            while child != NONE {
+                if child < from {
+                    candidates.push(child);
+                }
+                stack.push(child);
+                child = stream.next_sibling[child];
+            }
+        }
+        candidates.sort_unstable();
+        candidates.dedup();
+    }
     for index in candidates {
         if stream.in_motion.contains(&index) {
             continue;
         }
-        let record = &inner.records[index];
-        let Some(rest) = record.rest.filter(|_| record.motion.is_empty() && !record.attachment) else { continue };
-        let mut ancestor = record.parent;
-        while let Some(above) = ancestor {
-            let carrier = &inner.records[above];
-            if !carrier.motion.is_empty() && carrier.rest.is_some() {
-                stream.in_motion.insert(index);
-                stream.motion_order.push(index);
-                stream.pinned.insert(index);
-                entries.push(serialize_element(&MotionPiece { keys: &[pin_key(&rest)], physics_from: None, target: &record.path }));
-                break;
-            }
-            ancestor = carrier.parent;
+        if let Some(rest) = pin_of(inner, index) {
+            let record = &inner.records[index];
+            stream.in_motion.insert(index);
+            stream.motion_order.push(index);
+            stream.pinned.insert(index);
+            entries.push(serialize_element(&MotionPiece { keys: &[pin_key(&rest)], physics_from: None, target: &record.path }));
+        }
+    }
+    if cfg!(any(test, debug_assertions)) {
+        for index in 0..to {
+            assert!(stream.in_motion.contains(&index) || pin_of(inner, index).is_none(), "record {index} was left unpinned");
         }
     }
     entries
+}
+
+/// The pin of a record that stays put under one that moves: its CFrame at rest, when it has one and no keys of its own (not
+/// an attachment, which its part places) and a record above it moves.
+fn pin_of(inner: &Inner, index: usize) -> Option<Affine3A> {
+    let record = &inner.records[index];
+    let rest = record.rest.filter(|_| record.motion.is_empty() && !record.attachment)?;
+    let mut ancestor = record.parent;
+    while let Some(above) = ancestor {
+        let carrier = &inner.records[above];
+        if !carrier.motion.is_empty() && carrier.rest.is_some() {
+            return Some(rest);
+        }
+        ancestor = carrier.parent;
+    }
+    None
 }
 
 fn physics_from(inner: &Inner, record: &Record) -> Option<f64> {
