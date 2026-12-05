@@ -89,6 +89,16 @@ fn edge_along(fp: f32, fa: f32, d: f32, np: f32, lo: f32, hi: f32) -> f32 {
     (-witness.clamp(-bound, bound)) as f32
 }
 
+/// How far the footprint reaches back over a box face across its edge (`outward`: from the face to the centre): the
+/// corners' reach (`right`, `back`: the footprint's half-axes), then the reach Studio's HitNormal leans by, the larger of
+/// that and the sample `ahead`·back behind the centre (the look vector is −back), which reaches further when the root
+/// faces the face (probe-controller-o/edge-fit: a 2×2×1 root turned 2° to 270° on a step's edge, every HitNormal to 1e-7;
+/// the sample ahead is the nearest from 76° to 104°, where tan θ > 4).
+fn edge_reach(right: Vec3, back: Vec3, outward: Vec3, ahead: f32) -> (f32, f32) {
+    let corners = right.dot(outward).abs() + back.dot(outward).abs();
+    (corners, corners.max(back.dot(outward) * ahead))
+}
+
 /// Runtime switches, read once. Each candidate rule can be scored on and off with one exe.
 #[derive(Clone, Copy)]
 struct Switches {
@@ -118,6 +128,9 @@ struct Switches {
     /// A box face's edge hit lies along the edge where Studio's sensor puts it ([`edge_along`]; `REE_CONTROLLER_EDGE_ALONG=0`
     /// keeps the centre's column).
     along: bool,
+    /// A box face's edge HitNormal leans by the footprint's sample ahead when it reaches further back over the face than the
+    /// corners ([`edge_reach`]; `REE_CONTROLLER_LEAN_AHEAD=0` keeps the corners' reach).
+    lean_ahead: bool,
 }
 
 impl Switches {
@@ -130,6 +143,7 @@ impl Switches {
             disc: flag("REE_CONTROLLER_DISC") != Some(0),
             fresh: flag("REE_CONTROLLER_FRESH_STAND") != Some(0),
             along: flag("REE_CONTROLLER_EDGE_ALONG") != Some(0),
+            lean_ahead: flag("REE_CONTROLLER_LEAN_AHEAD") != Some(0),
         }
     }
 }
@@ -341,7 +355,7 @@ impl Controllers {
     /// half-extents, the one ahead at `AHEAD` times that; on a tie the midpoints come first (w2a*: the hit lies level with
     /// the centre across the slope). A hit on a sloped face lies `SKIN` along the normal from its column.
     #[allow(clippy::too_many_arguments)]
-    fn sense(step: &Step<'_>, owner: BodyId, pose: Pose, size: Vec3, search: f32, edge: bool, slope: bool, along: bool) -> Option<(InstanceId, BodyId, Vec3, Vec3, Material)> {
+    fn sense(step: &Step<'_>, owner: BodyId, pose: Pose, size: Vec3, search: f32, edge: bool, slope: bool, along: bool, lean_ahead: bool) -> Option<(InstanceId, BodyId, Vec3, Vec3, Material)> {
         type Hit = (f32, InstanceId, BodyId, Vec3, Vec3, Material);
         let half = size * 0.5;
         let lowest = pose.rot.x_axis.y.abs() * half.x + pose.rot.y_axis.y.abs() * half.y + pose.rot.z_axis.y.abs() * half.z;
@@ -378,13 +392,15 @@ impl Controllers {
                     // n10–n16: the centre is past the face's edge, so the normal leans away from it.
                     let normal = match past.try_normalize().filter(|_| edge && past.length_squared() > 1e-6) {
                         Some(outward) => {
-                            let across = right.dot(outward).abs() + back.dot(outward).abs();
-                            let leaned = (normal * across + outward * EDGE_RISE).normalize();
-                            // The hit moves along an edge (not a corner) square to the footprint: `edge_along`.
+                            let (across, reach) = edge_reach(right, back, outward, if slope { AHEAD } else { 1.0 });
+                            let leaned = (normal * if lean_ahead { reach } else { across } + outward * EDGE_RISE).normalize();
+                            // The hit moves along an edge (not a corner) square to the footprint: `edge_along`. Facing the
+                            // face, the footprint's nearest point is its sample ahead and the hit keeps the centre's column
+                            // (edge-fit yaw 88° and 92°: ±0.014).
                             let offset = Vec3::Y.cross(outward);
                             let on_axis = |axis: Vec3| (axis.dot(offset) * axis.dot(outward)).abs() <= 1e-6 * axis.length_squared();
                             let square = [piece.pose.rot.x_axis, piece.pose.rot.y_axis, piece.pose.rot.z_axis].into_iter().any(|axis| axis.dot(offset).abs() > 1.0 - 1e-6);
-                            if along && square && on_axis(right) && on_axis(back) {
+                            if along && reach <= across && square && on_axis(right) && on_axis(back) {
                                 let local_offset = inverse * offset;
                                 let extent = local_offset.abs().dot(*face);
                                 let centre = local_offset.dot(local);
@@ -522,6 +538,7 @@ impl Controllers {
             let disc = self.switches.disc;
             let fresh_rule = self.switches.fresh;
             let along = self.switches.along;
+            let lean_ahead = self.switches.lean_ahead;
             let first = rows.len();
             let mut pose_only = None;
             let mut drive = Drive { step, body, rows: &mut *rows };
@@ -535,7 +552,7 @@ impl Controllers {
                 // s14nosensorhigh, x01nosensorfloorlow: without a GroundSensor the controller still finds a floor 3.05 studs
                 // below the cast origin and not 3.52; GroundOffset + 1 is assumed.
                 let search = sensor.map_or_else(|| Self::number(state, controller, n.ground_offset) + 1.0, |s| Self::number(state, s, n.search_distance));
-                memory.floor = Self::sense(step, body, pose, size, search, edge, slope, along).map(|hit| Floor::new(step, pose.pos, hit));
+                memory.floor = Self::sense(step, body, pose, size, search, edge, slope, along, lean_ahead).map(|hit| Floor::new(step, pose.pos, hit));
                 let unseen = self.switches.conveyor && step.born(body) && step.off_world_grid();
                 Self::take_conveyor(step, &mut memory.conveyor, memory.floor.as_mut(), unseen);
             }
@@ -731,7 +748,7 @@ impl Controllers {
             let size = Self::vector(state, root, n.size);
             let sensor = self.reference(state, id, n.ground_sensor).filter(|_| sensed == Some(frame));
             let ladder_sensor = self.reference(state, id, n.climb_sensor).filter(|_| ladder_sensed == Some(frame));
-            let floor = sensor.and_then(|s| Self::sense(step, body, pose, size, Self::number(state, s, n.search_distance), self.switches.edge, self.switches.slope, self.switches.along));
+            let floor = sensor.and_then(|s| Self::sense(step, body, pose, size, Self::number(state, s, n.search_distance), self.switches.edge, self.switches.slope, self.switches.along, self.switches.lean_ahead));
             let ladder = ladder_sensor.zip(self.classes.truss).and_then(|(s, truss)| Self::sense_ladder(step, body, pose,
                 if self.switches.ladder { ladder_drop(size.y) } else { 0.0 }, Self::number(state, s, n.search_distance), truss));
             let floor = floor.map(|hit| Floor::new(step, pose.pos, hit));
@@ -987,7 +1004,8 @@ pub(super) fn install(engine: &Rc<Engine>) {
 
 #[cfg(test)]
 mod tests {
-    use super::edge_along;
+    use super::{edge_along, edge_reach};
+    use glam::Vec3;
 
     /// Studio 0.749 HitFrames from CONTROLLER-O's probes, as offsets along up × outward.
     #[test]
@@ -1010,6 +1028,35 @@ mod tests {
         for (fp, fa, d, np, lo, hi, studio) in cases {
             let got = edge_along(fp, fa, d, np, lo, hi);
             assert!((got - studio).abs() < 2e-6, "edge_along({fp}, {fa}, {d}, {np}, {lo}, {hi}) = {got}, Studio {studio}");
+        }
+    }
+
+    /// Studio 0.749 HitNormals of a 2×2×1 root turned on a step's edge, its centre 0.394268 past it (probe-controller-o/
+    /// edge-fit): the lean takes the footprint's reach back over the face, the sample ahead's while the root faces the face.
+    #[test]
+    fn an_edge_lean_reaches_to_the_sample_ahead_when_the_root_faces_the_face() {
+        let cases = [
+            (2.0, 0.202_739_9, 0.979_232_6),
+            (5.0, 0.198_446_6, 0.980_111_7),
+            (20.0, 0.186_227_6, 0.982_506_6),
+            (30.0, 0.185_37, 0.982_668_8),
+            (60.0, 0.220_107_7, 0.975_475_6),
+            (80.0, 0.274_114_5, 0.961_697_1),
+            (88.0, 0.270_409_2, 0.962_745_5),
+            (92.0, 0.270_409_2, 0.962_745_5),
+            (100.0, 0.274_114_5, 0.961_697_1),
+            (135.0, 0.194_688_1, 0.980_865_2),
+            (179.0, 0.204_332_6, 0.978_901_5),
+            (181.0, 0.204_332_6, 0.978_901_5),
+            (270.0, 0.388_057_1, 0.921_635_3),
+        ];
+        for (yaw, nx, ny) in cases {
+            let (sin, cos) = f32::to_radians(yaw).sin_cos();
+            let (right, back) = (Vec3::new(cos, 0.0, -sin) * 0.95, Vec3::new(sin, 0.0, cos) * 0.475);
+            let (corners, reach) = edge_reach(right, back, Vec3::X, super::AHEAD);
+            let lean = (Vec3::Y * reach + Vec3::X * super::EDGE_RISE).normalize();
+            assert!((lean.x - nx).abs() < 1e-6 && (lean.y - ny).abs() < 1e-6, "yaw {yaw}: {lean} vs Studio ({nx}, {ny})");
+            assert_eq!(reach > corners, (76.0..104.0).contains(&yaw), "yaw {yaw}: is the sample ahead the nearest?");
         }
     }
 }
