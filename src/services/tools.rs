@@ -524,7 +524,7 @@ pub(crate) fn moved(state: &mut State, reflection: &Reflection, hooks: &Hooks, i
                 state.dom.pin(grip);
             }
             if let Some(log) = state.loopback_log.as_mut() {
-                log.push(crate::loopback::replicate::Change::Moved { id: grip, parent: None, inside: false, was, held: sent, by: None });
+                log.push(crate::loopback::replicate::Change::Moved { id: grip, parent: None, inside: false, was, held: sent, gone: true, by: None });
             }
         }
     }

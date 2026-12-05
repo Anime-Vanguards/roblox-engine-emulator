@@ -504,6 +504,76 @@ return {
     assert!(has(&lines, "client print: gone true nil"), "{lines:?}");
 }
 
+/// A destroy out of the containers reaches no client: a client keeps the copy of a folder the server unparents and destroys in
+/// one frame, with what is still in it, and what it took out of it into a folder of its own; a destroy in the containers
+/// takes the copy of every instance below it, the one the client took out too (Studio 0.747: replication_client_moved.luau,
+/// a game's asset delivery: the client keeps what it unpacked from a delivery folder the server then destroys)
+#[test]
+fn a_destroy_out_of_the_containers_leaves_the_clients_copies() {
+    let summary = run_pair(
+        "destroyed-out",
+        r##"
+local Storage = game:GetService("ReplicatedStorage")
+local RunService = game:GetService("RunService")
+local function Frames(Count)
+	for _ = 1, Count do
+		RunService.Heartbeat:Wait()
+	end
+end
+local function Delivery(Name)
+	local Folder = Instance.new("Folder")
+	Folder.Name = Name
+	local Item = Instance.new("Model")
+	Item.Name = "Item"
+	local Root = Instance.new("Part")
+	Root.Name = "Root"
+	Root.Parent = Item
+	Item.PrimaryPart = Root
+	Item.Parent = Folder
+	local Left = Instance.new("Folder")
+	Left.Name = "Left"
+	Left.Parent = Folder
+	Folder.Parent = Storage
+	return Folder
+end
+return {
+	Server = function(Context)
+		local Moved = Instance.new("RemoteEvent")
+		Moved.Name = "Moved"
+		Moved.Parent = Storage
+		local Out, In = Delivery("Out"), Delivery("In")
+		Moved.OnServerEvent:Wait()
+		Out.Parent = nil
+		Out:Destroy()
+		In:Destroy()
+	end,
+	Client = function(Context)
+		local Out, In = Storage:WaitForChild("Out"), Storage:WaitForChild("In")
+		local Kept, Taken = Out:WaitForChild("Item"), In:WaitForChild("Item")
+		local Left = Out:WaitForChild("Left")
+		Kept:WaitForChild("Root")
+		Taken:WaitForChild("Root")
+		In:WaitForChild("Left")
+		local Mine = Instance.new("Folder")
+		Kept.Parent = Mine
+		Taken.Parent = Mine
+		Storage:WaitForChild("Moved"):FireServer()
+		Frames(20)
+		print("out", Out.Parent, Left.Parent == Out, Kept.Parent == Mine, Kept.PrimaryPart ~= nil, #Kept:GetChildren())
+		print("in", In.Parent, Taken.Parent, #Taken:GetChildren())
+		print("@done")
+	end,
+}
+"##,
+        None,
+        &[],
+    );
+    let lines = lines(&summary);
+    assert_eq!(summary["status"], "ok", "{lines:?}");
+    assert!(has(&lines, "client print: out nil true true true 1"), "{lines:?}");
+    assert!(has(&lines, "client print: in nil nil 0"), "{lines:?}");
+}
+
 /// Remote events each way: OnServerEvent gets the player first; the arguments arrive as the call left them (a table, a
 /// buffer, an instance the client has, nil for one it lacks); the wrong side's calls raise with the measured texts;
 /// events that reach a remote nothing listens to wait for its first connection

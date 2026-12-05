@@ -142,5 +142,11 @@
 			"line": "client: rewritten ObjDoomed",
 			"why": "a client's ObjectValue reads nil once the server destroys the instance it points at, with no Changed (the server's own keeps the destroyed instance, Parent nil); ree's client keeps its copy of the instance as the value (backlog NET-REF-DESTROYED)"
 		}
+	],
+	"replication_client_moved": [
+		{
+			"line": "client: direct events: Direct Destroying, KeptDirect Destroying, KeptDirect.Root Destroying, StaysDirect Destroying, StaysDirect.Inner Destroying",
+			"why": "the order only: Studio's client destroys a tree the server destroyed in the containers in the server's order, the instance the client had moved out of it (into a folder of its own) in its server place, between its server siblings; ree's client destroys its copy of the tree with what is still in it there, then the copy it moved out (each instance destroyed, its Destroying fired, as in Studio)"
+		}
 	]
 }

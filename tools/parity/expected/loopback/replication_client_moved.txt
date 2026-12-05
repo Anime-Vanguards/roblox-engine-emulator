@@ -1,0 +1,14 @@
+# engine: Roblox Studio 0.747.0.7471481, a headless play session of one server and one client in processes of their own (the server's half a server Script from the server's start, the client's half a job in the client; script identity 2; Workspace.SignalBehavior Deferred)
+# captured: 2026-12-06
+# repeated: 3 captures, the same lines
+client: moved: Kept parent Mine children 2 primary Root root parent Kept / KeptPrivate parent Mine children 2 primary Root root parent KeptPrivate / KeptDirect parent Mine children 2 primary Root root parent KeptDirect
+client: gone: Gone parent nil children 0 primary nil root parent nil / Kept parent Mine children 2 primary Root root parent Kept / Mine children 3
+client: gone events: Gone Destroying, Gone.Root Destroying
+client: destroyed: SharedDelivery parent nil children 1 / PrivateDelivery parent nil children 0 / Kept parent Mine children 2 primary Root root parent Kept / KeptPrivate parent Mine children 2 primary Root root parent KeptPrivate / Stays parent SharedDelivery children 1 / Mine children 3
+client: destroyed events: 
+client: direct: Direct parent nil children 0 / KeptDirect parent nil children 0 primary nil root parent nil / StaysDirect parent nil children 0 / Mine children 2
+client: direct events: Direct Destroying, KeptDirect Destroying, KeptDirect.Root Destroying, StaysDirect Destroying, StaysDirect.Inner Destroying
+client: unparented: Later parent nil children 1 / StaysLater parent Later children 1 / Mine children 2
+client: unparented events: 
+client: later: Later parent nil children 1 / StaysLater parent Later children 1 / Mine children 2
+client: later events: 

@@ -15,8 +15,12 @@
 //!   instance that enters the containers later in the frame goes out right after it, so the client finds what it names (a
 //!   Character set to a model before the model's parent: loopback_tests.rs).
 //! - Hierarchy: an instance the server unparents or moves out of the containers keeps its copy on the client with Parent
-//!   nil (it comes back as the same instance); a destroyed one is destroyed there (one nothing holds is kept until the frame's
-//!   flush sends that: [`Change::Moved`]'s `held`). Every move arrives, in order, however
+//!   nil (it comes back as the same instance); one destroyed in the containers is destroyed there, with the copy of every
+//!   instance below it, wherever the client has put that (one nothing holds is kept until the frame's flush sends that:
+//!   [`Change::Moved`]'s `held`). A destroy out of the containers reaches no client, in the frame it left them or later: the
+//!   client keeps its copy with Parent nil and what is in it (Studio 0.747: a client keeps what it took out of a delivery
+//!   folder the server unparents and destroys, tools/parity/probes/loopback/replication_client_moved.luau). Every move
+//!   arrives, in order, however
 //!   many one frame made (Studio 0.747, tools/parity/probes/loopback/replication_same_frame_moves.luau): out of a parent
 //!   and back, through another folder, out of the containers and back are each two moves; a new instance arrives at the
 //!   parent it first had in the containers, then moves; a move then a destroy arrive in that order. A move made while the
@@ -202,9 +206,10 @@ fn rank_children(state: &State, ranks: &Ranks, node: InstanceId, keyed: &mut Vec
 /// end by [`flush`]: values are read then).
 pub enum Change {
     /// An instance's parent changed: to `parent`, in the replicated containers after it (`inside`) and before it (`was`); `held`:
-    /// a copy the client has, out of the tree, pinned until this is sealed; `by`: the player whose client made the move (its own
-    /// tool's: services/tools.rs), which is not sent it
-    Moved { id: InstanceId, parent: Option<InstanceId>, inside: bool, was: bool, held: bool, by: Option<InstanceId> },
+    /// a copy the client has, out of the tree, pinned until this is sealed; `gone`: its destroy, in the containers (or below an
+    /// instance destroyed there), which takes the client's copy; `by`: the player whose client made the move (its own tool's:
+    /// services/tools.rs), which is not sent it
+    Moved { id: InstanceId, parent: Option<InstanceId>, inside: bool, was: bool, held: bool, gone: bool, by: Option<InstanceId> },
     Prop(InstanceId, NameId, bool),
     Attr(InstanceId, Str),
     Tag(InstanceId, Str),
@@ -1133,6 +1138,13 @@ fn install(server: &Rc<Engine>, bridges: &[Rc<Bridge>], filter: Rc<Filter>, excl
             mark(state, id, now, &excluded);
         }
         let sent = state.dom.at(id).flags & flags::SENT != 0;
+        // (a destroy in the containers takes the client's copy and the copies of what is below it, wherever the client has put
+        // them; one out of them reaches no client, nor does an instance below a destroyed one on its own, which the destroy that
+        // took it decided for: Studio 0.747, tools/parity/probes/loopback/replication_client_moved.luau)
+        let gone = new.is_none() && state.dom.at(id).flags & flags::DESTROYED != 0;
+        if gone && !was {
+            return;
+        }
         if (was || now || sent) && state.loopback_log.is_some() {
             // (a copy the client has, taken out of the tree: kept until the frame's flush has sent its move or its Destroy, which an
             // instance no script holds would otherwise be freed before, the client's copy left in place: a spawn's old Backpack)
@@ -1141,8 +1153,15 @@ fn install(server: &Rc<Engine>, bridges: &[Rc<Bridge>], filter: Rc<Filter>, excl
                 state.dom.pin(id);
             }
             let by = state.collection.tools.moved_by(id);
+            // (what is below a destroyed one that the client has copies of, in the server's order, the order their Destroy goes out
+            // in; each held so until it is sealed)
+            let below = if gone { state.dom.descendants_where(id, |instance| instance.flags & flags::SENT != 0) } else { Vec::new() };
+            for &node in &below {
+                state.dom.pin(node);
+            }
             if let Some(log) = state.loopback_log.as_mut() {
-                log.push(Change::Moved { id, parent: new, inside: now, was, held, by });
+                log.push(Change::Moved { id, parent: new, inside: now, was, held, gone, by });
+                log.extend(below.into_iter().map(|node| Change::Moved { id: node, parent: None, inside: false, was: false, held: true, gone: true, by: None }));
             }
         }
     }));
@@ -1382,13 +1401,13 @@ fn flush_log(server: &Engine, bridge: &Bridge, state: &mut State, log: &mut Vec<
                         out.push(Msg::WorldGroups { id, snapshot: Box::new(snapshot) });
                     }
                 }
-                Change::Moved { id, parent, inside, was, by, .. } => {
+                Change::Moved { id, parent, inside, was, gone, by, .. } => {
                     let left = moves_left.get_mut(&id).map_or(0, |count| {
                         *count -= 1;
                         *count
                     });
                     let before = out.len();
-                    created += flush_move(server, state, reflection, filter, Step { id, parent, inside, was, last: left == 0 }, &moves_left, &mut out, &mut whole);
+                    created += flush_move(server, state, reflection, filter, Step { id, parent, inside, was, gone, last: left == 0 }, &moves_left, &mut out, &mut whole);
                     // (a client's own move: that client made it already)
                     if let Some(player) = by {
                         if session.is_some() {
@@ -1822,7 +1841,7 @@ fn route(server: &Engine, endpoint: &Endpoint, state: &State, links: &[Rc<Bridge
                 if moves { mask & !hidden.any_bits(*id) } else { mask }
             }
             &Msg::Destroy { id } => {
-                // (a client whose view it is out of has its copy destroyed all the same, as one out of the containers is)
+                // (a client whose view it is out of has its copy destroyed all the same)
                 live & !hidden.lacks(id)
             }
             // (to the clients that see its Animator, but the one whose track it is a copy of)
@@ -1952,13 +1971,15 @@ struct Step {
     parent: Option<InstanceId>,
     inside: bool,
     was: bool,
+    gone: bool,
     last: bool,
 }
 
 /// What one move of an instance comes to, in its place (every move of a frame arrives: Studio 0.747,
 /// replication_same_frame_moves.luau): a tree the client makes (a new instance entering, at the parent this move gave it), a
-/// move of the client's copy within the containers or out of them, the copy coming back ([`re_enter`]), a destroy (the
-/// destroyed instance's last move), or nothing (a move out of the containers the whole time, or of what the client never had).
+/// move of the client's copy within the containers or out of them, the copy coming back ([`re_enter`]), a destroy (the last move
+/// of an instance destroyed in the containers: `gone`), or nothing (a move out of the containers the whole time, or of what the
+/// client never had). An instance destroyed out of the containers goes as its last move did, its copy kept.
 /// Returns how many instances it made.
 #[allow(clippy::too_many_arguments)]
 fn flush_move(server: &Engine, state: &mut State, reflection: &Reflection, filter: &Filter, step: Step, pending: &Pending, out: &mut Vec<Msg>, whole: &mut FxHashSet<InstanceId>) -> u64 {
@@ -1966,10 +1987,13 @@ fn flush_move(server: &Engine, state: &mut State, reflection: &Reflection, filte
     let Some(instance) = state.dom.get(id) else { return 0 };
     let sent = instance.flags & flags::SENT != 0;
     if instance.flags & flags::DESTROYED != 0 && step.last {
-        if sent {
-            out.push(Msg::Destroy { id });
+        if !sent {
+            return 0;
         }
-        return 0;
+        if step.gone {
+            out.push(Msg::Destroy { id });
+            return 0;
+        }
     }
     match (step.inside, sent) {
         (true, false) => {
