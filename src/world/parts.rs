@@ -654,7 +654,7 @@ pub fn install(engine: &Rc<Engine>) {
         let root = owner_root(engine, id);
         // (an instance that is no Player sets no player: a server takes a Folder without an error)
         let owner = owner.filter(|&owner| player.is_some_and(|player| engine.reflection.class(engine.state.borrow().dom.at(owner).class).is_a(player)));
-        engine.state.borrow_mut().ownership.set(root, Some(owner));
+        engine.state.borrow_mut().ownership.set(root, Some(owner), engine.options.physics);
         if engine.options.physics { super::ownership::update(engine); }
         Ok(none())
     }));
@@ -663,7 +663,7 @@ pub fn install(engine: &Rc<Engine>) {
             return raise(refused);
         }
         let root = owner_root(engine, id);
-        engine.state.borrow_mut().ownership.set(root, None);
+        engine.state.borrow_mut().ownership.set(root, None, engine.options.physics);
         if engine.options.physics { super::ownership::update(engine); }
         Ok(none())
     }));

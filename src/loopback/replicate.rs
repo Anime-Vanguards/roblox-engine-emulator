@@ -2618,6 +2618,9 @@ pub fn apply(lua: &Lua, client: &Rc<Engine>, endpoint: &Rc<Endpoint>, message: M
 /// Applies one property write with `state` and `hooks` already held
 #[inline]
 fn write_prop(state: &mut State, reflection: &Reflection, hooks: &crate::Hooks, copy: InstanceId, name: NameId, value: Value, quiet: bool) {
+    if crate::world::ownership::keeps_own_motion(state, reflection, copy, name, quiet) {
+        return;
+    }
     state.ownership.writing_replica_property = true;
     if quiet {
         core::raw_set_unsignalled(state, reflection, hooks, copy, name, value);

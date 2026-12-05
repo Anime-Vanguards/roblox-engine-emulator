@@ -3727,11 +3727,14 @@ pub fn step_one(lua: &Lua, engine: &Rc<Engine>, duration: Option<f64>) -> LuaRes
     // (a profile's timeline: one row a frame; off, one thread-local read)
     if crate::profiler::active() {
         crate::profiler::frame_begin(engine);
-        let result = step_frame(lua, engine, duration);
+        let result = step_frame(lua, engine, duration).map(|()| crate::world::ownership::end_frame(engine));
         crate::profiler::frame_end(engine);
         return result;
     }
-    step_frame(lua, engine, duration)
+    step_frame(lua, engine, duration)?;
+    // (a play session's side lets go of the bodies it gave away this frame, before its messages go out)
+    crate::world::ownership::end_frame(engine);
+    Ok(())
 }
 
 fn step_frame(lua: &Lua, engine: &Rc<Engine>, duration: Option<f64>) -> LuaResult<()> {

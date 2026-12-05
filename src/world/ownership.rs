@@ -1,5 +1,17 @@
 //! Network authority for physics-enabled loopback sessions. Each sender names the assembly
 //! root in its own DataModel. An ownership change invalidates in-flight motion from the previous grant.
+//!
+//! A side starts simulating a body at once and stops at the end of its frame (Studio 0.749,
+//! loopback-ownership/auto-reassign-timing and awake-count-owners, 2 takes each): the server steps a body it gives to a
+//! player in that frame and grants it at the frame's end ([`end_frame`]), in that frame's messages, and a client steps a
+//! body the server takes back through the frame the revocation reaches it. Taking a body applies at once on both sides.
+//! SetNetworkOwnershipAuto keeps the body's owner until the frame's end, where automatic ownership takes over.
+//!
+//! A new owner goes on from its own view of the body, and a former one keeps its own last state until the new owner's
+//! poses reach it (Studio 0.749 loopback-ownership/remote-view-lag, 6 takes): a grant carries no motion, and a client
+//! takes neither the server's stepped pose nor its velocity writes for a body it simulates ([`keeps_own_motion`]). A body
+//! handed over at rest in the client's view stays at rest there. Only a CFrame the server writes (a teleport) reaches the
+//! owner, with a fresh grant that carries it.
 use glam::{Affine3A, Vec3};
 use rustc_hash::{FxHashMap, FxHashSet};
 
@@ -12,6 +24,8 @@ use crate::{
 #[derive(Default)]
 pub struct Ownership {
     manual: FxHashMap<InstanceId, Option<InstanceId>>,
+    // Bodies given back to automatic ownership this frame, with the owner they keep until the frame's end.
+    held: FxHashMap<InstanceId, Option<InstanceId>>,
     characters: FxHashMap<InstanceId, InstanceId>,
     grants: FxHashMap<InstanceId, Grant>,
     desired: FxHashMap<InstanceId, InstanceId>,
@@ -25,6 +39,10 @@ pub struct Ownership {
     // Properties supplied by an owner this frame. Keep the final writer when the server also writes one.
     pub(crate) owner_writes: FxHashMap<(InstanceId, crate::NameId), (Option<InstanceId>, bool)>,
     corrections: FxHashSet<InstanceId>,
+    // Server: a player gets a body the server still steps this frame at the frame's end.
+    deferred: bool,
+    // Client: revocations that apply at the end of the frame they arrived in (the server's id, the copy's).
+    releasing: Vec<(InstanceId, Option<InstanceId>)>,
     transient_velocity: FxHashMap<InstanceId, (Vec3, Vec3)>,
     last: FxHashMap<InstanceId, Motion>,
 }
@@ -51,24 +69,29 @@ pub enum Packet {
 }
 
 impl Ownership {
+    // (automatic ownership reads the grant: a body the server still steps reads the server until the frame's end)
     pub(super) fn owner(&self, root: InstanceId) -> Option<InstanceId> {
-        self.manual.get(&root).copied().unwrap_or_else(|| self.characters.get(&root).copied())
+        self.manual.get(&root).or_else(|| self.held.get(&root)).copied().unwrap_or_else(|| self.grants.get(&root).map(|grant| grant.player))
     }
 
     pub(super) fn automatic(&self, root: InstanceId) -> bool {
         !self.manual.contains_key(&root)
     }
 
-    pub(super) fn set(&mut self, root: InstanceId, mode: Option<Option<InstanceId>>) {
+    /// `simulated`: physics runs, so automatic ownership takes over at the frame's end ([`end_frame`]).
+    pub(super) fn set(&mut self, root: InstanceId, mode: Option<Option<InstanceId>>, simulated: bool) {
         if let Some(owner) = mode {
+            self.held.remove(&root);
             self.manual.insert(root, owner);
-        } else {
-            self.manual.remove(&root);
+        } else if let Some(owner) = self.manual.remove(&root)
+            && simulated {
+            self.held.entry(root).or_insert(owner);
         }
     }
 
     pub(super) fn forget(&mut self, id: InstanceId) {
         self.manual.remove(&id);
+        self.held.remove(&id);
         self.transient_velocity.remove(&id);
         self.last.remove(&id);
         self.local.remove(&id);
@@ -88,7 +111,8 @@ impl Ownership {
 
     pub(crate) fn server_write(state: &mut State, reflection: &crate::Reflection, id: InstanceId, name: crate::NameId) {
         if state.ownership.grants.is_empty() || state.quiet_write || state.ownership.from_player.is_some() { return; }
-        if matches!(reflection.name(name), "CFrame" | "Velocity" | "RotVelocity" | "AssemblyLinearVelocity" | "AssemblyAngularVelocity") {
+        // (a velocity the server writes never reaches the owner: only a teleport is corrected)
+        if reflection.name(name) == "CFrame" {
             let root = joints::grid_root(state, reflection, id);
             if state.ownership.grants.contains_key(&root) { state.ownership.corrections.insert(root); }
         }
@@ -148,6 +172,61 @@ fn connected_player(bridge: &Bridge) -> Option<InstanceId> {
 }
 
 pub(crate) fn update(engine: &Engine) {
+    assign(engine, false);
+}
+
+/// The end of a side's frame, after its Heartbeat and before its messages go out ([`crate::scheduler::step_one`]): automatic
+/// ownership takes over the bodies given back to it, the server grants the bodies it stepped this frame for a player, a
+/// client lets go of the bodies the server took back.
+pub(crate) fn end_frame(engine: &Engine) {
+    if !engine.options.physics {
+        return;
+    }
+    {
+        let mut state = engine.state.borrow_mut();
+        let ownership = &mut state.ownership;
+        if !ownership.deferred && ownership.held.is_empty() && ownership.releasing.is_empty() {
+            return;
+        }
+        ownership.held.clear();
+    }
+    let Some(endpoint) = engine.loopback() else { return };
+    if endpoint.side != Side::Client {
+        assign(engine, true);
+        return;
+    }
+    // (the former owner keeps its own last state: the server's poses take over from the next frame)
+    let mut state = engine.state.borrow_mut();
+    let releasing = std::mem::take(&mut state.ownership.releasing);
+    let ids = endpoint.bridge.ids.borrow();
+    for (root, _) in releasing {
+        state.ownership.incoming.remove(&root);
+        if let Some(copy) = ids.to_client.get(root).filter(|&p| state.dom.get(p).is_some()) {
+            state.ownership.last.remove(&copy);
+            state.ownership.transient_velocity.remove(&copy);
+            state.ownership.local.remove(&copy);
+            notify(&mut state, copy);
+        }
+    }
+}
+
+/// Client: whether a replicated write of `name` on `part` leaves the body alone because this client simulates it (not one it
+/// is letting go of this frame): the server's stepped pose (a quiet write) and any velocity the server writes. A CFrame a
+/// script writes (a teleport) still applies.
+pub(crate) fn keeps_own_motion(state: &mut State, reflection: &crate::Reflection, part: InstanceId, name: crate::NameId, quiet: bool) -> bool {
+    if state.ownership.local.is_empty() {
+        return false;
+    }
+    match reflection.name(name) {
+        "Velocity" | "RotVelocity" | "AssemblyLinearVelocity" | "AssemblyAngularVelocity" => {}
+        "CFrame" if quiet => {}
+        _ => return false,
+    }
+    let root = joints::grid_root(state, reflection, part);
+    state.ownership.local.contains_key(&root) && !state.ownership.releasing.iter().any(|&(_, copy)| copy == Some(root))
+}
+
+fn assign(engine: &Engine, frame_end: bool) {
     let Some(endpoint) = engine.loopback() else { return };
     let mut state = engine.state.borrow_mut();
     if endpoint.side == Side::Client {
@@ -193,7 +272,7 @@ pub(crate) fn update(engine: &Engine) {
     let mut wanted = std::mem::take(&mut state.ownership.desired);
     wanted.clear();
     wanted.extend(&state.ownership.characters);
-    for (&root, &owner) in &state.ownership.manual {
+    for (&root, &owner) in state.ownership.manual.iter().chain(&state.ownership.held) {
         if let Some(player) = owner {
             wanted.insert(root, player);
         } else {
@@ -207,25 +286,35 @@ pub(crate) fn update(engine: &Engine) {
             && links.iter().any(|b| connected_player(b) == Some(*player))
     });
     let mut grants = std::mem::take(&mut state.ownership.grants);
+    let mut moved = Vec::new();
     grants.retain(|&root, grant| {
         if wanted.get(&root) == Some(&grant.player) {
             return true;
         }
         if let Some(link) = links.iter().find(|b| connected_player(b) == Some(grant.player)) {
-            send(link, Side::Server, Packet::Grant { root, serial: None, motion: snapshot(&state, engine, root, None) });
+            send(link, Side::Server, Packet::Grant { root, serial: None, motion: None });
         }
         notify(&mut state, root);
+        moved.push(root);
         false
     });
+    state.ownership.deferred = false;
     for (&root, &player) in &wanted {
         if grants.contains_key(&root) && !state.ownership.corrections.contains(&root) {
             continue;
         }
+        // (a body the server steps goes to its player at the frame's end; one passing between players goes at once)
+        if !frame_end && !grants.contains_key(&root) && !moved.contains(&root) {
+            state.ownership.deferred = true;
+            continue;
+        }
+        // (a new owner goes on from its own view; a teleport the server wrote goes with the fresh grant)
+        let motion = if grants.contains_key(&root) { snapshot(&state, engine, root, None) } else { None };
         state.ownership.next += 1;
         let serial = state.ownership.next;
         grants.insert(root, Grant { player, serial });
         let link = links.iter().find(|b| connected_player(b) == Some(player)).expect("connected owner");
-        send(link, Side::Server, Packet::Grant { root, serial: Some(serial), motion: snapshot(&state, engine, root, None) });
+        send(link, Side::Server, Packet::Grant { root, serial: Some(serial), motion });
         notify(&mut state, root);
     }
     state.ownership.corrections.clear();
@@ -287,19 +376,18 @@ pub(crate) fn receive(engine: &Engine, bridge: &Bridge, side: Side, msg: &Packet
     let mut state = engine.state.borrow_mut();
     if let Packet::Grant { root, serial, motion } = *msg {
         if side == Side::Client {
-            if let Some(serial) = serial {
-                state.ownership.incoming.insert(root, serial);
-            } else {
-                state.ownership.incoming.remove(&root);
-            }
+            // (a revocation waits for the frame's end: the client still steps the body in this frame)
+            let Some(serial) = serial else {
+                let copy = bridge.ids.borrow().to_client.get(root);
+                state.ownership.releasing.push((root, copy));
+                return;
+            };
+            state.ownership.releasing.retain(|&(released, _)| released != root);
+            state.ownership.incoming.insert(root, serial);
             if let Some(copy) = bridge.ids.borrow().to_client.get(root).filter(|&p| state.dom.get(p).is_some()) {
                 state.ownership.last.remove(&copy);
                 state.ownership.transient_velocity.remove(&copy);
-                if let Some(serial) = serial {
-                    state.ownership.local.insert(copy, serial);
-                } else {
-                    state.ownership.local.remove(&copy);
-                }
+                state.ownership.local.insert(copy, serial);
                 if let Some(m) = motion {
                     gravity::receive_motion(engine, &mut state, copy, m.frame, m.linear, m.angular);
                 }
