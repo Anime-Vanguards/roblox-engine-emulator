@@ -607,17 +607,23 @@ function captureResidues(items, opts, scratch) {
 			}
 		}
 	}
-	const partial = [], short = [];
+	// A run that names only some residues publishes the cache's other residues too, so the fixture always carries
+	// every residue on record instead of only the ones this run asked for.
+	const others = [0, 1, 2, 3].filter(r => !opts.creationResidues.includes(r));
+	const partial = [], short = [], kept = [];
 	let published = 0;
 	for (const s of items) {
 		const sets = opts.creationResidues.map(r => [r, recorded(s, r)]).filter(([, found]) => found.length);
 		if (!sets.length) continue;
-		publishCaptures(s, sets.flatMap(([, found]) => found.flat()));
+		const extra = others.map(r => [r, recorded(s, r)]).filter(([, found]) => found.length);
+		if (extra.length) kept.push(`${s.name} (${extra.map(([r]) => r).join(",")})`);
+		publishCaptures(s, [...sets, ...extra].sort(([a], [b]) => a - b).flatMap(([, found]) => found.flat()));
 		published++;
 		if (sets.length < opts.creationResidues.length) partial.push(`${s.name} (${sets.map(([r]) => r).join(",")})`);
 		const few = sets.filter(([, found]) => found.length < sessions);
 		if (few.length) short.push(`${s.name} (${few.map(([r, found]) => `residue ${r}: ${found.length}`).join(", ")})`);
 	}
+	if (kept.length) console.log("Kept the residues already on record that this run did not capture: " + kept.join(", "));
 	console.log(`${published} scenarios published with ${opts.takes} takes per residue${sessions > 1 ? ` from up to ${sessions} sessions each` : ""}, ${bytes()} bytes of truth.`);
 	if (partial.length) problems.push("published without every residue: " + partial.join(", "));
 	if (short.length) problems.push(`published with fewer than ${sessions} sessions: ` + short.join(", "));
@@ -1372,7 +1378,13 @@ export async function main(argv) {
 			console.log(`${r.after} repository bytes (previously ${before}). ${r.bundled} full fixtures in the checkout, ${r.archived} full fixtures in the local archive.`);
 			console.log("Next: " + command + " run"); return;
 		}
-		if (opts.capture) { (opts.creationResidues ? captureResidues : capture)(items, opts, scratch); console.log("Next: " + command); return; }
+		if (opts.capture) {
+			// One residue takes the residue path too when there is a raw cache, so its fixture keeps the residues on record.
+			const residues = opts.creationResidues ?? (opts.creationResidue != null && opts["solver-trace"] == null && cacheDirectory() ? [opts.creationResidue] : null);
+			if (residues) captureResidues(items, { ...opts, creationResidues: residues }, scratch);
+			else capture(items, opts, scratch);
+			console.log("Next: " + command); return;
+		}
 		const timed = new Set(opts.perf ? timingSelection(items, requested.length > 0) : []);
 		const ree = reePath(opts);
 		if (key === solver.name) process.env.REE_PHYSICS_SOLVER = solver.name;
