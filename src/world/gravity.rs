@@ -1395,6 +1395,12 @@ fn nearmiss_impulse() -> bool {
     *ON.get_or_init(|| std::env::var_os("REE_NEARMISS_IMPULSE").is_none_or(|v| v != "0"))
 }
 
+/// `REE_NEARMISS_FLIGHT_TWIST=0` restores damping a free part's angular impulse with its momentum (read once).
+fn nearmiss_flight_twist() -> bool {
+    static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    *ON.get_or_init(|| std::env::var_os("REE_NEARMISS_FLIGHT_TWIST").is_none_or(|v| v != "0"))
+}
+
 #[inline]
 pub(super) fn gravity_delta(g: Vec3, dt: f32, mass: Option<(f32, f32)>) -> Vec3 {
     match mass {
@@ -1692,7 +1698,12 @@ pub(super) fn flight_steps<const RIGID: bool>(input: Input, body: Option<Body>,
     });
     let turning = body.as_ref().filter(|_| inverse.is_some());
     let inverse = inverse.unwrap_or(Mat3::ZERO);
-    let mut momentum = turning.map(|body| body.inertia * spin + twist).unwrap_or(Vec3::ZERO);
+    // A NextGen free part's angular impulse enters after the step's spin damping, whatever its inertia (Studio 0.749
+    // nextgen-edge/dimension-thin-plate f5: wz 2.99812603 = 12/4.0025, the undamped I^-1 (r x J), then one 1/60 damping
+    // factor at f6; dimension-long-beam and gravity/impulse-position-offset the same at every creation residue).
+    // REE_NEARMISS_FLIGHT_TWIST=0 restores damping it with the momentum.
+    let late_twist = next_generation && twist != Vec3::ZERO && nearmiss_flight_twist();
+    let mut momentum = turning.map(|body| body.inertia * spin + if late_twist { Vec3::ZERO } else { twist }).unwrap_or(Vec3::ZERO);
     // Both 0.749 spin-shape-rod controls damp a free turn about a principal
     // axis directly. Its angular velocity and momentum stay parallel.
     let principal = next_generation && twist == Vec3::ZERO && blast_twist == Vec3::ZERO && aero.is_none()
@@ -1706,7 +1717,7 @@ pub(super) fn flight_steps<const RIGID: bool>(input: Input, body: Option<Body>,
     // (fluid-forces/rod-spin, 0.4x12x0.4 tumbling at 10 rad/s: frame 12 spin (-0.226, -0.081) where Studio reads
     // (-0.223, -0.090) and vz stays 1e-4; carrying ω instead drifts to wy +0.15 and vz 0.19 by frame 21).
     let mut trapezoid = turning
-        .filter(|_| next_generation && !plain_scalar && twist == Vec3::ZERO && blast_twist == Vec3::ZERO
+        .filter(|_| next_generation && !plain_scalar && (twist == Vec3::ZERO || late_twist) && blast_twist == Vec3::ZERO
             && (aero.is_none() || super::aero::trapezoid_enabled()))
         .and_then(|body| {
             let (stored, local) = match part { Some(p) => p.frame?, None => (Mat3::IDENTITY, body.inertia) };
@@ -1725,8 +1736,10 @@ pub(super) fn flight_steps<const RIGID: bool>(input: Input, body: Option<Body>,
     let mut free_spin = spin;
     let initial_linear = linear;
     let mut angular_kick = if scalar_spin && twist != Vec3::ZERO { inverse * twist } else { Vec3::ZERO };
-    let initial_spin = if turning.is_some() && blast_twist != Vec3::ZERO { inverse * (momentum + blast_twist) }
-        else if scalar_spin { spin + angular_kick } else if turning.is_some() { inverse * momentum } else { Vec3::ZERO };
+    // (the isotropic path already adds its kick after damping)
+    let mut pending_twist = if late_twist && !scalar_spin && turning.is_some() { twist } else { Vec3::ZERO };
+    let initial_spin = if turning.is_some() && blast_twist != Vec3::ZERO { inverse * (momentum + pending_twist + blast_twist) }
+        else if scalar_spin { spin + angular_kick } else if turning.is_some() { inverse * (momentum + pending_twist) } else { Vec3::ZERO };
     let mut prior_spin = initial_spin;
 
     // The 5.6-mass cube in both world-roots takes distinguishes force * dt * inverse mass
@@ -1804,8 +1817,11 @@ pub(super) fn flight_steps<const RIGID: bool>(input: Input, body: Option<Body>,
                 else if h == 1.0 / 60.0 { f32::from_bits(0x3f7fc7fd) }
                 else { physical_spin_damping(h) }
             } else { (-SPIN_DECAY * h).exp() };
+            // Damp, then add the pending impulse, then turn: one order for both turn methods.
+            let kick = std::mem::take(&mut pending_twist);
             if let Some(t) = trapezoid.as_mut() {
                 t.momentum = t.momentum.map(|c| c * f64::from(factor));
+                t.momentum = [0, 1, 2].map(|i| t.momentum[i] + f64::from(kick[i]));
                 if let Some(impulse) = steer {
                     for (c, i) in t.momentum.iter_mut().zip([impulse.x, impulse.y, impulse.z]) { *c += f64::from(i); }
                 }
@@ -1829,6 +1845,7 @@ pub(super) fn flight_steps<const RIGID: bool>(input: Input, body: Option<Body>,
                 free_spin
             } else {
                 momentum *= factor;
+                momentum += kick;
                 if let Some(impulse) = steer { momentum += impulse; }
                 // Studio 0.747 events/explosion-joints: the first impulse enters after damping.
                 if blast_twist != Vec3::ZERO { momentum += std::mem::take(&mut blast_twist); }
@@ -1842,6 +1859,11 @@ pub(super) fn flight_steps<const RIGID: bool>(input: Input, body: Option<Body>,
                 turn = (Quat::from_axis_angle(omega / omega.length(), angle) * turn).normalize();
             }
         }
+    }
+    // (a flight with no step keeps the impulse undamped)
+    if pending_twist != Vec3::ZERO {
+        momentum += pending_twist;
+        if let Some(t) = trapezoid.as_mut() { t.momentum = [0, 1, 2].map(|i| t.momentum[i] + f64::from(pending_twist[i])); }
     }
     let omega = if scalar_spin { free_spin + angular_kick } else if let Some(t) = &trapezoid { t.spin() } else if turning.is_some() { spin_at(turn, momentum) } else { Vec3::ZERO };
     let centre = turning.map(|body| body.centre);
@@ -2287,5 +2309,34 @@ mod impulse_tests {
         let v = step(Vec3::ZERO, Vec3::new(0.0, 5.0, 0.0), 0.7 * 8.0, Vec3::ZERO, false);
         assert_eq!(v.y, 0.892_857_2);
         assert_ne!(v.y, 5.0 / (0.7_f32 * 8.0));
+    }
+}
+
+#[cfg(test)]
+mod flight_twist_tests {
+    use super::*;
+
+    #[test]
+    fn a_free_plates_angular_impulse_enters_after_the_steps_damping() {
+        // Studio 0.749 nextgen-edge/dimension-thin-plate: a 2 x 0.05 x 2 plate hit by J = m Y at its +X edge, g = 0,
+        // reads wz = 12/4.0025 (the undamped I^-1 (r x J)) on the impulse frame and one 1/60 damping factor less after.
+        let mass = 0.7 * 2.0 * 0.05 * 2.0;
+        let inertia = Mat3::from_diagonal(Vec3::new(0.05 * 0.05 + 4.0, 8.0, 4.0 + 0.05 * 0.05) * (mass / 12.0));
+        let body = Body { mass, centre: Vec3::ZERO, inertia };
+        let part = SinglePartFlight { centre: Vec3::new(0.0, 60.0, 0.0), mass, isotropic: false, centred: true,
+            frame: Some((Mat3::IDENTITY, inertia)) };
+        let step = |spin: Vec3, twist: Vec3| {
+            let input = Input { linear: Vec3::ZERO, spin, push: Vec3::ZERO, twist, blast_twist: Vec3::ZERO, first: false, steering: false };
+            let mut once = Some(1.0 / 60.0);
+            flight_steps::<true>(input, Some(body), (|_, _| Vec3::ZERO, |_, _, _| None), Some(part), &mut FlightDrift::default(), FlightRules { next_generation: true, aero: None },
+                |_, _| once.take().map(|h| (h, 0.0))).0.omega
+        };
+        let first = step(Vec3::ZERO, Vec3::X.cross(Vec3::Y * mass));
+        let undamped = mass / inertia.z_axis.z;
+        assert!((first.z / undamped - 1.0).abs() < 1e-6, "{} vs {undamped}", first.z);
+        let second = step(first, Vec3::ZERO);
+        let damped = first.z * physical_spin_damping(1.0 / 60.0);
+        assert!((second.z / damped - 1.0).abs() < 1e-6, "{} vs {damped}", second.z);
+        assert!((first.z / damped - 1.0).abs() > 5e-4);
     }
 }
