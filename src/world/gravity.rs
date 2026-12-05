@@ -1323,6 +1323,18 @@ pub(super) struct Input {
     pub first: bool,
     /// A SkateboardPlatform whose Steer controller turns it (physics::skateboard).
     pub steering: bool,
+    /// NextGen: a write starts a part already at rest in the world this frame, not a newly created one ([`flight_steps`]).
+    pub restart: Option<Restart>,
+}
+
+/// A NextGen single part's flight that starts from rest ([`Input::restart`]).
+#[derive(Clone, Copy)]
+pub(super) struct Restart {
+    /// The write lands mid-step, on a frame off the 60 Hz grid.
+    pub mid_step: bool,
+    /// The part's float32 inertia in world axes as a blast or torque takes it ([`body_for_blast`]: part_body's scaled
+    /// form, an ulp off the flight body's mass times moments on most shapes).
+    pub inertia: Mat3,
 }
 
 pub(super) fn take_motion<const RIGID: bool>(state: &mut State, setup: &Setup, component: &[InstanceId], part: InstanceId) -> Input {
@@ -1345,7 +1357,8 @@ pub(super) fn take_motion<const RIGID: bool>(state: &mut State, setup: &Setup, c
             impulses.blast_angular += pending.blast_angular;
         }
     }
-    Input { linear, spin, push: impulses.linear, twist: impulses.angular, blast_twist: impulses.blast_angular, first: flight.is_none(), steering: false }
+    Input { linear, spin, push: impulses.linear, twist: impulses.angular, blast_twist: impulses.blast_angular, first: flight.is_none(), steering: false,
+        restart: None }
 }
 
 #[derive(Clone, Copy)]
@@ -1690,6 +1703,21 @@ fn exact_turn(omega: Vec3, angle: f32) -> M64 {
     exp64(w.map(|c| c / length * f64::from(angle)))
 }
 
+/// Kill switch: `REE_SPIN_RESTART=0` keeps a NextGen restart's scalar spin as it was, without the round trip through
+/// momentum ([`flight_steps`]).
+pub(in crate::world) fn spin_restart_on() -> bool {
+    #[cfg(test)]
+    if let Some(on) = SPIN_RESTART_TEST.with(std::cell::Cell::get) { return on; }
+    static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    *ON.get_or_init(|| std::env::var_os("REE_SPIN_RESTART").is_none_or(|v| v != "0"))
+}
+
+#[cfg(test)]
+thread_local! {
+    /// A test's own setting of [`spin_restart_on`], on its thread.
+    pub(in crate::world) static SPIN_RESTART_TEST: std::cell::Cell<Option<bool>> = const { std::cell::Cell::new(None) };
+}
+
 /// Kill switch: `REE_FRAME_COMPOSE=0` keeps a NextGen free single part that spins past the series at 60 Hz on the
 /// per-frame float32 quaternion turn, as before.
 pub(in crate::world) fn frame_compose_on() -> bool {
@@ -1800,13 +1828,28 @@ pub(super) fn flight_steps<const RIGID: bool>(input: Input, body: Option<Body>,
     // turns any torque along a thin rod into spin about its tiny long-axis inertia: 0.4x12x0.4 rod-spin reached
     // 850 rad/s by frame 9.
     let scalar_spin = plain_scalar || (aero.is_some() && trapezoid.is_none() && turning.is_some());
-    let mut free_spin = spin;
+    // A NextGen flight that starts from rest (Input::restart) sends a scalar spin through momentum, f32(J f32(I ω)) at the
+    // part's scaled float32 inertia I (Restart::inertia) and its cofactor inverse J (inverse_inertia): at the start when the
+    // write lands mid-step, and at a promotion's rewind after its coarse step. Studio 0.749 float-probes/spin-write-start
+    // (4x1x1 about x and about y, cubes 1-3, balls 1 and 2, written from rest at 20-120 rad/s at all four creation
+    // residues): the first frame's |ω| is 1-4 ulps off in 195 of 560 takes without it (spin-band-below's and
+    // -double-below's start miss), and exact in all 560 with it. Held out of that fit (spin-restart-heldout,
+    // spin-restart-moving): a 6x1x1 rod and a 0.5 cube at density 3 follow it with the cofactor inverse (glam's inverse is
+    // an ulp off on the rod), and a write on a part already spinning or sliding, or a Color write, is no restart. Nor is a
+    // part created with its spin (gravity/spin-principal, seed/spinning-cube, fluid-forces/ball-spin, free-spin-40 and
+    // recover-angular-infinity are exact on their first frame without the round trip).
+    let restart = input.restart;
+    let restart_spin = |spin: Vec3| match restart {
+        Some(r) if next_generation && scalar_spin && turning.is_some() && spin_restart_on() => inverse_inertia(r.inertia) * (r.inertia * spin),
+        _ => spin,
+    };
+    let mut free_spin = if restart.is_some_and(|r| r.mid_step) { restart_spin(spin) } else { spin };
     let initial_linear = linear;
     let mut angular_kick = if scalar_spin && twist != Vec3::ZERO { inverse * twist } else { Vec3::ZERO };
     // (the isotropic path already adds its kick after damping)
     let mut pending_twist = if late_twist && !scalar_spin && turning.is_some() { twist } else { Vec3::ZERO };
     let initial_spin = if turning.is_some() && blast_twist != Vec3::ZERO { inverse * (momentum + pending_twist + blast_twist) }
-        else if scalar_spin { spin + angular_kick } else if turning.is_some() { inverse * (momentum + pending_twist) } else { Vec3::ZERO };
+        else if scalar_spin { free_spin + angular_kick } else if turning.is_some() { inverse * (momentum + pending_twist) } else { Vec3::ZERO };
     let mut prior_spin = initial_spin;
 
     // The 5.6-mass cube in both world-roots takes distinguishes force * dt * inverse mass
@@ -1864,6 +1907,7 @@ pub(super) fn flight_steps<const RIGID: bool>(input: Input, body: Option<Body>,
             } else if prior_spin != Vec3::ZERO {
                 turn = (Quat::from_scaled_axis(-prior_spin * overlap) * turn).normalize();
             }
+            free_spin = restart_spin(free_spin);
         }
         *drift = FlightDrift { start: position, dt: h };
         let g = gravity(turn, linear);
@@ -2405,7 +2449,8 @@ mod impulse_tests {
     use super::*;
 
     fn step(linear: Vec3, push: Vec3, mass: f32, g: Vec3, single: bool) -> Vec3 {
-        let input = Input { linear, spin: Vec3::ZERO, push, twist: Vec3::ZERO, blast_twist: Vec3::ZERO, first: false, steering: false };
+        let input = Input { linear, spin: Vec3::ZERO, push, twist: Vec3::ZERO, blast_twist: Vec3::ZERO, first: false, steering: false,
+            restart: None };
         let body = Body { mass, centre: Vec3::ZERO, inertia: Mat3::IDENTITY };
         let part = single.then_some(SinglePartFlight { centre: Vec3::new(0.0, 80.0, 0.0), mass, isotropic: true, centred: true, frame: None });
         let mut once = Some(1.0 / 60.0);
@@ -2441,7 +2486,8 @@ mod flight_twist_tests {
         let part = SinglePartFlight { centre: Vec3::new(0.0, 60.0, 0.0), mass, isotropic: false, centred: true,
             frame: Some((Mat3::IDENTITY, inertia)) };
         let step = |spin: Vec3, twist: Vec3| {
-            let input = Input { linear: Vec3::ZERO, spin, push: Vec3::ZERO, twist, blast_twist: Vec3::ZERO, first: false, steering: false };
+            let input = Input { linear: Vec3::ZERO, spin, push: Vec3::ZERO, twist, blast_twist: Vec3::ZERO, first: false, steering: false,
+                restart: None };
             let mut once = Some(1.0 / 60.0);
             flight_steps::<true>(input, Some(body), (|_, _| Vec3::ZERO, |_, _, _| None), Some(part), &mut FlightDrift::default(), FlightRules { next_generation: true, aero: None },
                 |_, _| once.take().map(|h| (h, 0.0))).0.omega
@@ -2466,7 +2512,8 @@ mod frame_step_tests {
         let body = Body { mass: 5.6, centre: Vec3::ZERO, inertia };
         let part = SinglePartFlight { centre: Vec3::new(0.0, 60.0, 0.0), mass: 5.6, isotropic: true, centred: true,
             frame: Some((Mat3::IDENTITY, inertia)) };
-        let input = Input { linear: Vec3::ZERO, spin, push: Vec3::ZERO, twist: Vec3::ZERO, blast_twist: Vec3::ZERO, first: false, steering: false };
+        let input = Input { linear: Vec3::ZERO, spin, push: Vec3::ZERO, twist: Vec3::ZERO, blast_twist: Vec3::ZERO, first: false, steering: false,
+            restart: None };
         let mut steps = steps.iter().copied();
         FRAME_STEP_TEST.with(|c| c.set(Some(true)));
         let motion = flight_steps::<true>(input, Some(body), (|_, _| Vec3::ZERO, |_, _, _| None), Some(part), &mut FlightDrift::default(),
@@ -2520,5 +2567,44 @@ mod frame_step_tests {
         assert!(slow.rotation.is_some_and(|(_, stepped)| stepped));
         let long = flight(Vec3::new(12.0, 0.0, 0.0), &[1.0 / 240.0, 1.0 / 30.0]);
         assert!(long.rotation.is_none());
+    }
+
+    /// A part with these principal inertias, spun about x over `steps` (width, overlap); its spin after them.
+    fn restarted(inertia: Vec3, spin: f32, steps: &[(f32, f32)], restart: Option<bool>, on: bool) -> f32 {
+        let inertia = Mat3::from_diagonal(inertia);
+        let body = Body { mass: 1.0, centre: Vec3::ZERO, inertia };
+        let part = SinglePartFlight { centre: Vec3::ZERO, mass: 1.0, isotropic: inertia.x_axis.x == inertia.y_axis.y,
+            centred: true, frame: Some((Mat3::IDENTITY, inertia)) };
+        let input = Input { spin: Vec3::new(spin, 0.0, 0.0), restart: restart.map(|mid_step| Restart { mid_step, inertia }),
+            ..Input::default() };
+        let mut steps = steps.iter().copied();
+        SPIN_RESTART_TEST.with(|c| c.set(Some(on)));
+        let motion = flight_steps::<true>(input, Some(body), (|_, _| Vec3::ZERO, |_, _, _| None), Some(part), &mut FlightDrift::default(),
+            FlightRules { next_generation: true, aero: None }, |_, _| steps.next()).0;
+        SPIN_RESTART_TEST.with(|c| c.set(None));
+        motion.omega.x
+    }
+
+    #[test]
+    fn a_restart_sends_the_spin_through_momentum() {
+        // Studio 0.749 float-probes/spin-write-start, frame 5 of a 4x1x1 part (0.7 density) spun about x and a 1-stud cube.
+        let rod = Vec3::new(0.466_666_64, 3.966_666_5, 3.966_666_5);
+        let cube = Vec3::splat(0.116_666_67);
+        // A write at 44 rad/s on a phase 1 frame, four 1/240 steps: the rod ends 1 ulp up and the cube 1 ulp down.
+        let fine = [(1.0 / 240.0, 0.0); 4];
+        assert_eq!(restarted(rod, 44.0, &fine, Some(true), true), 43.962_406);
+        assert_eq!(restarted(cube, 44.0, &fine, Some(true), true), 43.9624);
+        assert_eq!(restarted(cube, 44.0, &fine, Some(true), false), 43.962_402);
+        // A write on a part already moving is no restart.
+        assert_eq!(restarted(rod, 44.0, &fine, None, true), 43.962_402);
+        // At 47 rad/s on a phase 0 frame: a 1/60 step, then a promotion's rewind to its middle and a 1/120 step.
+        let promotion = [(1.0 / 60.0, 0.0), (1.0 / 120.0, 1.0 / 120.0)];
+        assert_eq!(restarted(rod, 47.0, &promotion, Some(false), true), 46.939_77);
+        assert_eq!(restarted(cube, 47.0, &promotion, Some(false), true), 46.939_762);
+        assert_eq!(restarted(cube, 47.0, &promotion, Some(false), false), 46.939_766);
+        // Held out of the fit (spin-restart-heldout KN01, a 6x1x1 rod written at 21 rad/s from rest on phase 1): the
+        // cofactor inverse gives Studio's 20.982058, where glam's inverse would give 20.982054.
+        let long_rod = Vec3::new(0.699_999_9, 12.949_999, 12.949_999);
+        assert_eq!(restarted(long_rod, 21.0, &fine, Some(true), true), 20.982_058);
     }
 }

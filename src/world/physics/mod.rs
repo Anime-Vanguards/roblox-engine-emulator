@@ -1103,6 +1103,8 @@ impl Physics {
                 }
                 m.gravity_samples = Default::default();
             }
+            let wrote = m.refresh;
+            let resting = !m.first && b.velocity.linear[id] == Vec3::ZERO && b.velocity.spin[id] == Vec3::ZERO;
             let mut input = if m.refresh {
                 m.refresh = false;
                 motion_input(gravity::take_motion::<true>(state, setup, parts, m.root))
@@ -1206,6 +1208,11 @@ impl Physics {
             m.band_cut = single_cut.filter(|_| next_generation);
             m.stride = published.filter(|_| next_generation).map_or(flight_stride, stride_of);
             let first = schedule.first + schedule.slice;
+            // A write that starts a single part already at rest in the world (not a creation) restarts its flight,
+            // mid-step on a frame off the 60 Hz grid (gravity::Input::restart).
+            input.restart = (next_generation && wrote && resting && input.spin != Vec3::ZERO && m.visual_parts == 0 && parts.len() == 1)
+                .then(|| gravity::Restart { mid_step: !first.is_multiple_of(4),
+                    inertia: gravity::body_for_blast(state, setup, parts, &mut self.mass_parts).inertia });
             let clock = rows::Clock::new(flight_stride, m.rate_change);
             if next_generation && !fixed { m.flight_spin.begin(first); } else { m.flight_spin = Default::default(); }
             let angular_clock = next_generation && (turning || m.flight_spin.active());
