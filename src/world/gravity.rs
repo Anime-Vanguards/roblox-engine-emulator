@@ -1359,8 +1359,9 @@ pub(super) struct Motion {
     pub centre: Option<Vec3>,
     /// The single part's stored rotation after the step, exactly as its turn left it, in place of `turn` (a NextGen
     /// anisotropic part's float64 trapezoid, rounded once; a NextGen scalar turn's frame stepped per physics step,
-    /// [`stored_frame_step`]).
-    pub rotation: Option<Mat3>,
+    /// [`stored_frame_step`]). The flag marks a stepped frame, which also places the part's origin: the centre of mass
+    /// less the stepped frame times the part's centre offset, so its pose is one rotation.
+    pub rotation: Option<(Mat3, bool)>,
 }
 
 /// State of a single freely moving part on the rigid solver's physical clock.
@@ -1793,7 +1794,11 @@ pub(super) fn flight_steps<const RIGID: bool>(input: Input, body: Option<Body>,
     // runs alongside, so the two never mix in one frame (spin-band-below's 0.77 rad steps fit worse per step). That
     // quaternion turn is not dead code under the rule: it is this frame's fallback the moment a step passes 0.3 rad or
     // an overlap appears, and it still places an offset-centre part's origin (publish_motion's `turned`).
-    let mut stepped_frame = part.filter(|_| next_generation && scalar_spin && frame_step_on())
+    // The part's own 60 Hz step must lie in the series too: a spin past 18 rad/s (spin-band-below, 46.4 rad/s) stays on
+    // the quaternion turn in every frame, its 1/240 birth frames included, so its frames never alternate between the
+    // two (a stepped 0.19 rad birth frame is exact there, but the 0.77 rad frames after it drift further from it).
+    let mut stepped_frame = part.filter(|_| next_generation && scalar_spin && frame_step_on()
+            && f64::from(initial_spin.length()) / 60.0 <= SERIES_TURN)
         .and_then(|p| p.frame).map(|(stored, _)| (stored, false));
     let spin_at = |turn: Quat, momentum: Vec3| {
         let rotation = Mat3::from_quat(turn);
@@ -1919,8 +1924,8 @@ pub(super) fn flight_steps<const RIGID: bool>(input: Input, body: Option<Body>,
     let centre = turning.map(|body| body.centre);
     let moved = if part.is_some() { position - origin } else { position };
     let single_position = part.filter(|p| p.centred && !wants_spin && position.is_finite()).map(|_| position);
-    let rotation = trapezoid.as_ref().filter(|t| t.stored).map(|t| super::physics::orthonormal_step64(t.rotation))
-        .or(stepped_frame.filter(|&(_, stepped)| stepped).map(|(stored, _)| stored));
+    let rotation = trapezoid.as_ref().filter(|t| t.stored).map(|t| (super::physics::orthonormal_step64(t.rotation), false))
+        .or(stepped_frame.filter(|&(_, stepped)| stepped));
     (Motion { linear, omega, moved, single_position, turn, centre, rotation }, initial_linear, initial_spin)
 }
 
@@ -2402,10 +2407,10 @@ mod frame_step_tests {
         let body = Body { mass: 5.6, centre: Vec3::ZERO, inertia };
         let part = SinglePartFlight { centre: Vec3::new(0.0, 60.0, 0.0), mass: 5.6, isotropic: true, centred: true,
             frame: Some((Mat3::IDENTITY, inertia)) };
-        let input = Input { linear: Vec3::ZERO, spin, push: Vec3::ZERO, twist: Vec3::ZERO, blast_twist: Vec3::ZERO, first: false };
+        let input = Input { linear: Vec3::ZERO, spin, push: Vec3::ZERO, twist: Vec3::ZERO, blast_twist: Vec3::ZERO, first: false, steering: false };
         let mut steps = steps.iter().copied();
         FRAME_STEP_TEST.with(|c| c.set(Some(true)));
-        let motion = flight_steps::<true>(input, Some(body), || Vec3::ZERO, Some(part), &mut FlightDrift::default(),
+        let motion = flight_steps::<true>(input, Some(body), (|_, _| Vec3::ZERO, |_, _, _| None), Some(part), &mut FlightDrift::default(),
             FlightRules { next_generation: true, aero: None }, |_, _| steps.next().map(|h| (h, 0.0))).0;
         FRAME_STEP_TEST.with(|c| c.set(None));
         motion
@@ -2423,15 +2428,19 @@ mod frame_step_tests {
         assert_eq!(frame.x_axis.z, -0.099_780_276_4);
         // The same frame through flight_steps, which damps and maps the four steps itself.
         let motion = flight(Vec3::new(0.0, 6.0, 0.0), &[1.0 / 240.0; 4]);
-        assert_eq!(motion.rotation, Some(frame));
+        assert_eq!(motion.rotation, Some((frame, true)), "a stepped frame, which places the origin too");
     }
 
     #[test]
     fn a_frame_with_a_step_past_the_series_keeps_the_quaternion_turn() {
-        // spin-band-below (46.4 rad/s, 0.77 rad steps at 60 Hz) fits worse per step: such a frame keeps the per-frame
-        // quaternion turn whole, and so does a frame that mixes a 0.19 rad birth step with a 0.77 rad one.
+        // spin-band-below (46.4 rad/s, 0.77 rad steps at 60 Hz) fits worse per step: its frames keep the per-frame
+        // quaternion turn whole, its 0.19 rad birth frames included, so they never alternate between the two.
         assert_eq!(flight(Vec3::new(46.4, 0.0, 0.0), &[1.0 / 60.0]).rotation, None);
-        assert_eq!(flight(Vec3::new(46.4, 0.0, 0.0), &[1.0 / 240.0, 1.0 / 60.0]).rotation, None);
-        assert!(flight(Vec3::new(46.4, 0.0, 0.0), &[1.0 / 240.0, 1.0 / 240.0]).rotation.is_some());
+        assert_eq!(flight(Vec3::new(46.4, 0.0, 0.0), &[1.0 / 240.0; 4]).rotation, None);
+        // A slower spin steps its frame, and a frame with one step past the series keeps the quaternion turn.
+        let slow = flight(Vec3::new(12.0, 0.0, 0.0), &[1.0 / 240.0, 1.0 / 60.0]);
+        assert!(slow.rotation.is_some_and(|(_, stepped)| stepped));
+        let long = flight(Vec3::new(12.0, 0.0, 0.0), &[1.0 / 240.0, 1.0 / 30.0]);
+        assert!(long.rotation.is_none());
     }
 }

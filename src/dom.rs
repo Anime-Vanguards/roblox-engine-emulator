@@ -2968,7 +2968,7 @@ impl Dom {
         moved: glam::Vec3,
         single_position: Option<glam::Vec3>,
         turn: glam::Quat,
-        rotation: Option<glam::Mat3>,
+        rotation: Option<(glam::Mat3, bool)>,
         centre: Option<glam::Vec3>,
         linear: glam::Vec3,
         omega: glam::Vec3,
@@ -2997,7 +2997,17 @@ impl Dom {
         // A turn about `c`. A single part whose step left its exact stored rotation takes it; the turn still places it.
         let turned = |c: glam::Vec3, cur: glam::Affine3A| {
             let mut target = turn_about(c, moved, turn, cur);
-            if let Some(rotation) = rotation { target.matrix3 = rotation.into(); }
+            if let Some((rotation, stepped)) = rotation {
+                target.matrix3 = rotation.into();
+                // A stepped frame places the origin too: the centre of mass less the frame times the part's centre offset
+                // (Studio 0.749, peak position against the origin turned by the quaternion: r1218-upright-high, a wedge at
+                // y 1000, 2.6e-4 -> 1.7e-4 stud; r1218-upright 6.6e-6 -> 6.1e-6; r1218-spin6 7.3e-6 -> 6.0e-6).
+                // Only a stepped frame: a trapezoid frame keeps the turned origin (r1218-yaw90 moved the wrong way).
+                if stepped {
+                    let local = cur.matrix3.transpose() * (glam::Vec3A::from(c) - cur.translation);
+                    target.translation = glam::Vec3A::from(c + moved) - target.matrix3 * local;
+                }
+            }
             let r = glam::Vec3::from(target.translation) - (c + moved);
             (target, linear + omega.cross(r))
         };

@@ -299,7 +299,7 @@ mod tests {
             let (motion, _, _) = flight_steps::<true>(Input { linear, spin, ..Input::default() }, Some(body), (|_, _| Vec3::new(0.0, -196.2, 0.0), |_, _, _| None),
                 Some(single), &mut FlightDrift::default(), FlightRules { next_generation: true, aero: Some(flight) }, |_, _| ticks.next().map(|dt| (dt, 0.0)));
             centre += motion.moved;
-            rot = motion.rotation.unwrap_or(Mat3::from_quat(motion.turn) * rot);
+            rot = motion.rotation.map(|(r, _)| r).unwrap_or(Mat3::from_quat(motion.turn) * rot);
             (linear, spin) = (motion.linear, motion.omega);
         }
         assert!((spin.truncate() - glam::Vec2::new(-0.2225, -0.0898)).length() < 0.02, "{spin}");
