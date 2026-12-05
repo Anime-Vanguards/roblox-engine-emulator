@@ -64,6 +64,7 @@ impl super::Physics {
             let Some(id) = self.bodies.find(root) else { continue };
             let m = &mut self.bodies.meta[id];
             m.rate_change = super::rows::RateChange::aligned_hold(first, m.rate_change);
+            m.written_frame_end = Some(first.saturating_add(4));
         }
     }
 
@@ -219,10 +220,19 @@ impl CorrectionRates {
     pub fn promote(&mut self, bodies: &mut super::Bodies, islands: &mut super::Islands,
         members: &[super::body::BodyId], tick: super::Substep, contacts: bool) -> bool {
         self.roots.clear();
-        let requests = |id: super::body::BodyId, velocity: glam::Vec3, correction: glam::Vec3, birth: bool| {
+        let requests = |id: super::body::BodyId, velocity: glam::Vec3, correction: glam::Vec3, birth: bool, angular: bool| {
             let m = &bodies.meta[id];
             if (m.first && !birth) || !m.prepared || m.held || bodies.inv_mass[id] == 0.0 { return false; }
             let Some((width, dt)) = tick.duration(m.clock()) else { return false };
+            // Studio 0.749 cone-stop-rate and cone-stop-fine (residue 0): a hinge or cone rod written 2 degrees past its
+            // stop takes 240 Hz in the write's frame, and 1.75 degrees stays at 60. The stop corrects the overrun less
+            // its 1-degree slop, so the step falls between 0.75 and 1 degree. Only the write's own frame: in
+            // ballsocket-twist-restitution a bar spun at PH10 hits its twist stop at f16, inside the write's 60-tick
+            // hold, and stays at 60 Hz. Elsewhere the travel ratio stands: angular-stop-rate edits the limit, and
+            // there the cut is 0.075 at zero travel.
+            if angular && m.written_frame_end.is_some_and(|end| tick.index < end) {
+                return width > 1 && (correction * dt).length() > WRITTEN_STOP_CORRECTION;
+            }
             width > 1 && super::rows::correction_requests_fine_step(velocity * dt, correction * dt)
         };
         // Studio's ten-box stack crosses the travel threshold on its coarse
@@ -231,20 +241,20 @@ impl CorrectionRates {
             for &id in members {
                 let m = &bodies.meta[id];
                 if m.valid && m.rate_link == RateLink::Contact && m.contact
-                    && requests(id, bodies.velocity.linear[id], bodies.correction.linear[id], false) {
+                    && requests(id, bodies.velocity.linear[id], bodies.correction.linear[id], false, false) {
                     self.roots.push(islands.root(id));
                 }
             }
         }
-        for (edges, velocity, correction, birth) in [
-            (&self.inputs.linear, &bodies.velocity.linear, &bodies.correction.linear, false),
-            (&self.inputs.birth_linear, &bodies.velocity.linear, &bodies.correction.linear, true),
-            (&self.inputs.angular, &bodies.velocity.spin, &bodies.correction.spin, false),
+        for (edges, velocity, correction, birth, angular) in [
+            (&self.inputs.linear, &bodies.velocity.linear, &bodies.correction.linear, false, false),
+            (&self.inputs.birth_linear, &bodies.velocity.linear, &bodies.correction.linear, true, false),
+            (&self.inputs.angular, &bodies.velocity.spin, &bodies.correction.spin, false, true),
         ] {
             for &[a, b] in edges {
                 if !bodies.live(a) || !bodies.live(b) || bodies.meta[a].world != bodies.meta[b].world { continue; }
                 for id in [a, b] {
-                    if requests(id, velocity[id], correction[id], birth) {
+                    if requests(id, velocity[id], correction[id], birth, angular) {
                         self.roots.push(islands.root(id));
                         break;
                     }
@@ -266,6 +276,9 @@ impl CorrectionRates {
         true
     }
 }
+
+/// The angular stop correction, in radians per step, that takes a written body to the fine rate.
+const WRITTEN_STOP_CORRECTION: f32 = 0.015;
 
 fn rate_edge(bodies: &mut super::Bodies, islands: &mut super::Islands, members: &mut Vec<super::body::BodyId>,
     [a, b]: [super::body::BodyId; 2], link: RateLink, stride: usize) {
@@ -1080,6 +1093,70 @@ mod tests {
                     end
                 "#));
             }
+        }
+    }
+
+    #[test]
+    fn nextgen_written_stop_overrun_takes_the_fine_rate_past_a_degree() {
+        // Studio 0.749 cone-stop-fine, both takes (residue 0): rods at rest at 10 degrees inside a
+        // 30-degree hinge or cone stop are written 1.5 and 2 degrees past it at f8. The
+        // 2-degree rods end f8 on the 31-degree pose; the 1.5-degree rods stay coarse,
+        // land short of it and reach it on f9. Rig k has density 1 + 0.02k as in the probe.
+        // Both Studio takes ran at creation residue 0 (game time 1.383 and 1.883 s, 120 ticks apart).
+        let residue = 0;
+        let engine = Engine::new(Options { physics: true, physics_solver: Some(PhysicsSolver::NextGeneration),
+            mode: "play".into(), run_context: RunContext::Server, local_player: false, ..Options::default() }).unwrap();
+        let vm = mlua::Lua::new();
+        crate::lua::start(&vm, &engine).unwrap();
+        super::super::set_test_clock(&engine, Some(residue), None);
+        run(&vm, &engine, r#"
+            workspace.Gravity = 0
+            for _, rig in {{"hinge", 1.5, 4}, {"hinge", 2, 8}, {"cone", 1.5, 10}, {"cone", 2, 12}} do
+                local kind, overrun, k = table.unpack(rig)
+                local origin = Vector3.new(12 * k, 64, 0)
+                local base = Instance.new("Part")
+                base.Size, base.CFrame, base.Anchored, base.CanCollide = Vector3.one, CFrame.new(origin), true, false
+                base.Parent = workspace
+                local rod = Instance.new("Part")
+                rod.Name, rod.Size, rod.CanCollide = kind .. overrun, Vector3.new(4, 1, 1), false
+                rod.CFrame = CFrame.new(origin) * CFrame.Angles(0, 0, math.rad(10)) * CFrame.new(2, 0, 0)
+                rod.CustomPhysicalProperties = PhysicalProperties.new(1 + 0.02 * k, 0, 0)
+                rod:SetAttribute("K", k)
+                rod:SetAttribute("Angle", 30 + overrun)
+                rod.Parent = workspace
+                local frame = if kind == "cone" then CFrame.identity
+                    else CFrame.fromMatrix(Vector3.zero, Vector3.zAxis, Vector3.xAxis)
+                local a0, a1 = Instance.new("Attachment"), Instance.new("Attachment")
+                a0.CFrame, a0.Parent = frame, base
+                a1.CFrame, a1.Parent = CFrame.new(-2, 0, 0) * frame, rod
+                local c = Instance.new(if kind == "cone" then "BallSocketConstraint" else "HingeConstraint")
+                c.Attachment0, c.Attachment1, c.LimitsEnabled = a0, a1, true
+                if kind == "cone" then
+                    c.UpperAngle, c.TwistLimitsEnabled = 30, false
+                else
+                    c.LowerAngle, c.UpperAngle = -90, 30
+                end
+                c.Parent = rod
+            end
+        "#);
+        for _ in 1..=7 { crate::scheduler::step(&vm, &engine, Some(1.0 / 60.0)).unwrap(); }
+        run(&vm, &engine, r#"
+            for _, name in {"hinge1.5", "hinge2", "cone1.5", "cone2"} do
+                local rod = workspace:FindFirstChild(name)
+                local origin = Vector3.new(12 * rod:GetAttribute("K"), 64, 0)
+                rod.CFrame = CFrame.new(origin) * CFrame.Angles(0, 0, math.rad(rod:GetAttribute("Angle"))) * CFrame.new(2, 0, 0)
+                rod.AssemblyAngularVelocity = Vector3.zero
+                rod.AssemblyLinearVelocity = Vector3.zero
+            end
+        "#);
+        for (frame, short) in [(8, 65.0302505), (9, 65.0300751)] {
+            crate::scheduler::step(&vm, &engine, Some(1.0 / 60.0)).unwrap();
+            run(&vm, &engine, &format!(r#"
+                for _, t in {{ {{"hinge1.5", {short}}}, {{"cone1.5", {short}}}, {{"hinge2", 65.0300751}}, {{"cone2", 65.0300751}} }} do
+                    local y = workspace:FindFirstChild(t[1]).Position.Y
+                    assert(math.abs(y - t[2]) < 1e-5, t[1] .. " r{residue} f{frame} y " .. y)
+                end
+            "#));
         }
     }
 

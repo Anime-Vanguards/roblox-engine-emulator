@@ -622,7 +622,9 @@ impl Source for Articulations {
                 corrections.linear.push(bodies);
                 // Studio 0.749 angular-stop-rate. Free equal cubes cross the
                 // 9.6/9.7-degree boundary on the solved rotation of either end.
-                if matches!(joint.settings, Settings::Hinge(hinge) if hinge.limits_enabled()) {
+                // An engaged cone corrects the rotation the same way (cone-stop-rate).
+                if matches!(joint.settings, Settings::Hinge(hinge) if hinge.limits_enabled())
+                    || matches!(joint.settings, Settings::Socket(socket) if socket.limits_enabled()) {
                     corrections.angular.push(bodies);
                 }
             }
