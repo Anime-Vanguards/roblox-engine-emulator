@@ -10109,8 +10109,11 @@ fn a_thin_parts_mass_counts_each_axis_as_at_least_a_twentieth() {
         x, y = inertia(Rod)
         assert(near(Rod.Mass, 0.00137444679) and near(x, 4.29514728e-07) and near(y, 0.000114752009), `rod {Rod.Mass} {x} {y}`)
         local Wedge = part("WedgePart", nil, Vector3.new(1, 1, 0.001))
+        -- The centre comes back through a world point at y = 500, where a float32 step is 3.05e-5; the floor still
+        -- shows, with 0.05/6 in Z against 0.001/6 without it.
         local centre = Wedge.CFrame:PointToObjectSpace(Wedge.AssemblyCenterOfMass)
-        assert(near(Wedge.Mass, 0.0175000001) and near(centre.Y, -0.166667938) and near(centre.Z, 0.00833320618), `wedge {Wedge.Mass} {centre}`)
+        local function close(a, b) return math.abs(a - b) <= 4e-5 end
+        assert(near(Wedge.Mass, 0.0175000001) and close(centre.Y, -0.166667938) and close(centre.Z, 0.00833320618), `wedge {Wedge.Mass} {centre}`)
         assert(near(part("CornerWedgePart", nil, Vector3.one * 0.001).Mass, 2.91666693e-05), "corner")
         assert(near(part("Part", nil, Vector3.one * 0.1).Mass, 0.0007), "a tenth is above the floor")
         "#,
