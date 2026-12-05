@@ -13,10 +13,13 @@ impl Bounds {
     fn shares_contact_cell(self, other: Self) -> bool {
         // Studio 0.749 retains one old support start when the expanded bounds touch
         // the same eight-stud cell. A lower face at exactly eight includes cell zero.
+        let (a, b) = (self.contact_cells(), other.contact_cells());
+        a.0.cmple(b.1).all() && b.0.cmple(a.1).all()
+    }
+    /// The lowest and highest eight-stud cells the bounds touch, padded by 0.3 ([`Self::shares_contact_cell`]).
+    fn contact_cells(self) -> (Vec3, Vec3) {
         let pad = Vec3::splat(0.30);
-        let lo = |b: Self| ((b.lo - pad) * 0.125).ceil() - Vec3::ONE;
-        let hi = |b: Self| ((b.hi + pad) * 0.125).floor();
-        lo(self).cmple(hi(other)).all() && lo(other).cmple(hi(self)).all()
+        (((self.lo - pad) * 0.125).ceil() - Vec3::ONE, ((self.hi + pad) * 0.125).floor())
     }
     fn contains(self, b: Self) -> bool { self.lo.cmple(b.lo).all() && self.hi.cmpge(b.hi).all() }
 
@@ -45,6 +48,15 @@ impl Bounds {
         Self { lo: self.lo + moved.min(Vec3::ZERO) - pad, hi: self.hi + moved.max(Vec3::ZERO) + pad }
     }
 }
+
+/// A body's collision bounds at its shapes' current poses (its collidable shapes only).
+pub(super) fn body_bounds(bodies: &Bodies, id: BodyId) -> Option<(Vec3, Vec3)> {
+    bodies.meta[id].shapes.clone().filter(|&i| bodies.shapes[i].collidable).map(|i| Bounds::of(&bodies.shapes[i]))
+        .reduce(Bounds::join).map(|bounds| (bounds.lo, bounds.hi))
+}
+
+/// The lowest and highest eight-stud contact cells that bounds touch, as the broadphase pads them.
+pub(super) fn contact_cells(lo: Vec3, hi: Vec3) -> (Vec3, Vec3) { Bounds { lo, hi }.contact_cells() }
 
 #[derive(Clone, Copy, PartialEq)]
 struct Proxy { slot: usize, bounds: Bounds }
@@ -368,8 +380,7 @@ impl Broad {
         if let Some(&(stamp, bounds)) = moving.bodies.get(owner) && stamp != 0 && stamp == moving.epoch {
             return Some((bounds.lo, bounds.hi));
         }
-        bodies.meta[owner].shapes.clone().filter(|&i| bodies.shapes[i].collidable).map(|i| Bounds::of(&bodies.shapes[i]))
-            .reduce(Bounds::join).map(|bounds| (bounds.lo, bounds.hi))
+        body_bounds(bodies, owner)
     }
 
     pub fn collider_bounds(piece: &Collider) -> (Vec3, Vec3) {

@@ -2,6 +2,7 @@
 mod aero_names;
 mod body;
 mod broad;
+mod cell_trim;
 pub mod collide;
 mod constraints;
 mod contact;
@@ -204,6 +205,7 @@ pub(crate) struct Physics {
     /// NextGen one does. Studio 0.747 measure-humanoid/dead-passive-feet: a jointed rig held up by a VectorForce of
     /// Gravity * AssemblyMass keeps a vertical velocity of exactly 0. Kill switch: REE_LEGACY_WELDED_MASS=0.
     legacy_welded_mass: bool,
+    cell_trim: cell_trim::CellTrim,
     timings: Option<Vec<StepTiming>>,
     /// NextGen free flight holds a band promotion for 60 ticks (`REE_PHYSICS_BAND_HOLD=0` turns it off).
     band_hold: bool,
@@ -246,6 +248,7 @@ pub(super) fn install(engine: &Rc<Engine>) {
         mass_parts: Vec::new(), timings: std::env::var_os("REE_PHYSICS_TIMING").filter(|v| v == "1").map(|_| Vec::with_capacity(1024)),
         legacy_welded_mass: std::env::var_os("REE_LEGACY_WELDED_MASS").is_none_or(|v| v != "0"),
         band_hold: std::env::var_os("REE_PHYSICS_BAND_HOLD").is_none_or(|v| v != "0"),
+        cell_trim: Default::default(),
     }));
 
     engine.state.borrow_mut().joints.physics_links = Some(Vec::new());
@@ -1077,6 +1080,8 @@ impl Physics {
         let welded_mass = next_generation || self.legacy_welded_mass;
         let band_hold = next_generation && self.band_hold;
         let b = &mut self.bodies;
+        let trim = &mut self.cell_trim;
+        let log_cells = next_generation && !fixed && cell_trim::enabled();
         for &id in &b.awake[self.prepared..] {
             let m = &mut b.meta[id];
             m.prepared = true;
@@ -1259,6 +1264,7 @@ impl Physics {
                     None => g,
                 }
             };
+            if log_cells { trim.begin(); }
             let prediction = if !fixed && (single_cut.is_some() || launch || angular_clock) {
                 let mut tick = first;
                 let end = schedule.first + schedule.count;
@@ -1296,6 +1302,7 @@ impl Physics {
                         previous_end = at + width;
                         previous_width = width;
                         started_here = true;
+                        if log_cells { trim.step(at, width, overlap, velocity, spin); }
                         return Some((width as f32 / 240.0, overlap as f32 / 240.0));
                     }
                     None
@@ -1305,9 +1312,15 @@ impl Physics {
             } else {
                 m.flight_end = 0;
                 let intervals = clock.intervals(first, schedule.count - schedule.slice);
-                let mut ticks = intervals.into_iter().flat_map(|(stride, count)| std::iter::repeat_n(stride as f32 / 240.0, count));
+                let mut ticks = intervals.into_iter().flat_map(|(stride, count)| std::iter::repeat_n(stride, count));
+                let mut at = first;
                 gravity::flight_steps::<true>(input, body, (sample_gravity, steer), single, &mut gravity::FlightDrift::default(), gravity::FlightRules { next_generation, aero: flight,
-                    centre: assembly_centre }, |_, _| ticks.next().map(|dt| (dt, 0.0)))
+                    centre: assembly_centre }, |velocity, spin| {
+                    let width = ticks.next()?;
+                    if log_cells { trim.step(at, width, 0, velocity, spin); }
+                    at += width;
+                    Some((width as f32 / 240.0, 0.0))
+                })
             };
             m.board_flight = flight_board;
             (m.predicted, b.velocity.linear[id], b.velocity.spin[id]) = prediction;
@@ -1328,6 +1341,7 @@ impl Physics {
             m.unkicked = (next_generation && (pushed || angular_impulse))
                 .then(|| (pushed.then_some(input.linear), angular_impulse.then_some(input.spin)));
             m.unkicked_fresh = m.unkicked.is_some();
+            if log_cells { trim.finish(id, broad::body_bounds(b, id), &b.meta[id].predicted); }
         }
         self.prepared = b.awake.len();
     }
@@ -1684,6 +1698,7 @@ impl Physics {
         let air = self.names.fluid.air(state, workspace);
         let frame = Frame { reflection: &engine.reflection, workspace, gravity: g, stream, dt, fixed, schedule, air };
         if next_generation { self.apply_rate_writes(schedule.first); }
+        self.cell_trim.clear();
         self.prepare(state, setup, frame, false);
         self.sources.notify(state, &mut self.bodies, &self.broad, schedule);
         self.sources.clear_rows();
@@ -1894,6 +1909,7 @@ impl Physics {
         // Release warm physics workers before free-flight finalization, sleep, and single-threaded DOM write-back.
         drop(parallel_step);
         let b = &mut self.bodies;
+        if next_generation { self.cell_trim.apply(b, schedule.first + schedule.count); }
         for i in 0..b.awake.len() {
             let id = b.awake[i];
             let solved = b.velocity.linear[id];
