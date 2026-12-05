@@ -761,7 +761,10 @@ function writeFixture(s, truth) {
 	const prior = fs.existsSync(file) && read(file);
 	const entry = prepareFixture(s, truth, prior?.wireStorage === "decimal");
 	const remaining = selectionTarget() - solverBytes() + (prior ? fs.statSync(file).size : 0);
-	const inline = entry.required || ((entry.extra <= 12_000 || (prior && prior.format !== archiveFormat)) && Buffer.byteLength(entry.inline) <= remaining);
+	// A fixture goes in the repository whenever it fits under the solver's target; only one that does not keeps a
+	// reference to its archived object, which CI and the public page cannot read. (Until 2026-12-05 only a fixture that
+	// added at most 12 KB went in, and nothing re-packed later, so 478 NextGen scenes stayed archive-only.)
+	const inline = entry.required || Buffer.byteLength(entry.inline) <= remaining;
 	writeBudgeted(file, inline ? entry.inline : entry.external);
 }
 

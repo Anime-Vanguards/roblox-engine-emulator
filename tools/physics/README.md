@@ -82,7 +82,7 @@ Capture sessions disable working-set trimming. Normal-clock clients use the simu
 
 The shared workstation has these tools installed. A package can identify its captures in the queue, for example with `REE_PHYSICS_QUEUE_WHO=phys-scenarios-games`. The runner builds the binary place from the empty XML source before opening Studio.
 
-The runner validates every take before replacing `tools/physics/expected/<group>/<name>.json`. A missing page, incomplete frame sequence or script error invalidates that take. Native failures other than an isolated job timeout invalidate the session. Each fixture identifies the Studio build, scenario and prelude. Changing either Luau file makes the fixture stale. Run `capture` to refresh it.
+The runner validates every take before replacing `tools/physics/expected/<group>/<name>.json`. A missing page, incomplete frame sequence or script error invalidates that take. Native failures other than an isolated job timeout invalidate the session. Each fixture identifies the Studio build, scenario and prelude. Changing either Luau file makes the fixture stale. Run `capture` to refresh it. A capture puts the fixture in the repository whenever it fits under its solver's target, and otherwise keeps a reference to its archived object, which CI and the public page cannot score. Every board counts those (`archive-only: N`).
 
 Format 3 stores the float32 words of each column with an XOR, first-difference or second-difference predictor and Brotli quality 11. Decimal residuals preserve values originally calculated in Luau at higher precision. A string table keeps labels and textual observations visible. The packed records retain the original frame, order, multiplicity and spelling of numerical observations.
 

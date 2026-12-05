@@ -1058,7 +1058,9 @@ function outcomeCounts(row) {
 
 function referenceSummary(rows) {
 	const n = (storage, coverage) => rows.filter(r => r.reference?.storage === storage && r.reference.coverage === coverage).length;
-	return `Used ${n("repository","full")} full references from the repository and ${n("local archive","full")} from the local archive. ${n("local archive","unavailable")} archive objects unavailable.`;
+	// (archive-only: fixtures kept as a reference to the local archive, which CI and the public page cannot score)
+	const archiveOnly = rows.filter(r => r.reference?.storage === "local archive").length;
+	return `Used ${n("repository","full")} full references from the repository and ${n("local archive","full")} from the local archive. ${n("local archive","unavailable")} archive objects unavailable; archive-only: ${archiveOnly}.`;
 }
 
 // The measured time comes first; a core's clock moves with the host's load, and only CPU-bound scenes follow it.
