@@ -11,7 +11,7 @@
 import { existsSync, readFileSync, writeFileSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { coverageMatrix, readReflection, readScenes } from '../physics/coverage-matrix.mjs';
+import { coverageMatrix, profileBoards, readReflection, readScenes } from '../physics/coverage-matrix.mjs';
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..', '..');
 const PARITY = 'tools/parity';
@@ -212,9 +212,12 @@ export function physicsCategories(dir) {
 	return [physicsCategory(read(board()), 'legacy')];
 }
 
-// What the Next Generation category's coverage matrix reads: the scene files and the reflection data in this checkout.
+// What the Next Generation category's coverage matrix reads: the scene files, the reflection data and the profile
+// boards (streaming, touch groups, stepping, fluid forces) in this checkout. The page shows none of the profile boards
+// yet, so they only note the cells they would add to; one that gets a category here counts with `rows` in place of
+// `scenes`.
 export function coverageInputs(root = ROOT) {
-	return { scenes: readScenes(root), reflection: readReflection(root) };
+	return { scenes: readScenes(root), reflection: readReflection(root), boards: profileBoards(root) };
 }
 
 // A solver's category. Given coverage inputs ({ scenes, reflection }), it also carries the coverage matrix
@@ -249,7 +252,7 @@ export function physicsCategory(report, solver, coverage) {
 		// (the groups with most matching first, then by name)
 		groups: [...byGroup.values()].sort((a, b) => b.match / b.total - a.match / a.total || a.name.localeCompare(b.name)),
 	};
-	if (coverage) category.coverage = coverageMatrix(coverage.scenes, shown, coverage.reflection);
+	if (coverage) category.coverage = coverageMatrix(coverage.scenes, [{ board: solver, rows: shown }, ...(coverage.boards ?? [])], coverage.reflection);
 	return category;
 }
 

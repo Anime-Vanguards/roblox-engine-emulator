@@ -68,11 +68,14 @@ function cells(reflection) {
 			: new RegExp(`(?<!(?:^|[^A-Za-z])Name\\s*=\\s*)"${n}"`));
 	// (legacy: on the list above or deprecated in the API, as Plane is for PlaneConstraint)
 	const flags = (n) => ({ parked: parked.has(n), legacy: legacy.has(n) || byName.get(n)?.display?.DeprecationMessage !== undefined });
-	for (const n of family('BasePart').filter((n) => n !== 'Part' && !abstract.has(n))) cell('Part classes', n, has(word(n)), flags(n));
-	for (const n of [...family('Constraint').filter((n) => !abstract.has(n)), 'WeldConstraint', 'NoCollisionConstraint']) cell('Constraints', n, has(word(n)), flags(n));
-	for (const n of family('BodyMover')) cell('Legacy movers', n, has(word(n)), flags(n));
-	for (const n of family('JointInstance').filter((n) => !abstract.has(n))) cell('Joint instances', n, has(n === 'Weld' ? /Instance\.new\("Weld"\)|ClassName = "Weld"|"Weld"/ : word(n)), flags(n));
-	for (const n of ['ControllerManager', ...family('ControllerBase'), 'ControllerPartSensor', 'BuoyancySensor']) cell('Controllers', n, has(word(n)), flags(n));
+	// (a class a script cannot create, such as Platform, is out of scope unless it is parked, as Terrain is; reflection
+	// data without permits keeps every class)
+	const inScope = (n) => !abstract.has(n) && (parked.has(n) || !byName.get(n)?.permits || byName.get(n).permits.New !== undefined);
+	for (const n of family('BasePart').filter((n) => n !== 'Part' && inScope(n))) cell('Part classes', n, has(word(n)), flags(n));
+	for (const n of [...family('Constraint').filter(inScope), 'WeldConstraint', 'NoCollisionConstraint']) cell('Constraints', n, has(word(n)), flags(n));
+	for (const n of family('BodyMover').filter(inScope)) cell('Legacy movers', n, has(word(n)), flags(n));
+	for (const n of family('JointInstance').filter(inScope)) cell('Joint instances', n, has(n === 'Weld' ? /Instance\.new\("Weld"\)|ClassName = "Weld"|"Weld"/ : word(n)), flags(n));
+	for (const n of ['ControllerManager', ...family('ControllerBase'), 'ControllerPartSensor', 'BuoyancySensor'].filter(inScope)) cell('Controllers', n, has(word(n)), flags(n));
 
 	// Shapes and sizes.
 	cell('Shapes', 'Block (Part, default shape)', has(/PH\.part\(|Instance\.new\("Part"\)|PartType\.Block|"Block"/));
@@ -205,17 +208,64 @@ function cells(reflection) {
 
 const byText = (a, b) => (a < b ? -1 : a > b ? 1 : 0);
 
-// The matrix for scenes ({ name, text }) and the board rows that score them ({ name, status, timeCoverage }). Only a
-// scene with a scored row counts. exact = status "exact"; matched = exact or within-spread over a full run (the page's
-// and regressions.mjs's match rule). Cells come in GROUPS order, then by label. `scenes` lists the scored scenes'
-// names, sorted; a cell's `scenes` are indices into it, ascending (the names would repeat thousands of times).
-export function coverageMatrix(scenes, rows, reflection) {
-	const scored = new Map(rows.map((r) => [r.name, r]));
-	const prepared = scenes.filter((s) => scored.has(s.name)).map((s) => {
+// The NextGen profile boards: each expected/nextgen-<setting>-streaming-<...>/ folder (a pinned startup profile, such
+// as streaming at 256 studs or touch groups on) as { board, scenes }, the scenes it holds truth for, sorted by board.
+export function profileBoards(root = ROOT) {
+	const dir = join(root, 'tools/physics/expected');
+	const out = [];
+	for (const e of readdirSync(dir, { withFileTypes: true })) {
+		if (!e.isDirectory() || !/^nextgen-(enabled|default|disabled)-streaming-/.test(e.name)) continue;
+		const scenes = [];
+		const walk = (d) => {
+			for (const f of readdirSync(d, { withFileTypes: true })) {
+				const p = join(d, f.name);
+				if (f.isDirectory()) walk(p);
+				else if (f.name.endsWith('.json')) scenes.push(relative(join(dir, e.name), p).replace(/\\/g, '/').replace(/\.json$/, ''));
+			}
+		};
+		walk(join(dir, e.name));
+		if (scenes.length) out.push({ board: profileLabel(e.name), scenes: scenes.sort(byText) });
+	}
+	return out.sort((a, b) => byText(a.board, b.board));
+}
+
+// A profile folder's name for people: what differs from the page's own board (NextGen enabled, streaming off), as
+// tools/physics/solver.mjs names the folder: nextgen-<setting>-streaming-<radius|off>, then -<name>-<value> pairs.
+// nextgen-enabled-streaming-256 is "streaming 256", nextgen-enabled-streaming-off-fluid-experimental "fluid forces
+// Experimental". A pair it does not know keeps its own words.
+export function profileLabel(folder) {
+	const m = /^nextgen-(enabled|default|disabled)-streaming-([a-z0-9]+)((?:-[a-z]+-[a-z0-9]+)*)$/.exec(folder);
+	if (!m) return folder;
+	const cap = (s) => s[0].toUpperCase() + s.slice(1);
+	const names = { stepping: (v) => `stepping ${cap(v)}`, touchgroups: (v) => `touch groups ${v}`, fluid: (v) => `fluid forces ${cap(v)}` };
+	const parts = [];
+	if (m[1] !== 'enabled') parts.push(`NextGen ${cap(m[1])}`);
+	if (m[2] !== 'off') parts.push(`streaming ${m[2]}`);
+	for (const [, name, value] of m[3].matchAll(/-([a-z]+)-([a-z0-9]+)/g)) parts.push(names[name] ? names[name](value) : `${name} ${value}`);
+	return parts.length ? parts.join(', ') : 'NextGen enabled, streaming off';
+}
+
+// The matrix for scenes ({ name, text }) and the boards that score them. A board is { board, rows } (rows are
+// { name, status, timeCoverage }), counted; or { board, scenes } (names only), a board this page does not show, which
+// counts nothing and only notes the cells it would add to. A plain array of rows is one counted board. Only a scene
+// with a counted row counts; when two counted boards score a scene, the first one's row is used. exact = status
+// "exact"; matched = exact or within-spread over a full run (the page's and regressions.mjs's match rule). Cells come in
+// GROUPS order, then by label. `scenes` lists the counted scenes' names, sorted; a cell's `scenes` are indices into it,
+// ascending (the names would repeat thousands of times). A cell at 0 or thin that boards not counted here would add
+// scenes to has `elsewhere`: { boards, scenes }, both sorted names, so the page can tell untested from tested elsewhere.
+export function coverageMatrix(scenes, boards, reflection) {
+	const list = boards.length && !Object.hasOwn(boards[0], 'board') ? [{ board: 'default', rows: boards }] : boards;
+	const scored = new Map();
+	for (const b of list.filter((b) => b.rows)) for (const r of b.rows) if (!scored.has(r.name)) scored.set(r.name, r);
+	const outside = new Map();
+	for (const b of list.filter((b) => !b.rows)) for (const n of b.scenes) if (!scored.has(n)) outside.set(n, [...(outside.get(n) ?? []), b.board]);
+	const prepare = (s) => {
 		const lines = s.text.split(/\r?\n/, 2);
 		const at = s.text.search(/PH\.at\(|:Connect\(/);
 		return { name: s.name, text: s.text, header: lines[0], about: `${s.name} ${lines[0].replace(/^.*?tags=/, '')} ${lines[1] ?? ''}`, runtime: at < 0 ? '' : s.text.slice(at) };
-	}).sort((a, b) => byText(a.name, b.name));
+	};
+	const prepared = scenes.filter((s) => scored.has(s.name)).map(prepare).sort((a, b) => byText(a.name, b.name));
+	const others = scenes.filter((s) => outside.has(s.name)).map(prepare).sort((a, b) => byText(a.name, b.name));
 	const index = new Map(prepared.map((s, i) => [s.name, i]));
 	const out = cells(reflection).map((c) => {
 		const hits = prepared.filter((s) => c.test(s)).map((s) => s.name);
@@ -223,7 +273,10 @@ export function coverageMatrix(scenes, rows, reflection) {
 		const exact = hits.filter((n) => scored.get(n).status === 'exact');
 		const matched = hits.filter((n) => { const r = scored.get(n); return r.timeCoverage !== 'partial' && (r.status === 'exact' || r.status === 'within-spread'); });
 		const level = c.parked ? 'parked' : targeted.length === 0 ? '0' : targeted.length <= 2 ? 'thin' : 'covered';
-		return { group: c.group, cell: c.label, level, legacy: !!c.legacy, scenes: hits.map((n) => index.get(n)), targeted: targeted.length, exact: exact.length, matched: matched.length };
+		const cellOut = { group: c.group, cell: c.label, level, legacy: !!c.legacy, scenes: hits.map((n) => index.get(n)), targeted: targeted.length, exact: exact.length, matched: matched.length };
+		const away = others.filter((s) => c.test(s)).map((s) => s.name);
+		if (away.length && (level === '0' || level === 'thin')) cellOut.elsewhere = { boards: [...new Set(away.flatMap((n) => outside.get(n)))].sort(byText), scenes: away };
+		return cellOut;
 	});
 	out.sort((a, b) => GROUPS.indexOf(a.group) - GROUPS.indexOf(b.group) || byText(a.cell, b.cell));
 	const count = (level) => out.filter((c) => c.level === level).length;
@@ -250,7 +303,8 @@ export function markdown(matrix, board) {
 		for (const c of matrix.cells.filter((c) => c.group === g)) {
 			const names = c.scenes.map((i) => matrix.scenes[i]);
 			const examples = names.filter((n) => !n.startsWith('fuzz')).slice(0, 4);
-			md.push(`| ${esc(c.cell)}${c.legacy ? ' (legacy)' : ''} | ${c.level === '0' ? '**0**' : c.level} | ${c.scenes.length} | ${c.targeted} | ${c.exact} | ${c.matched} | ${(examples.length ? examples : names.slice(0, 4)).join(', ')} |`);
+			const away = c.elsewhere ? `${names.length ? '; ' : ''}scored on the ${c.elsewhere.boards.join(', ')} board${c.elsewhere.boards.length > 1 ? 's' : ''}: ${c.elsewhere.scenes.slice(0, 4).join(', ')}` : '';
+			md.push(`| ${esc(c.cell)}${c.legacy ? ' (legacy)' : ''} | ${c.level === '0' ? '**0**' : c.level} | ${c.scenes.length} | ${c.targeted} | ${c.exact} | ${c.matched} | ${(examples.length ? examples : names.slice(0, 4)).join(', ')}${away} |`);
 		}
 		md.push('');
 	}
@@ -265,12 +319,12 @@ function main(argv) {
 	const board = JSON.parse(readFileSync(boardFile, 'utf8'));
 	// (a scene with no Roblox takes yet is not scored)
 	const rows = board.rows.filter((r) => !(r.status === 'error' && r.error === 'missing truth'));
-	const matrix = coverageMatrix(readScenes(), rows, readReflection());
+	const matrix = coverageMatrix(readScenes(), [{ board: 'board', rows }, ...profileBoards()], readReflection());
 	if (opts.json) writeFileSync(opts.json, `${JSON.stringify(matrix, null, 1)}\n`);
 	if (opts.md) writeFileSync(opts.md, markdown(matrix, boardFile.replace(/\\/g, '/').split('/').pop()));
 	const s = matrix.summary;
 	console.log(`${s.covered} of ${s.graded} cells covered, ${s.withExact} with an exact scene; ${s.zero} at 0, ${s.thin} thin, ${s.parked} parked (${s.scenes} scored scenes)`);
-	for (const c of matrix.cells.filter((c) => c.level === '0')) console.log(`  0: ${c.group}: ${c.cell}`);
+	for (const c of matrix.cells.filter((c) => c.level === '0')) console.log(`  0: ${c.group}: ${c.cell}${c.elsewhere ? ` (scored on ${c.elsewhere.boards.join(', ')})` : ''}`);
 }
 
 if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {

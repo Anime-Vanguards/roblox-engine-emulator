@@ -11,6 +11,7 @@ import { fileURLToPath } from 'node:url';
 import test from 'node:test';
 import { NETWORKING, networkingCategory, physicsCategories, physicsCategory, probeGroup } from './collect.mjs';
 import { renderSite, validate, validateResults } from './render.mjs';
+import { profileLabel } from '../physics/coverage-matrix.mjs';
 
 const PARITY = join(dirname(fileURLToPath(import.meta.url)), '..', 'parity');
 
@@ -167,6 +168,36 @@ test('the coverage matrix counts the scenarios the category shows, exact only wh
 	assert.equal(JSON.stringify(again), JSON.stringify(coverage));
 	// (without coverage inputs, as for the old solver, the category carries none)
 	assert.equal(physicsCategory({ solver: 'nextgen', studio: '0.749', rows }, 'nextgen').coverage, undefined);
+});
+
+test('a profile board the page does not show notes the cells it would add to, at 0 or thin, and counts nothing', () => {
+	const reference = { storage: 'repository', coverage: 'full' };
+	const scene = (name, body) => ({ name, text: `-- physics: frames=10 context=server tags=t\n-- ${name}.\n${body}\nPH.run()\n` });
+	const scenes = [
+		scene('drop/rope', 'local r = Instance.new("RopeConstraint")'),
+		scene('edge/stream-far', 'local r = Instance.new("RopeConstraint")\nworkspace.StreamingEnabled = true'),
+		scene('edge/stream-near', 'workspace.StreamingEnabled = true'),
+	];
+	const rows = [{ name: 'drop/rope', reference, status: 'exact' }];
+	const reflection = { classes: [
+		{ name: 'Instance' }, { name: 'Constraint', superclass: 'Instance' },
+		{ name: 'RopeConstraint', superclass: 'Constraint', permits: { New: 'Basic' } },
+		// (a class a script cannot create gets no cell)
+		{ name: 'OldConstraint', superclass: 'Constraint', permits: [] },
+	] };
+	const boards = [{ board: 'streaming 256', scenes: ['edge/stream-far', 'edge/stream-near'] }];
+	const { coverage } = physicsCategory({ solver: 'nextgen', studio: '0.749', rows }, 'nextgen', { scenes, reflection, boards });
+	const cell = (name) => coverage.cells.find((c) => c.cell === name);
+	assert.deepEqual(coverage.scenes, ['drop/rope']);
+	assert.deepEqual(cell('streaming (ReplicationFocus, StreamingEnabled)'), { group: 'Environment', cell: 'streaming (ReplicationFocus, StreamingEnabled)', level: '0', legacy: false, scenes: [], targeted: 0, exact: 0, matched: 0,
+		elsewhere: { boards: ['streaming 256'], scenes: ['edge/stream-far', 'edge/stream-near'] } });
+	// (the rope cell is thin on its own scene: the profile board's rope scene adds a note, not a count)
+	assert.deepEqual(cell('RopeConstraint'), { group: 'Constraints', cell: 'RopeConstraint', level: 'thin', legacy: false, scenes: [0], targeted: 1, exact: 1, matched: 1,
+		elsewhere: { boards: ['streaming 256'], scenes: ['edge/stream-far'] } });
+	assert.equal(cell('OldConstraint'), undefined);
+	// (once the page shows that board, its rows count like the default board's)
+	const counted = physicsCategory({ solver: 'nextgen', studio: '0.749', rows }, 'nextgen', { scenes, reflection, boards: [{ board: 'streaming 256', rows: [{ name: 'edge/stream-far', reference, status: 'diverged' }] }] }).coverage;
+	assert.deepEqual([counted.scenes, counted.cells.find((c) => c.cell === 'RopeConstraint').scenes], [['drop/rope', 'edge/stream-far'], [0, 1]]);
 });
 
 // (real probes, as probeGroup reads each one's file for the rendered directive)
@@ -343,4 +374,14 @@ test('Networking fails on a listed probe with no record', () => {
 	const rows = networkingRows();
 	rows.loopback = rows.loopback.filter((row) => row.name !== 'remote_values');
 	assert.throws(() => networkingCategory(rows), /loopback\/remote_values has no record/);
+});
+
+test('a profile board is named by what differs from the default board', () => {
+	assert.equal(profileLabel('nextgen-enabled-streaming-256'), 'streaming 256');
+	assert.equal(profileLabel('nextgen-enabled-streaming-off-fluid-experimental'), 'fluid forces Experimental');
+	assert.equal(profileLabel('nextgen-enabled-streaming-off-touchgroups-on'), 'touch groups on');
+	assert.equal(profileLabel('nextgen-disabled-streaming-off'), 'NextGen Disabled');
+	assert.equal(profileLabel('nextgen-enabled-streaming-64-stepping-fixed-touchgroups-off'), 'streaming 64, stepping Fixed, touch groups off');
+	assert.equal(profileLabel('nextgen-enabled-streaming-off-wind-high'), 'wind high');
+	assert.equal(profileLabel('measure-contact'), 'measure-contact');
 });
