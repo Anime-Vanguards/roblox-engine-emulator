@@ -86,6 +86,12 @@ events/touch-sleep
 # 2026-12-05 20261205-101917-16bdb70d (force-flat)
 measure-constraints/small-sphere-spring
 measure-constraints/spring-stiffness-clock
+# the same saturated force rows (spring/MaxForce curvature), which improve with the flat rule where the two above worsen
+fuzz-reduce-c1/r1406-nocontact
+fuzz-reduce-c1/r1637-stiff2
+fuzz-reduce-c1/r1637-teleportonly
+nextgen-triage/spring-cap-stretched-soft
+nextgen-triage/spring-cap-stretched-stiff
 # 2026-12-05 20261205-082605-74bda0e3 (cooked)
 client-roles/mesh-drop-local
 mesh-shapes/cube-fidelity-lanes
