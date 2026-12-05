@@ -1,5 +1,6 @@
-# The physics slice of the landing canary (merge-train A5), legacy solver: the scenes of canary/nextgen.txt that
-# have legacy truth, without events/removal-phase (its legacy takes never cover the whole time). run.mjs --scenes <this file>.
+# The physics slice of the landing canary (merge-train A5), legacy solver: scenes of canary/nextgen.txt that
+# have legacy truth, without events/removal-phase (its legacy takes never cover the whole time), then rows that
+# regressed on the legacy solver in the dated groups at the end. run.mjs --scenes <this file>.
 core-review/world-roots-client
 core-review/world-roots-server
 events/explosion-bounds
