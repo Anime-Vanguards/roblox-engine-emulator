@@ -81,7 +81,8 @@ pub struct Manifold {
 
 /// `collide` with the Next Generation solver's touch test, decided in float32 in the frame of the face's body: a ball meets
 /// a box face when its centre there is within its radius of the face (`sphere::ball_box_with`); for other pairs an
-/// overlap a float32 coordinate at the face cannot hold rounds away (`framed::round_to_faces`).
+/// overlap a float32 coordinate at the face cannot hold rounds away (`framed::round_to_faces`); a box pair's edge axis has
+/// to beat both face depths (`boxes::boxes_with`).
 pub fn collide_nextgen(a: &Shape, pa: &Pose, b: &Shape, pb: &Pose, margin: f32, out: &mut Manifold) -> bool {
     out.len = 0;
     match (a, b) {
@@ -90,6 +91,11 @@ pub fn collide_nextgen(a: &Shape, pa: &Pose, b: &Shape, pb: &Pose, margin: f32, 
         (Shape::Box { half }, Shape::Ball { r }) => {
             let hit = sphere::ball_box_with(pb.pos, *r, pa, *half, margin, true, out);
             if hit { out.normal = -out.normal; }
+            hit
+        }
+        (Shape::Box { half: ha }, Shape::Box { half: hb }) => {
+            let hit = boxes::boxes_with(*ha, pa, *hb, pb, margin, true, out);
+            if hit { framed::round_to_faces(a, pa, b, pb, out); }
             hit
         }
         _ => {

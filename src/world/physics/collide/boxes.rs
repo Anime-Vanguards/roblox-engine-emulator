@@ -42,7 +42,7 @@ fn face_feature(half: Vec3, face: usize, sign: f32, vertex: Vec3) -> u32 {
     bits
 }
 
-fn oriented(a: Vec3, pa: &Pose, b: Vec3, pb: &Pose, margin: f32, out: &mut Manifold) -> Option<bool> {
+fn oriented(a: Vec3, pa: &Pose, b: Vec3, pb: &Pose, margin: f32, edge_beats_both: bool, out: &mut Manifold) -> Option<bool> {
     if a.max_element().max(b.max_element()) > 128.0 * a.min_element().min(b.min_element()) {
         return None;
     }
@@ -60,7 +60,14 @@ fn oriented(a: Vec3, pa: &Pose, b: Vec3, pb: &Pose, margin: f32, out: &mut Manif
     let db = b + abs.transpose() * a - ta.abs();
     let ia = minimum_face(da, t, a);
     let ib = minimum_face(db, ta, b);
+    // Two hysteresis rules, both by eps. A's face is kept unless B's is deeper by more than eps. With
+    // `edge_beats_both` (NextGen) an edge must beat both faces by eps (`best`, the shallower face depth), then each later
+    // edge the current edge winner by eps. Measured against the chosen face alone, as legacy still does, an edge parallel
+    // to B's face normal won by its own rounding where B's face had lost the preference: measure-humanoid/death-collision
+    // f7, a LowerTorso on an UpperLeg both turned about x, has da - db = 1.4901e-6 < eps, and A0 x B2 (the leg's y
+    // normal) undercut da - eps by 4.97e-8, one point instead of four.
     let (mut depth, mut axis) = if da[ia] <= db[ib] + eps { (da[ia], Axis::A(ia)) } else { (db[ib], Axis::B(ib)) };
+    let mut best = if edge_beats_both { da[ia].min(db[ib]) } else { depth };
     if depth < -margin - eps {
         return Some(false);
     }
@@ -80,14 +87,14 @@ fn oriented(a: Vec3, pa: &Pose, b: Vec3, pb: &Pose, margin: f32, out: &mut Manif
         let rb = Vec3A::from(abs.col(l) * b[k] + abs.col(k) * b[l]);
         let length2 = c1 * c1 + c2 * c2;
         let raw = a1 * c2.abs() + a2 * c1.abs() + rb - (t2 * c1 - t1 * c2).abs();
-        let limit = depth - eps;
+        let limit = best - eps;
         let active = length2.cmpgt(Vec3A::splat(1e-12));
         let mut candidates = (active & (raw.cmple(Vec3A::splat(eps)) | (raw * raw).cmplt(length2 * (limit * limit)))).bitmask();
         while candidates != 0 {
             let i = candidates.trailing_zeros() as usize;
             candidates &= candidates - 1;
             let (raw, len2) = (raw[i], length2[i]);
-            let current = depth - eps;
+            let current = best - eps;
             if raw > eps && raw * raw >= current * current * len2 {
                 continue;
             }
@@ -99,8 +106,9 @@ fn oriented(a: Vec3, pa: &Pose, b: Vec3, pb: &Pose, margin: f32, out: &mut Manif
             if d <= eps {
                 return None;
             }
-            if d < depth - eps {
+            if d < best - eps {
                 depth = d;
+                best = d;
                 axis = Axis::Edge(i, j);
             }
         }
@@ -354,8 +362,13 @@ impl BoxEdge {
 }
 
 pub(super) fn boxes(a: Vec3, pa: &Pose, b: Vec3, pb: &Pose, margin: f32, out: &mut Manifold) -> bool {
+    boxes_with(a, pa, b, pb, margin, false, out)
+}
+
+/// `boxes`; with `edge_beats_both` (the Next Generation narrowphase) an edge axis has to beat both face depths by eps.
+pub(super) fn boxes_with(a: Vec3, pa: &Pose, b: Vec3, pb: &Pose, margin: f32, edge_beats_both: bool, out: &mut Manifold) -> bool {
     if pa.rot != pb.rot {
-        return oriented(a, pa, b, pb, margin, out)
+        return oriented(a, pa, b, pb, margin, edge_beats_both, out)
             .unwrap_or_else(|| super::sat::collide(&Shape::Box { half: a }, pa, &Shape::Box { half: b }, pb, margin, out));
     }
     // In a common frame the contact rectangle is the intersection of two intervals in each tangent direction.

@@ -981,3 +981,64 @@ fn wedge_faces_have_the_measured_contact_count_center_and_area() {
         }
     }
 }
+
+/// A pose from a CFrame's GetComponents (x, y, z, then the rotation row by row).
+fn components(c: [f32; 12]) -> Pose {
+    let [x, y, z, r00, r01, r02, r10, r11, r12, r20, r21, r22] = c;
+    Pose { pos: Vec3::new(x, y, z), rot: Mat3::from_cols(Vec3::new(r00, r10, r20), Vec3::new(r01, r11, r21), Vec3::new(r02, r12, r22)) }
+}
+
+#[test]
+fn nextgen_edge_along_the_other_box_face_normal_does_not_undercut_the_face_preference() {
+    // measure-humanoid/death-collision, r15-break-destroy-first, frame 7: the dead R15's LowerTorso on each UpperLeg,
+    // both turned about x, 0.039 deep. da - db = 1.4901e-6 sits inside eps (1.5e-6), so the LowerTorso's face is kept;
+    // A0 x B2 is the leg's own y normal, and its rounding undercut da - eps by 4.97e-8: one point instead of four. The
+    // NextGen narrowphase makes the edge beat both faces; legacy collide keeps its rule.
+    let torso = block(1.0, 0.3, 0.5);
+    let leg = block(0.5, 0.425, 0.5);
+    let lower = components([96.0, 34.2091484, 32.0004616, 1.0, 6.65484535e-19, 1.89912759e-19, -6.64964032e-19, 0.999996305,
+        -0.00272790971, -1.91727438e-19, 0.00272790971, 0.999996305]);
+    let legs = [
+        components([95.4999924, 33.5225716, 32.0002365, 1.0, 0.000128620901, 5.29035049e-07, -0.000128620115, 0.999999166,
+            -0.00129589648, -6.95713936e-07, 0.00129589648, 0.999999166]),
+        components([96.5000076, 33.5225716, 32.0002365, 1.0, -0.000128620901, -5.29035049e-07, 0.000128620115, 0.999999166,
+            -0.00129589648, 6.95713936e-07, 0.00129589648, 0.999999166]),
+    ];
+    for upper_leg in &legs {
+        // Torso first: its own face, from the torso down into the leg.
+        let mut m = Manifold::default();
+        assert!(collide_nextgen(&torso, &lower, &leg, upper_leg, 0.01, &mut m));
+        assert_eq!(m.len, 4);
+        assert!(m.normal.dot(-lower.rot.y_axis) > 1.0 - 1e-6, "{:?}", m.normal);
+        for p in &m.points { assert!(p.depth > 0.037 && p.depth < 0.0393, "{}", p.depth); }
+        // Leg first: the face preference keeps the leg's face, from the leg up into the torso, still four points.
+        let mut m = Manifold::default();
+        assert!(collide_nextgen(&leg, upper_leg, &torso, &lower, 0.01, &mut m));
+        assert_eq!(m.len, 4);
+        assert!(m.normal.dot(upper_leg.rot.y_axis) > 1.0 - 1e-6, "{:?}", m.normal);
+        for p in &m.points { assert!(p.depth > 0.037 && p.depth < 0.0393, "{}", p.depth); }
+    }
+}
+
+#[test]
+fn bars_crossed_at_right_angles_meet_edge_on_edge_at_one_point() {
+    // The case the edge axes exist for: a bar along x turned 45 degrees about x, and a bar along z turned 45 degrees
+    // about z above it, their edges crossed at 90 degrees about the contact normal, 0.01 deep.
+    let along_x = block(2.0, 0.5, 0.5);
+    let along_z = block(0.5, 0.5, 2.0);
+    let reach = 0.5 * std::f32::consts::SQRT_2;
+    let a = Pose { pos: Vec3::ZERO, rot: Mat3::from_rotation_x(std::f32::consts::FRAC_PI_4) };
+    let b = Pose { pos: Vec3::Y * (2.0 * reach - 0.01), rot: Mat3::from_rotation_z(std::f32::consts::FRAC_PI_4) };
+    let lanes = [((&along_x, &a), (&along_z, &b), 1.0), ((&along_z, &b), (&along_x, &a), -1.0)];
+    let narrowphases: [fn(&Shape, &Pose, &Shape, &Pose, f32, &mut Manifold) -> bool; 2] = [collide, collide_nextgen];
+    for ((first, second, sign), collide) in lanes.into_iter().flat_map(|lane| narrowphases.map(|f| (lane, f))) {
+        let mut m = Manifold::default();
+        assert!(collide(first.0, first.1, second.0, second.1, 0.0, &mut m));
+        assert_eq!(m.len, 1);
+        near(m.normal.y * sign, 1.0);
+        near(m.points[0].depth, 0.01);
+        near(m.points[0].pos.x, 0.0);
+        near(m.points[0].pos.z, 0.0);
+        near(m.points[0].pos.y, reach - 0.005);
+    }
+}
