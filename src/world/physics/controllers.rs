@@ -427,8 +427,10 @@ impl Controllers {
                 if command != Vec3::ZERO || !maintain {
                     drive.planar(up, velocity, command, Self::number(state, controller, n.move_max_force) * dt);
                 }
-                // a03turn, a12nomomturn: with MaintainAngularMomentum the yaw is left free.
-                if state.dom.boolean(controller, n.maintain_angular) == Some(false) {
+                // a03turn, a12nomomturn: with MaintainAngularMomentum the yaw is left free while there is no command. Batch 7: any
+                // command, however small (m06: 0.001) and with MoveMaxForce 0 (m08), turns it exactly as MaintainAngularMomentum
+                // false does, and a spin is kept again once the command ends (m05).
+                if command != Vec3::ZERO || state.dom.boolean(controller, n.maintain_angular) == Some(false) {
                     let bound = Self::number(state, controller, n.turn_max_torque) * dt;
                     Self::turn(&mut drive, pose, up, facing, spin, 40.0, turn_limit, bound, dt);
                 }

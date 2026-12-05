@@ -621,3 +621,40 @@ fn nextgen_joint_rows_keep_their_compliance() {
         assert(math.abs(vy - want) < 1e-9, vy)
     "#);
 }
+
+#[test]
+fn nextgen_air_controller_turns_only_with_a_command_or_without_maintained_spin() {
+    // CONTROLLER-O batch 7: with MaintainAngularMomentum on, an AirController leaves the yaw free while there is no command
+    // (a03turn), turns toward FacingDirection at BaseTurnSpeed as soon as any command stands (m03, along the look), and keeps
+    // the spin again once the command ends (m05).
+    let (vm, engine) = make(Some(PhysicsSolver::NextGeneration));
+    run(&vm, &engine, r#"
+        workspace.Gravity = 0
+        local model = Instance.new("Model")
+        model.Name = "Flyer"
+        local root = Instance.new("Part")
+        root.Name, root.Size, root.CFrame = "Root", Vector3.new(2, 2, 1), CFrame.new(0, 60, 0)
+        root.Parent = model
+        local cm = Instance.new("ControllerManager")
+        local air = Instance.new("AirController")
+        air.Parent = cm
+        cm.RootPart, cm.FacingDirection, cm.ActiveController = root, Vector3.new(1, 0, 0), air
+        cm.Parent = model
+        model.PrimaryPart = root
+        model.Parent = workspace
+    "#);
+    fn spin(vm: &mlua::Lua, engine: &std::rc::Rc<Engine>, check: &str) {
+        run(vm, engine, &format!(r#"
+            local wy = workspace.Flyer.Root.AssemblyAngularVelocity.Y
+            assert({check}, wy)
+        "#));
+    }
+    frames(&vm, &engine, 2);
+    spin(&vm, &engine, "wy == 0");
+    run(&vm, &engine, "workspace.Flyer.ControllerManager.MovingDirection = Vector3.new(0, 0, -1)");
+    frames(&vm, &engine, 2);
+    spin(&vm, &engine, "math.abs(wy + 8) < 1e-3");
+    run(&vm, &engine, "workspace.Flyer.ControllerManager.MovingDirection = Vector3.zero");
+    frames(&vm, &engine, 2);
+    spin(&vm, &engine, "wy < -7.9 and wy > -8");
+}
