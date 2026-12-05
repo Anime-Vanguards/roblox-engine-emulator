@@ -1837,10 +1837,11 @@ fn cube_stride(velocity: Vec3, cut: f32) -> usize {
 /// promotes at PH52, not PH43, and at 38 rad/s at PH60. The same ball with vx 33.6 also promotes at PH52 (not PH37).
 /// A spin along the fall changes nothing, which matches PH43 in Studio. probe-core-o/ghost-band's 1.4 rad/s boxes keep PH20.
 fn turned_box_stride(velocity: Vec3, spin: Vec3, cut: Vec3) -> usize {
-    if spin == Vec3::ZERO { return swept_box_stride(velocity, cut); }
+    // A pivot solve can leave a spin of 1e-44 to 1e-30 rad/s, whose square is 0 in f32: it has no axis and turns nothing.
+    let Some(axis) = spin.try_normalize() else { return swept_box_stride(velocity, cut) };
     let half = cut / 60.0;
     let keep = |h: f32| {
-        let turn = Mat3::from_axis_angle(spin.normalize(), spin.length() * h);
+        let turn = Mat3::from_axis_angle(axis, spin.length() * h);
         (0..3).fold(1.0f32, |kept, i| {
             let turned = turn.row(i).abs().dot(half);
             kept * ((half[i] + turned - velocity[i].abs() * h) / (2.0 * half[i])).clamp(0.0, 1.0)
