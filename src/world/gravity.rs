@@ -1387,6 +1387,12 @@ impl FlightDrift {
     pub fn fine_ticks(&self) -> usize { (self.dt * 240.0).round() as usize }
 }
 
+/// `REE_NEARMISS_IMPULSE=0` restores dividing a pending impulse by the mass ahead of the step (read once).
+fn nearmiss_impulse() -> bool {
+    static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    *ON.get_or_init(|| std::env::var_os("REE_NEARMISS_IMPULSE").is_none_or(|v| v != "0"))
+}
+
 #[inline]
 pub(super) fn gravity_delta(g: Vec3, dt: f32, mass: Option<(f32, f32)>) -> Vec3 {
     match mass {
@@ -1572,8 +1578,21 @@ pub(super) fn flight_steps<const RIGID: bool>(input: Input, body: Option<Body>, 
     let Input { mut linear, spin, push, twist, mut blast_twist, .. } = input;
     // (an aerodynamic body turns under its torque whether or not it started spinning)
     let wants_spin = spin != Vec3::ZERO || twist != Vec3::ZERO || blast_twist != Vec3::ZERO || aero.is_some();
+    let unpushed = linear;
+    // NextGen adds a pending impulse through the float32 inverse mass, together with the first step's gravity impulse
+    // (Studio 0.749, all four creation residues): gravity/impulse-centre f9, J = 27 m on a 21-mass falling block at
+    // v -26.1600018, gives -2.43000031 = v + f32(f32(J - f32(f32(m g) h)) * f32(1/m)), where J/m then gravity gives -2.43000174;
+    // nextgen-edge2/weld-massless-root-before f8 (g = 0, J = 5 on 5.6) gives 0.892857194 = f32(5 * f32(1/5.6)), not 5/5.6.
+    let combined_push = next_generation && push != Vec3::ZERO && nearmiss_impulse();
+    let mut pending_push = None;
     if let Some(body) = &body && push != Vec3::ZERO && body.mass > 0.0 {
-        linear += push / body.mass;
+        if combined_push {
+            let inverse = body.mass.recip();
+            linear += push * inverse;
+            pending_push = Some((push, inverse));
+        } else {
+            linear += push / body.mass;
+        }
     }
     // (an assembly with no inertia to turn, all of it Massless, does not spin)
     let inverse = body.as_ref().filter(|_| wants_spin).and_then(|body| {
@@ -1644,7 +1663,14 @@ pub(super) fn flight_steps<const RIGID: bool>(input: Input, body: Option<Body>, 
         }
         *drift = FlightDrift { start: position, dt: h };
         let g = gravity();
-        linear += gravity_delta(g, h, mass);
+        linear = match pending_push.take() {
+            // A single part sums both impulses in momentum; a multi-part assembly keeps its g h (no measurement with both).
+            Some((push, inverse)) => match mass {
+                Some((m, single_inverse)) => unpushed + (push + (g * m) * h) * single_inverse,
+                None => unpushed + push * inverse + gravity_delta(g, h, None),
+            },
+            None => linear + gravity_delta(g, h, mass),
+        };
         // Aerodynamics (world/aero.rs): implicit, at the velocities this step ends with.
         let mut aero_impulse = (Vec3::ZERO, Vec3::ZERO);
         if let Some(flight) = &aero {
@@ -2079,5 +2105,32 @@ mod trapezoid_tests {
         let m = mm64(&mt64(&rotation), &studio);
         let angle = ((m[2][1] - m[1][2]).powi(2) + (m[0][2] - m[2][0]).powi(2) + (m[1][0] - m[0][1]).powi(2)).sqrt() / 2.0;
         assert!(angle < 2.5e-6, "{angle}");
+    }
+}
+
+#[cfg(test)]
+mod impulse_tests {
+    use super::*;
+
+    fn step(linear: Vec3, push: Vec3, mass: f32, g: Vec3, single: bool) -> Vec3 {
+        let input = Input { linear, spin: Vec3::ZERO, push, twist: Vec3::ZERO, blast_twist: Vec3::ZERO, first: false };
+        let body = Body { mass, centre: Vec3::ZERO, inertia: Mat3::IDENTITY };
+        let part = single.then_some(SinglePartFlight { centre: Vec3::new(0.0, 80.0, 0.0), mass, isotropic: true, centred: true, frame: None });
+        let mut once = Some(1.0 / 60.0);
+        flight_steps::<true>(input, Some(body), || g, part, &mut FlightDrift::default(), FlightRules { next_generation: true, aero: None }, |_, _| once.take().map(|h| (h, 0.0))).0.linear
+    }
+
+    #[test]
+    fn a_nextgen_impulse_joins_the_first_steps_gravity_impulse_through_the_inverse_mass() {
+        // Studio 0.749 gravity/impulse-centre f9, all four creation residues: 21-mass block falling at v8, J = 27 m.
+        let g = Vec3::new(0.0, -196.2, 0.0);
+        for (v8, studio) in [(-26.160_002, -2.430_000_3), (-28.612_503, -4.882_501_6), (-27.795_002, -4.065_000_5), (-26.977_503, -3.247_501_4)] {
+            let v = step(Vec3::new(0.0, v8, 0.0), Vec3::new(12.0, 27.0, -2.0) * 21.0, 21.0, g, true);
+            assert_eq!(v, Vec3::new(12.0, studio, -2.0));
+        }
+        // nextgen-edge2/weld-massless-root-before f8: g = 0, J = 5 on the 5.6 assembly, through f32(1/5.6).
+        let v = step(Vec3::ZERO, Vec3::new(0.0, 5.0, 0.0), 0.7 * 8.0, Vec3::ZERO, false);
+        assert_eq!(v.y, 0.892_857_2);
+        assert_ne!(v.y, 5.0 / (0.7_f32 * 8.0));
     }
 }
