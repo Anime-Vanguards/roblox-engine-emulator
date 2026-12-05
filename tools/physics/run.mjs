@@ -56,12 +56,55 @@ export function sceneList(file) {
 	return names;
 }
 
+// Every option, one row each and sorted by name, so changes that add options touch different lines. arity 0 is a flag
+// (opts[name] = true); arity 1 takes the next argument, which must not start with "--", and stores it as opts[name]
+// unless the row has its own handler(opts, value). initial is the value before parsing; range [min, max] is checked as
+// a whole number after parsing; leading lets the option come before the verb (suggested commands put the solver first).
+export const optionTable = [
+	{ name: "birth-ticks", arity: 1 },
+	{ name: "birth-witness", arity: 0 },
+	{ name: "body", arity: 1 },
+	{ name: "canary", arity: 0 },
+	{ name: "capture", arity: 0 },
+	{ name: "ci", arity: 0 },
+	{ name: "creation-residue", arity: 1 },
+	{ name: "decimal", arity: 0 },
+	{ name: "explain", arity: 1 },
+	{ name: "explained", arity: 1 },
+	{ name: "fg", arity: 0 },
+	{ name: "fluid-forces", arity: 1, leading: true },
+	{ name: "help", arity: 0 },
+	{ name: "import-timing", arity: 1 },
+	{ name: "independent-clock", arity: 0 },
+	{ name: "json", arity: 1 },
+	{ name: "no-birth-witness", arity: 0 },
+	{ name: "out", arity: 1 },
+	{ name: "pending", arity: 0 },
+	{ name: "perf", arity: 0 },
+	{ name: "previous", arity: 1 },
+	{ name: "ree", arity: 1 },
+	{ name: "ree-only", arity: 0 },
+	{ name: "resume", arity: 1 },
+	{ name: "scenes", arity: 1, handler: (opts, file) => opts.names.push(...sceneList(file)) },
+	{ name: "sessions", arity: 1, initial: 1, range: [1, 8] },
+	{ name: "solver", arity: 1, leading: true },
+	{ name: "solver-setting", arity: 1, leading: true },
+	{ name: "solver-trace", arity: 1 },
+	{ name: "stepping", arity: 1, leading: true },
+	{ name: "streaming", arity: 1, leading: true },
+	{ name: "sweep-env", arity: 1, handler: (opts, value) => (opts.sweepEnv ??= []).push(value) },
+	{ name: "takes", arity: 1, initial: 2, range: [2, 100] },
+	{ name: "touches-use-collision-groups", arity: 1, leading: true },
+	{ name: "workers", arity: 1, initial: 4, range: [1, 4] },
+];
+const optionByName = new Map(optionTable.map(row => [row.name, row]));
+
 export function options(argv) {
 	// Suggested commands can put the solver before the verb.
 	let leading = 0;
-	while (["--solver", "--solver-setting", "--streaming", "--stepping", "--touches-use-collision-groups", "--fluid-forces"].includes(argv[leading]) && argv[leading + 1] && !argv[leading + 1].startsWith("--")) leading += 2;
+	while (optionByName.get(argv[leading]?.startsWith("--") ? argv[leading].slice(2) : null)?.leading && argv[leading + 1] && !argv[leading + 1].startsWith("--")) leading += 2;
 	if (leading) argv = [...argv.slice(leading), ...argv.slice(0, leading)];
-	const opts = { names: [], takes: 2, sessions: 1, workers: 4 };
+	const opts = { names: [], ...Object.fromEntries(optionTable.filter(row => "initial" in row).map(row => [row.name, row.initial])) };
 	const verb = argv[0];
 	if (["capture", "run", "score", "explain", "perf", "clock", "compact", "restore", "bodies", "help"].includes(verb)) {
 		argv = argv.slice(1);
@@ -74,16 +117,18 @@ export function options(argv) {
 	for (let i = 0; i < argv.length; i++) {
 		const arg = argv[i];
 		if (!arg.startsWith("--")) { opts.names.push(arg); continue; }
-		const key = arg.slice(2);
-		if (key === "sweep-env" && argv[i + 1] && !argv[i + 1].startsWith("--")) { (opts.sweepEnv ??= []).push(argv[++i]); continue; }
-		if (key === "scenes" && argv[i + 1] && !argv[i + 1].startsWith("--")) { opts.names.push(...sceneList(argv[++i])); continue; }
-		if (["perf", "capture", "ci", "pending", "help", "decimal", "ree-only", "birth-witness", "no-birth-witness", "independent-clock", "fg", "canary"].includes(key)) opts[key] = true;
-		else if (["takes", "sessions", "workers", "ree", "json", "explain", "out", "previous", "explained", "body", "resume", "import-timing", "birth-ticks", "creation-residue", "solver", "solver-setting", "streaming", "stepping", "touches-use-collision-groups", "fluid-forces", "solver-trace"].includes(key) && argv[i + 1] && !argv[i + 1].startsWith("--")) opts[key] = argv[++i];
-		else throw new Error(`Invalid or incomplete option ${arg}. Run ${command} help for the accepted options.`);
+		const row = optionByName.get(arg.slice(2));
+		if (row?.arity === 0) opts[row.name] = true;
+		else if (row?.arity === 1 && argv[i + 1] && !argv[i + 1].startsWith("--")) {
+			if (row.handler) row.handler(opts, argv[++i]);
+			else opts[row.name] = argv[++i];
+		} else throw new Error(`Invalid or incomplete option ${arg}. Run ${command} help for the accepted options.`);
 	}
-	for (const [key, min, max] of [["takes", 2, 100], ["sessions", 1, 8], ["workers", 1, 4]]) {
-		opts[key] = Number(opts[key]);
-		if (!Number.isSafeInteger(opts[key]) || opts[key] < min || opts[key] > max) throw new Error(`--${key} must be ${min} through ${max}`);
+	for (const { name, range } of optionTable) {
+		if (!range) continue;
+		const [min, max] = range;
+		opts[name] = Number(opts[name]);
+		if (!Number.isSafeInteger(opts[name]) || opts[name] < min || opts[name] > max) throw new Error(`--${name} must be ${min} through ${max}`);
 	}
 	if (opts.body && !opts.bodies) throw new Error("Use bodies <raw-take.json> --body name with an instrumented recording.");
 	if (opts.bodies && (opts.names.length!==1 || opts.capture || opts.perf || opts.ci)) throw new Error("Choose one raw take, e.g. "+command+" bodies take.json --body cube --out cube.ndjson");

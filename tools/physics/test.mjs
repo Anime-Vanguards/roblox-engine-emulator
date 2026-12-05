@@ -1619,6 +1619,24 @@ test("a motion capture records the birth witness unless told not to, and the sco
 	assert.equal(regression({ name: "x", status: "error", error: "missing birth witness" }, { matched: [], gaps: {} }, true), false);
 });
 
+test("run.mjs options come from one sorted table: flags, values, handlers, ranges and options before the verb", async () => {
+	const { optionTable } = await import("./run.mjs");
+	const names = optionTable.map(row => row.name);
+	// (one row per option, in name order, so changes adding options touch different lines)
+	assert.deepEqual(names, [...new Set(names)].sort());
+	assert.ok(optionTable.every(row => row.arity === 0 || row.arity === 1));
+	const opts = options(["--solver", "nextgen", "run", "seed/ball-drop", "--takes", "3", "--sweep-env", "REE_A=1", "--sweep-env", "REE_B=1", "--fg"]);
+	assert.equal(opts.solver, "nextgen");
+	assert.equal(opts.takes, 3);
+	assert.equal(opts.workers, 4);
+	assert.equal(opts.fg, true);
+	assert.deepEqual(opts.names, ["seed/ball-drop"]);
+	assert.deepEqual(opts.sweepEnv, ["REE_A=1", "REE_B=1"]);
+	assert.throws(() => options(["run", "--takes", "1"]), /--takes must be 2 through 100/);
+	assert.throws(() => options(["run", "--json"]), /Invalid or incomplete option --json/);
+	assert.throws(() => options(["run", "--constructor"]), /Invalid or incomplete option --constructor/);
+});
+
 test("capture --solver-trace records server scenes at one residue and never publishes truth", () => {
 	const traced = options(["capture", "drop/block-flat-low", "--solver-trace", "out", "--creation-residue", "0"]);
 	assert.equal(traced.solver, "nextgen");
