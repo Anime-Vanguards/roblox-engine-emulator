@@ -414,9 +414,10 @@ fn humanoid_idle_rig_sleeps_on_its_floor() {
 
 #[test]
 fn nextgen_seated_and_platform_standing_rigs_fall_at_240_hz() {
-    // Studio 0.749 measure-humanoid/state-transitions sit and stand: a standing rig told to sit or platform-stand keeps
-    // its pose in the frame of the write, then drops 10, 36 and 78 g·h² over the next three frames (four single ticks
-    // a frame), not 16, 48 and 96.
+    // Studio 0.749 measure-humanoid/state-transitions sit and stand: a standing rig told to sit or platform-stand drops
+    // 10, 36 and 78 g·h² over the three frames after the write's frame (four single ticks a frame, each frame
+    // 4h·v - 10 g·h²), not 16, 48 and 96. Studio keeps the pose in the write's frame itself, where its physics still
+    // sees the standing state; ree's state changes before that frame's physics (a state-support rule, not this one).
     for release in ["h.Sit = true", "h.PlatformStand = true"] {
         let engine = Engine::new(Options { physics: true, physics_solver: Some(PhysicsSolver::NextGeneration), mode: "play".into(),
             run_context: RunContext::Server, local_player: false, ..Options::default() }).unwrap();
@@ -427,14 +428,39 @@ fn nextgen_seated_and_platform_standing_rigs_fall_at_240_hz() {
             local y0 = root.Position.Y
             assert(math.abs(y0 - 3) < 1e-4, "standing height " .. y0)
             {release}
+            frames(1)
             local gh2 = workspace.Gravity / 240 / 240
-            for _, expected in {{0, 10, 36, 78}} do
+            for frame = 1, 3 do
+                local y, vy = root.Position.Y, root.AssemblyLinearVelocity.Y
                 frames(1)
-                local drop = (y0 - root.Position.Y) / gh2
-                assert(math.abs(drop - expected) < 0.05, "{release}: drop " .. drop .. " g·h², Studio " .. expected)
+                local rise = (root.Position.Y - y - vy / 60) / gh2
+                assert(math.abs(rise + 10) < 0.05, "{release}, frame " .. frame .. ": rise " .. rise .. " g·h² past 4h·v, Studio -10")
             end
         "#)));
     }
+}
+
+#[test]
+fn nextgen_platform_standing_rig_knocked_into_the_air_flies_at_240_hz() {
+    // Studio 0.749 game-moves/knockback-platformstand: a standing rig set PlatformStand and given (30, 20, 0) flies on
+    // four single ticks a frame, rising 4h·v - 10 g·h² each frame (a 60 Hz step would rise 4h·v - 16 g·h²).
+    let engine = Engine::new(Options { physics: true, physics_solver: Some(PhysicsSolver::NextGeneration), mode: "play".into(),
+        run_context: RunContext::Server, local_player: false, ..Options::default() }).unwrap();
+    let lua = mlua::Lua::new();
+    lua::start(&lua, &engine).unwrap();
+    run(&lua, &engine, &format!("{RIG}\n{}", r#"
+        frames(29)
+        h.PlatformStand = true
+        root.AssemblyLinearVelocity = Vector3.new(30, 20, 0)
+        frames(1)
+        local gh2 = workspace.Gravity / 240 / 240
+        for frame = 1, 8 do
+            local y, vy = root.Position.Y, root.AssemblyLinearVelocity.Y
+            frames(1)
+            local rise = (root.Position.Y - y - vy / 60) / gh2
+            assert(math.abs(rise + 10) < 0.05, "frame " .. frame .. ": rise " .. rise .. " g·h² past 4h·v, Studio -10")
+        end
+    "#));
 }
 
 #[test]

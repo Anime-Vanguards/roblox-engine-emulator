@@ -1593,7 +1593,12 @@ impl Physics {
             for &id in &self.bodies.awake[before..] { self.islands.activate(id); }
         }
         let mut emit_mask = self.sources.emission_mask(&self.bodies, schedule);
-        if !self.broad.pairs.is_empty() || !self.broad.held.is_empty() || !self.broad.touch_pairs.is_empty() || emit_mask != 0 || winches.is_some() || !self.sources.invalid_rotations.get_mut().is_empty() {
+        // A NextGen body that a source's rate request alone links (an undriven Humanoid rig in the air, Studio 0.749
+        // game-moves/knockback-platformstand) has no pair, row or connection, and the free-flight finish leaves it to
+        // these steps.
+        let requested = next_generation && self.sources.requested_rates.iter().any(|&([a, b], stride)| a == b && matches!(stride, 1 | 2));
+        if !self.broad.pairs.is_empty() || !self.broad.held.is_empty() || !self.broad.touch_pairs.is_empty() || emit_mask != 0
+            || winches.is_some() || requested || !self.sources.invalid_rotations.get_mut().is_empty() {
             // Studio 0.747 roll-spin: the decay of a sphere spinning against a plane was 0.0512949 to 0.0512953 per second.
             let decay = gravity::physical_spin_damping(h);
             let half_decay = gravity::physical_spin_damping(2.0 * h);
