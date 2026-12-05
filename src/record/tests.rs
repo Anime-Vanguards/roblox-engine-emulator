@@ -1540,6 +1540,51 @@ fn player_gui_screen_guis_are_recorded_in_the_scenes_player_gui() {
     assert!(enabled.len() == 2 && enabled[0].1 && !enabled[1].1 && (enabled[0].0 - 0.05).abs() < 0.03 && (enabled[1].0 - 0.2).abs() < 0.03, "shown, then hidden once destroyed: {enabled:?}");
 }
 
+/// A CanvasGroup's GroupTransparency and GroupColor3 are followed (issue 91: a menu that started hidden drew frozen at
+/// its first value when it faded in). The file holds the value it appeared with; the tint, written once, is a `set`;
+/// the transparency, set and then tweened, is one keyed tween through each value it held.
+#[test]
+fn a_canvas_groups_fade_and_tint_are_recorded() {
+    let (playback, _, scene, _) = record(
+        r#"
+        local TweenService = game:GetService("TweenService")
+        local PlayerGui = game:GetService("Players").LocalPlayer:WaitForChild("PlayerGui")
+        local Menu = Instance.new("ScreenGui")
+        Menu.Name = "Menu"
+        local Group = Instance.new("CanvasGroup")
+        Group.Name = "Group"
+        Group.Size = UDim2.fromScale(0.5, 0.5)
+        Group.GroupTransparency = 1
+        Group.Parent = Menu
+        Menu.Parent = PlayerGui
+        task.delay(0.05, function()
+            Group.GroupTransparency = 0.5
+            Group.GroupColor3 = Color3.new(1, 0, 0)
+            task.wait(0.05)
+            TweenService:Create(Group, TweenInfo.new(0.1, Enum.EasingStyle.Linear), { GroupTransparency = 0 }):Play()
+        end)
+        "#,
+        20,
+    );
+    let group = instance(&scene, &["PlayerGui", "Menu", "Group"]);
+    assert_eq!(group.class, "CanvasGroup");
+    assert_eq!(group.properties.get(&"GroupTransparency".into()), Some(&Variant::Float32(1.0)), "the file holds the value it appeared with");
+    let target = "PlayerGui.Menu.Group";
+    let tints: Vec<(f64, Vec<f64>)> = find(&playback["actions"], |a| a["target"] == target && a["set"]["GroupColor3"].is_array())
+        .iter()
+        .map(|a| (a["at"].as_f64().unwrap(), a["set"]["GroupColor3"].as_array().unwrap().iter().map(|c| c.as_f64().unwrap()).collect()))
+        .collect();
+    assert!(tints.len() == 1 && (tints[0].0 - 0.05).abs() < 0.03 && tints[0].1 == [1.0, 0.0, 0.0], "the tint, written once: {tints:?}");
+    let fades = find(&playback["tweens"], |t| t["target"] == target && t["property"] == "GroupTransparency");
+    assert_eq!(fades.len(), 1, "{playback}");
+    let keys: Vec<(f64, f64)> = fades[0]["keys"].as_array().unwrap().iter().map(|k| (k["at"].as_f64().unwrap(), k["value"].as_f64().unwrap())).collect();
+    assert_eq!(keys.first().map(|k| k.1), Some(1.0), "from the file's value: {keys:?}");
+    assert!(keys.iter().any(|&(at, value)| value == 0.5 && (at - 0.05).abs() < 0.03), "the set: {keys:?}");
+    let last = keys.last().unwrap();
+    assert!(last.1 == 0.0 && (last.0 - 0.2).abs() < 0.04, "the tween's end: {keys:?}");
+    assert!(find(&playback["actions"], |a| a["target"] == target && !a["set"]["GroupTransparency"].is_null()).is_empty(), "keyed, not set: {playback}");
+}
+
 /// A MeshPart bound to an EditableMesh points at a snapshot of it, and a later edit of the mesh is
 /// recorded as the part's MeshContent switching to a new snapshot, InitialSize keeping the size the
 /// part was made at (ror scales by it).

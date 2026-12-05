@@ -205,6 +205,8 @@ const VISUAL: &[(&str, &[(&str, Track)])] = {
         ("UIGradient", &[("Enabled", Plain), ("Color", Plain), ("Transparency", Plain), ("Rotation", Plain), ("Offset", Plain)]),
         ("UIScale", &[("Scale", Plain)]),
         ("ViewportFrame", &[("ImageTransparency", Plain), ("ImageColor3", Plain), ("Ambient", Plain), ("LightColor", Plain), ("LightDirection", Plain)]),
+        // a group drawn as one image: its fade and its tint (issue 91: a menu fading in drew frozen at its first value)
+        ("CanvasGroup", &[("GroupTransparency", Plain), ("GroupColor3", Plain)]),
         ("Lighting", &[
             ("ExposureCompensation", Plain), ("Brightness", Plain), ("Ambient", Plain), ("OutdoorAmbient", Plain), ("ClockTime", Plain),
             ("FogColor", Plain), ("FogStart", Plain), ("FogEnd", Plain), ("ColorShift_Top", Plain), ("ColorShift_Bottom", Plain),
