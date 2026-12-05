@@ -287,7 +287,7 @@ impl Alignment {
         let start = rows.len();
         for (i, &axis) in axes.iter().enumerate() {
             let cap = caps[i].max(0.0) * dt;
-            if !(cap > 0.0) || !axis.is_finite() || axis == Vec3::ZERO { continue; }
+            if cap.is_nan() || cap <= 0.0 || !axis.is_finite() || axis == Vec3::ZERO { continue; }
             let mut row = motion.row(axis, 0.0, [-cap, cap]);
             row.error = Some(-shift.dot(axis));
             rows.push(row);
