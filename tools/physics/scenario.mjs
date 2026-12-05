@@ -230,6 +230,8 @@ export function reeRun(s, scratch, extra = [], repeats = 1, profiled = false, ob
 	const span = s.replayDt?.reduce((total,dt)=>total+dt,(s.setupDt??[]).reduce((total,dt)=>total+dt,1/60)) ?? (s.frames+2)/60;
 	const seconds = Math.ceil(span*repeats) + 10;
 	const args = ["--roots", path.join(scratch, "empty"), "--seconds", String(seconds), "--run-context", s.context, ...extra];
+	// (each side shows a body the other side owns late, as Studio's interpolation buffer does)
+	if (s.context === "loopback") args.push("--receive-buffer");
 	// (the second client of a clients=2 scene: a roster's second player, named so its Client entry knows to run nothing)
 	if (s.clients === 2) args.push("--client-profile", `[{},{"identity":{"name":"${secondClient}"}}]`);
 	if (solver.key && solver.key !== solver.name) {

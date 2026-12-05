@@ -1223,6 +1223,69 @@ return {
     assert!(has(&lines, "server print: verified floor, seat and death"), "{lines:?}");
 }
 
+/// `--receive-buffer`: a client shows a body the server simulates some frames late, and the server one the client
+/// simulates; without it each side shows the other's motion a frame or so after it was sent.
+#[test]
+fn a_receive_buffer_shows_the_other_sides_bodies_late() {
+    let harness = r##"
+local Players = game:GetService("Players")
+local RunService = game:GetService("RunService")
+-- (frames from `from` until `part` has moved in this side's view)
+local function framesUntilMoved(part, from)
+    local frames = 0
+    while part.Position == from do
+        RunService.Heartbeat:Wait()
+        frames += 1
+    end
+    return frames
+end
+return {
+    Server = function()
+        local player = Players:GetPlayers()[1] or Players.PlayerAdded:Wait()
+        workspace.Gravity = 0
+        local go = Instance.new("RemoteEvent")
+        go.Name = "Go"
+        go.Parent = workspace
+        local function part(name, x)
+            local made = Instance.new("Part")
+            made.Name = name
+            made.Position = Vector3.new(x, 50, 0)
+            made.Parent = workspace
+            return made
+        end
+        local servers, clients = part("Servers", 0), part("Clients", 20)
+        servers:SetNetworkOwner(nil)
+        clients:SetNetworkOwner(player)
+        task.wait(1)
+        go:FireAllClients()
+        servers.AssemblyLinearVelocity = Vector3.new(6, 0, 0)
+        go.OnServerEvent:Wait()
+        print("server saw the client's body move after " .. framesUntilMoved(clients, clients.Position))
+    end,
+    Client = function()
+        local go = workspace:WaitForChild("Go")
+        local servers, clients = workspace:WaitForChild("Servers"), workspace:WaitForChild("Clients")
+        go.OnClientEvent:Wait()
+        print("client saw the server's body move after " .. framesUntilMoved(servers, servers.Position))
+        clients.AssemblyLinearVelocity = Vector3.new(6, 0, 0)
+        go:FireServer()
+    end,
+}
+"##;
+    let seen = |extra: &[&str]| {
+        let lines = lines(&run_pair("receive-buffer", harness, None, &[&["--physics", "on", "--seconds", "3"], extra].concat()));
+        let after = |prefix: &str| {
+            let line = lines.iter().find(|line| line.contains(prefix)).unwrap_or_else(|| panic!("{prefix}: {lines:?}"));
+            line.rsplit(' ').next().unwrap().parse::<u32>().unwrap()
+        };
+        (after("client saw the server's body move after"), after("server saw the client's body move after"))
+    };
+    // (the event comes a frame after the server's step; the client then shows that step 9 frames after it arrived, and
+    // the server shows the client's 13 frames after it arrived, a frame after the client sent it)
+    assert_eq!(seen(&[]), (2, 2));
+    assert_eq!(seen(&["--receive-buffer"]), (11, 15));
+}
+
 /// A local character can send motion upstream. The other client's write to the same copy must stay local.
 #[test]
 fn the_characters_owner_drives_its_server_and_observer_copies() {

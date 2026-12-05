@@ -93,6 +93,9 @@ pub struct RecordArgs {
     /// `--record-side client:<userId>` (`record --run-context loopback`): record the world of the client whose player is that
     /// user (a roster's: `--client-profile`)
     pub record_client: Option<f64>,
+    /// `--receive-buffer` (`--run-context loopback`): each side shows a body the other side owns some frames late, as Studio's
+    /// interpolation buffer does ([`crate::world::ownership`])
+    pub receive_buffer: bool,
 }
 
 impl RecordArgs {
@@ -620,6 +623,10 @@ pub fn parse(args: &[String], record: bool) -> Result<RecordArgs, String> {
     if latency.is_some() && !loopback {
         return Err("--latency is a loopback run's (--run-context loopback)".into());
     }
+    let receive_buffer = args.iter().any(|a| a == "--receive-buffer");
+    if receive_buffer && !loopback {
+        return Err("--receive-buffer is a loopback run's (--run-context loopback)".into());
+    }
     let (record_server, record_client) = match value("--record-side").as_deref() {
         None | Some("client") => (false, None),
         Some(side) if !(loopback && record) && (side == "server" || side.starts_with("client:")) => return Err("--record-side is a loopback recording's (record --run-context loopback)".into()),
@@ -684,7 +691,7 @@ pub fn parse(args: &[String], record: bool) -> Result<RecordArgs, String> {
         .map(|text| text.parse::<usize>().ok().filter(|&n| n > 0).ok_or("--max-output-bytes: not a positive byte count"))
         .transpose()?;
     let timing_check = record && (args.iter().any(|arg| arg == "--timing-check") || std::env::var("REE_TIMING_CHECK").as_deref() == Ok("1"));
-    Ok(RecordArgs { engine, harness, harness_text: None, out, seconds, fps, context, model_assets, animations, frame_times, script_timeout, script_timeouts, max_wall_seconds, max_output_bytes, timing_check, clock_probe: None, latency, record_server, record_client })
+    Ok(RecordArgs { engine, harness, harness_text: None, out, seconds, fps, context, model_assets, animations, frame_times, script_timeout, script_timeouts, max_wall_seconds, max_output_bytes, timing_check, clock_probe: None, latency, record_server, record_client, receive_buffer })
 }
 
 /// The exit code of a run whose status is `error` (its harness or a frame failed), with its summary printed and
@@ -869,7 +876,7 @@ fn start_loopback(args: &RecordArgs, host: &Host, options: &crate::Options, spec
     use crate::loopback::{self, Side};
     let limit = crate::watchdog::script_timeout_seconds(args.script_timeout);
     let prefetch = std::cell::RefCell::new(prefetch);
-    let loopback_spec = loopback::Spec { latency: args.latency.unwrap_or(1), record_server: args.record_server };
+    let loopback_spec = loopback::Spec { latency: args.latency.unwrap_or(1), record_server: args.record_server, receive_buffer: args.receive_buffer };
     let client = loopback::start(&*host.new_engine, options, spec, loopback_spec, &|engine, side| {
         if side == Side::Server {
             if let Some(prefetch) = prefetch.borrow_mut().take() {

@@ -112,11 +112,13 @@ pub struct Spec {
     pub latency: u32,
     /// A recording samples the server's world (`--record-side server`), not the client's
     pub record_server: bool,
+    /// Each side shows a body the other side owns some frames late (`--receive-buffer`, world/ownership.rs); off by default
+    pub receive_buffer: bool,
 }
 
 impl Default for Spec {
     fn default() -> Self {
-        Spec { latency: 1, record_server: false }
+        Spec { latency: 1, record_server: false, receive_buffer: false }
     }
 }
 
@@ -244,6 +246,9 @@ pub fn ready_client(client: &Engine) {
 pub fn link(server: Emulator, client_lua: &Lua, client: &Rc<Engine>, spec: Spec) -> Result<(), String> {
     let bridge = Rc::new(Bridge::new(spec.latency));
     bridge.record_server.set(spec.record_server);
+    for engine in [&server.engine, client] {
+        engine.state.borrow_mut().ownership.receive_buffer = spec.receive_buffer;
+    }
     *server.engine.loopback.borrow_mut() = Some(Rc::new(Endpoint::new(Side::Server, &bridge)));
     server.engine.state.borrow_mut().output.side = Some(Side::Server.name());
     remotes::install(&server.lua, &server.engine, Side::Server).map_err(|error| error.to_string())?;
@@ -300,6 +305,8 @@ pub fn link_other(first: &Rc<Engine>, other: Emulator, latency: u32) -> Result<(
     }
     bridge.bit.set(1u64 << place);
     server_end.links.borrow_mut().push(bridge.clone());
+    let receive_buffer = server.state.borrow().ownership.receive_buffer;
+    other.engine.state.borrow_mut().ownership.receive_buffer = receive_buffer;
     let profile = other.engine.options.profile.clone();
     connect(&server_lua, &server, &other.lua, &other.engine, &bridge, &profile)?;
     crate::lua::stubs::add_joined_profile(&server_lua, &server, Rc::new(profile)).map_err(|error| error.to_string())?;

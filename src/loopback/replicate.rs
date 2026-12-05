@@ -2621,6 +2621,7 @@ fn write_prop(state: &mut State, reflection: &Reflection, hooks: &crate::Hooks, 
     if crate::world::ownership::keeps_own_motion(state, reflection, copy, name, quiet) {
         return;
     }
+    let Some(value) = crate::world::ownership::buffer_write(state, reflection, copy, name, value, quiet) else { return };
     state.ownership.writing_replica_property = true;
     if quiet {
         core::raw_set_unsignalled(state, reflection, hooks, copy, name, value);

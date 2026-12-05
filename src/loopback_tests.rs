@@ -144,6 +144,8 @@ return {
 fn launch_refuses_what_a_loopback_run_cannot_be() {
     let words = |list: &[&str]| list.iter().map(|s| s.to_string()).collect::<Vec<_>>();
     assert!(run::parse(&words(&["--harness", "x.luau", "--latency", "2"]), false).unwrap_err().contains("loopback run's"));
+    assert!(run::parse(&words(&["--harness", "x.luau", "--receive-buffer"]), false).unwrap_err().contains("loopback run's"));
+    assert!(run::parse(&words(&["--run-context", "loopback", "--receive-buffer"]), false).unwrap().receive_buffer);
     assert!(run::parse(&words(&["--harness", "x.luau", "--run-context", "loopback", "--latency", "0"]), false).unwrap_err().contains("1 or more"));
     assert!(run::parse(&words(&["--harness", "x.luau", "--record-side", "server"]), true).is_err());
     let args: RecordArgs = run::parse(&words(&["--run-context", "loopback", "--mode", "edit"]), false).unwrap();

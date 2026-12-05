@@ -3094,6 +3094,8 @@ fn heartbeat_timers(lua: &Lua, engine: &Rc<Engine>, at: f64, delta: f64, limit: 
         // resumptions, its events queued for their flush (measured: a remote's handlers run after the legacy wait() resumptions
         // and before PreAnimation; a RemoteFunction's callback and an answered call before those resumptions)
         crate::loopback::receive(lua, engine)?;
+        // (`--receive-buffer`: the other side's motion that is due now, world/ownership.rs)
+        crate::world::ownership::show_buffered(engine);
         // (a server's network step: kicked players' connections closing and their leaves, services/players.rs)
         crate::services::players::network_step(lua, engine)?;
         // (the paths computed since: services/pathfinding.rs)

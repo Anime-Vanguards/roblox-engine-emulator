@@ -12,14 +12,37 @@
 //! takes neither the server's stepped pose nor its velocity writes for a body it simulates ([`keeps_own_motion`]). A body
 //! handed over at rest in the client's view stays at rest there. Only a CFrame the server writes (a teleport) reaches the
 //! owner, with a fresh grant that carries it.
+//!
+//! With `--receive-buffer` (off by default) each side shows a body the other side owns late, as Studio 0.749's
+//! interpolation buffer does (loopback-ownership/remote-view-lag): a client about 9 frames behind the server, the server
+//! about 14 behind the owning client. A side that gives a body away keeps its own last state for a while, and one that
+//! takes a body over jumps to the newest motion that had reached it ([`show_buffered`]).
+use std::collections::VecDeque;
+
 use glam::{Affine3A, Vec3};
 use rustc_hash::{FxHashMap, FxHashSet};
 
 use super::{frame, gravity, joints};
 use crate::{
-    Engine, InstanceId, State,
+    Engine, InstanceId, NameId, State,
     loopback::{Bridge, Side, bridge::Msg},
+    value::Value,
 };
+
+/// `--receive-buffer` (Studio 0.749, loopback-ownership/remote-view-lag, 6 takes): frames a side waits before it shows the
+/// other side's motion of a body that has arrived (ree's own transit is a frame or less each way)
+const CLIENT_DELAY: u64 = 9;
+const SERVER_DELAY: u64 = 13;
+/// A client shows another player's body about as late as the server does: the server relays it as it shows it
+const RELAYED_DELAY: u64 = 3;
+/// Frames old the motion is that a side jumps to when it takes a body over: the newest that had reached it then (Studio's
+/// transit: a new owner goes on about level with the server's view, D 0.5, and a server that takes a body back about 6
+/// frames behind the client)
+const CLIENT_TRANSIT: u64 = 4;
+const SERVER_TRANSIT: u64 = 5;
+/// Frames a side keeps showing its own last state of a body it gave away (Studio: a client 12 frames, the server 15-18)
+const CLIENT_HOLD: u64 = 11;
+const SERVER_HOLD: u64 = 17;
 
 #[derive(Default)]
 pub struct Ownership {
@@ -45,6 +68,23 @@ pub struct Ownership {
     releasing: Vec<(InstanceId, Option<InstanceId>)>,
     transient_velocity: FxHashMap<InstanceId, (Vec3, Vec3)>,
     last: FxHashMap<InstanceId, Motion>,
+    /// `--receive-buffer` ([`crate::loopback::Spec`])
+    pub(crate) receive_buffer: bool,
+    /// `--receive-buffer`: remote bodies' motion waiting to show, by root
+    buffered: FxHashMap<InstanceId, Buffered>,
+    /// Client, `--receive-buffer`: the bodies another player owns (the server's ids), whose motion the server relays late
+    relayed: FxHashSet<InstanceId>,
+}
+
+/// `--receive-buffer`: a remote body's motion waiting to show ([`show_buffered`])
+#[derive(Default)]
+struct Buffered {
+    /// The first frame the body's motion shows again (a side that gave the body away keeps its own last state until then)
+    hold_until: u64,
+    /// Client: the server's physics moves of the body's parts (arrival frame, part, property, value), oldest first
+    writes: VecDeque<(u64, InstanceId, NameId, Value)>,
+    /// Server: the owner's poses (arrival frame, player, grant serial, pose), oldest first
+    poses: VecDeque<(u64, InstanceId, u64, Motion)>,
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -66,6 +106,8 @@ pub enum Packet {
     Grant { root: InstanceId, serial: Option<u64>, motion: Option<Motion> },
     Pose { root: InstanceId, serial: u64, motion: Motion },
     Walk { humanoid: InstanceId, direction: Vec3, strength: f32 },
+    /// Server to a client, `--receive-buffer`: another player owns `root` from now on (`on`) or no longer does
+    Relayed { root: InstanceId, on: bool },
 }
 
 impl Ownership {
@@ -96,6 +138,7 @@ impl Ownership {
         self.last.remove(&id);
         self.local.remove(&id);
         self.corrections.remove(&id);
+        self.buffered.remove(&id);
     }
 
     // A client write to another owner's assembly reads back inline. Restore the last authoritative
@@ -163,6 +206,13 @@ fn send(bridge: &Bridge, from: Side, packet: Packet) {
     bridge.send(from, Msg::Physics(Box::new(packet)));
 }
 
+/// Server, `--receive-buffer`: tells every client but `owner`'s that `owner` owns `root` from now on (`on`) or no longer does
+fn relay(links: &[std::rc::Rc<Bridge>], root: InstanceId, owner: InstanceId, on: bool) {
+    for link in links.iter().filter(|b| connected_player(b).is_some_and(|player| player != owner)) {
+        send(link, Side::Server, Packet::Relayed { root, on });
+    }
+}
+
 fn connected_player(bridge: &Bridge) -> Option<InstanceId> {
     if bridge.joined.get() && !bridge.left.get() && !bridge.cut.get() {
         bridge.player.get().map(|(player, _)| player)
@@ -205,6 +255,11 @@ pub(crate) fn end_frame(engine: &Engine) {
             state.ownership.last.remove(&copy);
             state.ownership.transient_velocity.remove(&copy);
             state.ownership.local.remove(&copy);
+            // (`--receive-buffer`: the server's motion shows CLIENT_HOLD frames on)
+            if state.ownership.receive_buffer {
+                let hold_until = state.sched.heartbeat_count + 1 + CLIENT_HOLD;
+                state.ownership.buffered.entry(copy).or_default().hold_until = hold_until;
+            }
             notify(&mut state, copy);
         }
     }
@@ -224,6 +279,107 @@ pub(crate) fn keeps_own_motion(state: &mut State, reflection: &crate::Reflection
     }
     let root = joints::grid_root(state, reflection, part);
     state.ownership.local.contains_key(&root) && !state.ownership.releasing.iter().any(|&(_, copy)| copy == Some(root))
+}
+
+/// Client, `--receive-buffer`: a physics move of a body this client does not simulate shows CLIENT_DELAY frames on
+/// ([`show_buffered`]); any other write (`Some`) applies now. A script's write of a body's motion drops the older moves of
+/// that property, which would undo it.
+pub(crate) fn buffer_write(state: &mut State, reflection: &crate::Reflection, part: InstanceId, name: NameId, value: Value, quiet: bool) -> Option<Value> {
+    if !state.ownership.receive_buffer
+        || state.ownership.client.is_none()
+        || !matches!(reflection.name(name), "CFrame" | "Velocity" | "RotVelocity" | "AssemblyLinearVelocity" | "AssemblyAngularVelocity")
+    {
+        return Some(value);
+    }
+    let root = joints::grid_root(state, reflection, part);
+    if !quiet {
+        if let Some(body) = state.ownership.buffered.get_mut(&root) {
+            body.writes.retain(|&(_, moved, property, _)| (moved, property) != (part, name));
+        }
+        return Some(value);
+    }
+    if joints::is_anchored(state, root) {
+        return Some(value);
+    }
+    let now = state.sched.heartbeat_count;
+    state.ownership.buffered.entry(root).or_default().writes.push_back((now, part, name, value));
+    None
+}
+
+/// `--receive-buffer`, at a side's receive point: the remote bodies' motion that is due shows, a client's after CLIENT_DELAY
+/// frames and the server's after SERVER_DELAY, unless the side still holds its own last state of the body.
+pub(crate) fn show_buffered(engine: &Engine) {
+    if !engine.options.physics {
+        return;
+    }
+    let mut state = engine.state.borrow_mut();
+    if state.ownership.buffered.is_empty() {
+        return;
+    }
+    let now = state.sched.heartbeat_count;
+    let mut buffered = std::mem::take(&mut state.ownership.buffered);
+    let hooks = engine.hooks.borrow();
+    let link = state.ownership.client.as_ref().and_then(std::rc::Weak::upgrade).filter(|_| !state.ownership.relayed.is_empty());
+    for (&root, body) in buffered.iter_mut() {
+        if now < body.hold_until {
+            continue;
+        }
+        let relayed = link.as_ref().is_some_and(|link| link.ids.borrow().to_server.get(root).is_some_and(|id| state.ownership.relayed.contains(&id)));
+        let delay = if relayed { RELAYED_DELAY } else { CLIENT_DELAY };
+        while body.writes.front().is_some_and(|&(at, ..)| at + delay <= now) {
+            let (_, part, name, value) = body.writes.pop_front().expect("a due write");
+            show_write(&mut state, &engine.reflection, &hooks, part, name, value);
+        }
+        while body.poses.front().is_some_and(|&(at, ..)| at + SERVER_DELAY <= now) {
+            let (_, player, serial, motion) = body.poses.pop_front().expect("a due pose");
+            if owns(&state, root, player, serial) {
+                apply_pose(engine, &mut state, player, root, motion);
+            }
+        }
+    }
+    buffered.retain(|_, body| now < body.hold_until || !body.writes.is_empty() || !body.poses.is_empty());
+    state.ownership.buffered = buffered;
+}
+
+/// Client: a buffered physics move of `part`, unless the part is gone or this client simulates its body by now
+fn show_write(state: &mut State, reflection: &crate::Reflection, hooks: &crate::Hooks, part: InstanceId, name: NameId, value: Value) {
+    if state.dom.get(part).is_none_or(|instance| instance.flags & crate::dom::flags::DESTROYED != 0)
+        || keeps_own_motion(state, reflection, part, name, true)
+    {
+        return;
+    }
+    state.ownership.writing_replica_property = true;
+    crate::instance::raw_set_unsignalled(state, reflection, hooks, part, name, value);
+    state.ownership.writing_replica_property = false;
+}
+
+/// Server: whether `player` still holds grant `serial` of `root`, so its poses move the body
+fn owns(state: &State, root: InstanceId, player: InstanceId, serial: u64) -> bool {
+    state.ownership.grants.get(&root) == Some(&Grant { player, serial })
+        && !state.ownership.corrections.contains(&root)
+        && state.ownership.owner(root) == Some(player)
+}
+
+/// Server: an owner's pose of `root` (and its humanoid's state, for its character), unless the body can take none
+fn apply_pose(engine: &Engine, state: &mut State, player: InstanceId, root: InstanceId, motion: Motion) {
+    if state.dom.get(root).is_none()
+        || !state.dom.is_descendant_of(root, engine.world().workspace)
+        || joints::root_part(state, &engine.reflection, root) != Some(root)
+        || joints::is_anchored(state, root)
+        || !motion.frame.is_finite()
+        || !motion.linear.is_finite()
+        || !motion.angular.is_finite()
+    {
+        return;
+    }
+    state.ownership.from_player = Some(player);
+    gravity::receive_motion(engine, state, root, motion.frame, motion.linear, motion.angular);
+    state.ownership.from_player = None;
+    if let Some(to) = motion.state
+        && let Some((h, body)) = character_body(state, engine, player)
+        && body == root {
+        super::humanoid::receive_state(engine, state, h, to);
+    }
 }
 
 fn assign(engine: &Engine, frame_end: bool) {
@@ -291,8 +447,21 @@ fn assign(engine: &Engine, frame_end: bool) {
         if wanted.get(&root) == Some(&grant.player) {
             return true;
         }
+        // (`--receive-buffer`: the server goes on from the newest pose that had reached it SERVER_TRANSIT frames ago)
+        if let Some(body) = state.ownership.buffered.remove(&root)
+            && !state.ownership.corrections.contains(&root) {
+            let now = state.sched.heartbeat_count;
+            for (at, player, serial, motion) in body.poses {
+                if at + SERVER_TRANSIT <= now && player == grant.player && serial == grant.serial {
+                    apply_pose(engine, &mut state, player, root, motion);
+                }
+            }
+        }
         if let Some(link) = links.iter().find(|b| connected_player(b) == Some(grant.player)) {
             send(link, Side::Server, Packet::Grant { root, serial: None, motion: None });
+        }
+        if state.ownership.receive_buffer {
+            relay(&links, root, grant.player, false);
         }
         notify(&mut state, root);
         moved.push(root);
@@ -313,6 +482,14 @@ fn assign(engine: &Engine, frame_end: bool) {
         }
         // (a new owner goes on from its own view; a teleport the server wrote goes with the fresh grant)
         let motion = if grants.contains_key(&root) { snapshot(&state, engine, root, None) } else { None };
+        // (`--receive-buffer`: a body the server gives away keeps the server's last state SERVER_HOLD frames)
+        if state.ownership.receive_buffer && !grants.contains_key(&root) {
+            if !moved.contains(&root) {
+                let hold_until = state.sched.heartbeat_count + 1 + SERVER_HOLD;
+                state.ownership.buffered.entry(root).or_default().hold_until = hold_until;
+            }
+            relay(&links, root, player, true);
+        }
         state.ownership.next += 1;
         let serial = state.ownership.next;
         grants.insert(root, Grant { player, serial });
@@ -377,6 +554,14 @@ pub(crate) fn receive(engine: &Engine, bridge: &Bridge, side: Side, msg: &Packet
         return;
     }
     let mut state = engine.state.borrow_mut();
+    if let Packet::Relayed { root, on } = *msg {
+        if side == Side::Client && on {
+            state.ownership.relayed.insert(root);
+        } else if side == Side::Client {
+            state.ownership.relayed.remove(&root);
+        }
+        return;
+    }
     if let Packet::Grant { root, serial, motion } = *msg {
         if side == Side::Client {
             // (a revocation waits for the frame's end: the client still steps the body in this frame)
@@ -390,6 +575,17 @@ pub(crate) fn receive(engine: &Engine, bridge: &Bridge, side: Side, msg: &Packet
             if let Some(copy) = bridge.ids.borrow().to_client.get(root).filter(|&p| state.dom.get(p).is_some()) {
                 state.ownership.last.remove(&copy);
                 state.ownership.transient_velocity.remove(&copy);
+                // (`--receive-buffer`: the new owner jumps from its late view to the newest motion that had reached it
+                // CLIENT_TRANSIT frames ago)
+                if let Some(body) = state.ownership.buffered.remove(&copy) {
+                    let now = state.sched.heartbeat_count;
+                    let hooks = engine.hooks.borrow();
+                    for (at, part, name, value) in body.writes {
+                        if at + CLIENT_TRANSIT <= now {
+                            show_write(&mut state, &engine.reflection, &hooks, part, name, value);
+                        }
+                    }
+                }
                 state.ownership.local.insert(copy, serial);
                 if let Some(m) = motion {
                     gravity::receive_motion(engine, &mut state, copy, m.frame, m.linear, m.angular);
@@ -407,26 +603,12 @@ pub(crate) fn receive(engine: &Engine, bridge: &Bridge, side: Side, msg: &Packet
     match *msg {
         Packet::Pose { root, serial, motion } => {
             let Some(root) = ids.to_server.get(root) else { return };
-            if state.ownership.grants.get(&root) != Some(&Grant { player, serial })
-                || state.ownership.corrections.contains(&root)
-                || state.ownership.owner(root) != Some(player)
-                || state.dom.get(root).is_none()
-                || !state.dom.is_descendant_of(root, engine.world().workspace)
-                || joints::root_part(&mut state, &engine.reflection, root) != Some(root)
-                || joints::is_anchored(&state, root)
-                || !motion.frame.is_finite()
-                || !motion.linear.is_finite()
-                || !motion.angular.is_finite()
-            {
-                return;
-            }
-            state.ownership.from_player = Some(player);
-            gravity::receive_motion(engine, &mut state, root, motion.frame, motion.linear, motion.angular);
-            state.ownership.from_player = None;
-            if let Some(to) = motion.state
-                && let Some((h, body)) = character_body(&mut state, engine, player)
-                && body == root {
-                super::humanoid::receive_state(engine, &mut state, h, to);
+            // (`--receive-buffer`: the pose shows SERVER_DELAY frames on, if the player still owns the body then)
+            if state.ownership.receive_buffer {
+                let now = state.sched.heartbeat_count;
+                state.ownership.buffered.entry(root).or_default().poses.push_back((now, player, serial, motion));
+            } else if owns(&state, root, player, serial) {
+                apply_pose(engine, &mut state, player, root, motion);
             }
         }
         Packet::Walk { humanoid: id, direction, strength } => {
@@ -440,6 +622,6 @@ pub(crate) fn receive(engine: &Engine, bridge: &Bridge, side: Side, msg: &Packet
                 state.ownership.from_player = None;
             }
         }
-        Packet::Grant { .. } => {}
+        Packet::Grant { .. } | Packet::Relayed { .. } => {}
     }
 }
