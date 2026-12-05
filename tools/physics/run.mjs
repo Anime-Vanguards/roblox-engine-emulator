@@ -10,7 +10,7 @@ import { runBatch } from "../parity/run.mjs";
 import { compareNativeBranches, nativeBranchEvidence, matchesWarm } from "./branch-scoring.mjs";
 import { here, scenarios, scenariosAsync, scenariosDirect, reeRun, studio, solver, digest, useSolver, oneClientCount } from "./scenario.mjs";
 import { attestedSession, throughQueue } from "./capture.mjs";
-import { useExpected, atomic, budget, bytes, bytesAsync, cacheDirectory, cachedResidueSessions, publishCaptures, compactCorpus, decode, keepAcceptedTakes, prefetchTruths, protectFixture, readPrefetchedTimingTruth, readPrefetchedTruth, readTimingTruth, readTruth, recordedTimings, referenceLocation, restoreCapture, restoreStoredCapture, resumeTakes, storeMeasuredClocks, saveCaptures, timingTakes } from "./truth.mjs";
+import { useExpected, truthPath, atomic, budget, bytes, bytesAsync, cacheDirectory, cachedResidueSessions, publishCaptures, compactCorpus, decode, keepAcceptedTakes, prefetchTruths, protectFixture, readPrefetchedTimingTruth, readPrefetchedTruth, readTimingTruth, readTruth, recordedTimings, referenceLocation, restoreCapture, restoreStoredCapture, resumeTakes, storeMeasuredClocks, saveCaptures, timingTakes } from "./truth.mjs";
 import { partialMotionSummary } from "./partial-motion.mjs";
 import { pairedBoards } from "./solver-boards.mjs";
 import { explainedRegressions, regressionLines, regressions, regressionThresholds } from "./regressions.mjs";
@@ -1271,7 +1271,12 @@ export async function main(argv) {
 	// The whole NextGen corpus is checked in for the parity page, and scoring it takes longer than CI's tests. --ci scores
 	// the scenes the regression gate guards (known matches and gaps, and the ones the committed board matched); the corpus
 	// workflow (.github/workflows/physics-corpus.yml) scores them all and never fails on a score.
-	const gateScope = Boolean(opts.ci && opts.solver === "nextgen" && !requested.length);
+	// A startup profile's board (--fluid-forces Experimental, --stepping, --streaming, ...) is its own small corpus: a
+	// run that names no scenes scores the scenes with truth in that profile's folder, so new profile scenes join it as
+	// their truth lands. A capture still takes the scenes it names.
+	const profileBoard = key !== solver.name && !requested.length && !opts.capture;
+	if (profileBoard) items = items.filter(s => fs.existsSync(truthPath(s)));
+	const gateScope = Boolean(opts.ci && opts.solver === "nextgen" && !requested.length && !profileBoard);
 	if (gateScope) {
 		const known = readKnown(), board = path.join(boardRoot, "scoreboard.json");
 		const matched = fs.existsSync(board) ? read(board).rows.filter(r => passes(r.status) && r.timeCoverage !== "partial").map(r => r.name) : [];

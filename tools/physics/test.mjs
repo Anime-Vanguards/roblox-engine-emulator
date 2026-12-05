@@ -1722,7 +1722,9 @@ test("regressions.mjs exits 1 only for an unexplained regression, takes a batch'
 		assert.match(both.stdout, /2 regressions, 0 unexplained/);
 		// A scorer change, another solver or a missing file is no regression: the train must not revert on it.
 		for (const args of [[base, board("v4.json", [row("a/one", 2)], { scoreVersion: 4 })], [base, board("legacy.json", [], { solver: "legacy" })],
-			[base, path.join(dir, "missing.json")], [base, candidate, "--explained", path.join(dir, "missing.txt")], [base, candidate, "--explained"]]) {
+			[base, path.join(dir, "missing.json")], [base, candidate, "--explained", path.join(dir, "missing.txt")], [base, candidate, "--explained"],
+			// a profile board (here fluid forces) against the default board
+			[base, board("fluid.json", [row("a/one", 2)], { startup: { setting: "Enabled", radius: null, fluid: "Experimental" } })]]) {
 			const run = cli(...args);
 			assert.equal(run.status, 2, run.stderr);
 			assert.match(run.stderr, /not compared/);

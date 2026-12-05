@@ -169,6 +169,9 @@ if (process.argv[1] && (await import("node:path")).resolve(process.argv[1]) === 
 		[base, candidate] = args.map(p => JSON.parse(fs.readFileSync(fs.statSync(p).isDirectory() ? path.join(p, "scoreboard.json") : p, "utf8")));
 		if ((base.solver ?? "legacy") !== (candidate.solver ?? "legacy") || base.studio !== candidate.studio || (base.scoreVersion ?? 1) !== (candidate.scoreVersion ?? 1))
 			throw new Error("The boards must use the same solver, Studio pin and score version.");
+		// A profile board (fluid forces, stepping, streaming, ...) scores other truth than the default board.
+		if (!(await import("node:util")).isDeepStrictEqual(base.startup ?? null, candidate.startup ?? null))
+			throw new Error(`The boards must use the same startup profile (${JSON.stringify(base.startup ?? null)} vs ${JSON.stringify(candidate.startup ?? null)}).`);
 		explainedText = explainedFiles.map(f => fs.readFileSync(f, "utf8")).join("\n");
 	} catch (error) {
 		console.error(`regressions.mjs: not compared: ${error.message}`);

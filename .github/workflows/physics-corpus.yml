@@ -77,12 +77,23 @@ jobs:
           node tools/physics/run.mjs run --solver nextgen --ree target/release/ree.exe --out "${{ runner.temp }}/physics-corpus"
           if (-not (Test-Path "${{ runner.temp }}/physics-corpus/scoreboard.json")) { Write-Error "the scorer wrote no scoreboard"; exit 1 }
           exit 0
+      # The fluid board: the scenes with truth captured under FluidForces = Experimental, scored under that profile.
+      - name: Score the fluid board
+        env:
+          TEMP: ${{ runner.temp }}
+          TMP: ${{ runner.temp }}
+        run: |
+          node tools/physics/run.mjs run --solver nextgen --fluid-forces Experimental --ree target/release/ree.exe --out "${{ runner.temp }}/physics-corpus/fluid"
+          if (-not (Test-Path "${{ runner.temp }}/physics-corpus/fluid/scoreboard.json")) { Write-Error "the scorer wrote no fluid scoreboard"; exit 1 }
+          exit 0
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: physics-corpus
           path: |
             ${{ runner.temp }}/physics-corpus/scoreboard.json
             ${{ runner.temp }}/physics-corpus/scoreboard.md
+            ${{ runner.temp }}/physics-corpus/fluid/scoreboard.json
+            ${{ runner.temp }}/physics-corpus/fluid/scoreboard.md
           retention-days: 30
           if-no-files-found: error
 
