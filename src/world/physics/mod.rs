@@ -1127,7 +1127,7 @@ impl Physics {
                 let mut previous_end = m.flight_end;
                 let mut previous_width = if next_generation && previous_end != 0 { m.flight_drift.fine_ticks() } else { 0 };
                 let mut started_here = false;
-                let result = gravity::flight_steps::<true>(input, body, sample_gravity, single, &mut m.flight_drift, next_generation, flight, |velocity, spin| {
+                let result = gravity::flight_steps::<true>(input, body, sample_gravity, single, &mut m.flight_drift, gravity::FlightRules { next_generation, aero: flight }, |velocity, spin| {
                     if angular_clock && started_here { m.flight_spin.solved(clock, previous_end - previous_width, previous_width, spin); }
                     let stride = single_cut.map_or(clock.stride, |cut| turned_box_stride(velocity, if next_generation { spin } else { Vec3::ZERO }, cut));
                     let linear_clock = rows::Clock { stride, ..clock };
@@ -1156,7 +1156,7 @@ impl Physics {
                 m.flight_end = 0;
                 let intervals = clock.intervals(first, schedule.count - schedule.slice);
                 let mut ticks = intervals.into_iter().flat_map(|(stride, count)| std::iter::repeat_n(stride as f32 / 240.0, count));
-                gravity::flight_steps::<true>(input, body, sample_gravity, single, &mut gravity::FlightDrift::default(), next_generation, flight, |_, _| ticks.next().map(|dt| (dt, 0.0)))
+                gravity::flight_steps::<true>(input, body, sample_gravity, single, &mut gravity::FlightDrift::default(), gravity::FlightRules { next_generation, aero: flight }, |_, _| ticks.next().map(|dt| (dt, 0.0)))
             };
             (m.predicted, b.velocity.linear[id], b.velocity.spin[id]) = prediction;
             let angular_impulse = input.twist != Vec3::ZERO || input.blast_twist != Vec3::ZERO;

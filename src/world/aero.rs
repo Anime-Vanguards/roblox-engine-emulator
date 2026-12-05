@@ -18,8 +18,8 @@
 use glam::{Mat3, Vec3};
 
 /// Lift curve knots C(s) at s = 0, 0.1, ..., 1 and the cubic spline's second derivatives (natural at 0, slope 1.303867 at 1).
-const PLATE_C: [f32; 11] = [0.0, 0.31065866, 0.61180922, 0.87041217, 0.82967475, 0.74952247, 0.72050758, 0.73691893, 0.79280337, 0.88220429, 1.0];
-const PLATE_M: [f32; 11] = [0.0, -2.9948395, 6.2744989, -47.631719, 4.6481566, 5.3901788, 4.4735627, 3.9713146, 3.3250331, 2.8384411, 2.3580764];
+const PLATE_C: [f32; 11] = [0.0, 0.31065866, 0.6118092, 0.8704122, 0.8296747, 0.74952245, 0.72050756, 0.7369189, 0.79280335, 0.8822043, 1.0];
+const PLATE_M: [f32; 11] = [0.0, -2.9948394, 6.274499, -47.631718, 4.6481566, 5.3901787, 4.4735627, 3.9713147, 3.3250332, 2.8384411, 2.3580763];
 /// Ball drag: F = -ρ·(BALL_DRAG·d²·|v| + BALL_SPIN_DRAG·d³·|ω|)·v; spin-down T = -ρ·(BALL_SPIN·d⁵·|ω| + BALL_SPIN_FLOW·d⁴·|v|)·ω.
 const BALL_DRAG: f32 = 0.515135;
 const BALL_SPIN_DRAG: f32 = 0.20754;
@@ -265,7 +265,7 @@ mod tests {
         let mut cube = AeroBody::default();
         cube.add_box(Vec3::ZERO, Mat3::IDENTITY, Vec3::splat(2.0), true, 1.0);
         let (_, t) = cube.evaluate(Mat3::IDENTITY, Vec3::ZERO, Vec3::new(0.0, 10.0, 0.0), Vec3::ZERO, 0.0012);
-        assert!((t.y / (0.0012 * 100.0) + 29.983079).abs() < 1e-3, "{t}");
+        assert!((t.y / (0.0012 * 100.0) + 29.98308).abs() < 1e-3, "{t}");
     }
 
     #[test]
@@ -273,7 +273,7 @@ mod tests {
         // fluid-forces/rod-spin: a 0.4x12x0.4 rod of density 0.1 thrown at 20 studs/s along x, spinning 10 rad/s about z,
         // stepped at 240 Hz. Carrying world momentum blew its tiny long-axis inertia up to 850 rad/s by frame 9; Studio's
         // wx, wy stay below 0.25. Expected: the AERO-O model (rod-run.mjs, 1/240 steps) at frame 12.
-        use crate::world::gravity::{Body, FlightDrift, Input, SinglePartFlight, flight_steps};
+        use crate::world::gravity::{Body, FlightDrift, FlightRules, Input, SinglePartFlight, flight_steps};
         let size = Vec3::new(0.4, 12.0, 0.4);
         let mass = 0.1 * size.x * size.y * size.z;
         let inertia = Mat3::from_diagonal(Vec3::new(size.y * size.y + size.z * size.z, size.x * size.x + size.z * size.z,
@@ -286,10 +286,10 @@ mod tests {
         for _ in 0..12 {
             let flight = Flight { body: &rod, air, start_rot: rot, start_centre: centre, mass };
             let body = Body { mass, centre, inertia: rot * inertia * rot.transpose() };
-            let single = SinglePartFlight { centre, mass, isotropic: false, centred: true };
+            let single = SinglePartFlight { centre, mass, isotropic: false, centred: true, frame: Some((rot, inertia)) };
             let mut ticks = std::iter::repeat_n(1.0f32 / 240.0, 4);
             let (motion, _, _) = flight_steps::<true>(Input { linear, spin, ..Input::default() }, Some(body), || Vec3::new(0.0, -196.2, 0.0),
-                Some(single), &mut FlightDrift::default(), true, Some(flight), |_, _| ticks.next().map(|dt| (dt, 0.0)));
+                Some(single), &mut FlightDrift::default(), FlightRules { next_generation: true, aero: Some(flight) }, |_, _| ticks.next().map(|dt| (dt, 0.0)));
             centre += motion.moved;
             rot = Mat3::from_quat(motion.turn) * rot;
             (linear, spin) = (motion.linear, motion.omega);

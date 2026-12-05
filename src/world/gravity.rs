@@ -1399,7 +1399,7 @@ pub(super) fn gravity_delta(g: Vec3, dt: f32, mass: Option<(f32, f32)>) -> Vec3 
 fn free_flight(input: Input, body: Option<Body>, g: Vec3, dt: f32) -> (Motion, Vec3, Vec3) {
     let steps = if input.first { 4 } else { 1 };
     let mut ticks = std::iter::repeat_n(dt / steps as f32, steps);
-    flight_steps::<false>(input, body, || g, None, &mut FlightDrift::default(), false, None, |_, _| ticks.next().map(|dt| (dt, 0.0)))
+    flight_steps::<false>(input, body, || g, None, &mut FlightDrift::default(), FlightRules::default(), |_, _| ticks.next().map(|dt| (dt, 0.0)))
 }
 
 type M64 = [[f64; 3]; 3];
@@ -1559,8 +1559,16 @@ impl Trapezoid {
     }
 }
 
-pub(super) fn flight_steps<const RIGID: bool>(input: Input, body: Option<Body>, mut gravity: impl FnMut() -> Vec3, part: Option<SinglePartFlight>, drift: &mut FlightDrift, next_generation: bool,
-    aero: Option<super::aero::Flight<'_>>, mut next: impl FnMut(Vec3, Vec3) -> Option<(f32, f32)>) -> (Motion, Vec3, Vec3) {
+/// The rules a flight steps under: the solver, and the body's fluid forces when Workspace.FluidForces is Experimental.
+#[derive(Clone, Copy, Default)]
+pub(super) struct FlightRules<'a> {
+    pub next_generation: bool,
+    pub aero: Option<super::aero::Flight<'a>>,
+}
+
+pub(super) fn flight_steps<const RIGID: bool>(input: Input, body: Option<Body>, mut gravity: impl FnMut() -> Vec3, part: Option<SinglePartFlight>, drift: &mut FlightDrift,
+    rules: FlightRules<'_>, mut next: impl FnMut(Vec3, Vec3) -> Option<(f32, f32)>) -> (Motion, Vec3, Vec3) {
+    let FlightRules { next_generation, aero } = rules;
     let Input { mut linear, spin, push, twist, mut blast_twist, .. } = input;
     // (an aerodynamic body turns under its torque whether or not it started spinning)
     let wants_spin = spin != Vec3::ZERO || twist != Vec3::ZERO || blast_twist != Vec3::ZERO || aero.is_some();
