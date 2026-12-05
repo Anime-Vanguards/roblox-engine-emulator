@@ -1080,6 +1080,8 @@ impl Physics {
             let m = &mut b.meta[id];
             m.prepared = true;
             m.near = false;
+            // Read before the reset below: whether last frame tied this body to a rate source (`nextgen_rates`).
+            let sourced = m.rate_link.has_source();
             if !m.rate_link.has_source() { m.last_source_width = 0; }
             m.rate_link = rate::RateLink::Free;
             m.requested_source_width = 4;
@@ -1088,8 +1090,9 @@ impl Physics {
             m.driven_rate.ceiling = None;
             m.through = schedule.slice;
             if m.first { m.born = schedule.first + schedule.slice; }
-            // A band promotion holds only when its frame ended without contact (see the flight closure below).
-            if let Some((tick, width)) = m.band_hold.take() && !m.contact {
+            // A band promotion holds only when its frame ended without contact and without a rate source (see the flight
+            // closure below): a part hung on a spring keeps the spring's clock (constraint-props/spring-stop-limits-off).
+            if let Some((tick, width)) = m.band_hold.take() && !m.contact && !sourced {
                 m.rate_change = Some(rows::RateChange::hold(tick, m.rate_change, width));
             }
             m.contact = false;

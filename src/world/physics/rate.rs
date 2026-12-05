@@ -848,6 +848,48 @@ mod tests {
     }
 
     #[test]
+    fn nextgen_band_promotion_on_a_spring_does_not_hold() {
+        // Studio 0.749 constraint-props/spring-stop-limits-off: a 2-stud block hangs from an anchored hook on a soft
+        // SpringConstraint and falls nearly free. Its band narrows on frame 29 at residues 0 and 3, but the spring's rate
+        // source sets its clock: without a hold ree tracks Studio to 4.7e-7, and the hold put the block 0.177 off by
+        // frame 40. A body tied to a rate source steps exactly as it does with the hold turned off.
+        let runs = [true, false].map(|hold| (0..4u8).map(|residue| {
+            let engine = Engine::new(Options { physics: true, physics_solver: Some(PhysicsSolver::NextGeneration),
+                mode: "play".into(), run_context: RunContext::Server, local_player: false, ..Options::default() }).unwrap();
+            let vm = mlua::Lua::new();
+            crate::lua::start(&vm, &engine).unwrap();
+            super::super::set_test_clock(&engine, Some(residue), None);
+            engine.state.borrow_mut().physics.as_mut().unwrap().band_hold = hold;
+            run(&vm, &engine, r#"
+                workspace.Gravity = 196.2
+                local hook = Instance.new("Part")
+                hook.Size, hook.Position, hook.Anchored, hook.CanCollide = Vector3.new(1, 1, 1), Vector3.new(0, 20, 0), true, false
+                hook.Parent = workspace
+                local weight = Instance.new("Part")
+                weight.Size, weight.Position, weight.CanCollide = Vector3.new(2, 2, 2), Vector3.new(0, 17, 0), false
+                weight.Parent = workspace
+                local a0, a1 = Instance.new("Attachment", hook), Instance.new("Attachment", weight)
+                a1.Position = Vector3.new(0, 1, 0)
+                local spring = Instance.new("SpringConstraint")
+                spring.Attachment0, spring.Attachment1 = a0, a1
+                spring.FreeLength, spring.Stiffness, spring.Damping = 2, 20, 0.5
+                spring.LimitsEnabled, spring.MinLength, spring.MaxLength = false, 2, 5
+                spring.Parent = hook
+                weight:SetNetworkOwner(nil)
+            "#);
+            (1..=40).map(|_| {
+                crate::scheduler::step(&vm, &engine, Some(1.0 / 60.0)).unwrap();
+                let state = engine.state.borrow();
+                let scene = state.physics.as_ref().unwrap();
+                let &id = scene.bodies.awake.iter().find(|&&id| scene.bodies.inv_mass[id] > 0.0).unwrap();
+                (scene.bodies.pos[id], scene.bodies.velocity.linear[id])
+            }).collect::<Vec<_>>()
+        }).collect::<Vec<_>>());
+        assert!(runs[1].iter().all(|frames| frames[39].1.y < -60.0), "the block falls fast enough to promote");
+        assert_eq!(runs[0], runs[1]);
+    }
+
+    #[test]
     fn nextgen_anchoring_a_box_leaves_a_sleeping_neighbour_it_does_not_overlap_asleep() {
         // Studio 0.749 probe-core-o/neighbour-wake: anchoring a sleeping box 0.04 stud from a sleeping neighbour leaves
         // the neighbour asleep; only an overlap wakes it.
