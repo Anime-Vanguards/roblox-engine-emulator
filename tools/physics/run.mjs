@@ -30,6 +30,7 @@ import { prepareTimeComparison } from "./time-alignment.mjs";
 import { setupDeltas, setupYields, creationInventory, birthMeasurement, stepMeasurement, timeResidue } from "./birth.mjs";
 import { distributionMarkdown, latestDiagnostic, scoreDistributions } from "./score-distribution.mjs";
 import { rowFile } from "./row-file.mjs";
+import { addStage, profileStages, profiling, stage, stageLine } from "./stage-profile.mjs";
 import { readCachedRow, runKey, sceneKey, scoreCacheDirectory, scoreCacheOff, scorerDigest, writeCachedRow } from "./score-cache.mjs";
 
 const statuses = ["error", "diverged", "within-spread", "exact"];
@@ -85,6 +86,7 @@ export const optionTable = [
 	{ name: "pending", arity: 0 },
 	{ name: "perf", arity: 0 },
 	{ name: "previous", arity: 1 },
+	{ name: "profile-stages", arity: 0 },
 	{ name: "ree", arity: 1 },
 	{ name: "ree-only", arity: 0 },
 	{ name: "resume", arity: 1 },
@@ -903,6 +905,7 @@ export async function runPhysicsBatchAsync(ree, items, scratch, extra, birthTick
 		// Avoid nested Rayon oversubscription when running multiple scenarios concurrently in one batch process.
 		const batchEnv = { ...controlledEnv };
 		if (workers > 1 && !batchEnv.RAYON_NUM_THREADS) batchEnv.RAYON_NUM_THREADS = "1";
+		const spawnedAt = performance.now();
 		const batchOut = await new Promise(resolve => {
 			const child = spawn(ree, ["run", "--batch", "-"], {
 				env: batchEnv,
@@ -933,6 +936,7 @@ export async function runPhysicsBatchAsync(ree, items, scratch, extra, birthTick
 			});
 			child.stdin.end(payload);
 		});
+		addStage(observeSteps || birthTicks != null || worldPhase != null ? "reeProcess.replay" : "reeProcess.pass1", performance.now() - spawnedAt, jobs.length);
 		if (batchOut) {
 			try {
 				const raw = batchOut.toString("utf8");
@@ -1432,6 +1436,7 @@ function explain(r) {
 
 export async function main(argv) {
 	const opts = options(argv);
+	profileStages(opts["profile-stages"] || process.env.AV_PROFILE_STAGES === "1");
 	// (a published board is a copy, so it comes before detaching; a sweep's arms pass --fg --json and never reuse one)
 	if (reusePublishedBoard(argv, opts)) return;
 	if (await detachRun(argv, opts)) return;
@@ -1627,18 +1632,18 @@ export async function main(argv) {
 		const chunks = [];
 		for (let i = 0; i < ordered.length; i += scoreChunk) chunks.push(ordered.slice(i, i + scoreChunk));
 		const startChunk = async chunk => {
-			const prefetched = await prefetchTruths(chunk);
+			const prefetched = await stage("prefetch", () => prefetchTruths(chunk));
 			let work = chunk, keys = null, hits = null;
 			if (cacheDir) {
 				keys = new Map(chunk.map(s => [s.name, sceneKey(s, shared, prefetched.get(s.name))]));
 				hits = new Map();
 				for (const s of chunk) {
-					const row = readCachedRow(cacheDir, keys.get(s.name));
+					const row = stage("cacheRead", () => readCachedRow(cacheDir, keys.get(s.name)));
 					if (row) hits.set(s.name, row);
 				}
 				work = chunk.filter(s => !hits.has(s.name));
 			}
-			const [runs, { prepared }] = await Promise.all([runPhysicsBatchAsync(ree, work, scratch, extra, opts.birthTicks), prepareTruthsAsync(work, timed, prefetched)]);
+			const [runs, { prepared }] = await Promise.all([stage("pass1Ree", () => runPhysicsBatchAsync(ree, work, scratch, extra, opts.birthTicks)), stage("truthDecode", () => prepareTruthsAsync(work, timed, prefetched))]);
 			return { chunk, work, keys, hits, prefetched, runs, prepared };
 		};
 		const [previous, expectedBytes] = await Promise.all([previousRead, bytesRead]);
@@ -1647,14 +1652,14 @@ export async function main(argv) {
 		const rows = rowStore.rows;
 		let reused = 0, upcoming = chunks.length ? startChunk(chunks[0]) : null;
 		for (let c = 0; c < chunks.length; c++) {
-			const ready = await upcoming;
+			const ready = await stage("waitNext", () => upcoming);
 			upcoming = c + 1 < chunks.length ? startChunk(chunks[c + 1]) : null;
 			// (awaited on the next pass; a failure meanwhile must not end the process as an unhandled rejection)
 			upcoming?.catch(() => {});
 			const { work, keys, hits, prefetched, runs, prepared } = ready;
 			reused += hits?.size ?? 0;
-			const replays = await replayBirthPhases(work, runs, prepared, opts.birthTicks,
-				(members, count, observeSteps, worldPhase) => runPhysicsBatchAsync(ree, members, scratch, extra, count, observeSteps, worldPhase));
+			const replays = await stage("birthReplays", () => replayBirthPhases(work, runs, prepared, opts.birthTicks,
+				(members, count, observeSteps, worldPhase) => runPhysicsBatchAsync(ree, members, scratch, extra, count, observeSteps, worldPhase)));
 			const workIndex = new Map(work.map((s, j) => [s, j]));
 			for (const s of ready.chunk) {
 				const cached = hits?.get(s.name);
@@ -1665,7 +1670,7 @@ export async function main(argv) {
 					const messages = [runs[j], ...(replays.get(s)?.values() ?? [])].flatMap(run => run.messages);
 					missing = [...new Set(messages.filter(message => /\bmissing:|is not a valid member of/.test(message)))];
 					prepEntry = prepared.get(s.name);
-					try { ({ row, truth } = score(s, runs[j], prepEntry, prefetched, replays.get(s), opts.birthTicks)); scored = true; }
+					try { ({ row, truth } = stage("jsCompare", () => score(s, runs[j], prepEntry, prefetched, replays.get(s), opts.birthTicks))); scored = true; }
 					catch (err) { row = { name: s.name, context: s.context, tags: [...s.tags], status: "error", error: err.message,
 						...(err instanceof ArchiveUnavailable ? { reference: err.reference } : {}) }; }
 					// (holds perf's place among the row's fields, so a cached row writes out the same bytes)
@@ -1716,7 +1721,7 @@ export async function main(argv) {
 				const ref = prefetched.get(s.name);
 				row = { ...row, missing, source:s.hash, fixture:ref?.hash ?? null,
 					...(ref?.hashLF && ref.hashLF !== ref.hash ? {fixtureLF:ref.hashLF} : {}) };
-				if (scored && cacheDir) writeCachedRow(cacheDir, keys.get(s.name), { ...row, perf: null });
+				if (scored && cacheDir) stage("cacheWrite", () => writeCachedRow(cacheDir, keys.get(s.name), { ...row, perf: null }));
 				rowStore.add(row);
 			}
 		}
@@ -1766,7 +1771,7 @@ export async function main(argv) {
 		if (opts.canary) console.log(`Canary scored ${rows.length} scenes in ${((Date.now() - opts.canaryStarted) / 1000).toFixed(1)} s.`);
 		console.log(bandSummary(rows));
 		if (opts.explain) explain(rows[0]);
-		if (opts.json) rowStore.write(path.resolve(opts.json), report);
+		if (opts.json) stage("jsonWrite", () => rowStore.write(path.resolve(opts.json), report));
 		const incompleteProject = writeScoreboard && path.resolve(opts.out || boardRoot) === boardRoot && rows.some(r => r.reference?.coverage === "unavailable");
 		if (incompleteProject) console.error("The project scoreboard requires every archived reference. Use --out <directory> to save this checkout’s coverage.");
 		if (!incompleteProject && writeScoreboard) {
@@ -1778,8 +1783,7 @@ export async function main(argv) {
 				for (const s of items) if (protectedSet.has(s.name)) protectFixture(s);
 				if (JSON.stringify(next) !== JSON.stringify(existing)) atomic(file, JSON.stringify(next, null, 2) + "\n");
 			}
-			atomic(path.join(out, "scoreboard.md"), markdown(report));
-			rowStore.write(path.join(out, "scoreboard.json"), report);
+			stage("jsonWrite", () => { atomic(path.join(out, "scoreboard.md"), markdown(report)); rowStore.write(path.join(out, "scoreboard.json"), report); });
 		}
 		const timingErrors = rows.filter(r => r.perf?.error);
 		if (opts.perf) for (const r of rows.filter(r => r.perf)) {
@@ -1790,6 +1794,7 @@ export async function main(argv) {
 					console.log(`  ${side} ${r.perf.unit ? r.perf.unit + "=" : ""}${c.label}, PH ${c.first}–${c.last}: ${timingFlag(c) ?? fmt(c.ratio) + "×"} (${fmt(c.reeMs)} / ${fmt(c.robloxMs)} ms/s)`);
 			}
 		}
+		if (profiling()) console.log(stageLine());
 		if (!argv.length) console.log("\n" + guide);
 		if (opts.ci) {
 			const known = readKnown();
