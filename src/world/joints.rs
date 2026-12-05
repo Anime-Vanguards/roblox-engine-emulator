@@ -1035,6 +1035,7 @@ fn walk_order(links: &FxHashMap<InstanceId, Vec<(InstanceId, InstanceId)>>, star
     seen.extend(stop);
     let mut index = 0;
     while index < order.len() {
+        step();
         for &(joint, other) in links.get(&order[index].0).map(Vec::as_slice).unwrap_or_default() {
             if seen.insert(other) {
                 order.push((other, index as u32, Some(joint)));
@@ -1886,6 +1887,7 @@ fn sides(links: &FxHashMap<InstanceId, Vec<(InstanceId, InstanceId)>>, pending: 
                 let list = links.get(&at).map(Vec::as_slice).unwrap_or_default();
                 let link = if side.link < list.len() { list.get(side.link) } else { pending.of(at).get(side.link - list.len()) };
                 if let Some(&(_, next)) = link {
+                    step();
                     side.link += 1;
                     if other.seen.contains(&next) {
                         return None;
@@ -3096,6 +3098,7 @@ pub(super) fn world_root(state: &State, reflection: &Reflection, id: InstanceId)
 /// The parts linked to `start` now and their links, as a walk from it finds them, what it looked at counted in `walk`; None when
 /// `start` links to no other part.
 fn walk_component(state: &State, reflection: &Reflection, setup: &Setup, start: InstanceId) -> Option<Component> {
+    step();
     let first = edges(state, reflection, setup, start);
     if first.is_empty() {
         return None;
@@ -3113,6 +3116,7 @@ fn walk_component(state: &State, reflection: &Reflection, setup: &Setup, start: 
     links.insert(start, first);
     let mut index = 1;
     while index < parts.len() {
+        step();
         let part = parts[index];
         let found = edges(state, reflection, setup, part);
         for &(_, other) in &found {
@@ -3156,6 +3160,23 @@ fn keep(state: &mut State, found: &Rc<Component>) {
 #[cfg(test)]
 thread_local! {
     static KEEPING: std::cell::Cell<bool> = const { std::cell::Cell::new(true) };
+    static STEPS: std::cell::Cell<u64> = const { std::cell::Cell::new(0) };
+}
+
+/// One step through a component: a part a walk takes up or a link it follows, a node an assembly's tree or settling goes
+/// through, an instance a listed folder's walk reads. Tests count them on their thread ([`steps`]) to check that a change in a
+/// large assembly goes through none of it, which host time can only suggest (a loaded host's caches stretch a large
+/// assembly's rounds far more than a small one's); elsewhere a step is nothing.
+#[inline(always)]
+fn step() {
+    #[cfg(test)]
+    STEPS.with(|steps| steps.set(steps.get() + 1));
+}
+
+/// The steps this thread's walks have taken so far ([`step`]).
+#[cfg(test)]
+pub(crate) fn steps() -> u64 {
+    STEPS.with(std::cell::Cell::get)
 }
 
 /// Whether the walks keep the components they find ([`keep`]); tests turn it off on their thread, so every walk is made afresh, to
@@ -3185,6 +3206,7 @@ fn order_from(found: &Component, start: InstanceId) -> Vec<InstanceId> {
     seen.insert(start);
     let mut index = 0;
     while index < order.len() {
+        step();
         for &(_, other) in links.get(&order[index]).map(Vec::as_slice).unwrap_or_default() {
             if seen.insert(other) {
                 order.push(other);
@@ -3274,6 +3296,7 @@ fn assemblies_of(state: &mut State, reflection: &Reflection, setup: &Setup, foun
         list.push(Assembly { nodes: vec![Node { part: root, parent: None }] });
     }
     while let Some((assembly, node)) = queue.pop_front() {
+        step();
         let part = list[assembly].nodes[node].part;
         for &(joint, other) in links.get(&part).map(Vec::as_slice).unwrap_or_default() {
             if claimed.as_ref().is_some_and(|claimed| claimed.get(&other).is_some_and(|&at| at as usize != assembly)) {
@@ -4158,6 +4181,7 @@ fn settle_with_skip(
     let mut changed = 0;
     let mut placing = PlacingGuard::new(state);
     for (index, node) in assembly.nodes.iter().enumerate() {
+        step();
         if index == fixed {
             continue;
         }
@@ -4620,6 +4644,7 @@ fn side_of(state: &State, reflection: &Reflection, setup: &Setup, part: Instance
     seen.insert(part);
     let mut index = 0;
     while index < parts.len() {
+        step();
         for (joint, other) in edges(state, reflection, setup, parts[index]) {
             if !skip.contains(&joint) && seen.insert(other) {
                 parts.push(other);
@@ -4939,6 +4964,7 @@ fn attach(state: &mut State, reflection: &Reflection, hooks: &Hooks, setup: &Set
         seen.insert(plan.to);
         let mut index = 0;
         while index < order.len() {
+            step();
             let part = order[index].0;
             for &(link, other) in links.get(&part).map(Vec::as_slice).unwrap_or_default() {
                 if seen.insert(other) {
@@ -6218,6 +6244,7 @@ fn listed_parts(engine: &Engine, setup: &Setup, listed: &[InstanceId]) -> Listed
         entries += 1;
         stack.push(entry);
         while let Some(node) = stack.pop() {
+            step();
             crate::lua::instance::materialize(engine, node);
             let state = engine.state.borrow();
             if is_part(&state, reflection, setup, node) {

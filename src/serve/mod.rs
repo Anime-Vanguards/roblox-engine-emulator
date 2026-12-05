@@ -122,7 +122,7 @@ fn default_state_dir(command: &str) -> Option<PathBuf> {
     }
 }
 
-/// How long a service waits for its next job before it exits (`--idle`). What it keeps warm (compiled
+/// How long a service waits for its next job before it exits unless told (`--idle`, else REE_SERVE_IDLE). What it keeps warm (compiled
 /// modules, the reflection, converted bundles) saves a sim ~0.2 s and ~0.4 core-s; held idle, it is
 /// ~400 MB: the jobs of a burst (a batch, @align passes, a tool's sims between their renders) come
 /// within this of each other, and a lone sim later starts a service again.
@@ -133,6 +133,7 @@ fn unix_now() -> u64 {
 }
 
 const USAGE: &str = "usage: ree serve [--idle <s>] [--workers <n>] [--state-dir <dir>]   run the service in the foreground (a client starts one detached when missing);
+                                                                     --idle: seconds without a job before it exits (default REE_SERVE_IDLE, else 20)
                                                                      --workers: jobs at once (default REE_SERVE_WORKERS, else one per 4 hardware threads and 4 GB, 1-4)
        ree serve --status | --stop                                    the state dir's services: their health, or ask them to exit
        ree serve --warm [record's engine options]                    start this build's service when missing and read in what a first recording of the
@@ -199,7 +200,7 @@ pub fn cli(argv: &[String]) -> i32 {
         build: value("--build").unwrap_or_else(build_id),
         env,
         source: value("--source"),
-        idle: value("--idle").and_then(|v| v.parse().ok()).map_or(IDLE_EXIT, Duration::from_secs_f64),
+        idle: value("--idle").or_else(|| std::env::var("REE_SERVE_IDLE").ok()).and_then(|v| v.trim().parse().ok()).and_then(|seconds| Duration::try_from_secs_f64(seconds).ok()).unwrap_or(IDLE_EXIT),
         workers: value("--workers").and_then(|v| v.parse().ok()).unwrap_or_else(default_workers).clamp(1, 8),
         state_dir,
     };

@@ -416,7 +416,13 @@ fn a_silent_host_is_bounded_by_the_runs_wall_clock_cap() {
     let done = output_within(&mut command, LIMIT);
     let stderr = String::from_utf8_lossy(&done.stderr);
     assert_eq!(done.status.code(), Some(124), "{stderr}");
-    assert!(stderr.contains("wall-clock cap reached after 2 s"), "{stderr}");
+    // (the call ends at the deadline the cap's thread ends the process at, and whichever is first ends the run there: the thread
+    // with its message, or the run itself once the call raised the cap's error, with its summary's failure; on a loaded host the
+    // run was first, 1.97 s into its own clock)
+    let failure = serde_json::from_slice::<serde_json::Value>(&done.stdout).ok().and_then(|summary| summary["failure"].as_str().map(str::to_owned));
+    let run_ended_it = failure.as_deref().is_some_and(|failure| failure.ends_with(": reached wall-clock cap (2.0 s)"));
+    assert!(stderr.contains("wall-clock cap reached after 2 s") || run_ended_it, "{stderr}\n{failure:?}");
+    assert!(started.elapsed() >= Duration::from_secs(2), "the call held the run until its cap: {:?}", started.elapsed());
     assert!(started.elapsed() < Duration::from_secs(30));
     // a batch: the jobs one at a time, in their order; the silent one ends at its cap, and the session with it
     let empty = root.join("empty").to_string_lossy().into_owned();

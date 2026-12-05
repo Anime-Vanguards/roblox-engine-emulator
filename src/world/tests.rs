@@ -4868,9 +4868,10 @@ fn link_changes_pay_for_their_assembly_once_a_frame() {
 
 /// Link changes in a large assembly walk none of it: 500 rounds of disabling and enabling a leaf's weld (each a different leaf),
 /// anchoring and unanchoring it and reading the hub's and the leaf's AssemblyRootPart, on an anchored hub welded to 5,000 parts
-/// and the weld toggles and reads on an unanchored one, take about the host time they take on a hub welded to one part, as a
-/// playing client's later changes in a frame cost the same at any size (each hub's fastest of 9 rounds, taken in turn). Each change
-/// used to walk the whole assembly again (1 to 2.5 ms at 5,000).
+/// and the weld toggles and reads on an unanchored one, take fewer steps through the joints' walks than one walk of the hub's
+/// assembly more than they take on a hub welded to one part, as a playing client's later changes in a frame cost the same at any
+/// size (the walks' steps are counted: host time stretched the large hub's rounds 6.7 times the small one's on a loaded host).
+/// Each change used to walk the whole assembly again (1 to 2.5 ms at 5,000).
 #[test]
 fn link_changes_in_a_large_assembly_walk_none_of_it() {
     let (lua, engine) = start_play();
@@ -4914,25 +4915,18 @@ fn link_changes_in_a_large_assembly_walk_none_of_it() {
         "#,
     );
     let changes = compile(&lua, &engine, "local Name, Rounds = ...; shared.Changes(Name, Rounds)");
-    let time = |name: &str, rounds: usize| {
-        let start = std::time::Instant::now();
+    let steps = |name: &str, rounds: usize| {
+        let before = super::joints::steps();
         call(&lua, &engine, &changes, (name, rounds));
-        start.elapsed().as_secs_f64()
+        super::joints::steps() - before
     };
     for (big, small) in [("Big", "Small"), ("BigFree", "SmallFree")] {
         call(&lua, &engine, &changes, (big, 20usize));
         call(&lua, &engine, &changes, (small, 20usize));
-        // (the two hubs' rounds in turn, each hub's fastest kept: a busy machine stretches rounds of either hub, and 3 to 5 builds
-        // beside it stretched one big round to 0.139 s against a 0.13 s bound; a walk of the whole assembly costs every round, the
-        // fastest too)
-        let (mut large, mut lone) = (f64::INFINITY, f64::INFINITY);
-        for _ in 0..9 {
-            large = large.min(time(big, 500));
-            lone = lone.min(time(small, 500));
-        }
-        // (the big hub's own extra work is about 3.1 to 3.2 times the lone one's even in its fastest round: 10.9 ms against 3.5;
-        // kept components dropped at every change took 14,849 ms)
-        assert!(large < 4.0 * lone + 0.02, "{big}: 500 rounds of link changes took {:.1} ms of host time (the fastest of 9 rounds) with 5,001 parts, {:.1} ms with 2", large * 1000.0, lone * 1000.0);
+        // (one walk of the big hub's assembly takes 5,001 steps; walking it at every change took 1 to 2.5 ms a change, and kept
+        // components dropped at every change 14,849 ms)
+        let (large, lone) = (steps(big, 500), steps(small, 500));
+        assert!(large < lone + 5001, "{big}: 500 rounds of link changes took {large} steps through the joints' walks with 5,001 parts, {lone} with 2");
     }
     super::joints::check_index(&mut engine.state.borrow_mut(), &engine.reflection).expect("the joint index");
 }
@@ -6288,10 +6282,11 @@ fn one_writes_link_changes_cost_the_links_however_many_one_part_has() {
 
 /// Link changes in a component of several assemblies walk none of it: 500 rounds of a leaf's weld disabled and enabled and re-pointed
 /// to a spare part and back (each a different leaf), each change followed by AssemblyRootPart reads of the leaf and of a part welded
-/// to both anchored parts, on an anchored hub welded to 5,000 parts one of which is also welded to another anchored part, take about
-/// the host time they take on such a hub welded to 3 parts, as a client's root read after a link change costs the same at any size
-/// (2.1 us with 10,000 parts). Each change settled the whole component from its roots (0.8 ms at 10,000), and a root read after a
-/// change worked its tree out.
+/// to both anchored parts, on an anchored hub welded to 5,000 parts one of which is also welded to another anchored part, take fewer
+/// steps through the joints' walks and settling than one walk of the component more than they take on such a hub welded to 3 parts,
+/// as a client's root read after a link change costs the same at any size (2.1 us with 10,000 parts; the steps are counted: host time
+/// stretched the large hub's rounds 4.5 times the small one's on a loaded host). Each change settled the whole component from its
+/// roots (0.8 ms at 10,000), and a root read after a change worked its tree out.
 #[test]
 fn link_changes_among_several_anchored_parts_walk_none_of_their_assembly() {
     let (lua, engine) = start_play();
@@ -6341,21 +6336,16 @@ fn link_changes_among_several_anchored_parts_walk_none_of_their_assembly() {
         "#,
     );
     let changes = compile(&lua, &engine, "local Name, Rounds = ...; shared.Changes(Name, Rounds)");
-    let time = |name: &str, rounds: usize| {
-        let start = std::time::Instant::now();
+    let steps = |name: &str, rounds: usize| {
+        let before = super::joints::steps();
         call(&lua, &engine, &changes, (name, rounds));
-        start.elapsed().as_secs_f64()
+        super::joints::steps() - before
     };
     call(&lua, &engine, &changes, ("Big", 20usize));
     call(&lua, &engine, &changes, ("Small", 20usize));
-    let (mut large, mut small) = (0.0, 0.0);
-    for _ in 0..3 {
-        (large, small) = (time("Big", 500), time("Small", 500));
-        if large < 2.0 * small + 0.05 {
-            break;
-        }
-    }
-    assert!(large < 2.0 * small + 0.05, "500 rounds of link changes took {large:.3} s of host time with 5,002 parts and two anchored, {small:.3} s with 5");
+    // (one walk of the big component takes 5,002 steps)
+    let (large, small) = (steps("Big", 500), steps("Small", 500));
+    assert!(large < small + 5002, "500 rounds of link changes took {large} steps through the joints' walks and settling with 5,002 parts and two anchored, {small} with 5");
     super::joints::check_index(&mut engine.state.borrow_mut(), &engine.reflection).expect("the joint index");
 }
 

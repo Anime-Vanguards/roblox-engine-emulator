@@ -78,7 +78,9 @@ function check(name, body) {
 			USERPROFILE: path.join(root, "home"),
 			XDG_CACHE_HOME: path.join(root, "xdg"),
 			TMP: path.join(root, "temp"), TEMP: path.join(root, "temp"), TMPDIR: path.join(root, "temp"),
-			REE_PARENT_WATCH: "0", REE_SERVE_WORKERS: "1", REE_SERVICE_LINK: "1",
+			// (a service exits 20 s after its last job; a loaded host spaced a check's jobs further apart than that, and a service the check
+			// counted later was gone: each keeps its services for the check, which stops them at its end)
+			REE_PARENT_WATCH: "0", REE_SERVE_WORKERS: "1", REE_SERVE_IDLE: "300", REE_SERVICE_LINK: "1",
 		});
 		const run = async (args, cwd = project, customEnv = env) => {
 			const result = await spawnAsync(executable, args, { cwd, env: customEnv, timeout: 120_000 });

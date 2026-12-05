@@ -160,6 +160,9 @@ function check(name, body) {
 		Object.assign(env, {
 			REE_PARENT_WATCH: "0",
 			REE_SERVE_WORKERS: "1",
+			// (a service exits 20 s after its last job; a loaded host spaced a check's jobs further apart than that, and a service the check
+			// counted later was gone: each keeps its services for the check, which stops them at its end)
+			REE_SERVE_IDLE: "300",
 			REE_SERVICE_LINK: "1",
 			RUR_STATE_DIR: path.join(root, "state"),
 			REE_WORKER_LOG: path.join(root, "requests.jsonl"),
@@ -364,14 +367,6 @@ for (const manual of [false, true]) check(`workers receive the full client envir
 	for (let index = 0; index < environments.length; index++) {
 		const { servicesAfter } = environments[index];
 		const direct = directByEnv[index];
-		// Refresh earlier automatic services right before starting the next environment so none idles past the 20 s
-		// idle timeout while later environments warm up and run under parallel test load.
-		if (!manual) {
-			for (let prev = 0; prev < index; prev++) {
-				applyEnv(environments[prev]);
-				await warmService(ree, directory, [], pidByEnv[prev]);
-			}
-		}
 		applyEnv(environments[index]);
 
 		const started = manual ? startManualService(executable, directory, env) : null;
@@ -973,6 +968,7 @@ test("a junctioned or symlinked target directory stays in checkout mode directly
 		XDG_CACHE_HOME: userCache,
 		REE_PARENT_WATCH: "0",
 		REE_SERVE_WORKERS: "1",
+		REE_SERVE_IDLE: "300",
 		REE_SERVICE_LINK: "1",
 		REE_WORKER_LOG: path.join(root, "requests.jsonl"),
 		NODE_OPTIONS: `--require=${JSON.stringify(mock)}`,
@@ -1054,6 +1050,7 @@ test("a checkout binary reached through a link outside the checkout keeps its se
 		XDG_CACHE_HOME: userCache,
 		REE_PARENT_WATCH: "0",
 		REE_SERVE_WORKERS: "1",
+		REE_SERVE_IDLE: "300",
 		REE_SERVICE_LINK: "1",
 		REE_WORKER_LOG: path.join(root, "requests.jsonl"),
 		NODE_OPTIONS: `--require=${JSON.stringify(mock)}`,
