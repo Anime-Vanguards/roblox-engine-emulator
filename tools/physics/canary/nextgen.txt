@@ -95,3 +95,8 @@ nextgen-triage/spring-cap-stretched-stiff
 # 2026-12-05 20261205-082605-74bda0e3 (cooked)
 client-roles/mesh-drop-local
 mesh-shapes/cube-fidelity-lanes
+
+# Added by the merge train's post-push gate (merge-train.mjs): scenes that failed it with an entry it then reverted, so the
+# pre-push canary catches the same break. Newest last, at most 40 here: the oldest go first. Edit freely.
+# 2026-12-05 20261205-165058-50204f29
+constraint-props/spring-stop-limits-off
