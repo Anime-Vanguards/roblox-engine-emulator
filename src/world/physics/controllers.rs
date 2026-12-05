@@ -63,6 +63,32 @@ const SWIM_BRAKE_FORCE: f32 = 1_000.0;
 /// axis (ree's choice) nor world up.
 fn ladder_drop(height: f32) -> f32 { height / 1.05 - 0.3 }
 
+/// Where along a box face's edge Studio's GroundSensor puts its hit when the root's centre is past that edge and the
+/// footprint lies square to it, as an offset from the centre's column along `up × outward` (outward: from the face to the
+/// centre). CONTROLLER-O's probes (probe-controller-o/edge-hit, edge-map, edge-fit: 114 HitFrames at Studio 0.749, roots
+/// 1 to 6 wide and 0.5 to 3 deep, steps 1 to 100 long, moved along the edge, either side, edges along x and z) fit it to
+/// 1e-6: the hit is the witness of a GJK closest-point query of the footprint (`fp` across the edge, `fa` along it, 0.95
+/// of the half-extents) against the box, at any height. The query ends on the triangle of three footprint corners
+/// (+fp, −fa), (−fp, −fa), (−fp, +fa) against the edge's ends (`lo`, `hi`: the face along the offset's axis, from the
+/// centre), with the centre `d` past the edge less `SKIN` along the leaning HitNormal (`np`: its part across the edge);
+/// the result stays between the footprint's diagonals through the centre, ±(fa/fp)·d, and is 0 past the reach.
+/// Not measured: a footprint turned against the edge (Studio's GJK then follows the turn), a corner, a face end within
+/// a stud of the footprint (a step moved 9 along a 20-long edge took the other diagonal).
+fn edge_along(fp: f32, fa: f32, d: f32, np: f32, lo: f32, hi: f32) -> f32 {
+    let (fp, fa) = (f64::from(fp), f64::from(fa));
+    let (low, high) = (-f64::from(hi), -f64::from(lo));
+    let past = f64::from(d) - f64::from(SKIN) * f64::from(np);
+    if past.is_nan() || past >= fp || fp <= 0.0 { return 0.0; }
+    let p = [[fp + past, -fa - low], [-fp + past, -fa - high], [-fp + past, fa - low]];
+    let (m00, m01, m10, m11) = (p[0][0] - p[2][0], p[1][0] - p[2][0], p[0][1] - p[2][1], p[1][1] - p[2][1]);
+    let det = m00 * m11 - m01 * m10;
+    if det.abs() < 1e-12 { return 0.0; }
+    let w2 = (-m00 * p[2][1] + m10 * p[2][0]) / det;
+    let witness = (1.0 - w2) * low + w2 * high;
+    let bound = fa / fp * past.max(0.0);
+    (-witness.clamp(-bound, bound)) as f32
+}
+
 /// Runtime switches, read once. Each candidate rule can be scored on and off with one exe.
 #[derive(Clone, Copy)]
 struct Switches {
@@ -89,6 +115,9 @@ struct Switches {
     /// A new stand row (after a frame without one, or along another normal) acts only in the position stage while the root
     /// separates from the floor (`REE_CONTROLLER_FRESH_STAND=0` solves its velocity too).
     fresh: bool,
+    /// A box face's edge hit lies along the edge where Studio's sensor puts it ([`edge_along`]; `REE_CONTROLLER_EDGE_ALONG=0`
+    /// keeps the centre's column).
+    along: bool,
 }
 
 impl Switches {
@@ -100,6 +129,7 @@ impl Switches {
             slope: flag("REE_CONTROLLER_SLOPE") != Some(0),
             disc: flag("REE_CONTROLLER_DISC") != Some(0),
             fresh: flag("REE_CONTROLLER_FRESH_STAND") != Some(0),
+            along: flag("REE_CONTROLLER_EDGE_ALONG") != Some(0),
         }
     }
 }
@@ -310,7 +340,8 @@ impl Controllers {
     /// 0.7125 keep the centre and 0.76 takes the edge). The footprint is its corners and edge midpoints at 0.95 of the
     /// half-extents, the one ahead at `AHEAD` times that; on a tie the midpoints come first (w2a*: the hit lies level with
     /// the centre across the slope). A hit on a sloped face lies `SKIN` along the normal from its column.
-    fn sense(step: &Step<'_>, owner: BodyId, pose: Pose, size: Vec3, search: f32, edge: bool, slope: bool) -> Option<(InstanceId, BodyId, Vec3, Vec3, Material)> {
+    #[allow(clippy::too_many_arguments)]
+    fn sense(step: &Step<'_>, owner: BodyId, pose: Pose, size: Vec3, search: f32, edge: bool, slope: bool, along: bool) -> Option<(InstanceId, BodyId, Vec3, Vec3, Material)> {
         type Hit = (f32, InstanceId, BodyId, Vec3, Vec3, Material);
         let half = size * 0.5;
         let lowest = pose.rot.x_axis.y.abs() * half.x + pose.rot.y_axis.y.abs() * half.y + pose.rot.z_axis.y.abs() * half.z;
@@ -343,12 +374,28 @@ impl Controllers {
                     let clamped = local.clamp(-*face, *face);
                     let past = piece.pose.rot * (local - clamped);
                     let past = past - normal * normal.dot(past);
+                    let mut point = piece.pose.pos + piece.pose.rot * clamped;
                     // n10–n16: the centre is past the face's edge, so the normal leans away from it.
                     let normal = match past.try_normalize().filter(|_| edge && past.length_squared() > 1e-6) {
-                        Some(outward) => (normal * (right.dot(outward).abs() + back.dot(outward).abs()) + outward * EDGE_RISE).normalize(),
+                        Some(outward) => {
+                            let across = right.dot(outward).abs() + back.dot(outward).abs();
+                            let leaned = (normal * across + outward * EDGE_RISE).normalize();
+                            // The hit moves along an edge (not a corner) square to the footprint: `edge_along`.
+                            let offset = Vec3::Y.cross(outward);
+                            let on_axis = |axis: Vec3| (axis.dot(offset) * axis.dot(outward)).abs() <= 1e-6 * axis.length_squared();
+                            let square = [piece.pose.rot.x_axis, piece.pose.rot.y_axis, piece.pose.rot.z_axis].into_iter().any(|axis| axis.dot(offset).abs() > 1.0 - 1e-6);
+                            if along && square && on_axis(right) && on_axis(back) {
+                                let local_offset = inverse * offset;
+                                let extent = local_offset.abs().dot(*face);
+                                let centre = local_offset.dot(local);
+                                let fa = right.dot(offset).abs() + back.dot(offset).abs();
+                                point += offset * edge_along(across, fa, past.length(), leaned.dot(outward), -extent - centre, extent - centre);
+                            }
+                            leaned
+                        }
                         _ => normal,
                     };
-                    ((piece.pose.pos + piece.pose.rot * clamped).with_y(height), normal)
+                    (point.with_y(height), normal)
                 } else if slope {
                     // The ball's contact: SKIN back along the normal across, and on the face's plane.
                     let across = Vec3::new(normal.x, 0.0, normal.z);
@@ -474,6 +521,7 @@ impl Controllers {
             let ladder_on = self.switches.ladder;
             let disc = self.switches.disc;
             let fresh_rule = self.switches.fresh;
+            let along = self.switches.along;
             let first = rows.len();
             let mut pose_only = None;
             let mut drive = Drive { step, body, rows: &mut *rows };
@@ -487,7 +535,7 @@ impl Controllers {
                 // s14nosensorhigh, x01nosensorfloorlow: without a GroundSensor the controller still finds a floor 3.05 studs
                 // below the cast origin and not 3.52; GroundOffset + 1 is assumed.
                 let search = sensor.map_or_else(|| Self::number(state, controller, n.ground_offset) + 1.0, |s| Self::number(state, s, n.search_distance));
-                memory.floor = Self::sense(step, body, pose, size, search, edge, slope).map(|hit| Floor::new(step, pose.pos, hit));
+                memory.floor = Self::sense(step, body, pose, size, search, edge, slope, along).map(|hit| Floor::new(step, pose.pos, hit));
                 let unseen = self.switches.conveyor && step.born(body) && step.off_world_grid();
                 Self::take_conveyor(step, &mut memory.conveyor, memory.floor.as_mut(), unseen);
             }
@@ -683,7 +731,7 @@ impl Controllers {
             let size = Self::vector(state, root, n.size);
             let sensor = self.reference(state, id, n.ground_sensor).filter(|_| sensed == Some(frame));
             let ladder_sensor = self.reference(state, id, n.climb_sensor).filter(|_| ladder_sensed == Some(frame));
-            let floor = sensor.and_then(|s| Self::sense(step, body, pose, size, Self::number(state, s, n.search_distance), self.switches.edge, self.switches.slope));
+            let floor = sensor.and_then(|s| Self::sense(step, body, pose, size, Self::number(state, s, n.search_distance), self.switches.edge, self.switches.slope, self.switches.along));
             let ladder = ladder_sensor.zip(self.classes.truss).and_then(|(s, truss)| Self::sense_ladder(step, body, pose,
                 if self.switches.ladder { ladder_drop(size.y) } else { 0.0 }, Self::number(state, s, n.search_distance), truss));
             let floor = floor.map(|hit| Floor::new(step, pose.pos, hit));
@@ -935,4 +983,33 @@ pub(super) fn install(engine: &Rc<Engine>) {
     }));
     drop(hooks);
     rows::register(engine, Source(handle));
+}
+
+#[cfg(test)]
+mod tests {
+    use super::edge_along;
+
+    /// Studio 0.749 HitFrames from CONTROLLER-O's probes, as offsets along up × outward.
+    #[test]
+    fn an_edge_hit_lies_along_the_edge_where_studio_puts_it() {
+        let lean = |reach: f32| 0.2 / reach.hypot(0.2);
+        let cases = [
+            // sensor-step-walk f60 and f61 off the step, f19 onto it (2×1 root, 20-long edge)
+            (0.95, 0.475, 0.394_268, lean(0.95), -10.0, 10.0, 0.196_103),
+            (0.95, 0.475, 0.661_919_6, lean(0.95), -10.0, 10.0, 0.138_493),
+            (0.95, 0.475, 0.447_584_15, lean(0.95), -10.0, 10.0, 0.222_761),
+            // a 4-wide root 1.2 past; an edge along x 0.1 past; the step moved 3 along the edge; a 1-long step
+            (1.9, 0.475, 1.2, lean(1.9), -10.0, 10.0, 0.167_314),
+            (0.475, 0.95, 0.1, lean(0.475), -10.0, 10.0, 0.192_238),
+            (0.95, 0.475, 0.394_268, lean(0.95), -13.0, 7.0, 0.130_212),
+            (0.95, 0.475, 0.394_268, lean(0.95), -0.5, 0.5, 0.143_023),
+            // on the edge, and a 1-wide root just past its reach
+            (0.95, 0.475, 0.0, lean(0.95), -10.0, 10.0, 0.0),
+            (0.475, 0.475, 0.48, lean(0.475), -10.0, 10.0, 0.0),
+        ];
+        for (fp, fa, d, np, lo, hi, studio) in cases {
+            let got = edge_along(fp, fa, d, np, lo, hi);
+            assert!((got - studio).abs() < 2e-6, "edge_along({fp}, {fa}, {d}, {np}, {lo}, {hi}) = {got}, Studio {studio}");
+        }
+    }
 }
