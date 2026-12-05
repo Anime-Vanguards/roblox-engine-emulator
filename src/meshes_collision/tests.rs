@@ -1011,3 +1011,87 @@ fn compound_ray_starts_and_shapecast_overrides_use_the_saved_pieces() {
     "#).set_environment(env).eval::<mlua::Function>().unwrap();
     check.call::<()>(lua::instance_value(&lua, &engine, ids[0]).unwrap()).unwrap();
 }
+
+/// A ray leaves out the pieces it cannot reach (ray.rs `pieces_ray`) and answers as it does from every piece: the same hit,
+/// miss or suppressed start, to the bit, for rays at random through, beside, along and from inside saved compounds and a
+/// sheet, at several scales.
+#[test]
+fn a_ray_skips_the_pieces_it_cannot_reach_and_answers_as_from_every_piece() {
+    use glam::{DVec3, Vec3};
+    let streams = [
+        UNION_DEFAULT,
+        "Q1NHUEhTCAAAAAIAKLUv/WDIAI0EAHIEDxmwJx0AwIr2tdDqhLLOOqC5CoCCQasgQdimbc1of029MvXvWtoPjKKQ0zyGQgmJtOtvAWmZ+IX/+Is/CCqgwdlMW+8GoCygsg4Xphq51TjHB2z4toNxFsKDkq/RLf240F0uen82nbL/yM4ZOvRTbiBrS0bjZePRie1gwM+jMSMKyFIQECAAwOBg6GVhmGo=",
+        "Q1NHUEhTCAAAAAMAKLUv/WAEAC0DAIQDAgAAABAAAAAYAAAACAAAAAwALsCAwAAAwL8AAIBAAADAPwAAgD8q7lMV9ykAAKC/vz+/vz+/vz8VoNDasms3EGeGtgM6GSAHrOF4TK28ZepnAT1bl/LT8DR89bOFv0cGQ5YB",
+        SHEET_HULL,
+    ];
+    struct Rng(u64);
+    impl Rng {
+        fn next(&mut self) -> f64 {
+            self.0 ^= self.0 << 13;
+            self.0 ^= self.0 >> 7;
+            self.0 ^= self.0 << 17;
+            (self.0 >> 11) as f64 / (1u64 << 53) as f64
+        }
+        fn vec(&mut self) -> DVec3 {
+            DVec3::new(self.next(), self.next(), self.next())
+        }
+    }
+    // (a hit's bits, NaNs alike)
+    let bits = |hit: Option<(f64, DVec3, DVec3)>| hit.map(|(t, n, p)| [t, n.x, n.y, n.z, p.x, p.y, p.z].map(f64::to_bits));
+    let mut rng = Rng(0x9e37_79b9_7f4a_7c15);
+    let (mut hits, mut suppressed, mut culled) = (0, 0, 0);
+    for stream in streams {
+        let saved::Geometry::Pieces(saved) = saved::decode(&base64::decode(stream).unwrap()).unwrap() else { panic!("a compound") };
+        let pieces: Vec<Piece> = saved.iter().map(|vertices| Piece::new(vertices).unwrap()).collect();
+        let (low, high) = pieces.iter().fold((Vec3::INFINITY, Vec3::NEG_INFINITY), |(low, high), piece| (low.min(piece.centre - piece.half), high.max(piece.centre + piece.half)));
+        for scale in [DVec3::ONE, DVec3::new(2.0, 0.5, 3.0), DVec3::splat(40.0), DVec3::new(0.05, 7.0, 1.0)] {
+            let (low, high) = (low.as_dvec3() * scale, high.as_dvec3() * scale);
+            let extent = (high - low).max(DVec3::splat(0.01));
+            let within = |rng: &mut Rng, reach: f64| low - extent * reach + extent * (1.0 + 2.0 * reach) * rng.vec();
+            for index in 0..3000 {
+                let vertex = {
+                    let piece = &pieces[index % pieces.len()];
+                    piece.hull.vertices()[index % piece.hull.vertices().len()].as_dvec3() * scale
+                };
+                let (start, end) = match index % 5 {
+                    // through the compound's box from around it
+                    0 => (within(&mut rng, 1.5), within(&mut rng, 0.1)),
+                    // from near a corner of a piece, inside or just outside it
+                    1 => (vertex + (rng.vec() - 0.5) * 2e-3, within(&mut rng, 1.0)),
+                    // at a corner of a piece from afar
+                    2 => (within(&mut rng, 3.0), vertex),
+                    // short rays anywhere about it
+                    3 => {
+                        let start = within(&mut rng, 0.5);
+                        (start, start + (rng.vec() - 0.5) * extent * 0.2)
+                    }
+                    // along an axis, grazing the box's faces
+                    _ => {
+                        let start = within(&mut rng, 0.2);
+                        let mut end = start;
+                        let axis = index % 3;
+                        end[axis] = if rng.next() < 0.5 { low[axis] - extent[axis] } else { high[axis] + extent[axis] };
+                        (start, end)
+                    }
+                };
+                let path = end - start;
+                let (o, d) = (start / scale, path / scale);
+                let (start, path) = (o * scale, d * scale);
+                let every = ray::pieces_ray(&pieces, scale, (o, d), (start, path), false);
+                let some = ray::pieces_ray(&pieces, scale, (o, d), (start, path), true);
+                assert_eq!(bits(some), bits(every), "start {start} path {path} scale {scale}: {some:?} against {every:?}");
+                hits += usize::from(every.is_some());
+                suppressed += usize::from(pieces.len() > 1 && every.is_none());
+                culled += pieces.iter().filter(|piece| {
+                    let a = (piece.centre - piece.half).as_dvec3() * scale;
+                    let b = (piece.centre + piece.half).as_dvec3() * scale;
+                    let (near, far) = (a.min(b) - 0.02, a.max(b) + 0.02);
+                    let end = start + path;
+                    (0..3).any(|axis| (start[axis] < near[axis] && end[axis] < near[axis]) || (start[axis] > far[axis] && end[axis] > far[axis]))
+                }).count();
+            }
+        }
+    }
+    // (the rays tried hit, missed and were culled, all of them)
+    assert!(hits > 1000 && suppressed > 1000 && culled > 1000, "{hits} hits, {suppressed} misses or suppressed, {culled} pieces culled");
+}

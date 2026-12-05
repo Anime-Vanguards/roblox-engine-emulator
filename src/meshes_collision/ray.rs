@@ -1,7 +1,7 @@
 //! Sharp surfaces used by spatial queries. Collision cooking shrinks the physical core only.
 use glam::{DVec3, Vec3};
 
-use super::Hull;
+use super::{Hull, Piece};
 use crate::State;
 use crate::world::query::{self, RaySurface, Shape, Solid};
 use crate::world::physics::collide::{self, Pose, Shape as ColliderShape};
@@ -87,27 +87,7 @@ pub(crate) fn intersect(state: &State, solid: &Solid, origin: Vec3, direction: V
                 return Some(RaySurface { time: time as f32, local_normal: normal.as_vec3(),
                     position: Some(solid.frame.transform_point3(position.as_vec3())) });
             }
-            let point = ColliderShape::Ball { r: 0.0 };
-            // Both native query-boundaries takes suppressed the entire union on a start
-            // inside, on, or 0.0001 studs outside the first piece.
-            let surface = |piece: &super::Piece| ColliderShape::Hull { hull: piece.hull.clone(), scale: scale.as_vec3() };
-            if geometry.len() > 1 && geometry.iter().any(|piece| {
-                piece.hull.faces().len() > 2
-                    && collide::proximity(&point, &Pose::IDENTITY, start, &surface(piece), &Pose::IDENTITY)
-                        .is_some_and(|p| p.distance <= 0.0 || p.distance * p.distance <= f64::from(f32::EPSILON))
-            }) { return None; }
-            let (time, normal, position) = geometry.iter().filter_map(|piece| {
-                let shape = surface(piece);
-                if let Some(hit) = collide::point_cast(&shape, &Pose::IDENTITY, start, path) { return Some(hit); }
-                // A finite crossing of the face planes also covers a grazing edge when the
-                // support simplex stops at a repeated vertex before proving separation.
-                let (t, n) = hull_ray(&piece.hull, o, d)?;
-                let retreat = (t * 0.5).min(1e-5 / path.length());
-                let before = start + path * (t - retreat);
-                let normal = collide::proximity(&point, &Pose::IDENTITY, before, &shape, &Pose::IDENTITY)
-                    .filter(|near| near.distance > 0.0).map_or_else(|| (n / scale).normalize(), |near| near.normal);
-                Some((t, normal, start + path * t))
-            }).min_by(|a,b| a.2.distance_squared(start).total_cmp(&b.2.distance_squared(start)))?;
+            let (time, normal, position) = pieces_ray(&geometry, scale, (o, d), (start, path), true)?;
             return Some(RaySurface { time: time as f32, local_normal: normal.as_vec3(),
                 position: Some(solid.frame.transform_point3(position.as_vec3())) });
         }
@@ -118,4 +98,77 @@ pub(crate) fn intersect(state: &State, solid: &Solid, origin: Vec3, direction: V
         }
     }
     query::ray_solid(solid, origin, direction, 0.0).map(RaySurface::from)
+}
+
+/// The pieces' nearest hit on a ray: `start` + `path` in the part's scaled space, `o` + `d` the same ray in the pieces'
+/// own coordinates (the fraction along it, the part-local normal and the point); none on a start inside or on one of
+/// several pieces. With `cull` the pieces the ray cannot reach are left out ([`reach`]): the same answer, without each
+/// piece's distance and cast for a ray that passes far from it (tests: a compound's every piece against its culled
+/// ones).
+pub(super) fn pieces_ray(geometry: &[Piece], scale: DVec3, (o, d): (DVec3, DVec3), (start, path): (DVec3, DVec3), cull: bool) -> Option<(f64, DVec3, DVec3)> {
+    let point = ColliderShape::Ball { r: 0.0 };
+    let surface = |piece: &Piece| ColliderShape::Hull { hull: piece.hull.clone(), scale: scale.as_vec3() };
+    // Both native query-boundaries takes suppressed the entire union on a start
+    // inside, on, or 0.0001 studs outside the first piece.
+    if geometry.len() > 1 && geometry.iter().any(|piece| {
+        piece.hull.faces().len() > 2
+            && (!cull || {
+                let (low, high) = reach(piece, scale, start, path);
+                start.cmpge(low).all() && start.cmple(high).all()
+            })
+            && collide::proximity(&point, &Pose::IDENTITY, start, &surface(piece), &Pose::IDENTITY)
+                .is_some_and(|p| p.distance <= 0.0 || p.distance * p.distance <= f64::from(f32::EPSILON))
+    }) { return None; }
+    geometry.iter().filter(|piece| !cull || {
+        let (low, high) = reach(piece, scale, start, path);
+        meets(low, high, start, path)
+    }).filter_map(|piece| {
+        let shape = surface(piece);
+        if let Some(hit) = collide::point_cast(&shape, &Pose::IDENTITY, start, path) { return Some(hit); }
+        // A finite crossing of the face planes also covers a grazing edge when the
+        // support simplex stops at a repeated vertex before proving separation.
+        let (t, n) = hull_ray(&piece.hull, o, d)?;
+        let retreat = (t * 0.5).min(1e-5 / path.length());
+        let before = start + path * (t - retreat);
+        let normal = collide::proximity(&point, &Pose::IDENTITY, before, &shape, &Pose::IDENTITY)
+            .filter(|near| near.distance > 0.0).map_or_else(|| (n / scale).normalize(), |near| near.normal);
+        Some((t, normal, start + path * t))
+    }).min_by(|a,b| a.2.distance_squared(start).total_cmp(&b.2.distance_squared(start)))
+}
+
+/// A piece's box in the part's scaled space, widened so that a start outside it is farther from the piece than the
+/// start's inside test reaches (sqrt(f32::EPSILON), 0.000345 studs) and a ray that misses it is one no cast of the piece
+/// hits: its hits lie on the piece, the f32 support cast's within that same tolerance and its rounding at the ray's
+/// distances, which 0.01 studs and 1e-5 of the largest coordinate cover with room (a hundred-odd ulps). The pieces are
+/// the plain hulls at the part's scale, as [`pieces_ray`] makes them: a cooked piece's box would be scaled by its core
+/// fraction, widened by the contact rim and moved by its pose.
+fn reach(piece: &Piece, scale: DVec3, start: DVec3, path: DVec3) -> (DVec3, DVec3) {
+    let a = (piece.centre - piece.half).as_dvec3() * scale;
+    let b = (piece.centre + piece.half).as_dvec3() * scale;
+    let (low, high) = (a.min(b), a.max(b));
+    let largest = start.abs().max((start + path).abs()).max(low.abs()).max(high.abs()).max_element();
+    let margin = DVec3::splat(0.01 + 1e-5 * largest);
+    (low - margin, high + margin)
+}
+
+/// Whether the segment `start` + `path` · [0, 1] meets the box `low`..`high` (a slab test; a ray of NaNs meets it).
+fn meets(low: DVec3, high: DVec3, start: DVec3, path: DVec3) -> bool {
+    let (mut enter, mut exit) = (0.0_f64, 1.0_f64);
+    for axis in 0..3 {
+        let (from, along) = (start[axis], path[axis]);
+        if along == 0.0 {
+            if from < low[axis] || from > high[axis] {
+                return false;
+            }
+            continue;
+        }
+        let (near, far) = ((low[axis] - from) / along, (high[axis] - from) / along);
+        let (near, far) = if near <= far { (near, far) } else { (far, near) };
+        enter = enter.max(near);
+        exit = exit.min(far);
+        if enter > exit {
+            return false;
+        }
+    }
+    true
 }
