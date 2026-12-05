@@ -10,13 +10,18 @@
 //! - cyl-rest-2043 (g 96), 2068, 2074, 2063: axial −0.0393, +0.0174, −0.0348, −0.0216 rock it about the vertical at
 //!   0.0397, 0.0639, 0.1278 and 0.0114 rad/s per frame, Studio 0.0397, 0.0644, 0.1287 and 0.0114.
 //!
-//! Each step's fresh witness adds a point where there is none (t6: it jumps to an axial end, x −0.94 then +0.95; the
-//! f64 GJK jumps after frame 5 at the origin and after frame 1 in 2043, the frames where Studio's twist starts and its
-//! rock stops). A point keeps its axial coordinate and its offset across the axis from the centre (t6: a cylinder that
-//! rolled 0.04 rad kept its points' centroid at z +0.6543e-3; t9: they follow the axis as the cylinder yaws), only its
-//! depth is refreshed, a point that lifts clear drops out (t9: 3 points and 2 in turn), and the patch keeps the first
-//! witness's normal (t9).
-use glam::{DMat3, DVec3, Vec3};
+//! Studio runs the witness again only once the cylinder has turned against the block by more than 10⁻³ over its
+//! largest half size since the last run (t23, per-tick patches of 2043, 2063, 2068, 2074, 2109, 2153 and 2170: the
+//! patch changes at turns × size of 1.04e-3 to 1.48e-3, never at 4.3e-4 to 9.0e-4). The run starts from the last run's
+//! v, so on an untilted cylinder the new point mirrors the old across the axis (2170: +4.9e-3, then −4.9e-3, +5.9e-3,
+//! −5.2e-3) and on a tilted one it lands on the low end (2043: −0.0393, then +0.95 joins it, centroid 0.4554). The new
+//! point replaces a kept point within 0.1 of it along the axis and is added otherwise, and the patch takes its normal.
+//! Between runs a point keeps its axial coordinate and its offset across the axis from the centre (t6, t9), only its
+//! depth is refreshed, and a point that lifts clear drops out (t9: 3 points and 2 in turn).
+//!
+//! A block resting on a lying cylinder is not this patch (t23 ot1/ot2, 2049, 2109: Studio's points there spread along
+//! the whole axis from the second tick), so it keeps the rounded contact.
+use glam::{DMat3, DVec3, Quat, Vec3};
 use super::cores::core;
 use super::{ContactPoint, Manifold, Pose, Shape};
 
@@ -32,6 +37,9 @@ const LYING: f32 = 0.5;
 const ID: u32 = 0x5754_0000;
 /// Studio keeps up to three (t5: 1 point, then 2, then 3).
 const POINTS: usize = 3;
+/// The witness runs again once the cylinder's turn against the block since the last run, times its largest half size,
+/// passes this.
+const TURN: f32 = 1e-3;
 
 /// A kept point: its coordinate along the axis and its offset across it, along axis × n.
 #[derive(Clone, Copy, Default, Debug)]
@@ -46,6 +54,10 @@ struct Kept {
 pub struct WitnessPatch {
     /// From the block to the cylinder.
     normal: Vec3,
+    /// The last run's v, the block's core minus the cylinder's: the next run starts from −v.
+    v: Vec3,
+    /// The cylinder's rotation in the block's frame at the last run.
+    turn: Quat,
     points: [Kept; POINTS],
     ids: [u16; POINTS],
     len: u8,
@@ -155,12 +167,13 @@ impl Cores {
         Vertex { p: a - b, a, b }
     }
 
-    /// Studio's early-stopped witness: the midpoint of the cores' witnesses and v, the block's core minus the
-    /// cylinder's. None once the cores touch or overlap, where Studio's deep search takes over: the search stops only
-    /// with the whole difference beyond the plane v·x = v·w > 0, which overlapping cores never give (CONTACT-O).
-    fn witness(&self) -> Option<(DVec3, DVec3)> {
+    /// Studio's early-stopped witness, starting from the support along `start`: the midpoint of the cores' witnesses
+    /// and v, the block's core minus the cylinder's. None once the cores touch or overlap, where Studio's deep search
+    /// takes over: the search stops only with the whole difference beyond the plane v·x = v·w > 0, which overlapping
+    /// cores never give (CONTACT-O).
+    fn witness(&self, start: DVec3) -> Option<(DVec3, DVec3)> {
         let mut s = [Vertex::default(); 4];
-        s[0] = self.support(DVec3::Y);
+        s[0] = self.support(start);
         let mut len = 1;
         let mut v = s[0].p;
         let mut w8 = [1.0, 0.0, 0.0];
@@ -205,37 +218,49 @@ impl WitnessPatch {
             (Shape::Cylinder { .. }, Shape::Box { .. }) => (true, b, pb, a, pa),
             _ => return false,
         };
+        let &Shape::Cylinder { r: radius, half_len: length } = cylinder else { return false };
         let (Some((Shape::Box { half }, ib)), Some((Shape::Cylinder { r, half_len }, ic))) = (core(block), core(cylinder)) else { return false };
-        let cores = Cores {
-            block: block_pose.pos.as_dvec3(), block_rot: block_pose.rot.as_dmat3(), half: half.as_dvec3(),
-            cylinder: pose.pos.as_dvec3(), cylinder_rot: pose.rot.as_dmat3(), r: f64::from(r), h: f64::from(half_len),
-        };
-        let Some((mid, v)) = cores.witness() else { return false };
-        let fresh = (-v).normalize().as_vec3();
         let axis = pose.rot.x_axis;
-        if !fresh.is_finite() || axis.dot(fresh).abs() >= LYING { return false; }
-        if self.len == 0 || self.normal.dot(fresh) < KEEP_NORMAL { self.restart(fresh); }
+        let turn = Quat::from_mat3(&(block_pose.rot.transpose() * pose.rot));
+        let since = self.turn.conjugate() * turn;
+        if self.len == 0 || 2.0 * Vec3::new(since.x, since.y, since.z).length().min(1.0).asin() * radius.max(length) > TURN {
+            let cores = Cores {
+                block: block_pose.pos.as_dvec3(), block_rot: block_pose.rot.as_dmat3(), half: half.as_dvec3(),
+                cylinder: pose.pos.as_dvec3(), cylinder_rot: pose.rot.as_dmat3(), r: f64::from(r), h: f64::from(half_len),
+            };
+            let start = if self.len == 0 { DVec3::Y } else { -self.v.as_dvec3() };
+            let Some((mid, v)) = cores.witness(start) else { return false };
+            let fresh = (-v).normalize().as_vec3();
+            if !fresh.is_finite() || fresh.y <= 0.0 || axis.dot(fresh).abs() >= LYING { return false; }
+            if self.len == 0 || self.normal.dot(fresh) < KEEP_NORMAL { self.restart(fresh); } else { self.normal = fresh; }
+            (self.v, self.turn) = (v.as_vec3(), turn);
+            let rel = (mid - cores.cylinder).as_vec3();
+            let new = Kept { axial: axis.dot(rel), across: axis.cross(fresh).normalize().dot(rel) };
+            let count = usize::from(self.len);
+            if let Some(k) = self.points[..count].iter_mut().find(|k| (k.axial - new.axial).abs() <= SAME) {
+                *k = new;
+            } else if count < POINTS {
+                self.points[count] = new;
+                self.ids[count] = self.next;
+                self.len += 1;
+                self.next = self.next.wrapping_add(1);
+            }
+        }
         let n = self.normal;
         let side = axis.cross(n).normalize();
-        let rel = (mid - cores.cylinder).as_vec3();
-        let along = axis.dot(rel);
-        let count = usize::from(self.len);
-        if count < POINTS && self.points[..count].iter().all(|k| (k.axial - along).abs() > SAME) {
-            self.points[count] = Kept { axial: along, across: side.dot(rel) };
-            self.ids[count] = self.next;
-            self.len += 1;
-            self.next = self.next.wrapping_add(1);
-        }
         // Every point is redrawn at the bottom of the core's rim, at its axial coordinate and its offset across. Its
         // depth is the insets less the cores' distance there: past a block's edge the closest point is on the edge, and
-        // the distance, not its part along n, gives the rounded edge (CONTACT-O).
+        // the distance, not its part along n, gives the rounded edge (CONTACT-O). A rim inside the block's core means
+        // the cores overlap, which is the deep search's, as for a run that finds no separation.
         let down = (-n + axis * axis.dot(n)).normalize();
         let (block_rot, inverse) = (block_pose.rot, block_pose.rot.transpose());
         let mut len = 0;
         let (points, ids) = (self.points, self.ids);
         for (&k, &id) in points.iter().zip(&ids).take(usize::from(self.len)) {
             let rim = pose.pos + axis * k.axial + down * r;
-            let local = (inverse * (rim - block_pose.pos)).clamp(-half, half);
+            let inside = inverse * (rim - block_pose.pos);
+            if inside.abs().cmple(half).all() { return false; }
+            let local = inside.clamp(-half, half);
             let face = block_pose.pos + block_rot * local;
             let depth = ib + ic - rim.distance(face);
             if depth < -margin { continue; }
@@ -309,14 +334,53 @@ mod tests {
         let rest = Pose { pos: Vec3::new(5.0, 0.998, -1.5), rot: Mat3::IDENTITY };
         let one = step(rest);
         assert_eq!(one.len(), 1);
-        // The cylinder rolls 0.05 rad about its axis and moves on: the point keeps its place under the centre.
-        let rolled = Pose { pos: Vec3::new(5.0, 0.998, -1.55), rot: Mat3::from_quat(Quat::from_rotation_x(-0.05)) };
+        // Rolled 5e-4 rad about its axis and moved on, under the turn that runs the witness again: the point keeps its
+        // place under the centre.
+        let rolled = Pose { pos: Vec3::new(5.0, 0.998, -1.5005), rot: Mat3::from_quat(Quat::from_rotation_x(-5e-4)) };
         let again = step(rolled);
-        assert!(again.iter().any(|p| p.2 == one[0].2 && (p.0 - one[0].0).length() < 1e-5), "{again:?} against {one:?}");
+        assert!(again.len() == 1 && again[0].2 == one[0].2 && (again[0].0 - one[0].0).length() < 1e-5, "{again:?} against {one:?}");
+        // Rolled 0.05 rad: the witness runs again from its last v, and its point replaces the kept one at the same axial
+        // coordinate, mirrored across the axis (Studio 2170 and 2109).
+        let rolled = Pose { pos: Vec3::new(5.0, 0.998, -1.55), rot: Mat3::from_quat(Quat::from_rotation_x(-0.05)) };
+        let mirrored = step(rolled);
+        assert!(mirrored.len() == 1 && mirrored[0].2 == one[0].2, "{mirrored:?} against {one:?}");
+        assert!((mirrored[0].0.x - one[0].0.x).abs() < 1e-5 && mirrored[0].0.z * one[0].0.z < 0.0, "{mirrored:?} against {one:?}");
         // Tipped 2° about z, its +x end lifts clear and only points at the −x end stay.
         let tipped = Pose { pos: Vec3::new(5.0, 1.028, -1.5), rot: Mat3::from_quat(Quat::from_rotation_z(2f32.to_radians())) };
         let left = step(tipped);
         assert!(!left.is_empty() && left.iter().all(|p| p.0.x < 0.0 && p.1 >= 0.0), "{left:?}");
+    }
+
+    #[test]
+    fn nextgen_lying_cylinder_runs_its_witness_again_after_a_thousandth_turn() {
+        // t23: Studio's 2043 cylinder (2x2x2 at (5, 1, −1.5), one point at axial −0.0393) keeps that one point through
+        // smaller turns and gains its low end once the turn passes 1e-3 over its half size of 1.
+        let (floor_shape, floor_pose) = floor(Vec3::new(240.0, 1.0, 240.0), 0.0);
+        let cylinder = Shape::Cylinder { r: 1.0, half_len: 1.0 };
+        for (tilt, points) in [(0.9e-3, 1), (1.1e-3, 2)] {
+            let mut patch = WitnessPatch::default();
+            let mut step = |pose: Pose| {
+                let mut m = Manifold::default();
+                assert!(super::super::collide_rounded(&floor_shape, &floor_pose, &cylinder, &pose, 0.0, &mut m));
+                patch.update(&floor_shape, &floor_pose, &cylinder, &pose, 0.0, &mut m);
+                m.points[..usize::from(m.len)].iter().map(|p| p.pos - pose.pos).collect::<Vec<_>>()
+            };
+            assert_eq!(step(Pose { pos: Vec3::new(5.0, 0.998, -1.5), rot: Mat3::IDENTITY }).len(), 1);
+            // Turned about z so that the +x end dips.
+            let tilted = step(Pose { pos: Vec3::new(5.0, 0.998, -1.5), rot: Mat3::from_quat(Quat::from_rotation_z(-tilt)) });
+            assert_eq!(tilted.len(), points, "tilt {tilt}: {tilted:?}");
+            assert!(points == 1 || tilted.iter().any(|p| (p.x - 0.95).abs() < 1e-3), "tilt {tilt}: {tilted:?}");
+        }
+        // A block resting on a lying cylinder keeps the rounded contact (t23 ot1/ot2).
+        let block = (Shape::Box { half: Vec3::splat(1.0) }, Pose { pos: Vec3::new(0.0, 1.999, 0.0), rot: Mat3::IDENTITY });
+        let pose = Pose { pos: Vec3::ZERO, rot: Mat3::IDENTITY };
+        let mut m = Manifold::default();
+        assert!(super::super::collide_rounded(&block.0, &block.1, &cylinder, &pose, 0.0, &mut m));
+        let rounded = m;
+        let mut patch = WitnessPatch::default();
+        patch.update(&block.0, &block.1, &cylinder, &pose, 0.0, &mut m);
+        assert_eq!(patch.len, 0);
+        assert_eq!((m.len, m.points[0].id, m.points[0].depth), (rounded.len, rounded.points[0].id, rounded.points[0].depth));
     }
 
     #[test]
