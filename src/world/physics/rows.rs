@@ -729,6 +729,12 @@ impl<'a> Step<'a> {
 
     pub fn centre(&self, id: BodyId) -> Vec3 { self.bodies.pos[id] }
     pub fn inverse_mass(&self, id: BodyId) -> f32 { self.bodies.inv_mass[id] }
+    /// The body's part masses summed in binary32 from its last member to its root, the order of Studio 0.749's
+    /// Humanoid jump force (MEASURE-HUMANOID r6-assembly-mass-order: the five R6 leaves, then torso, then root
+    /// give 12.600000381469727; root first gives 12.599998474121094).
+    pub fn grouped_mass(&self, id: BodyId) -> f32 {
+        self.bodies.part_mass[self.bodies.meta[id].parts.clone()].iter().rev().fold(0.0, |sum, m| sum + m.0)
+    }
     /// World-space inverse inertia at the current orientation. Fixed and retired ends have no response.
     pub fn inverse_inertia(&self, id: BodyId) -> Mat3 {
         if self.bodies.live(id) && self.bodies.inv_mass[id] > 0.0 { self.bodies.inv_inertia[id] } else { Mat3::ZERO }

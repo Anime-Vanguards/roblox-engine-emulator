@@ -140,9 +140,46 @@ pub(super) fn launch_speed(power_mode: bool, setting: f32, gravity: f32) -> f32 
     if power_mode { setting.max(0.0) * 1.06 } else { (2.0 * gravity.max(0.0) * setting.max(0.0)).sqrt() }
 }
 
+/// NextGen jump launch (Studio 0.749, MEASURE-HUMANOID spec/humanoid-nextgen.md "Jump and landing"; HUMANOID-O):
+/// one force tick in binary32, `rate = (J - v)/h`, `force = (rate + g)·m`, `v += ((force - g·m)·h)·(1/m)`,
+/// with `v` the incoming vertical speed. When `J - v` still exceeds 0.000001 the force acts again on the
+/// next fine tick. measure-humanoid/jump-arc at m 12.600000381: JumpPower 35/50 and JumpHeight 3/7.2 land
+/// on J in one tick, JumpPower 70/90 and JumpHeight 5/12/20 fall 0.0000076 short and Studio's launch
+/// frame ends one gravity tick higher (72.5650024 at 70); jump-gravity's 0.000104 incoming speed at
+/// g 98.1 gives 52.9999924 then 52.9999962 (Studio 52.1824989 at the frame end). `mass` is the grouped sum
+/// (`Step::grouped_mass`): the flat root-first 12.599998 inverts JumpPower 70 and JumpHeight 7.2. Returns the
+/// speed after this tick and whether the force repeats.
+pub(super) fn launch_tick(target: f32, v: f32, mass: f32, gravity: f32, h: f32) -> (f32, bool) {
+    let rate = (target - v) / h;
+    let force = (rate + gravity) * mass;
+    let speed = v + ((force - gravity * mass) * h) * (1.0 / mass);
+    (speed, target - speed > 0.000001)
+}
+
+/// `REE_HUMANOID_O_LAUNCH=0` keeps the one-tick launch that targets J exactly (read once).
+pub(super) fn launch_force_enabled() -> bool {
+    static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    *ON.get_or_init(|| std::env::var("REE_HUMANOID_O_LAUNCH").as_deref() != Ok("0"))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn nextgen_launch_repeats_its_force_when_binary32_leaves_it_short() {
+        let (h, g, mass) = (1.0 / 240.0, 196.2_f32, 12.6_f32);
+        // jump-arc JumpPower 70: two force ticks, then two gravity ticks end the frame at Studio's +72.5650024.
+        let target = launch_speed(true, 70.0, g);
+        let (first, again) = launch_tick(target, 0.0, mass, g, h);
+        assert!(again && first == 74.19999);
+        let (second, again) = launch_tick(target, first, mass, g, h);
+        assert!(!again);
+        assert_eq!(second - g * h - g * h, 72.565);
+        // JumpPower 35 lands on its target in one tick; jump-gravity's +0.000104015242 stand falls one ulp short.
+        assert!(!launch_tick(launch_speed(true, 35.0, g), 0.0, mass, g, h).1);
+        assert_eq!(launch_tick(launch_speed(true, 50.0, g), 0.00010401524, mass, g, h), (52.999992, true));
+    }
 
     #[test]
     fn humanoid_touchdown_braking_matches_a_moving_jump_and_a_vertical_drop() {

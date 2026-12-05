@@ -635,10 +635,14 @@ impl rows::Source for Motors {
                     let target = drive.launch + drive.gravity * step.dt;
                     let impulse = (target - drive_v.dot(axis)) * mass;
                     rows.push(single_linear(body, axis, target, [impulse, impulse]));
+                    r.launch_pending = false;
                 } else {
-                    rows.push(single_linear(body, Vec3::Y, drive.launch + r.floor_velocity.y + (v.y - drive_v.y), [0.0, f32::INFINITY]));
+                    let (speed, again) = if step.next_generation && motion::launch_force_enabled() {
+                        motion::launch_tick(drive.launch, drive_relative.y, step.grouped_mass(body), drive.gravity, step.dt)
+                    } else { (drive.launch, false) };
+                    rows.push(single_linear(body, Vec3::Y, speed + r.floor_velocity.y + (v.y - drive_v.y), [0.0, f32::INFINITY]));
+                    r.launch_pending = again;
                 }
-                r.launch_pending = false;
             }
             let walk_normal = traction.map_or(Vec3::Y, |s| r.walk_plane.map_or(s.normal, |p| p.normal));
             let desired = motion::walk_velocity(drive.walk, drive.speed, walk_normal, drive.slope_cos);
