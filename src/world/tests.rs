@@ -2491,17 +2491,18 @@ fn join_to_outsiders_costs_what_a_client_spends() {
 
 /// A joint leaves its parts' lists of active joints at the same cost however long they are (joints.rs Joints::detach swaps at the
 /// place it keeps for the joint): a part holding 30,000 Glue to another leaves the Workspace and comes back 16 times, and then
-/// UnjoinFromOutsiders takes the Glue out, in at most twice the host time the same 30,000 Glue take spread over 30 parts of 1,000,
-/// each part glued to one of its own, which is the same work (0.29 s and 0.25 s here, the trips the faster of two runs taken in
-/// turn). A joint used to be looked for in each list before it left it,
-/// about 9e8 comparisons a trip with one part and 3e7 with 30: 2.2 s and 0.30 s.
+/// UnjoinFromOutsiders takes the Glue out, in at most twice the steps (joints::steps: the joints' walks and the places their lists
+/// fill and give up) the same 30,000 Glue take spread over 30 parts of 1,000, each part glued to one of its own, which is the same
+/// work. Each trip takes every Glue out of its parts' lists and back. Host time only suggested it: 0.29 s and 0.25 s on an idle
+/// host, 4.7 s and 2.1 s on a loaded one. A joint used to be looked for in each list before it left it, about 9e8 comparisons a
+/// trip with one part and 3e7 with 30: 2.2 s and 0.30 s.
 #[test]
 fn a_part_with_many_joints_moves_and_unjoins_on_little_host_time() {
     let rigs = [many_joints(1), many_joints(30)];
-    let time = |(lua, engine, _): &(Lua, Rc<Engine>, Vec<crate::InstanceId>), source: &str| {
-        let start = std::time::Instant::now();
+    let steps = |(lua, engine, _): &(Lua, Rc<Engine>, Vec<crate::InstanceId>), source: &str| {
+        let before = super::joints::steps();
         run(lua, engine, source);
-        start.elapsed().as_secs_f64()
+        super::joints::steps() - before
     };
     let trips = r#"
         local Moving = shared.Moving
@@ -2510,21 +2511,17 @@ fn a_part_with_many_joints_moves_and_unjoins_on_little_host_time() {
             Moving.Parent = shared.Box
         end
         "#;
-    let mut host = [f64::INFINITY; 2];
-    for _ in 0..2 {
-        for (arm, rig) in rigs.iter().enumerate() {
-            host[arm] = host[arm].min(time(rig, trips));
-        }
-    }
+    let mut work = [0; 2];
     for (arm, rig) in rigs.iter().enumerate() {
-        host[arm] += time(rig, "workspace:UnjoinFromOutsiders({ shared.Moving })");
+        work[arm] = steps(rig, trips) + steps(rig, "workspace:UnjoinFromOutsiders({ shared.Moving })");
         let state = rig.1.state.borrow();
         for &glue in &rig.2 {
             assert!(state.dom.at(glue).parent.is_none(), "a Glue stayed");
         }
     }
-    let [one, spread] = host;
-    assert!(one < 2.0 * spread + 0.05, "16 trips and an unjoin took {one:.3} s of host time with 30,000 Glue to one part, {spread:.3} s with them spread over 30");
+    let [one, spread] = work;
+    assert!(spread >= 16 * 30_000, "16 trips with 30,000 Glue spread over 30 parts took {spread} steps: the count misses the joints' lists");
+    assert!(one < 2 * spread, "16 trips and an unjoin took {one} steps through the joints with 30,000 Glue to one part, {spread} with them spread over 30");
 }
 
 /// An engine with 30,000 Glue spread over `parts` parts that move together (`shared.Moving`), each part glued to one of its own

@@ -473,6 +473,7 @@ fn places_of(bits: &[u64]) -> impl Iterator<Item = usize> + '_ {
 impl PartJoints {
     /// Puts `joint` after the others, not linking yet; its place.
     fn push(&mut self, joint: InstanceId, homed: bool) -> u32 {
+        step();
         let place = self.slots.len();
         self.slots.push(Some(joint));
         if place.is_multiple_of(4096) {
@@ -524,6 +525,7 @@ impl PartJoints {
 
     /// Takes the joint at `place` out, leaving a hole; whether it linked the part.
     fn remove_at(&mut self, place: usize) -> bool {
+        step();
         self.slots[place] = None;
         self.mark(place, false);
         self.live -= 1;
@@ -1445,10 +1447,12 @@ impl Joints {
             let Some(list) = self.attached.get_mut(&part) else { continue };
             let place = place as usize;
             debug_assert_eq!(list.get(place), Some(&joint), "a joint's stored place in its part's list");
+            step();
             list.swap_remove(place);
             if let Some(&moved) = list.get(place)
                 && let Some(entry) = self.attached_parts.get_mut(&moved)
             {
+                step();
                 for slot in entry.iter_mut().filter(|slot| slot.0 == part) {
                     slot.1 = place as u32;
                 }
@@ -2804,6 +2808,7 @@ fn refresh_attached(state: &mut State, reflection: &Reflection, setup: &Setup, j
     joints.detach(joint);
     if let Some(parts) = now {
         let places = parts.map(|part| {
+            step();
             let list = joints.attached.entry(part).or_default();
             list.push(joint);
             (part, list.len() as u32 - 1)
@@ -3188,10 +3193,11 @@ thread_local! {
     static STEPS: std::cell::Cell<u64> = const { std::cell::Cell::new(0) };
 }
 
-/// One step through a component: a part a walk takes up or a link it follows, a node an assembly's tree or settling goes
-/// through, an instance a listed folder's walk reads. Tests count them on their thread ([`steps`]) to check that a change in a
-/// large assembly goes through none of it, which host time can only suggest (a loaded host's caches stretch a large
-/// assembly's rounds far more than a small one's); elsewhere a step is nothing.
+/// One step: a part a walk takes up or a link it follows, a node an assembly's tree or settling goes through, an instance a
+/// listed folder's walk reads, or a place a part's list of joints fills or gives up (and the joint that moves into a freed
+/// place). Tests count them on their thread ([`steps`]) to check that a change in a large assembly goes through none of it and
+/// that a joint leaves a long list for what it leaves a short one, which host time can only suggest (a loaded host's caches
+/// stretch a large assembly's rounds far more than a small one's); elsewhere a step is nothing.
 #[inline(always)]
 fn step() {
     #[cfg(test)]

@@ -102,6 +102,7 @@ pub(super) fn return_order(state: &State, setup: &Setup, part: InstanceId, joint
 }
 
 fn moved(places: &mut FxHashMap<InstanceId, Places>, joint: InstanceId, part: InstanceId, index: usize) {
+    super::step();
     if let Some(ends) = places.get_mut(&joint) {
         for slot in ends.iter_mut().filter(|slot| slot.0 == part) { slot.1 = index as u32; }
     }
@@ -122,6 +123,7 @@ impl Joints {
             let count = self.single_count.entry(a).or_default();
             let list = self.listed.entry(a).or_default();
             let end = list.len();
+            super::step();
             list.push(joint);
             list.swap(*count, end);
             if *count < end { moved(&mut self.listed_parts, list[end], a, end); }
@@ -130,6 +132,7 @@ impl Joints {
             [(a, at); 2]
         } else {
             parts.map(|part| {
+                super::step();
                 let list = self.listed.entry(part).or_default();
                 list.push(joint);
                 (part, (list.len() - 1) as u32)
@@ -148,6 +151,7 @@ impl Joints {
             let Some(list) = self.listed.get_mut(&part) else { continue };
             let mut slot = slot as usize;
             debug_assert_eq!(list.get(slot), Some(&joint));
+            super::step();
             if single {
                 // In V2,T4,R3,H1,S5, removing V2 leaves T4,S5,R3,H1.
                 let count = self.single_count.get_mut(&part).expect("a listed one-ended constraint");
