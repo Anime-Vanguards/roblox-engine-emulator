@@ -777,9 +777,9 @@ fn parts_overlap(state: &State, a: &crate::world::query::Solid, b: &crate::world
     let (a_pose, b_pose) = (pose(a), pose(b));
     let mut manifold = Manifold::default();
     let mut overlap = false;
-    super::part_colliders(state, a, |a, local_a, _, _| {
+    super::part_colliders(state, a, false, |a, local_a, _, _| {
         let pa = a_pose.compose(local_a);
-        super::part_colliders(state, b, |b, local_b, _, _| {
+        super::part_colliders(state, b, false, |b, local_b, _, _| {
             if !overlap && collide::collide(&a, &pa, &b, &b_pose.compose(local_b), 0.0, &mut manifold) {
                 overlap = manifold.points[..manifold.len as usize].iter().any(|point| point.depth > crate::world::query::QUERY_OVERLAP);
             }

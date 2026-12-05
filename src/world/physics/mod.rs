@@ -394,12 +394,29 @@ pub(super) fn install_count_without_physics(engine: &Rc<Engine>) {
     }
 }
 
-/// Emit each convex piece with its pose relative to the part and its own local bounds centre and half extents.
-fn part_colliders(state: &State, part: &query::Solid, mut emit: impl FnMut(Shape, Pose, Vec3, Vec3)) {
+/// The smallest half extent a NextGen Block collides at along each axis: Studio 0.749 collides a Block thinner than 0.05
+/// studs as 0.05 thick, the same floor as its mass ([`gravity`]'s MASS_MIN_SIZE) and as a Box-fidelity MeshPart's
+/// ([`crate::meshes_collision::box_half`]). CONTACT-O zz-probe/thin-plate-dense: a 1-stud cube landing on a 60 Hz step
+/// is caught when it starts within (0.05 - t) / 2 of a plate t thick (t = 0.001: 0.0197 caught, 0.0247 missed; 0.01:
+/// 0.0197 / 0.0247; 0.03: 0.0097 / 0.0147), and falls through otherwise; zz-probe/thin-plate-rest: a cube placed 0.02
+/// above a 0.001 plate rests there (0.0183 above the real top at frame 89, where ree let it drop 0.05), and a cube on a
+/// 0.001, 0.01 or 0.03 plate, or a 0.001 plate on a floor, starts in contact at once, as one overlapping does.
+/// `REE_NEXTGEN_THIN_FLOOR=0` collides the part's own size.
+const COLLISION_MIN_HALF: f32 = 0.025;
+
+fn thin_floor() -> bool {
+    static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    *ON.get_or_init(|| std::env::var_os("REE_NEXTGEN_THIN_FLOOR").is_none_or(|v| v != "0"))
+}
+
+/// Emit each convex piece with its pose relative to the part and its own local bounds centre and half extents. With
+/// `floor`, a Block collides at least [`COLLISION_MIN_HALF`] along each axis.
+fn part_colliders(state: &State, part: &query::Solid, floor: bool, mut emit: impl FnMut(Shape, Pose, Vec3, Vec3)) {
     if crate::meshes_collision::colliders(state, part.part, part.half_extents() * 2.0, |shape, centre, half| emit(shape, Pose::IDENTITY, centre, half)) {
         return;
     }
-    let half = crate::meshes_collision::box_half(state, part.part, part.half_extents());
+    let mut half = crate::meshes_collision::box_half(state, part.part, part.half_extents());
+    if floor && matches!(part.shape, query::Shape::Box(_)) { half = half.max(Vec3::splat(COLLISION_MIN_HALF)); }
     let shape = match part.shape {
         query::Shape::Ball(r) => Shape::Ball { r },
         query::Shape::Box(_) | query::Shape::Truss(_) => Shape::Box { half },
@@ -610,7 +627,7 @@ impl Physics {
                 let (group, mask) = collision_filter(state, member, names.group, &masks);
                 let material = Material::from_properties(gravity::physical_properties(state, setup, member));
                 let entered = if can_touch { super::broadphase::entered_at(state, member) } else { 0 };
-                part_colliders(state, &solid, |shape, local, centre, half| {
+                part_colliders(state, &solid, next_generation && thin_floor(), |shape, local, centre, half| {
                     let at = frame.compose(local);
                     let extent = if let Shape::Ball { r } = &shape { *r } else { half.length() };
                     radius = radius.max((at.pos + at.rot * centre).length() + extent);

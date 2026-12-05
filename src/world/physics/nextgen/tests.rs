@@ -1148,3 +1148,22 @@ fn nextgen_fast_slide_rises_to_the_allowance_floor_from_the_start_of_step_overla
         assert(math.abs(box.Position.Y - y) < 3e-7, string.format("%.9f against %.9f", box.Position.Y, y))
     "#);
 }
+
+#[test]
+fn nextgen_thin_block_collides_five_hundredths_thick() {
+    // Studio 0.749 zz-probe/thin-plate-rest: a 1-stud cube placed 0.02 above a 0.001-thick plate rests there (0.0183
+    // above the plate's real top at frame 89) on the plate's 0.05 collision thickness; ree used to let it drop through
+    // to rest 0.031 inside the real top.
+    let (vm, engine) = make(Some(PhysicsSolver::NextGeneration));
+    run(&vm, &engine, r#"
+        local plate = Instance.new("Part")
+        plate.Size, plate.Position, plate.Anchored, plate.Parent = Vector3.new(4, 0.001, 4), Vector3.zero, true, workspace
+        local cube = Instance.new("Part")
+        cube.Name, cube.Size, cube.Position, cube.Parent = "Cube", Vector3.one, Vector3.new(0, 0.0005 + 0.5 + 0.02, 0), workspace
+    "#);
+    frames(&vm, &engine, 90);
+    run(&vm, &engine, r#"
+        local gap = workspace.Cube.Position.Y - 0.5 - 0.0005
+        assert(gap > 0.01 and gap < 0.0245, gap)
+    "#);
+}
