@@ -722,10 +722,42 @@ fn nextgen_only_a_contact_normal_shares_its_penalty_with_its_tangents() {
     let mut eqs = [equation(Kind::Normal, true, 20.0), equation(Kind::Force, true, 3.0), equation(Kind::Bounded, true, 7.0),
         equation(Kind::Normal, false, 5.0), Eq { alpha: 0.05, ..equation(Kind::Tangent, false, 1.0) },
         Eq { alpha: 0.3, ..equation(Kind::TangentSecond, false, 1.0) }];
-    super::NextGen::share_tangent_penalties(&mut eqs);
+    super::NextGen::share_tangent_penalties(&mut eqs, None);
     // The tangents take the normal's ρ = 5 and each its own compliance: 1/(1/5 + 0.05) = 4 and 1/(1/5 + 0.3) = 2.
     assert_eq!(eqs.map(|eq| eq.rho), [20.0, 3.0, 7.0, 5.0, 5.0, 5.0]);
     assert_eq!(eqs.map(|eq| eq.k), [20.0, 3.0, 7.0, 5.0, 4.0, 2.0]);
+}
+
+#[test]
+fn nextgen_a_cold_contact_sizes_its_tangents_by_its_weight_alone() {
+    use super::{Eq, Kind, Local, FIXED, FINE, PENALTY};
+    // One body of mass 2 (inverse 0.5, no rotation): each tangent row's own effective mass 1/w_t is 2.
+    let local = Local { inv_m: vec![0.5], inv_inertia: vec![[0.0; 9]], ..Local::default() };
+    let on = |kind: Kind, axis: usize, k: f64| {
+        let mut j = [[0.0; 6]; 2];
+        j[0][axis] = 1.0;
+        Eq { body: [0, FIXED], local: [0, FIXED], j, ..equation(kind, false, k) }
+    };
+    let contact = |mass: f64, lagged: f64| [Eq { mass, lagged, rho: 50.0, ..on(Kind::Normal, 1, 50.0) }, on(Kind::Tangent, 0, 1.0),
+        on(Kind::TangentSecond, 2, 1.0)];
+    let g = 196.2;
+    let weight = |mass: f64| PENALTY * mass * g / (FINE * FINE);
+    // Cold: the weight-only penalty, not the normal's impact-sized 50.
+    let mut eqs = contact(2.0, 0.0);
+    super::NextGen::share_tangent_penalties(&mut eqs, Some((&local, g)));
+    assert_eq!([eqs[1].rho, eqs[2].rho], [weight(2.0); 2]);
+    // Cold and light: the tangent row's own effective mass is the floor.
+    let mut eqs = contact(0.1, 0.0);
+    super::NextGen::share_tangent_penalties(&mut eqs, Some((&local, g)));
+    assert!(weight(0.1) < 2.0);
+    assert_eq!([eqs[1].rho, eqs[2].rho], [2.0; 2]);
+    // Warm, or REE_COLD_CONTACT=0: the normal's ρ.
+    let mut eqs = contact(2.0, 500.0);
+    super::NextGen::share_tangent_penalties(&mut eqs, Some((&local, g)));
+    assert_eq!([eqs[1].rho, eqs[2].rho], [50.0; 2]);
+    let mut eqs = contact(2.0, 0.0);
+    super::NextGen::share_tangent_penalties(&mut eqs, None);
+    assert_eq!([eqs[1].rho, eqs[2].rho], [50.0; 2]);
 }
 
 #[test]

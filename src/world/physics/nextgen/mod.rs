@@ -894,7 +894,7 @@ impl NextGen {
             }
             eq.k = 1.0 / (1.0 / eq.rho + eq.alpha);
         }
-        Self::share_tangent_penalties(eqs);
+        Self::share_tangent_penalties(eqs, (!cold_sum).then_some((&*local, g)));
         self.pivots.clear();
         if has_pivot { point::Pivot::collect(&mut self.pivots, eqs, rows); }
         for pivot in &self.pivots { pivot.linearize(eqs, &local.v, dt); }
@@ -1013,11 +1013,30 @@ impl NextGen {
     /// stud/s, sticking): the four corners' AL term gives k = 15.24157 along x and 15.18550 along z, each row's own
     /// 15.24148 and 15.18534 (the normal's would be 15.09269). Only a contact normal followed by its own tangent pair
     /// shares: a one-sided joint row is a `Normal` too.
-    fn share_tangent_penalties(eqs: &mut [Eq]) {
+    ///
+    /// A cold contact (its normal has no lagged force) is the exception: its normal's ρ is sized by the impact, its
+    /// tangents by the weight alone, ρ_t = max(Penalty·m·|g|/240², 1/w_t). m is the normal's mass, ree's lighter-end
+    /// mass, measured; 1/w_t is the tangent row's own effective mass, computed once per step here, when the rows are
+    /// prepared. Studio 0.749 solver traces at world phase 3 (FRICTION-O fo-probe, worst relative gap of the impact
+    /// solve's inertial term over every iterate, REE_COLD_CONTACT=0 -> on, which switches both halves of the cold law):
+    /// a cube freed and written into the floor 2.2e-1 -> 2.5e-6, with bounce 0 2.7e-1 -> 3.1e-6, over a gap 2.1e-1 ->
+    /// 1.4e-6, sliding in 5.6e-2 -> 2.5e-7, into a wall 2.2e-2 -> 1.1e-7, at zero gravity 5.3e-1 -> 1.2e-6. What decided
+    /// this half: gravity along n instead of |g| misses the wall by 1.0e-1; without the 1/w_t floor zero gravity misses
+    /// by 0.53 (no fixed ρ_t gets under 1.8e-2); for two free bodies the sum, the heavier end and the reduced mass miss
+    /// by 1.3e-3, 1.1e-3 and 6.0e-4, the lighter end by 2.9e-7. `cold` None (REE_COLD_CONTACT=0) shares the normal's ρ
+    /// on a cold contact too.
+    fn share_tangent_penalties(eqs: &mut [Eq], cold: Option<(&Local, f64)>) {
         for e in 0..eqs.len() {
             if eqs[e].kind == Kind::Normal && !eqs[e].joint && e + 2 < eqs.len() && eqs[e + 1].kind == Kind::Tangent && eqs[e + 2].kind == Kind::TangentSecond {
-                let rho = eqs[e].rho;
+                let normal = eqs[e];
                 for row in &mut eqs[e + 1..e + 3] {
+                    let rho = match cold {
+                        Some((local, g)) if normal.lagged == 0.0 => {
+                            let w = Self::inverse_mass(local, row);
+                            (PENALTY * normal.mass * g / (FINE * FINE)).max(if w > 0.0 { 1.0 / w } else { 0.0 }).max(1e-12)
+                        }
+                        _ => normal.rho,
+                    };
                     row.k = 1.0 / (1.0 / rho + row.alpha);
                     row.rho = rho;
                 }
