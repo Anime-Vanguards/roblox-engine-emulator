@@ -52,9 +52,20 @@ fn check_play(source: &str) {
     run(&lua, &engine, &format!("{HELPERS}\n{source}"));
 }
 
+/// A playing client keeps a part's constraints and Rotate joints in its one list with its joints, in the order they became active
+/// (the one-attachment ones in a front section), the solver on or off (part_joint_lists.luau, part_tree_kinds.luau).
+#[test]
+fn mixed_joint_lists_keep_activation_order_with_physics_off() {
+    mixed_joint_lists(false);
+}
+
 #[test]
 fn enabled_physics_keeps_mixed_joint_lists_in_activation_order() {
-    let engine = Engine::new(Options { physics: true, mode: "play".into(), ..Options::default() }).unwrap();
+    mixed_joint_lists(true);
+}
+
+fn mixed_joint_lists(physics: bool) {
+    let engine = Engine::new(Options { physics, mode: "play".into(), ..Options::default() }).unwrap();
     let lua = Lua::new();
     engine_lua::start(&lua, &engine).unwrap();
     run(&lua, &engine, r#"
@@ -120,6 +131,131 @@ fn enabled_physics_keeps_mixed_joint_lists_in_activation_order() {
         returning.Parent = workspace
         assert(names(returning:GetJoints()) == "Rope,Weld,Rotate,Nested,Hinge", names(returning:GetJoints()))
     "#);
+    crate::world::joints::check_index(&mut engine.state.borrow_mut(), &engine.reflection).expect("the joint index");
+}
+
+/// A part's list holds its one-ended constraints at its front and its two-ended joints past them (joints.rs check_index), whatever
+/// changes them: 30 parts, 40 constraints of every listed sort (VectorForce and Torque with one attachment or two, LinearVelocity and
+/// AngularVelocity world- or Attachment1-relative, AlignPosition and AlignOrientation in either mode, hinges, ropes, Rotate joints)
+/// and 20 welds, enabled and disabled, re-pointed, their attachments moved between parts and out, their parts moved out of the world
+/// and back, 2,000 times at random, with physics off as with it on.
+#[test]
+fn one_ended_constraints_keep_the_front_of_a_parts_list() {
+    for physics in [false, true] {
+        let engine = Engine::new(Options { physics, mode: "play".into(), ..Options::default() }).unwrap();
+        let lua = Lua::new();
+        engine_lua::start(&lua, &engine).unwrap();
+        run(
+            &lua,
+            &engine,
+            r#"
+            workspace.Gravity = 0
+            local Storage = game:GetService("ReplicatedStorage")
+            local Dice = Random.new(23)
+            local function Pick(List)
+                return List[Dice:NextInteger(1, #List)]
+            end
+            local Parts, Attachments, Joints = {}, {}, {}
+            for I = 1, 30 do
+                local P = Instance.new("Part")
+                P.Anchored, P.CanCollide, P.CanTouch, P.CanQuery = true, false, false, false
+                P.CFrame = CFrame.new(400 + 3 * I, 60, 40)
+                P.Parent = workspace
+                table.insert(Parts, P)
+                for _ = 1, 2 do
+                    table.insert(Attachments, Instance.new("Attachment", P))
+                end
+            end
+            local Kinds = { "VectorForce", "Torque", "LinearVelocity", "AngularVelocity", "AlignPosition", "AlignOrientation", "HingeConstraint", "RopeConstraint" }
+            for I = 1, 40 do
+                local C = Instance.new(Kinds[(I - 1) % #Kinds + 1])
+                C.Attachment0 = Pick(Attachments)
+                if Dice:NextInteger(1, 2) == 1 then
+                    C.Attachment1 = Pick(Attachments)
+                end
+                C.Parent = workspace
+                table.insert(Joints, C)
+            end
+            for I = 1, 20 do
+                local J = Instance.new(if I % 2 == 0 then "Weld" else "Rotate")
+                J.Part0, J.Part1 = Pick(Parts), Pick(Parts)
+                J.Parent = workspace
+                table.insert(Joints, J)
+            end
+            function shared.Round()
+                for _ = 1, 100 do
+                    local Roll = Dice:NextInteger(1, 8)
+                    local J = Pick(Joints)
+                    if Roll == 1 then
+                        J.Enabled = not J.Enabled
+                    elseif Roll == 2 and J:IsA("Constraint") then
+                        if Dice:NextInteger(1, 2) == 1 then
+                            J.Attachment0 = Pick(Attachments)
+                        else
+                            J.Attachment1 = if Dice:NextInteger(1, 3) == 1 then nil else Pick(Attachments)
+                        end
+                    elseif Roll == 2 then
+                        J.Part1 = Pick(Parts)
+                    elseif Roll == 3 and (J:IsA("LinearVelocity") or J:IsA("AngularVelocity")) then
+                        J.RelativeTo = if Dice:NextInteger(1, 2) == 1 then Enum.ActuatorRelativeTo.World else Enum.ActuatorRelativeTo.Attachment1
+                    elseif Roll == 3 and J:IsA("AlignPosition") then
+                        J.Mode = if Dice:NextInteger(1, 2) == 1 then Enum.PositionAlignmentMode.OneAttachment else Enum.PositionAlignmentMode.TwoAttachment
+                    elseif Roll == 3 and J:IsA("AlignOrientation") then
+                        J.Mode = if Dice:NextInteger(1, 2) == 1 then Enum.OrientationAlignmentMode.OneAttachment else Enum.OrientationAlignmentMode.TwoAttachment
+                    elseif Roll == 4 then
+                        local A = Pick(Attachments)
+                        A.Parent = if Dice:NextInteger(1, 5) == 1 then nil else Pick(Parts)
+                    elseif Roll == 5 then
+                        local P = Pick(Parts)
+                        P.Parent = if P.Parent == workspace then Storage else workspace
+                    elseif Roll == 6 then
+                        J.Parent = if J.Parent == workspace then Storage else workspace
+                    end
+                end
+            end
+            "#,
+        );
+        for round in 1..=20 {
+            run(&lua, &engine, "shared.Round()");
+            if let Err(message) = crate::world::joints::check_index(&mut engine.state.borrow_mut(), &engine.reflection) {
+                panic!("physics {physics}, round {round}: {message}");
+            }
+        }
+        drop(lua);
+        engine.teardown();
+    }
+}
+
+/// A one-ended constraint (an AlignOrientation in OneAttachment mode, a world-relative LinearVelocity) stays in its Attachment0
+/// part's list when the part its Attachment1 is in comes into the Workspace: that attachment is no end of it (joints.rs listed_now;
+/// it used to take the joint out until it was written again, the solver on or off)
+#[test]
+fn a_one_ended_constraint_stays_listed_when_its_attachment1_part_enters() {
+    for physics in [false, true] {
+        let engine = Engine::new(Options { physics, mode: "play".into(), ..Options::default() }).unwrap();
+        let lua = Lua::new();
+        engine_lua::start(&lua, &engine).unwrap();
+        run(&lua, &engine, r#"
+            local Storage = game:GetService("ReplicatedStorage")
+            for _, Kind in { "AlignOrientation", "LinearVelocity" } do
+                local A, B = Instance.new("Part"), Instance.new("Part")
+                A.Anchored, B.Anchored, A.Parent, B.Parent = true, true, workspace, Storage
+                local C = Instance.new(Kind) :: any
+                if Kind == "AlignOrientation" then
+                    C.Mode = Enum.OrientationAlignmentMode.OneAttachment
+                else
+                    C.RelativeTo = Enum.ActuatorRelativeTo.World
+                end
+                C.Attachment0, C.Attachment1, C.Parent = Instance.new("Attachment", A), Instance.new("Attachment", B), workspace
+                assert(#A:GetJoints() == 1, `{Kind}: {#A:GetJoints()} joints before`)
+                B.Parent = workspace
+                assert(#A:GetJoints() == 1 and #B:GetJoints() == 0, `{Kind}: {#A:GetJoints()} and {#B:GetJoints()} joints after`)
+            end
+        "#);
+        crate::world::joints::check_index(&mut engine.state.borrow_mut(), &engine.reflection).unwrap_or_else(|message| panic!("physics {physics}: {message}"));
+        drop(lua);
+        engine.teardown();
+    }
 }
 
 fn start_server() -> (Lua, Rc<Engine>) {

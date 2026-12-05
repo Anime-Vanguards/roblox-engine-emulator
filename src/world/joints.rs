@@ -229,12 +229,14 @@ pub struct Joints {
     attached: FxHashMap<InstanceId, Vec<InstanceId>>,
     /// The parts whose lists each of those joints is in, with its place in each (so a joint leaves a list without a search)
     attached_parts: FxHashMap<InstanceId, [(InstanceId, u32); 2]>,
-    /// Each part's active joints of every kind the index keeps (the rigid JointInstances and WeldConstraints: [`listed_now`]), kept
-    /// as [`Joints::attached`] is, in the one list a client keeps them in: BasePart:GetJoints and GetConnectedParts read it
-    /// (world/parts.rs; Studio 0.747, a playing client and its server, tools/parity/probes/part_joints.luau)
+    /// Each part's active joints of every kind the index keeps ([`listed_now`]: the rigid JointInstances, WeldConstraints,
+    /// AnimationConstraints and RigidConstraints, and in a playing session the constraints and Rotate joints too), kept as
+    /// [`Joints::attached`] is, in the one list a client keeps them in: BasePart:GetJoints and GetConnectedParts read it
+    /// (world/parts.rs; Studio 0.747, a playing client and its server, tools/parity/probes/part_joints.luau, part_joint_lists.luau)
     listed: FxHashMap<InstanceId, Vec<InstanceId>>,
     listed_parts: FxHashMap<InstanceId, [(InstanceId, u32); 2]>,
-    /// Boundary between one-ended and two-ended entries in a part's GetJoints list.
+    /// How many one-ended constraints head each part's list: they fill `[0, count)` and none sits past it (listed.rs add_listed,
+    /// detach_listed; check_index)
     single_count: FxHashMap<InstanceId, usize>,
     /// When each listed joint was listed, by a count of the listings ([`Listed::stamp`]: a newer joint is the later listed)
     listed_stamps: FxHashMap<InstanceId, u64>,
@@ -292,7 +294,8 @@ pub struct Joints {
     owed: FxHashSet<InstanceId>,
     /// While positive, the parts' CFrame writes are BulkMoveTo's, which pay nothing for the joints between assemblies ([`bulk_moves`])
     bulk: u32,
-    /// The attached joints ([`Kind::Attached`]) indexed with each attachment they name, and the attachments each names: an
+    /// The attached joints ([`Kind::Attached`]) indexed with each attachment they name (in a playing session the constraints too:
+    /// Attachment:GetConstraints reads it, [`naming_attachment`]), and the attachments each names: an
     /// attachment's move to another part re-points them, its CFrame write places them with the simulation step ([`attachment_changed`])
     by_attachment: FxHashMap<InstanceId, Vec<InstanceId>>,
     attachments_of: FxHashMap<InstanceId, [Option<InstanceId>; 2]>,
@@ -1155,7 +1158,10 @@ pub fn install(engine: &Rc<Engine>) {
     // playing client and its server: tools/parity/probes/animation_constraints.luau; [`attached_parts`]), and a RigidConstraint as one
     // whose Transform is the identity (tools/parity/probes/rigid_constraints.luau)
     let (animation_constraint, rigid_constraint) = (class("AnimationConstraint"), class("RigidConstraint"));
-    let solver_lists = engine.options.physics && !engine.options.edit_mode();
+    // A playing client and its server keep the constraints and Rotate joints in each part's one list too, with the solver on or off
+    // (Studio 0.747: part_joint_lists, part_tree_kinds, part_rules, part_connected, part_methods; [`Joints::listed`]). An edit session
+    // is unmeasured and keeps the rigid kinds alone (world/parts.rs joints_of)
+    let solver_lists = !engine.options.edit_mode();
     let kinds = reflection
         .classes
         .iter()
@@ -2591,6 +2597,23 @@ pub(crate) fn check_index(state: &mut State, reflection: &Reflection) -> Result<
     if listed + state.joints.single_count.values().sum::<usize>() != 2 * state.joints.listed_parts.len() {
         return Err(format!("GetJoints' lists hold {listed} places for {} joints", state.joints.listed_parts.len()));
     }
+    // (each part's one-ended constraints fill the front of its list, as many as it counts, and none sits past them: a missed swap in
+    // listed.rs would show only as a reordered GetJoints)
+    for (&part, list) in &state.joints.listed {
+        let front = state.joints.single_count.get(&part).copied().unwrap_or(0);
+        if front > list.len() {
+            return Err(format!("{part:?} counts {front} one-ended constraints in a list of {}", list.len()));
+        }
+        for (place, joint) in list.iter().enumerate() {
+            let single = state.joints.listed_parts.get(joint).is_some_and(|[(a, _), (b, _)]| a == b);
+            if single != (place < front) {
+                return Err(format!("{joint:?} at {place} in {part:?}'s list of joints is one-ended: {single}, where its first {front} are"));
+            }
+        }
+    }
+    if let Some(part) = state.joints.single_count.keys().find(|part| !state.joints.listed.contains_key(part)) {
+        return Err(format!("{part:?} counts one-ended constraints but has no list of joints"));
+    }
     let joints = &state.joints;
     for (&joint, entry) in &joints.indexed {
         for side in 0..2 {
@@ -2731,7 +2754,8 @@ fn listed_now(state: &State, reflection: &Reflection, setup: &Setup, joint: Inst
     if let Some(moving) = moving && matches!(kind, Kind::Solver(_)) {
         // part_joint_lists: a constraint on an attachment below a Bone enters after
         // the part's direct joints. The nested attachment has its own hierarchy step.
-        for (end, part) in attachments(state, setup, joint).into_iter().zip([part0, part1]) {
+        // A one-ended constraint's Attachment1 is no end of it: the part it is in may enter later or not at all
+        for (end, part) in attachments(state, setup, joint).into_iter().zip([part0, part1]).take(if single { 1 } else { 2 }) {
             if let Some(end) = end && state.dom.parent_of(end) != Some(part)
                 && moving.place(end, Some(world), moving.old_world) != Some(world) { return None; }
         }
@@ -3029,7 +3053,8 @@ pub(super) struct JointEntry {
     pub links: bool,
 }
 
-/// The part's active joints in client order. With physics enabled, the list includes solver constraints and Rotate joints.
+/// The part's active joints in client order ([`Joints::listed`]). In a playing session, with physics on or off, the list holds its
+/// constraints and Rotate joints too, the one-ended constraints first; an edit session's holds the rigid kinds alone.
 pub(super) fn part_joints(state: &mut State, reflection: &Reflection, part: InstanceId) -> Vec<JointEntry> {
     let Some(setup) = setup_of(state) else { return Vec::new() };
     ensure_scanned(state, reflection, &setup);

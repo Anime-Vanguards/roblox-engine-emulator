@@ -1,0 +1,50 @@
+# engine: Roblox Studio 0.747.0.7471481, the server of a headless play session (a Script in ServerScriptService, script identity 2; Workspace.SignalBehavior Deferred)
+# captured: 2026-12-05
+joints none before Root,Neck
+neck none before dead
+joints none after Root,Neck
+neck none after dead
+joints Weld before Root,Second,Neck
+neck Weld before alive
+joints Weld after Root,Neck,Second
+neck Weld after alive
+joints BallSocketConstraint before Root,Second,Neck
+neck BallSocketConstraint before alive
+joints BallSocketConstraint after Root,Neck,Second
+neck BallSocketConstraint after alive
+joints HingeConstraint before Root,Second,Neck
+neck HingeConstraint before alive
+joints HingeConstraint after Root,Neck,Second
+neck HingeConstraint after alive
+joints RopeConstraint before Root,Second,Neck
+neck RopeConstraint before alive
+joints RopeConstraint after Root,Neck,Second
+neck RopeConstraint after alive
+joints RodConstraint before Root,Second,Neck
+neck RodConstraint before alive
+joints RodConstraint after Root,Neck,Second
+neck RodConstraint after alive
+joints Rotate before Root,Second,Neck
+neck Rotate before alive
+joints Rotate after Root,Neck,Second
+neck Rotate after alive
+joints RotateP before Root,Second,Neck
+neck RotateP before alive
+joints RotateP after Root,Neck,Second
+neck RotateP after alive
+joints AnimationConstraint before Root,Second,Neck
+neck AnimationConstraint before alive
+joints AnimationConstraint after Root,Neck,Second
+neck AnimationConstraint after alive
+joints AnimationConstraint kinematic before Root,Second,Neck
+neck AnimationConstraint kinematic before alive
+joints AnimationConstraint kinematic after Root,Neck,Second
+neck AnimationConstraint kinematic after alive
+joints RigidConstraint before Root,Second,Neck
+neck RigidConstraint before alive
+joints RigidConstraint after Root,Neck,Second
+neck RigidConstraint after alive
+joints NoCollisionConstraint before Root,Neck
+neck NoCollisionConstraint before dead
+joints NoCollisionConstraint after Root,Neck
+neck NoCollisionConstraint after dead

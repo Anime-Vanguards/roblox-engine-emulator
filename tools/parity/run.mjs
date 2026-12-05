@@ -157,17 +157,10 @@ export function probeOptions(name) {
 	return options;
 }
 
-export function readKnown(server = false, loopback = false, physics = process.env.REE_PHYSICS === "1") {
+export function readKnown(server = false, loopback = false) {
 	const file = loopback ? KNOWN_LOOPBACK : server ? KNOWN_SERVER : KNOWN;
 	if (!fs.existsSync(file)) return {};
-	const known = JSON.parse(fs.readFileSync(file, "utf8"));
-	if (!loopback && !physics) {
-		const off = JSON.parse(fs.readFileSync(path.join(HERE, "known-physics-off.json"), "utf8"));
-		for (const [name, lines] of Object.entries(off.probes)) {
-			(known[name] ??= []).push(...lines.map(line => ({ line, why: off.why, physicsOff: true })));
-		}
-	}
-	return known;
+	return JSON.parse(fs.readFileSync(file, "utf8"));
 }
 
 // Whether a probe runs on a server too: not one that needs a client's screen (a device or a renderer), nor one ree runs as a
@@ -653,13 +646,12 @@ function main() {
 			if (!row.result) continue;
 			const lines = [...row.result.known, ...row.result.unknown];
 			if (!lines.length) continue;
-			next[row.name] = lines.flatMap(line => {
+			next[row.name] = lines.map(line => {
 				const old = (known[row.name] || []).find(entry => line.startsWith(entry.line));
-				return old?.physicsOff ? [] : [{ line, why: old ? old.why : "not fixed yet" }];
+				return { line, why: old ? old.why : "not fixed yet" };
 			});
 		}
-		const sorted = Object.fromEntries(Object.keys(next).sort()
-			.map(name => [name, next[name].filter(entry => !entry.physicsOff)]).filter(([, entries]) => entries.length));
+		const sorted = Object.fromEntries(Object.keys(next).sort().map(name => [name, next[name]]));
 		const knownFile = options.loopback ? KNOWN_LOOPBACK : options.server ? KNOWN_SERVER : KNOWN;
 		fs.writeFileSync(knownFile, JSON.stringify(sorted, null, "\t") + "\n");
 		console.log(`parity: wrote ${Object.values(sorted).reduce((sum, list) => sum + list.length, 0)} known differences to ${path.basename(knownFile)}`);

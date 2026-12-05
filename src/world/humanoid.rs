@@ -316,7 +316,9 @@ fn stepped_root(state: &mut State, reflection: &Reflection, names: &Names, id: I
     root
 }
 
-/// Whether the Humanoid's neck is there: a joint between its "Head" and its torso (the one last found, while it still is).
+/// Whether the Humanoid's neck is there: a joint between its "Head" and its torso (the one last found, while it still is): any entry
+/// of the torso's one list ([`joints::part_joints`]), a constraint or a Rotate joint as well as a rigid joint, but not a
+/// NoCollisionConstraint (Studio 0.747, a playing client and its server: tools/parity/probes/humanoid_neck_kinds.luau).
 fn neck(state: &mut State, reflection: &Reflection, names: &Names, id: InstanceId) -> bool {
     let Some(holder) = state.dom.at(id).parent else { return false };
     let torso = torso_name(state, names, id);

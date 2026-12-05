@@ -4,8 +4,11 @@
 //! - BasePart:GetRootPart is AssemblyRootPart (nil outside every WorldRoot).
 //! - A part's joints are one list a client keeps ([`joints::part_joints`]: the active rigid JointInstances, WeldConstraints,
 //!   AnimationConstraints and RigidConstraints, each going to the end of its parts' lists when it becomes active and leaving by the
-//!   last one taking its place; an AnimationConstraint's IsKinematic written takes it out and puts it back). GetJoints lists them
-//!   ([`joints_of`]); GetConnectedParts() is the part and the part each of its joints that links joins it to, in that order, one for
+//!   last one taking its place; an AnimationConstraint's IsKinematic written takes it out and puts it back). In a playing session
+//!   (physics on or off) the list holds the active constraints and Rotate joints too (not a NoCollisionConstraint), the one-attachment
+//!   ones in a front section of their own (tools/parity/probes/part_joint_lists.luau, part_tree_kinds.luau, part_rules.luau; listed.rs),
+//!   so they move the rigid joints' places. GetJoints lists them ([`joints_of`]); GetConnectedParts() is the part and the part each of
+//!   its joints that links joins it to, in that order, one for
 //!   each joint (two welds to one part list it twice; an AnimationConstraint that is not kinematic links none), and the part alone
 //!   outside every world.
 //! - GetConnectedParts(true) is every part a walk over those joints reaches (anchored ones too, past them), an empty list outside
@@ -261,8 +264,9 @@ fn active(state: &mut State, reflection: &Reflection, joint: InstanceId) -> bool
     assembly_tree(state, reflection, &lists, root).edges.contains(&joint)
 }
 
-/// The constraints, Rotate, RotateP and RotateV joints active at `part` (GetJoints lists them beside its joints): (one-attachment
-/// constraints, the others), each in the order they were made. A constraint is active while it is Enabled, in the part's WorldRoot,
+/// An edit session's GetJoints ([`joints_of`], unmeasured): the constraints, Rotate, RotateP and RotateV joints active at `part`
+/// (listed beside its joints): (one-attachment constraints, the others), each in the order they were made. A playing session keeps
+/// them in the part's one list instead ([`joints::part_joints`]). A constraint is active while it is Enabled, in the part's WorldRoot,
 /// with its attachments under parts of that world (two different ones), or its one attachment under the part for the classes that
 /// take one (VectorForce, Torque, LinearVelocity, AngularVelocity, LineForce's Attachment0 alone counts too? not measured: two).
 fn loose_joints(state: &mut State, reflection: &Reflection, part: InstanceId, world: InstanceId) -> (Vec<InstanceId>, Vec<InstanceId>) {
@@ -336,10 +340,12 @@ fn loose_joints(state: &mut State, reflection: &Reflection, part: InstanceId, wo
     (single, double)
 }
 
-/// BasePart:GetJoints uses the mixed activation list in physics mode. The original mode
-/// keeps its creation-ordered constraint lists on each side of the rigid joints.
-fn joints_of(state: &mut State, reflection: &Reflection, part: InstanceId) -> Vec<InstanceId> {
-    if state.physics.is_some() {
+/// BasePart:GetJoints: the part's one list ([`joints::part_joints`]), which in a playing session holds its constraints and Rotate
+/// joints too, physics on or off (Studio 0.747, a playing client and its server: part_joint_lists, part_tree_kinds, part_rules,
+/// part_methods). An edit session (`edit`, unmeasured) lists the one-attachment constraints, then the rigid joints, then the other
+/// constraints and Rotate joints, each group in the order made ([`loose_joints`]).
+fn joints_of(state: &mut State, reflection: &Reflection, part: InstanceId, edit: bool) -> Vec<InstanceId> {
+    if !edit {
         return joints::part_joints(state, reflection, part).into_iter().map(|entry| entry.joint).collect();
     }
     let Some(world) = joints::world_root(state, reflection, part) else { return Vec::new() };
@@ -571,7 +577,7 @@ pub fn install(engine: &Rc<Engine>) {
         list(lua, engine, &found)
     }));
     add(base_part, "GetJoints", method(|lua, engine, id, _| {
-        let found = joints_of(&mut engine.state.borrow_mut(), &engine.reflection, id);
+        let found = joints_of(&mut engine.state.borrow_mut(), &engine.reflection, id, engine.options.edit_mode());
         charge(engine, found.len() as f64 * crate::cost::JOINT_LISTED);
         list(lua, engine, &found)
     }));
@@ -909,9 +915,10 @@ fn box_blocked(engine: &Engine, world: InstanceId, id: InstanceId, frame: &Affin
 }
 
 /// Attachment:GetConstraints: the constraints in the DataModel that name the attachment (as Attachment0 or Attachment1), Enabled or
-/// not, in the order they were made.
+/// not: in a playing session in the order they came to name it, one that names it again going last ([`joints::naming_attachment`],
+/// the index the part lists keep), in an edit session (unmeasured) in the order they were made.
 fn attachment_constraints(engine: &Engine, id: InstanceId) -> Vec<InstanceId> {
-    if engine.options.physics && !engine.options.edit_mode() {
+    if !engine.options.edit_mode() {
         return joints::naming_attachment(&mut engine.state.borrow_mut(), &engine.reflection, id, engine.world().game);
     }
     let reflection = &engine.reflection;

@@ -185,6 +185,35 @@ fn what_dies_is_what_was_seen_alive_and_what_loses_its_neck() {
     assert_eq!(lines, ["FallingDown", "Dead", "Running", "Dead 0", "FallingDown 100", "FallingDown", "Dead"]);
 }
 
+/// Any joint the torso's list holds to the head is a neck, a ragdoll's BallSocketConstraint too: the Neck cut leaves the Humanoid
+/// alive; a NoCollisionConstraint is no joint in the list, and the cut kills (humanoid_neck_kinds.luau), client and server alike (the
+/// client's rig free, as a client kills only a Humanoid it moves)
+#[test]
+fn a_constraint_between_torso_and_head_keeps_the_neck() {
+    let source = r#"
+	for _, Kind in { "BallSocketConstraint", "NoCollisionConstraint" } do
+		local Cut, Model = Rig(game:GetService("RunService"):IsServer(), function(_, Model)
+			local J = Instance.new(Kind) :: any
+			if Kind == "NoCollisionConstraint" then
+				J.Part0, J.Part1 = Model.Torso, Model.Head
+			else
+				J.Attachment0, J.Attachment1 = Instance.new("Attachment", Model.Torso), Instance.new("Attachment", Model.Head)
+			end
+			J.Parent = Model.Torso
+		end)
+		Wait(3)
+		print(Kind, #Model.Torso:GetJoints())
+		Model.Torso.Neck.Enabled = false
+		Wait(2)
+		print(Kind, Cut:GetState() == S.Dead)
+	end
+"#;
+    for server in [false, true] {
+        let lines = lines_of("constraint-neck", server, source);
+        assert_eq!(lines, ["BallSocketConstraint 3", "BallSocketConstraint false", "NoCollisionConstraint 2", "NoCollisionConstraint true"], "server {server}");
+    }
+}
+
 /// ChangeState is taken at the step, the last of a frame, by a Humanoid free to move only, whatever is switched off; a birth's and
 /// Sit's moves beside it
 #[test]

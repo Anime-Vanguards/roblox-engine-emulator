@@ -491,11 +491,6 @@ fn check(server: bool, real_assets: bool) {
     let prelude = std::fs::read_to_string(dir.join("prelude.luau")).unwrap();
     let known_file = if server { "known-server.json" } else { "known.json" };
     let known: serde_json::Value = serde_json::from_str(&std::fs::read_to_string(dir.join(known_file)).unwrap()).unwrap();
-    let physics_off = if std::env::var("REE_PHYSICS").as_deref() == Ok("1") {
-        serde_json::Value::Null
-    } else {
-        serde_json::from_str(&std::fs::read_to_string(dir.join("known-physics-off.json")).unwrap()).unwrap()
-    };
     let expected_dir = if server { dir.join("expected").join("server") } else { dir.join("expected") };
     let side = if server { "server" } else { "client" };
     let scratch = scratch_dir(side);
@@ -538,11 +533,8 @@ fn check(server: bool, real_assets: bool) {
             continue;
         }
         let actual = printed_lines(summary);
-        let mut allowed: HashSet<&str> =
+        let allowed: HashSet<&str> =
             known[name].as_array().map(|list| list.iter().filter_map(|entry| entry["line"].as_str()).collect()).unwrap_or_default();
-        if let Some(prefixes) = physics_off["probes"][name].as_array() {
-            allowed.extend(prefixes.iter().filter_map(serde_json::Value::as_str));
-        }
         let differ = differences(&expected, &actual);
         for line in differ.iter().map(|&(index, _)| &expected[index]) {
             if !allowed.iter().any(|prefix| line.starts_with(prefix)) {
