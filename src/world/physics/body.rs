@@ -46,6 +46,8 @@ pub(super) struct Assembly {
     pub stride: usize,
     pub driven_rate: super::rate::DrivenRate,
     pub rate_change: Option<super::rows::RateChange>,
+    /// A free-flight band promotion (start tick, width) waiting for its frame to end without contact (`prepare`).
+    pub band_hold: Option<(usize, usize)>,
     pub min_edge: f32,
     pub through: usize,
     /// World tick of the first prepared step (CORE-O candidate spring births); `usize::MAX` before it.
@@ -405,6 +407,7 @@ impl Bodies {
             published_awake: 0, woke_since_prepare, filter_wake,
             moved_asleep: false,
             support: None,
+            band_hold: None,
             root, mass: body.mass, mass_before, joint_pose_scale: if inverse_mass > 0.0 { body.mass.powf(0.7) } else { 1.0 },
             valid, invalid_rotation: false, visual_parts: 0, world, parts: parts.clone(), shapes: shapes.clone(),
             first, anchored, refresh: true, prepared: false, near: false, unkicked: None, unkicked_fresh: false, rate_link: super::rate::RateLink::Free, last_source_width: 0, requested_source_width: 4, source_change: None, gravity_samples: Default::default(), pair_epoch: 0, stride: 1, driven_rate: Default::default(), rate_change, min_edge: f32::INFINITY, through: 0, born, flight_end: 0, contact: false, constrained: false, held: false, humanoid: false, driven_awake: false, reframe: false, changed: false, quiet, recheck, resized_asleep: false, keep_resize_asleep: false, radius: 0.0,
