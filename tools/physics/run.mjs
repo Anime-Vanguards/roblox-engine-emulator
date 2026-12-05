@@ -18,6 +18,7 @@ import { measuredPhysicalClock } from "./body-history.mjs";
 import { ArchiveUnavailable } from "./archive.mjs";
 import { gatedMembers } from "./security.mjs";
 import { parseTrace, compare, quantities } from "./trace.mjs";
+import { firstBitDifference } from "./precision.mjs";
 import { localPerformance, performance as timePhysics, performanceFromCohorts } from "./performance.mjs";
 import { heavyCpuPercent, referenceClockGhz, storedTiming, timingFlag, timingLaneNotice } from "./timing-host.mjs";
 import { cohortEvidence, compactCohorts, importCohorts } from "./cohorts.mjs";
@@ -449,6 +450,37 @@ export function emptyTrace(tag, lines) {
 	return `${tag}: no solver trace lines between the markers, and the trace flags read back ${armed?.length ? armed.join(" ") : "nothing"}: setfflag did not switch the trace on.`;
 }
 
+// A traced take against the scene's untraced Studio takes. The trace's FLog output can move an edit at PH n into another
+// physics step than in the scored takes (seed-1581-noweld: the floor impact came after the PH12 weld), and then the
+// solves in the .flog are not the ones the truth recorded. The take's own trajectory tells: it matches an untraced take
+// at its creation residue bit for bit, or the frame where it leaves the closest one is reported.
+export function traceAgreement(s, raw, truth) {
+	const side = s.context;
+	const traced = parseTrace(raw.sides[side], s.frames, s.perfFrom);
+	const residue = timeResidue(raw.birth?.[side]?.sceneDgt);
+	const residueOf = take => timeResidue(take?.[side]?.birth?.witness?.sceneDgt ?? take?.[side]?.birth?.sceneDgt);
+	const same = decode(s, truth, side).map((trace, i) => ({ take: i + 1, trace, residue: residueOf(truth.takes[i]) }))
+		.filter(t => residue == null || t.residue == null || t.residue === residue);
+	if (!same.length) return { compared: 0, residue };
+	let closest = null;
+	for (const t of same) {
+		const first = firstBitDifference(traced, t.trace, s.frames);
+		if (!first) return { compared: same.length, residue, matches: t.take };
+		if (!closest || first.frame > closest.frame) closest = { take: t.take, frame: first.frame, label: first.label, field: first.field };
+	}
+	return { compared: same.length, residue, firstDifference: closest };
+}
+
+export function agreementText(agreement) {
+	if (!agreement) return "no untraced truth to compare";
+	if (agreement.error) return `not compared with the untraced takes (${agreement.error})`;
+	if (!agreement.compared) return `no untraced take at residue ${agreement.residue} to compare`;
+	if (agreement.matches) return `matches untraced take ${agreement.matches} bit for bit`;
+	const d = agreement.firstDifference;
+	return `WARNING: leaves every untraced take at its residue (closest, take ${d.take}, from PH ${d.frame}, ${d.label} ${d.field}): ` +
+		"the trace moved this take's physics, so solves from that PH on are not the scored run's";
+}
+
 function traceCapture(items, opts, scratch) {
 	if (!items.length || items.some(s => s.context !== "server")) throw new Error("capture --solver-trace records server scenes.");
 	const out = path.resolve(opts["solver-trace"]);
@@ -474,11 +506,14 @@ function traceCapture(items, opts, scratch) {
 		const target = path.join(out, s.name);
 		fs.mkdirSync(target, { recursive: true });
 		atomic(path.join(target, n + ".flog"), body.join("\n") + "\n");
-		atomic(path.join(target, n + ".json"), JSON.stringify({ ...raw, traceBirth: traceBirth(raw.birth?.server) }));
+		let agreement = null;
+		try { agreement = traceAgreement(s, raw, readTruth(s)); }
+		catch (error) { if (error.message !== "missing truth") agreement = { error: error.message }; }
+		atomic(path.join(target, n + ".json"), JSON.stringify({ ...raw, traceBirth: traceBirth(raw.birth?.server), traceAgreement: agreement }));
 		// (the clock the take's session ran: "frame" once its witness passed and its frames were held)
-		written.push(`${s.name} take ${n + 1}: ${body.length} lines, ${raw.clock === "frame" ? "frame-locked" : `${raw.clock ?? "unknown"} clock, not frame-locked`}, residue ${timeResidue(raw.birth?.server?.sceneDgt)}`);
+		written.push(`${s.name} take ${n + 1}: ${body.length} lines, ${raw.clock === "frame" ? "frame-locked" : `${raw.clock ?? "unknown"} clock, not frame-locked`}, residue ${timeResidue(raw.birth?.server?.sceneDgt)}, ${agreementText(agreement)}`);
 	}
-	for (const line of written) console.log(line);
+	for (const line of written) (line.includes("WARNING") ? console.warn : console.log)(line);
 	console.log(`Solver traces in ${out}; nothing was published as truth.`);
 	if (failure) throw failure;
 	if (empty.length) throw new Error(empty.join("\n"));

@@ -10,7 +10,7 @@ import { compareBirthPhases, effectivePhase, phaseGroups } from "./birth-compari
 import { close32, rotationExcess, spacing } from "./precision.mjs";
 import { prepareTimeComparison } from "./time-alignment.mjs";
 import { base32, fromBase32, bytes, bytesAsync, decode, expandFixture, fixture, matchingRecording, readTimingTruth, serializeFixture, timingTakes, useExpected } from "./truth.mjs";
-import { markdown, options, regression, timingSamplesKey, timingSelection, traceBirth, emptyTrace, updateKnown } from "./run.mjs";
+import { markdown, options, regression, timingSamplesKey, timingSelection, traceBirth, emptyTrace, agreementText, updateKnown } from "./run.mjs";
 import { compareBoards } from "./solver-boards.mjs";
 import { explainedRegressions, notComparableLines, regressions, regressionLines } from "./regressions.mjs";
 import { scoreDistributions } from "./score-distribution.mjs";
@@ -1578,6 +1578,15 @@ test("an empty solver trace names its cause: nothing solved when the flags read 
 	assert.match(emptyTrace(tag, [`PHX ${tag} BEGIN`]), /read back nothing: setfflag did not switch/);
 	// Another take's marker does not count for this one.
 	assert.match(emptyTrace(tag, ["PHX drop/x take 1 attempt 1 ARMED True True"]), /read back nothing/);
+});
+
+test("a traced take says whether it ran the untraced takes' physics, and warns where it left them", () => {
+	assert.equal(agreementText(null), "no untraced truth to compare");
+	assert.equal(agreementText({ compared: 0, residue: 2 }), "no untraced take at residue 2 to compare");
+	assert.equal(agreementText({ compared: 2, residue: 1, matches: 2 }), "matches untraced take 2 bit for bit");
+	assert.match(agreementText({ compared: 2, residue: 1, firstDifference: { take: 1, frame: 13, label: "Ballast", field: "py" } }),
+		/^WARNING: .*take 1, from PH 13, Ballast py/);
+	assert.match(agreementText({ error: "capture and checkout keys differ" }), /not compared .*keys differ/);
 });
 
 test("setup frames spent in part-making Async calls are attributed to each call and replayed after it", () => {
