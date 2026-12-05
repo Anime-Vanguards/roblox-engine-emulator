@@ -105,6 +105,7 @@ pub struct Hit {
 
 /// A mesh ray can meet an edge slightly off its line. For such hits the client reports
 /// the convex target witness and measures distance from the origin to that point.
+#[derive(Clone, Copy)]
 pub(crate) struct RaySurface {
     pub time: f32,
     pub local_normal: Vec3,
@@ -1663,12 +1664,22 @@ fn raycast(engine: &Engine, world: InstanceId, filter: &Filter, origin: Vec3, di
         let state = engine.state.borrow();
         let parts = || near.iter().map(|(part, entry, _)| (*part, entry));
         let meshes = crate::meshes_collision::has_indexed_meshes(&state);
-        let intersect = |solid: &Solid| {
+        let surface = |solid: &Solid| {
             if meshes {
                 crate::meshes_collision::ray::intersect(&state, solid, origin, reach)
             } else {
                 ray_solid(solid, origin, reach, 0.0).map(RaySurface::from)
             }
+        };
+        // (each part's surface on the ray is found once, the hit's search asking for every part's: the counts and the walk ask
+        // for them again)
+        let surfaces: Vec<Option<RaySurface>> = near.iter().map(|(_, entry, _)| surface(&entry.solid)).collect();
+        let intersect = |solid: &Solid| match near_index(near, solid).and_then(|index| surfaces.get(index)) {
+            Some(known) => {
+                debug_assert!(same_surface(*known, surface(solid)), "a part's surface on a ray changed within the ray");
+                *known
+            }
+            None => surface(solid),
         };
         let hit = cast_ray_by(parts(), |part, entry| filter.sees(&state, part, entry), origin, reach, 0.0, None, intersect);
         let enter = |entry: &Entry, grow| {
@@ -1681,6 +1692,21 @@ fn raycast(engine: &Engine, world: InstanceId, filter: &Filter, origin: Vec3, di
     charge_cast(engine, (counts.0, counts.1), crate::cost::RAY_MET, crate::cost::RAY_CROSSED, 0);
     charge_ray_walk(engine, walk);
     hit
+}
+
+/// The place in `near` of the entry whose solid `solid` is (that one, not an equal copy)
+fn near_index(near: &[(InstanceId, Entry, u32)], solid: &Solid) -> Option<usize> {
+    let first = &near.first()?.1.solid as *const Solid as usize;
+    let size = std::mem::size_of::<(InstanceId, Entry, u32)>();
+    let offset = (solid as *const Solid as usize).checked_sub(first)?;
+    let index = offset / size;
+    (offset % size == 0 && near.get(index).is_some_and(|(_, entry, _)| std::ptr::eq(&entry.solid, solid))).then_some(index)
+}
+
+/// Whether two surfaces on a ray are the same to the bit
+fn same_surface(a: Option<RaySurface>, b: Option<RaySurface>) -> bool {
+    let bits = |surface: Option<RaySurface>| surface.map(|s| (s.time.to_bits(), s.local_normal.to_array().map(f32::to_bits), s.position.map(|p| p.to_array().map(f32::to_bits))));
+    bits(a) == bits(b)
 }
 
 /// What a client's ray walk passed up to the hit (all of its path on a miss): its length there, the cells it passed that first gave
