@@ -1117,7 +1117,7 @@ impl Physics {
         self.contacts.pairs(&self.broad.pairs);
         self.sources.world_clock.reset(frame.fixed);
         b.pair_epoch += 1;
-        for pair in &self.broad.pairs {
+        for pair in self.broad.pairs.iter().chain(&self.broad.held) {
             for id in [b.shapes[pair.0].body, b.shapes[pair.1].body] {
                 b.meta[id].near = true;
                 b.meta[id].pair_epoch = b.pair_epoch;
@@ -1187,7 +1187,7 @@ impl Physics {
                 islands.join(a, c);
             }
         }
-        if !self.broad.pairs.is_empty() {
+        if !self.broad.pairs.is_empty() || !self.broad.held.is_empty() {
             self.select_contact_rates(frame);
         }
         let b = &mut self.bodies;
@@ -1297,7 +1297,7 @@ impl Physics {
         let bodies = &mut self.bodies;
         let down = frame.gravity.normalize_or_zero();
         let check_drives = !self.sources.connections.is_empty();
-        for pair in &self.broad.pairs {
+        for pair in self.broad.pairs.iter().chain(&self.broad.held) {
             let (a, b) = (&bodies.shapes[pair.0], &bodies.shapes[pair.1]);
             let (i, j) = (a.body, b.body);
             // A newborn mobile pair keeps its birth clock. In rocket-contact-start the
@@ -1401,7 +1401,7 @@ impl Physics {
             for &id in &self.bodies.awake[before..] { self.islands.activate(id); }
         }
         let mut emit_mask = self.sources.emission_mask(&self.bodies, schedule);
-        if !self.broad.pairs.is_empty() || !self.broad.touch_pairs.is_empty() || emit_mask != 0 || !self.sources.invalid_rotations.get_mut().is_empty() {
+        if !self.broad.pairs.is_empty() || !self.broad.held.is_empty() || !self.broad.touch_pairs.is_empty() || emit_mask != 0 || !self.sources.invalid_rotations.get_mut().is_empty() {
             // Studio 0.747 roll-spin: the decay of a sphere spinning against a plane was 0.0512949 to 0.0512953 per second.
             let decay = gravity::physical_spin_damping(h);
             let half_decay = gravity::physical_spin_damping(2.0 * h);

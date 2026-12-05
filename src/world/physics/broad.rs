@@ -247,6 +247,7 @@ impl Pair {
 #[derive(Default)]
 struct BroadChunk {
     pairs: Vec<Pair>,
+    held: Vec<Pair>,
     touch_pairs: Vec<Pair>,
     wake: Vec<BodyId>,
 }
@@ -267,6 +268,10 @@ pub(super) struct Broad {
     #[cfg(test)]
     pub(super) last_chunks: usize,
     pub pairs: Vec<Pair>,
+    /// Solid pairs between the two parts of an enabled pivot. They get no contact rows and no Touched, but their
+    /// overlap still counts where a contact pair's would: the stepping rate and the bodies' near state. Studio 0.747
+    /// steps the hinged links of chain-start-collidable at 240 Hz from f2, as a touching pair; without them, 60 Hz.
+    pub held: Vec<Pair>,
     pub touch_pairs: Vec<Pair>,
     pub wake: Vec<BodyId>,
 }
@@ -280,7 +285,7 @@ struct PairFilter<'a> {
 
 impl PairFilter<'_> {
     #[inline]
-    fn collect<const WATCHED: bool>(&self, a: usize, b: usize, solids: &mut Vec<Pair>, touches: &mut Vec<Pair>) -> bool {
+    fn collect<const WATCHED: bool>(&self, a: usize, b: usize, solids: &mut Vec<Pair>, held: &mut Vec<Pair>, touches: &mut Vec<Pair>) -> bool {
         let (sa, sb) = (&self.bodies.shapes[a], &self.bodies.shapes[b]);
         if sa.body == sb.body || self.bodies.meta[sa.body].world != self.bodies.meta[sb.body].world { return false; }
         let pair = Pair(a.min(b), a.max(b));
@@ -288,8 +293,11 @@ impl PairFilter<'_> {
         if WATCHED && (sa.interested || sb.interested) && (groups || !self.respect_touch_groups) {
             touches.push(pair);
         }
-        if !sa.collidable || !sb.collidable || !groups || self.exclusions.contains(sa.part, sb.part)
-            || self.pivots.contains(sa.part, sb.part) { return false; }
+        if !sa.collidable || !sb.collidable || !groups || self.exclusions.contains(sa.part, sb.part) { return false; }
+        if self.pivots.contains(sa.part, sb.part) {
+            held.push(pair);
+            return false;
+        }
         solids.push(pair);
         true
     }
@@ -549,7 +557,7 @@ impl Broad {
                 && bodies.inv_mass[support] == 0.0 && bodies.inv_mass[load] > 0.0 && !bodies.meta[load].held
                 && bodies.meta[support].world == bodies.meta[load].world
                 && a.collidable && b.collidable && a.allows(b) && !self.exclusions.contains(a.part,b.part)
-                && Bounds::of(a).shares_contact_cell(Bounds::of(b))
+                && !self.pivots.contains(a.part, b.part) && Bounds::of(a).shares_contact_cell(Bounds::of(b))
         });
         contacts.retained.sort_unstable_by_key(|entry| entry.pair);
         contacts.retained.dedup_by_key(|entry| entry.pair);
@@ -654,6 +662,7 @@ impl Broad {
     // Choose once per sweep so unwatched worlds never read either collider's touch flags.
     fn collect_pairs<const WATCHED: bool>(&mut self, bodies: &Bodies, respect_groups: bool) {
         self.pairs.clear();
+        self.held.clear();
         self.touch_pairs.clear();
         self.wake.clear();
         let active_len = self.active.len();
@@ -673,7 +682,7 @@ impl Broad {
             self.find_parallel::<WATCHED>(bodies, plan, respect_groups);
         } else {
             let filter = PairFilter { bodies, exclusions: &self.exclusions, pivots: &self.pivots, respect_touch_groups: respect_groups };
-            let mut pair = |a, b| filter.collect::<WATCHED>(a, b, &mut self.pairs, &mut self.touch_pairs);
+            let mut pair = |a, b| filter.collect::<WATCHED>(a, b, &mut self.pairs, &mut self.held, &mut self.touch_pairs);
             for (i, a) in self.active.iter().enumerate() {
                 self.fixed.overlaps(a.bounds, |index| { pair(a.slot, index); });
                 self.resting.overlaps(a.bounds, |index| {
@@ -686,6 +695,7 @@ impl Broad {
             }
         }
         self.pairs.sort_unstable();
+        self.held.sort_unstable();
         if WATCHED { self.touch_pairs.sort_unstable_by_key(|p| p.touch_key(bodies)); }
     }
 
@@ -726,11 +736,12 @@ impl Broad {
         let filter = PairFilter { bodies, exclusions: &self.exclusions, pivots: &self.pivots, respect_touch_groups: respect_groups };
         parallel::par_for_each_mut(chunks, plan.workers, |c, chunk| {
             chunk.pairs.clear();
+            chunk.held.clear();
             if WATCHED { chunk.touch_pairs.clear(); }
             chunk.wake.clear();
             let start = c * n / chunk_count;
             let end = (c + 1) * n / chunk_count;
-            let mut push_pair = |a, b| filter.collect::<WATCHED>(a, b, &mut chunk.pairs, &mut chunk.touch_pairs);
+            let mut push_pair = |a, b| filter.collect::<WATCHED>(a, b, &mut chunk.pairs, &mut chunk.held, &mut chunk.touch_pairs);
             for (offset, a) in active[start..end].iter().enumerate() {
                 let i = start + offset;
                 fixed.overlaps(a.bounds, |index| { push_pair(a.slot, index); });
@@ -745,6 +756,7 @@ impl Broad {
         });
         for chunk in &mut self.chunks[..chunk_count] {
             self.pairs.extend_from_slice(&chunk.pairs);
+            self.held.extend_from_slice(&chunk.held);
             if WATCHED { self.touch_pairs.extend_from_slice(&chunk.touch_pairs); }
             self.wake.extend_from_slice(&chunk.wake);
         }

@@ -123,7 +123,7 @@ pub(in crate::world::physics) fn after_substep(state: &State, b: &mut Bodies, br
     let super::Controllers { rigs, steady, .. } = &mut *controls;
     if steady.mode == Mode::Verify && substep + 1 == steps { steady.check(b); }
     if substep != 0 || steps <= 1 || steady.frame != Some(state.sched.frame)
-        || steady.riders.is_empty() || steady.riders.len() != b.awake.len() || !broad.pairs.is_empty() || !broad.touch_pairs.is_empty() { return false; }
+        || steady.riders.is_empty() || steady.riders.len() != b.awake.len() || !broad.pairs.is_empty() || !broad.held.is_empty() || !broad.touch_pairs.is_empty() { return false; }
     let speed = b.velocity.linear[steady.riders[0].body];
     let remaining = steps - 1;
     if !steady.riders.iter().all(|rider| {

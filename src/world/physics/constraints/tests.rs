@@ -409,6 +409,35 @@ fn articulated_pivots_update_the_contact_pair_before_the_next_step() {
 }
 
 #[test]
+fn pivot_pairs_stay_in_the_broad_phase_as_held_pairs() {
+    use crate::{Engine, RunContext, lua, scheduler, world::tests::run};
+    let engine = Engine::new(Options { physics: true, mode: "play".into(), run_context: RunContext::Server,
+        local_player: false, ..Options::default() }).unwrap();
+    let vm = mlua::Lua::new();
+    lua::start(&vm, &engine).unwrap();
+    run(&vm, &engine, r#"
+        game:GetService("Players").CharacterAutoLoads = false
+        for i, name in {"First", "Second"} do
+            local p = Instance.new("Part")
+            p.Name, p.Size, p.Position, p.Parent = name, Vector3.new(2, 1, 1), Vector3.new(1.5 * i, 40, 0), workspace
+            Instance.new("Attachment", p)
+        end
+        local j = Instance.new("HingeConstraint")
+        j.Attachment0, j.Attachment1, j.Parent = workspace.First.Attachment, workspace.Second.Attachment, workspace
+    "#);
+    scheduler::step(&vm, &engine, Some(1.0 / 60.0)).unwrap();
+    let state = engine.state.borrow();
+    let scene = state.physics.as_ref().unwrap();
+    let find = |name: &[u8]| state.dom.find_child(engine.world().workspace, name).unwrap();
+    let joined = [find(b"First"), find(b"Second")];
+    let lists = |pairs: &[super::super::broad::Pair]| pairs.iter()
+        .any(|p| joined.contains(&scene.bodies.shapes[p.0].part) && joined.contains(&scene.bodies.shapes[p.1].part));
+    // The overlap still sets rates (held), but the pair gets no contact rows (pairs).
+    assert!(lists(&scene.broad.held));
+    assert!(!lists(&scene.broad.pairs));
+}
+
+#[test]
 fn articulated_motors_share_momentum_and_respect_force_and_acceleration_caps() {
     check(r#"
         local h0, h1, h = pair("HingeConstraint", false)

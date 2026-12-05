@@ -62,7 +62,7 @@ impl super::Physics {
         self.rate_members.clear();
         let bodies = &mut self.bodies;
         let islands = &mut self.islands;
-        for pair in &self.broad.pairs {
+        for pair in self.broad.pairs.iter().chain(&self.broad.held) {
             let ends = [bodies.shapes[pair.0].body, bodies.shapes[pair.1].body];
             rate_edge(bodies, islands, &mut self.rate_members, ends, RateLink::Contact, 4);
         }
