@@ -1189,6 +1189,11 @@ impl Physics {
                 m.early_half_step = !fixed && m.stride == 2 && clock.rate_change.is_some_and(|c| c.tick.saturating_sub(first) > 2);
             }
             let launch = m.early_half_step && clock.rate_change.is_some_and(|c| first < c.tick);
+            // Studio 0.749 touch-write-cuts Launch15 (TRIAGE-O, r0): the frame's first flight step keeps the band of the
+            // velocity published last frame. A script write or impulse since then promotes only after that step.
+            let band_before = m.band_velocity.take()
+                .filter(|&(_, end)| end == schedule.first && m.rate_link == rate::RateLink::Free)
+                .map(|(velocity, _)| velocity);
             // Studio 0.749 (TRIAGE-O fuzz 1471, 1689, 1701, 1732: a Size or density edit on a falling part): the first step after a
             // mass change applies the old mass's gravity force over the new mass, dv = (m_old / m_new)·g·dt, and later steps the
             // new one. A one-step frame takes the whole ratio; 1701's two-step frame (3x mass at v -204) takes (r + 1)/2 of g/60.
@@ -1214,7 +1219,8 @@ impl Physics {
                 let mut started_here = false;
                 let result = gravity::flight_steps::<true>(input, body, (sample_gravity, steer), single, &mut m.flight_drift, gravity::FlightRules { next_generation, aero: flight }, |velocity, spin| {
                     if angular_clock && started_here { m.flight_spin.solved(clock, previous_end - previous_width, previous_width, spin); }
-                    let stride = single_cut.map_or(clock.stride, |cut| turned_box_stride(velocity, if next_generation { spin } else { Vec3::ZERO }, cut));
+                    let band = if started_here { velocity } else { band_before.unwrap_or(velocity) };
+                    let stride = single_cut.map_or(clock.stride, |cut| turned_box_stride(band, if next_generation { spin } else { Vec3::ZERO }, cut));
                     let linear_clock = rows::Clock { stride, ..clock };
                     let clock = if angular_clock { m.flight_spin.clock(linear_clock) } else { linear_clock };
                     while tick < end {
@@ -1846,6 +1852,7 @@ impl Physics {
             b.rotate(id, moved.turn);
             b.velocity.linear[id] = moved.linear;
             b.velocity.spin[id] = moved.omega;
+            if next_generation { b.meta[id].band_velocity = Some((moved.linear, schedule.first + schedule.count)); }
             b.place_shapes(id);
         }
         if !self.broad.touch_pairs.is_empty() {

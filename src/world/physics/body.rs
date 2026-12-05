@@ -54,6 +54,10 @@ pub(super) struct Assembly {
     pub early_half_step: bool,
     /// The tick the frame after a pose or velocity write ends on (NextGen).
     pub written_frame_end: Option<usize>,
+    /// The deep push-out stride (1 or 2) this part took last frame inside an anchored one, 0 = none (NextGen).
+    pub deep_stride: u8,
+    /// The free-flight velocity published last frame and the tick that frame ended on (NextGen).
+    pub band_velocity: Option<(Vec3, usize)>,
     pub flight_drift: crate::world::gravity::FlightDrift,
     pub flight_spin: super::rate::FlightSpin,
     pub contact: bool,
@@ -396,6 +400,8 @@ impl Bodies {
             first, anchored, refresh: true, prepared: false, near: false, unkicked: None, unkicked_fresh: false, rate_link: super::rate::RateLink::Free, last_source_width: 0, requested_source_width: 4, source_change: None, gravity_samples: Default::default(), pair_epoch: 0, stride: 1, driven_rate: Default::default(), rate_change, min_edge: f32::INFINITY, through: 0, born, flight_end: 0, contact: false, constrained: false, held: false, humanoid: false, driven_awake: false, reframe: false, changed: false, quiet, recheck, resized_asleep: false, keep_resize_asleep: false, radius: 0.0,
             last_pose_dt: 0.0, flight_shape: super::FlightShape::Other, flight_drift: Default::default(), flight_spin: Default::default(), early_half_step, start: body.centre, start_rot: Quat::IDENTITY, last_linear: Vec3::ZERO, last_spin: Vec3::ZERO, board: None, board_flight: None,
             written_frame_end,
+            deep_stride: 0,
+            band_velocity: None,
             predicted: Motion { linear: Vec3::ZERO, omega: Vec3::ZERO, moved: Vec3::ZERO, single_position: None, turn: Quat::IDENTITY, centre: None, rotation: None },
         });
         put(&mut self.pos, id, body.centre);

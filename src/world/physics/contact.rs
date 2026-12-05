@@ -55,6 +55,13 @@ impl Cache {
         true
     }
 
+    /// The deepest point's overlap at these shape poses, from the last refresh's anchors.
+    pub fn depth_at(&self, a: &Pose, b: &Pose) -> f32 {
+        self.anchors[..self.len].iter()
+            .map(|[on_a, on_b]| self.normal.dot((a.pos + a.rot * *on_a) - (b.pos + b.rot * *on_b)))
+            .fold(f32::NEG_INFINITY, f32::max)
+    }
+
     pub fn refresh(&mut self, manifold: &Manifold, a: &Pose, b: &Pose, slop: f32) {
         let points = &manifold.points[..manifold.len as usize];
         let (ra, rb) = (a.rot.transpose(), b.rot.transpose());

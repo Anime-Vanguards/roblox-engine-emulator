@@ -94,6 +94,40 @@ impl super::Physics {
             }
             bodies.meta[root].requested_source_width = bodies.meta[root].requested_source_width.min(bodies.meta[id].requested_source_width);
         }
+        // Studio 0.749 measure-contact/spawn-thin-offset and spawn-depth-floor: a part deep in an anchored one pushes
+        // out 4 times a frame while its depth is at least DEEP_LADDER_CUT, then 2 times for one frame, then once.
+        if !frame.fixed {
+            // The deepest overlap per body.
+            let mut deep: Vec<(super::body::BodyId, f32)> = Vec::new();
+            for (pair, cache) in &self.contacts.current {
+                if cache.len == 0 { continue; }
+                let (Some(a), Some(b)) = (bodies.shapes.get(pair.0), bodies.shapes.get(pair.1)) else { continue };
+                let id = match (bodies.inv_mass[a.body] > 0.0, bodies.inv_mass[b.body] > 0.0) {
+                    (true, false) => a.body,
+                    (false, true) => b.body,
+                    _ => continue,
+                };
+                let depth = cache.depth_at(&a.pose, &b.pose);
+                match deep.iter_mut().find(|(other, _)| *other == id) {
+                    Some(entry) => if depth > entry.1 { entry.1 = depth },
+                    None => deep.push((id, depth)),
+                }
+            }
+            for &id in &self.rate_members {
+                let depth = deep.iter().find(|(other, _)| *other == id).map_or(0.0, |&(_, depth)| depth);
+                // The coarse push estimate against the coarse step's travel, as correction_requests_fine_step.
+                let push = DEEP_LADDER_SHARE * (depth - 0.051).max(0.0);
+                let travel = bodies.velocity.linear[id].length() * (4.0 / 240.0);
+                let fine = depth >= DEEP_LADDER_CUT && push > 0.6 * ((travel * travel + push * push).sqrt() + 0.05);
+                let m = &mut bodies.meta[id];
+                let want: u8 = if fine { 1 } else if m.deep_stride == 1 && depth > 0.0 { 2 } else { 0 };
+                m.deep_stride = want;
+                if want > 0 {
+                    let root = islands.root(id);
+                    islands.stride[root] = islands.stride[root].min(usize::from(want));
+                }
+            }
+        }
         let recovery = &mut self.sources.correction_rates;
         recovery.begin(bodies, islands);
         for &id in &self.rate_members {
@@ -110,6 +144,13 @@ impl super::Physics {
                 else if requested < previous.min(current) {
                     Some(clock.promote_after_start(frame.schedule.first, previous.min(current)))
                 } else { clock.rejoin_after(frame.schedule.first, previous) };
+            // Studio 0.749 zz-probe/spring-orbit (CONSTRAINTS-B-O): a 120 Hz island born more than 2 ticks before its
+            // birth boundary takes single ticks to the even tick before it, then two-tick steps (r0 1,1,2; r1 1,2,2).
+            if m.first && m.stride == 2 && m.source_change.is_none()
+                && let Some(change) = m.rate_change && change.before == 1 && change.tick.saturating_sub(frame.schedule.first) > 2 {
+                m.rate_change = Some(RateChange { tick: change.tick, before: 2 });
+                m.source_change = Some(SourceChange::Rejoin(RateChange { tick: change.tick - 2, before: 1 }));
+            }
         }
         // CORE-O's stiff-spring births (Studio 0.749 workspace-settings/stepping-stiff-spring): a spring's island takes the
         // birth schedule of its earliest-born mobile end until it is on the four-tick grid. The schedule replaces the
@@ -139,6 +180,11 @@ impl super::Physics {
         }
     }
 }
+
+/// The share of a deep overlap (less 0.051 studs) one coarse push removes (spawn-depth-floor).
+const DEEP_LADDER_SHARE: f32 = 0.0975;
+/// The depth, in studs, from which a part in an anchored one pushes out 4 times a frame (spawn-thin-offset).
+const DEEP_LADDER_CUT: f32 = 0.82;
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub(super) enum RateLink { Free, Contact, IndependentDrive, Source }
