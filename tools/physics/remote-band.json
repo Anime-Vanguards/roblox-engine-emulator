@@ -1,0 +1,76 @@
+{
+	"rule": "lags at frames where the remote view moves and the owner travels at least 0.03 stud a frame; lo/hi = p5 - 1 and p95 + 1; server = the server's view trails (client-owned bodies), client = the client's view trails, in each side's own frames, as Studio counts them (its client case starts about 3 frames after the server's; ree starts both together until it has a receive buffer); scenes: each take's measured lags as min-median-max",
+	"nextgen": {
+		"server": {
+			"lo": 14,
+			"hi": 25,
+			"frames": 1498,
+			"p5": 15,
+			"p50": 18,
+			"p95": 24
+		},
+		"client": {
+			"lo": 5,
+			"hi": 10,
+			"frames": 851,
+			"p5": 6,
+			"p50": 7,
+			"p95": 9
+		},
+		"scenes": {
+			"loopback-ownership/character-hits-balls": {
+				"server": "14-22-28 13-18-22",
+				"client": "6-6-8 1-2-2"
+			},
+			"loopback-ownership/character-pushes-crate": {
+				"server": "15-16-21 13-18-23",
+				"client": "1-2-3 1-2-3"
+			},
+			"loopback-ownership/ownership-handoff-radius": {
+				"server": "16-17-18 10-17-20",
+				"client": "9-29-29 11-12-30"
+			},
+			"measure-humanoid/player-owned-character": {
+				"server": "2-21-26 3-21-27",
+				"client": "8-8-9 7-8-9"
+			},
+			"measure-humanoid/player-owned-input-channels": {
+				"server": "1-23-27 7-22-28",
+				"client": "4-8-10 1-7-9"
+			},
+			"nextgen-edge2/ownership-auto-server": {
+				"client": "7-8-9 7-8-10"
+			},
+			"nextgen-edge2/ownership-handoff-auto": {
+				"server": "1-19-20 7-19-20",
+				"client": "7-8-9 1-7-8"
+			},
+			"nextgen-edge2/ownership-handoff-return": {
+				"server": "9-17-18 1-10-19",
+				"client": "1-7-8 8-8-10"
+			},
+			"nextgen-edge2/ownership-server-control": {
+				"client": "6-7-9 6-7-8"
+			},
+			"seed/hinged-door": {
+				"client": "5-6-8 6-8-10"
+			}
+		}
+	},
+	"legacy": {
+		"server": null,
+		"client": {
+			"lo": 6,
+			"hi": 9,
+			"frames": 178,
+			"p5": 7,
+			"p50": 7,
+			"p95": 8
+		},
+		"scenes": {
+			"seed/hinged-door": {
+				"client": "7-8-9 6-7-8"
+			}
+		}
+	}
+}

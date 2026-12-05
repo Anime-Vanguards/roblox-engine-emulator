@@ -197,6 +197,30 @@ function makeFastItem(kind, frames, first) {
 	return { item, backing };
 }
 
+// A copy of `trace` whose body samples of the labels in `mask` (label -> Set of frames) are `source`'s at those frames,
+// where both have one. remote-band.mjs takes a loopback side's remote view out of the exact comparison this way: ree
+// and every take carry the same values there, so no comparison (time-aligned, bit-for-bit or between takes) sees them.
+export function withSamplesFrom(trace, source, mask, frames) {
+	if (!mask?.size) return trace;
+	const items = new Map(trace.items);
+	for (const [label, set] of mask) {
+		const item = trace.items.get(label), from = source.items.get(label);
+		if (item?.kind !== "f" || from?.kind !== "f") continue;
+		const a = ensureBacking(item, frames), b = ensureBacking(from, frames);
+		const { item: copy, backing } = createFastItem("f", frames, a.first);
+		backing.f64.set(a.f64);
+		backing.state.set(a.state);
+		backing.count = a.count;
+		for (const f of set) {
+			if (f < 0 || f > frames || a.state[f] !== 2 || b.state[f] !== 2) continue;
+			backing.f64.set(b.f64.subarray(f * 13, f * 13 + 13), f * 13);
+		}
+		if (item.uncertain) copy.uncertain = item.uncertain;
+		items.set(label, copy);
+	}
+	return { ...trace, items };
+}
+
 function ensureBacking(item, frames) {
 	if (!item) return null;
 	const existing = FAST_BACKING.get(item);

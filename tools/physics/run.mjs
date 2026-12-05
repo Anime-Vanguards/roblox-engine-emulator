@@ -17,7 +17,8 @@ import { explainedRegressions, regressionLines, regressions, regressionThreshold
 import { measuredPhysicalClock } from "./body-history.mjs";
 import { ArchiveUnavailable } from "./archive.mjs";
 import { gatedMembers } from "./security.mjs";
-import { parseTrace, compare, quantities } from "./trace.mjs";
+import { parseTrace, compare, quantities, withSamplesFrom } from "./trace.mjs";
+import { readBand, remoteViews, scoreRemoteViews } from "./remote-band.mjs";
 import { firstBitDifference } from "./precision.mjs";
 import { localPerformance, performance as timePhysics, performanceFromCohorts } from "./performance.mjs";
 import { heavyCpuPercent, referenceClockGhz, storedTiming, timingFlag, timingLaneNotice } from "./timing-host.mjs";
@@ -836,12 +837,18 @@ function score(s, ran, preparedEntry, prefetched, replays, requestedPhase) {
 	}
 	const classes = new Set();
 	const sides = {};
+	// A loopback side's remote view (a body the other side simulates, seen through Studio's receive buffer) is taken
+	// out of the exact comparison: ree and every take carry the first take's samples there. The band check below
+	// scores it instead (remote-band.mjs).
+	const views = s.context === "loopback" ? remoteViews(s, decodedBySide) : null;
 	for (const side of s.context === "loopback" ? ["server", "client"] : [s.context]) {
-		const takes = decodedBySide[side], roleClocks = clocks.map(t => t[side]);
+		const mask = views?.remote[side];
+		const takes = mask?.size ? decodedBySide[side].map(t => withSamplesFrom(t, decodedBySide[side][0], mask, s.frames)) : decodedBySide[side], roleClocks = clocks.map(t => t[side]);
 		const replay = group => replays?.get(group.key) ?? ran;
 		const actual = run => {
 			if (run.errors.length) throw new Error(run.errors.join("\n"));
-			const trace = parseTrace(run.chunks ?? run.lines, s.frames, 1, s.context === "loopback" ? side + "> " : null);
+			const parsed = parseTrace(run.chunks ?? run.lines, s.frames, 1, s.context === "loopback" ? side + "> " : null);
+			const trace = mask?.size ? withSamplesFrom(parsed, takes[0], mask, s.frames) : parsed;
 			const witness = run.witnesses?.[side];
 			if (witness?.samples && roleClocks.some(c => c.physicalSteps)) {
 				const clock = measuredPhysicalClock(witness,s.frames);
@@ -889,8 +896,19 @@ function score(s, ran, preparedEntry, prefetched, replays, requestedPhase) {
 			() => prepareTimeComparison(s.frames, actual(ran), takes).summary);
 	}
 	const results = Object.values(sides);
-	const status = results.some(r => r.status === "diverged") ? "diverged" : statuses.find(st => results.some(r => r.status === st));
-	const first = Object.entries(sides).filter(([, r]) => r.first).map(([side, r]) => ({ side, ...r.first })).sort((a,b) => a.frame - b.frame)[0] ?? null;
+	const band = views && Object.keys(views.labels).length
+		? scoreRemoteViews(s, views, decodedBySide, Object.fromEntries(["server", "client"].map(side => [side, parseTrace(ran.chunks ?? ran.lines, s.frames, 1, side + "> ")])), readBand(solver.key ?? solver.name))
+		: null;
+	if (band) for (const [side, remote] of Object.entries(band.sides)) sides[side].remote = remote;
+	let status = results.some(r => r.status === "diverged") ? "diverged" : statuses.find(st => results.some(r => r.status === st));
+	let first = Object.entries(sides).filter(([, r]) => r.first).map(([side, r]) => ({ side, ...r.first })).sort((a,b) => a.frame - b.frame)[0] ?? null;
+	// A remote view outside its band is a divergence: the row is diverged (a band within it never makes a row pass).
+	if (band?.row.status === "fail" && status !== "diverged") {
+		const [side, label, check] = Object.entries(band.sides).flatMap(([side, r]) => Object.entries(r.bodies).filter(([, c]) => c.status === "outside").map(([label, c]) => [side, label, c]))
+			.sort((a, b) => (a[2].worst?.frame ?? Infinity) - (b[2].worst?.frame ?? Infinity))[0];
+		status = "diverged";
+		first ??= { side, frame: check.worst?.frame ?? null, label, field: "remote band", ree: check.worst?.distance ?? null, roblox: [check.allowed] };
+	}
 	const aggregate = field => Object.fromEntries(Object.keys(results[0][field]).map(k => {
 		const values = results.map(r => r[field][k]).filter(Number.isFinite);
 		return [k, values.length ? Math.max(...values) : null];
@@ -901,7 +919,7 @@ function score(s, ran, preparedEntry, prefetched, replays, requestedPhase) {
 	return { row: { name: s.name, context: s.context, frames: s.frames, tags: [...s.tags], takes: takesCount, clocks, reference,
 		...(solver.name === "nextgen" ? {scoringClass: classes.size === 1 ? [...classes][0] : classes.size ? "mixed" : null, matchesBranchB:matchesWarm(results.map(r=>r.branches),results.every(r=>!r.error)),
 			branchUnconfirmed:results.some(r=>r.branches?.primary === "unconfirmed")} : {}),
-		bitExact:results.every(r=>r.status==="exact"&&r.precision?.bitExact),
+		bitExact:results.every(r=>r.status==="exact"&&r.precision?.bitExact) && band?.row.status !== "fail",
 		maxUlp:Object.fromEntries(["position","rotation","linear","angular"].map(k=>{
 			const values=results.map(r=>r.precision?.maxUlp[k]).filter(Number.isFinite);
 			return [k,values.length?Math.max(...values):null];
@@ -910,7 +928,7 @@ function score(s, ran, preparedEntry, prefetched, replays, requestedPhase) {
 		...(status === "error" ? { error: results.find(r => r.error === "incomplete birth-phase coverage")?.error ?? results.find(r=>r.error)?.error ?? "incomplete simulated-time coverage" } : {}),
 		...(distributions.length ? { sampling: { needsMoreTakes: distributions.some(d => d.needsMoreTakes), targetTakes: target,
 			command: `${command} capture ${s.name} --takes ${target}` } } : {}),
-		status, first, max: aggregate("max"), final: aggregate("final"), spread: aggregate("spread"), events, sides }, truth };
+		status, first, max: aggregate("max"), final: aggregate("final"), spread: aggregate("spread"), events, sides, ...(band ? { remoteBand: band.row } : {}) }, truth };
 }
 
 // Stat-keyed cache for ree executable SHA-256 and --physics switch detection so repeated
@@ -1068,6 +1086,12 @@ function atClock(perf) {
 	return Number.isFinite(perf?.reeAtClockMs) ? `, ree ${fmt(perf.reeAtClockMs)} at a ${referenceClockGhz} GHz core clock` : "";
 }
 
+// Loopback rows whose remote views were checked against the receive-buffer band (remote-band.mjs), and how many fell outside.
+function bandSummary(rows) {
+	const scored = rows.filter(r => r.remoteBand);
+	return `band-scored: ${scored.length} (${scored.filter(r => r.remoteBand.status === "fail").length} outside)`;
+}
+
 function timeLabel(row) {
 	return Object.entries(row.sides ?? {}).map(([side, result]) => {
 		const a = result.alignment;
@@ -1112,13 +1136,14 @@ export function markdown(report) {
 	const out = ["# Physics scoreboard · " + (report.solver ?? "legacy"), "", `${report.rows.length} scenarios on Studio ${report.studio ?? studio} and ree (${engine}, binary SHA-256 \`${report.build?.slice(0, 12) ?? "unavailable"}\`). ${scoreSummary(totals, report.rows)}.`, "",
 		...(summary ? [summary, ""] : []),
 		referenceSummary(report.rows), "",
+		bandSummary(report.rows), "",
 		...(report.distributions ? distributionMarkdown(report.distributions) : []),
 		...(report.regressions ? report.regressions.rows.length
 			? [`${report.regressions.rows.length} regressions against the previous board (\`${String(report.regressions.base).slice(0, 12)}\`): a lost match, an earlier first divergence, or a peak position or rotation error that at least doubled and grew by 0.05 stud or 3°.`, "", ...regressionLines(report.regressions.rows).map(line => "- " + line), ""]
 			: ["No regressions against the previous board.", ""] : []),
-		report.scoreVersion >= 2 ? "Branch board v3 compares native takes within each role and creation phase. Identical repeats are exact targets. When independent cold takes disagree, the matched schedule supplies the spread. When cold repeats agree and a warm take differs, cold is the exact target. Other disagreements remain unconfirmed." : `${report.rows.filter(r=>r.bitExact).length} scenarios were bit-exact across all aligned physical observations and events. Since 2026-12-02, exact allows eight binary32 ULPs at the larger magnitude, with absolute floors of 1e-6 stud, 1e-6 stud/s, 1e-6 rad/s and 1e-5°. JSON retains maximum ULP differences for every quantity and component. For rotations the ULP scale is the larger rotation angle from identity. Chaotic scenes compare outcomes.`, "",
+		report.solver === "nextgen" ? "Branch board v3 compares native takes within each role and creation phase. Identical repeats are exact targets. When independent cold takes disagree, the matched schedule supplies the spread. When cold repeats agree and a warm take differs, cold is the exact target. Other disagreements remain unconfirmed." : `${report.rows.filter(r=>r.bitExact).length} scenarios were bit-exact across all aligned physical observations and events. Since 2026-12-02, exact allows eight binary32 ULPs at the larger magnitude, with absolute floors of 1e-6 stud, 1e-6 stud/s, 1e-6 rad/s and 1e-5°. JSON retains maximum ULP differences for every quantity and component. For rotations the ULP scale is the larger rotation angle from identity. Chaotic scenes compare outcomes.`, "",
 		"When a free body measures physical time, each take advances by its observed 1/240-second ticks. Older normal-clock takes use their recorded PostSimulation intervals. Verified 60 Hz clocks provide direct samples. Position and velocity use linear interpolation and rotation follows the shortest quaternion arc between samples. Final error and spread end at the last shared point in simulated time. Notes compare at their authored PH checkpoints. Event offsets include the possible firing interval in seconds. JSON gives native durations, interpolation brackets and coverage.", "",
-		`${report.scoreVersion >= 2 ? "Errors are relative to native A when its branch is known." : "Errors are relative to Roblox take 1."} Spread is the largest distance between Roblox takes. The Takes column marks recordings read from the local archive. A dash means no measurement. The time ratio divides single-worker ree milliseconds per simulated second by Roblox’s. A ree run timed on a reserved core counts when that core stayed quiet. Otherwise, at ${heavyCpuPercent}% host CPU use or above in any measured run, the time column flags the load. A diverged scene can do different work on the two engines.`, "",
+		`${report.solver === "nextgen" ? "Errors are relative to native A when its branch is known." : "Errors are relative to Roblox take 1."} Spread is the largest distance between Roblox takes. The Takes column marks recordings read from the local archive. A dash means no measurement. The time ratio divides single-worker ree milliseconds per simulated second by Roblox’s. A ree run timed on a reserved core counts when that core stayed quiet. Otherwise, at ${heavyCpuPercent}% host CPU use or above in any measured run, the time column flags the load. A diverged scene can do different work on the two engines.`, "",
 		"| Scenario | Status | Matches branch B | Takes | Time alignment | First divergent frame | Aligned max / final position error (studs) | Max rotation error (°) | Max velocity error (studs/s / rad/s) | Roblox position spread (studs) | Events matched / missing / extra | ree / Roblox time | Observed Roblox outcomes and recapture |",
 		"| --- | --- | --- | ---: | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | --- |"];
 	for (const r of report.rows) {
@@ -1344,7 +1369,7 @@ export async function main(argv) {
 		fs.mkdirSync(path.join(scratch, "empty"));
 		const previousFile = path.join(boardRoot, "scoreboard.json");
 		// Rows already scored with this exact executable, scorer, environment and truth (score-cache.mjs) skip ree.
-		const scoreVersion = solver.name === "nextgen" ? 3 : 1;
+		const scoreVersion = solver.name === "nextgen" ? 4 : 2;
 		const cacheOff = timed.size ? "--perf" : scoreCacheOff(opts);
 		const cacheDir = cacheOff ? null : scoreCacheDirectory();
 		let work = items, keys = null, hits = null, prefetchedAll = null;
@@ -1480,6 +1505,7 @@ export async function main(argv) {
 		if (worst?.timeCoverage === "partial" && !opts.explain) console.log(partialMotionSummary(worst));
 		console.log(referenceSummary(rows));
 		if (opts.canary) console.log(`Canary scored ${rows.length} scenes in ${((Date.now() - opts.canaryStarted) / 1000).toFixed(1)} s.`);
+		console.log(bandSummary(rows));
 		if (opts.explain) explain(rows[0]);
 		if (opts.json) atomic(path.resolve(opts.json), JSON.stringify(report) + "\n");
 		const incompleteProject = writeScoreboard && path.resolve(opts.out || boardRoot) === boardRoot && rows.some(r => r.reference?.coverage === "unavailable");

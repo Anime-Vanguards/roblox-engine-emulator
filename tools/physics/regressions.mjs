@@ -14,7 +14,8 @@ const passes = status => status === "exact" || status === "within-spread";
 //   "lost match"         the base matched (exact or within spread over the full run) and the candidate does not;
 //   "earlier divergence" both diverged and in some birth-phase group the candidate's first divergence comes earlier;
 //   "peak position"      both diverged and the peak position error (studs) at least doubled and grew by 0.05 or more;
-//   "peak rotation"      the same for the peak rotation error (degrees), by 3 or more.
+//   "peak rotation"      the same for the peak rotation error (degrees), by 3 or more;
+//   "remote band"        a loopback row's remote views were within their band (remoteBand pass) and are no longer.
 // Scenes in only one board, scenes either board could not score, and scenes whose source or Studio truth changed
 // between the boards are not compared. Both boards must come from the same scorer: a new scorer can measure a longer
 // window, so its peaks are not comparable with an older one's (the physics board compares releases only when their
@@ -31,6 +32,8 @@ export function regressions(candidateRows, baseRows, thresholds = regressionThre
 		if (!before) continue;
 		const truth = r => r.reference?.sha256;
 		if ((before.source && row.source && before.source !== row.source) || (truth(before) && truth(row) && truth(before) !== truth(row))) continue;
+		if (before.remoteBand?.status === "pass" && row.remoteBand && row.remoteBand.status !== "pass")
+			found.push({ name: row.name, kind: "remote band", base: "pass", candidate: row.remoteBand.status });
 		const matched = r => passes(r.status) && r.timeCoverage !== "partial";
 		if (matched(before) && !matched(row)) {
 			found.push({ name: row.name, kind: "lost match", base: before.status, candidate: row.error ?? row.status });

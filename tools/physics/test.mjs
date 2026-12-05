@@ -1719,6 +1719,51 @@ test("regressions.mjs exits 1 only for an unexplained regression, takes a batch'
 	}
 });
 
+test("a loopback remote view is inferred from its lag, kept out of the exact comparison, and checked against the band", async () => {
+	const { remoteViews, scoreRemoteViews } = await import("./remote-band.mjs");
+	const { withSamplesFrom } = await import("./trace.mjs");
+	const frames = 60, scene = { name: "test/remote", context: "loopback", frames, tags: new Set() };
+	// The server simulates Body, moving 0.1 stud a frame from frame 5; a client shows it `lag` frames late.
+	const x = f => Math.max(0, f - 5) * 0.1;
+	const trace = at => {
+		const rows = new Map();
+		for (let f = 0; f <= frames; f++) rows.set(f, [at(f), 3, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0]);
+		return { items: new Map([["Body", { kind: "f", rows }]]) };
+	};
+	const server = trace(x), late = lag => trace(f => x(Math.max(0, f - lag)));
+	const decoded = { server: [server, server], client: [late(7), late(8)] };
+	const views = remoteViews(scene, decoded);
+	assert.deepEqual(Object.keys(views.labels), ["Body"]);
+	assert.equal(views.remote.server.size, 0);
+	const remote = [...views.remote.client.get("Body")].sort((a, b) => a - b);
+	assert.equal(remote[0], 6); // (the first frame the views part: the client still holds the spawn pose)
+	assert.deepEqual(views.labels.Body[0].lags.filter(l => l.measured).map(l => l.lag).filter((v, i, a) => a.indexOf(v) === i), [7]);
+	const band = { server: { lo: 14, hi: 25 }, client: { lo: 5, hi: 10 } };
+	// ree showing the body 7 frames late is within the band; showing it at once (no receive buffer) is not.
+	const within = scoreRemoteViews(scene, views, decoded, { server, client: late(7) }, band);
+	assert.equal(within.row.status, "pass");
+	assert.deepEqual(within.row, { status: "pass", bodies: 1, frames: remote.length });
+	assert.deepEqual(within.sides.client.bodies.Body.owner, [[6, "server"]]);
+	const instant = scoreRemoteViews(scene, views, decoded, { server, client: server }, band);
+	assert.equal(instant.row.status, "fail");
+	assert.equal(instant.sides.client.status, "outside");
+	assert.ok(instant.sides.client.bodies.Body.worst.distance > 0.4);
+	// No measured band in a direction fails that direction's views.
+	assert.equal(scoreRemoteViews(scene, views, decoded, { server, client: late(7) }, { server: band.server, client: null }).row.status, "fail");
+	// Masking: ree's and every take's remote samples become the first take's; the rest and the original stay.
+	const ree = late(0), masked = withSamplesFrom(ree, decoded.client[0], views.remote.client, frames);
+	assert.equal(masked.items.get("Body").rows.get(20)[0], x(13));
+	assert.equal(masked.items.get("Body").rows.get(4)[0], ree.items.get("Body").rows.get(4)[0]);
+	assert.equal(ree.items.get("Body").rows.get(20)[0], x(20));
+});
+
+test("a loopback row whose remote views leave their band regresses", () => {
+	const row = band => ({ name: "a/loop", status: "diverged", first: { frame: 10 }, max: { position: 1, rotation: 1 }, ...(band ? { remoteBand: { status: band, bodies: 1, frames: 40 } } : {}) });
+	assert.deepEqual(regressions([row("fail")], [row("pass")]).map(r => [r.kind, r.base, r.candidate]), [["remote band", "pass", "fail"]]);
+	assert.equal(regressions([row("pass")], [row("fail")]).length, 0);
+	assert.equal(regressions([row(null)], [row("pass")]).length, 0);
+});
+
 test("a peak over a shorter window than the base's still regresses; one over a longer window is not compared", () => {
 	const row = (coverage, position) => ({ name: "a/x", status: "diverged", first: { frame: 5 }, max: { position, rotation: 0 }, ...(coverage ? { timeCoverage: coverage } : {}) });
 	assert.equal(regressions([row("partial", 1)], [row(null, 0.1)]).length, 1);

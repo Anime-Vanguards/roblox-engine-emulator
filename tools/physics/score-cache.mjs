@@ -34,7 +34,7 @@ export function scoreCacheOff(opts, env = process.env) {
 // The scorer's own files: a change to any of them rescoring everything is the point.
 export function scorerDigest(root = here) {
 	const files = fs.readdirSync(root).filter(f => /\.(mjs|luau)$/.test(f)).sort().map(f => path.join(root, f));
-	files.push(path.join(root, "../parity/run.mjs"));
+	files.push(path.join(root, "../parity/run.mjs"), path.join(root, "remote-band.json"));
 	return digest(JSON.stringify(files.map(f => [path.relative(root, f).replace(/\\/g, "/"), fs.existsSync(f) ? digest(fs.readFileSync(f)) : null])));
 }
 
