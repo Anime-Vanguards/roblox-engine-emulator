@@ -73,15 +73,43 @@ pub(super) fn collide(a: &Shape, pa: &Pose, b: &Shape, pb: &Pose, margin: f32, o
     };
     if !hit { return false; }
     let n = out.normal.as_dvec3().normalize();
-    let seed = *out.points[..usize::from(out.len)].iter().max_by(|a, b| a.depth.total_cmp(&b.depth)).unwrap();
+    let core = *out;
+    let seed = *core.points[..usize::from(core.len)].iter().max_by(|a, b| a.depth.total_cmp(&b.depth)).unwrap();
     // The common support-plane witnesses move in opposite directions by the two radii.
     // Reclip any secondary points on the actual outer faces and generators.
-    let pos = seed.pos.as_dvec3() + n * ((ra - rb) * 0.5);
+    let shift = n * ((ra - rb) * 0.5);
+    let pos = seed.pos.as_dvec3() + shift;
     if !contacts::single(pa.pos, n, pos, f64::from(seed.depth) + ra + rb, seed.id, out) { return false; }
     let eps = (a.radius() + b.radius() + ra + rb) * 2e-11;
     let (ap, bp) = (surface(a, n, ra, eps), surface(b, -n, rb, eps));
     if !matches!(ap, Patch::Point(..)) && !matches!(bp, Patch::Point(..)) {
         contacts::expand(ap, bp, n, pa.pos, margin, eps, out);
+    } else if resting_corners() {
+        keep_sunken_corners(&core, seed.id, shift, ra + rb, pa.pos, out);
     }
     true
+}
+
+/// Kill switch for [`keep_sunken_corners`]: REE_COOKED_RESTING_CORNERS=0.
+fn resting_corners() -> bool {
+    static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    *ON.get_or_init(|| std::env::var("REE_COOKED_RESTING_CORNERS").as_deref() != Ok("0"))
+}
+
+/// A face a little off the normal meets the other surface at one rounded corner, the seed. Studio keeps the corners that
+/// touched on earlier solves (its contact count grows by one a solve, up to four); ree keeps no contact between frames, so
+/// every other point the cores' narrowphase found that is already inside the other rounded surface stays a contact too: once
+/// the cores meet, the corners of its face clip. With the seed alone, a cooked cube resting a degree off flat stood on one
+/// corner a frame, rocked and sank 0.2 stud where Studio 0.749's rests flat (mesh-shapes/cube-fidelity-lanes,
+/// client-roles/mesh-drop-local). While only the rims overlap, as at a first touch, the narrowphase finds the seed alone.
+fn keep_sunken_corners(core: &Manifold, seed: u32, shift: DVec3, skins: f64, origin: Vec3, out: &mut Manifold) {
+    for p in &core.points[..usize::from(core.len)] {
+        let depth = f64::from(p.depth) + skins;
+        if p.id == seed || depth <= 0.0 || usize::from(out.len) == out.points.len() { continue; }
+        let pos = (origin.as_dvec3() + p.pos.as_dvec3() + shift).as_vec3();
+        if !pos.is_finite() { continue; }
+        out.points[usize::from(out.len)] = super::ContactPoint { pos, depth: depth as f32, id: p.id };
+        out.len += 1;
+    }
+    out.points[..usize::from(out.len)].sort_unstable_by_key(|p| p.id);
 }

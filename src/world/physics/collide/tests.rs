@@ -899,6 +899,39 @@ fn cooked_tetrahedron_preserves_the_measured_center_at_nonuniform_sizes() {
 }
 
 #[test]
+fn a_cooked_cube_a_degree_off_the_floor_keeps_its_sunken_corners_once_the_cores_meet() {
+    // Studio 0.749 mesh-shapes/cube-fidelity-lanes: the 2-stud cube mesh comes to rest flat. A bottom face 1.2 and 0.7
+    // degrees off the floor meets it at one rounded corner. While only the rims overlap (the lowest corner less than the
+    // rim's 0.05 inside) that is the single point, though at 0.03 a second corner is inside by its rim; once the cores meet,
+    // every corner inside the floor is a contact too, at its own depth (the lowest corner's less 0.023, 0.040 and 0.063).
+    let vertices: Vec<_> = (0..8).map(|i| Vec3::new(
+        if i & 1 == 0 { -1.0 } else { 1.0 }, if i & 2 == 0 { -1.0 } else { 1.0 }, if i & 4 == 0 { -1.0 } else { 1.0 },
+    )).collect();
+    let core = Vec3::splat(0.95);
+    let cube = Shape::cooked_hull(Arc::new(Hull::from_points(&vertices).unwrap()), core).unwrap();
+    let floor = block(40.0, 0.5, 10.0);
+    let rot = Mat3::from_rotation_x(1.2_f32.to_radians()) * Mat3::from_rotation_z(0.7_f32.to_radians());
+    let lowest = vertices.iter().map(|&v| (rot * (v * core)).y).fold(f32::INFINITY, f32::min);
+    for (sunk, inside, count) in [(0.01, 1, 1), (0.03, 2, 1), (0.06, 3, 3), (0.08, 4, 4)] {
+        let at = Pose { pos: Vec3::new(3.0, 0.5 + 0.05 - sunk - lowest, -2.0), rot };
+        let mut depths: Vec<f32> = vertices.iter().map(|&v| 0.5 + 0.05 - (at.pos.y + (rot * (v * core)).y)).filter(|&d| d > 0.0).collect();
+        depths.sort_by(|a, b| b.total_cmp(a));
+        assert_eq!(depths.len(), inside);
+        depths.truncate(count);
+        for (a, pa, b, pb, sign) in [(&floor, &Pose::IDENTITY, &cube, &at, 1.0), (&cube, &at, &floor, &Pose::IDENTITY, -1.0)] {
+            let mut m = Manifold::default();
+            assert!(collide(a, pa, b, pb, 0.0, &mut m), "sunk={sunk}");
+            near(m.normal.y * sign, 1.0);
+            assert_eq!(usize::from(m.len), count, "sunk={sunk}");
+            let mut got: Vec<f32> = m.points[..usize::from(m.len)].iter().map(|p| p.depth).collect();
+            got.sort_by(|a, b| b.total_cmp(a));
+            for (g, d) in got.iter().zip(&depths) { near(*g, *d); }
+            for p in &m.points[..usize::from(m.len)] { near(p.pos.y, 0.5 - p.depth * 0.5); }
+        }
+    }
+}
+
+#[test]
 fn wedge_faces_have_the_measured_contact_count_center_and_area() {
     // Studio 0.749, Next Generation solver. The cases give the local outward normal,
     // support height, number of rows, world X/Z centroid and area of the first patch.

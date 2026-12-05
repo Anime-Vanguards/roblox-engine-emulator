@@ -72,15 +72,28 @@ pub(super) fn collide(a: &Shape, pa: &Pose, b: &Shape, pb: &Pose, margin: f32, o
     };
     if !hit { return false; }
     let n = out.normal.as_dvec3().normalize();
-    let seed = *out.points[..usize::from(out.len)].iter().max_by(|a, b| a.depth.total_cmp(&b.depth)).unwrap();
+    let found = *out;
+    let seed = *found.points[..usize::from(found.len)].iter().max_by(|a, b| a.depth.total_cmp(&b.depth)).unwrap();
     // The common support-plane witnesses move in opposite directions by the two radii.
     // Reclip any secondary points on the actual outer faces and generators.
-    let pos = seed.pos.as_dvec3() + n * ((ra - rb) * 0.5);
+    let shift = n * ((ra - rb) * 0.5);
+    let pos = seed.pos.as_dvec3() + shift;
     if !contacts::single(pa.pos, n, pos, f64::from(seed.depth) + ra + rb, seed.id, out) { return false; }
     let eps = (a.radius() + b.radius() + ra + rb) * 2e-11;
     let (ap, bp) = (surface(a, n, ra, eps), surface(b, -n, rb, eps));
     if !matches!(ap, Patch::Point(..)) && !matches!(bp, Patch::Point(..)) {
         contacts::expand(ap, bp, n, pa.pos, margin, eps, out);
+    } else if std::env::var("REE_COOKED_RESTING_CORNERS").as_deref() != Ok("0") {
+        // (the other points of the cores' narrowphase already inside the other rounded surface, as the live narrowphase keeps them)
+        for point in &found.points[..usize::from(found.len)] {
+            let depth = f64::from(point.depth) + (ra + rb);
+            if point.id == seed.id || depth <= 0.0 || usize::from(out.len) == out.points.len() { continue; }
+            let pos = (pa.pos.as_dvec3() + point.pos.as_dvec3() + shift).as_vec3();
+            if !pos.is_finite() { continue; }
+            out.points[usize::from(out.len)] = super::ContactPoint { pos, depth: depth as f32, id: point.id };
+            out.len += 1;
+        }
+        out.points[..usize::from(out.len)].sort_unstable_by_key(|point| point.id);
     }
     true
 }
