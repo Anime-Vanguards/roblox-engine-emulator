@@ -644,13 +644,18 @@ mod tests {
         // Studio 0.749 drop/ball-scale-face and fuzz 1119: a 1-stud ball at (4, -47.5) stud/s overlaps its doubled
         // swept cube by 0.484 and takes two-tick steps, and at (4, -45.9) by 0.50013 and keeps four-tick steps.
         // drop/wedge-scale-face: a 0.2-stud wedge takes the bands of its box. probe-core-o/ghost-band: a spinning
-        // 2x1.5x1 part keeps its authored cuts (63 stud/s along its 1.5-stud side).
+        // 2x1.5x1 part keeps its authored cuts (63 stud/s along its 1.5-stud side). zz-probe/spin-band-classes: a 2x1x4
+        // FlagStand, Seat or SkateboardPlatform spinning at (1, 3, 0.5) takes 120 Hz at 58.9 stud/s and 60 at 45.8, as a Part.
         for (class, shape, size, velocity, spin, expected) in [
             ("Part", "Ball", "Vector3.one", "Vector3.new(4, -47.5, 0)", "Vector3.zero", &[2, 2][..]),
             ("Part", "Ball", "Vector3.one", "Vector3.new(4, -45.9, 0)", "Vector3.zero", &[4][..]),
             ("WedgePart", "", "Vector3.one * .2", "Vector3.new(0, -30, 0)", "Vector3.zero", &[2, 2][..]),
             ("Part", "Block", "Vector3.new(2, 1.5, 1)", "Vector3.new(0, 70, 0)", "Vector3.new(0, 2, 0)", &[2, 2][..]),
             ("Part", "Block", "Vector3.new(2, 1.5, 1)", "Vector3.new(0, 60, 0)", "Vector3.new(0, 2, 0)", &[4][..]),
+            ("FlagStand", "", "Vector3.new(2, 1, 4)", "Vector3.new(0, -58.86, 0)", "Vector3.new(1, 3, 0.5)", &[2, 2][..]),
+            ("Seat", "", "Vector3.new(2, 1, 4)", "Vector3.new(0, -58.86, 0)", "Vector3.new(1, 3, 0.5)", &[2, 2][..]),
+            ("SkateboardPlatform", "", "Vector3.new(2, 1, 4)", "Vector3.new(0, -58.86, 0)", "Vector3.new(1, 3, 0.5)", &[2, 2][..]),
+            ("SkateboardPlatform", "", "Vector3.new(2, 1, 4)", "Vector3.new(0, -45.78, 0)", "Vector3.new(1, 3, 0.5)", &[4][..]),
         ] {
             let engine = Engine::new(Options { physics: true, physics_solver: Some(PhysicsSolver::NextGeneration),
                 mode: "play".into(), run_context: RunContext::Server, local_player: false, ..Options::default() }).unwrap();

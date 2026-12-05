@@ -598,10 +598,12 @@ impl Physics {
         for (index, &member) in parts.iter().enumerate() {
             let solid = query::solid_with(state, &engine.reflection, &names.shape, member);
             if assembly.len() == 1 {
-                let class = &engine.reflection.class(state.dom.at(member).class).name;
-                // A SkateboardPlatform changes rate at the same speed cuts as a Part (measure-movers/skateboard-air:
-                // on both band changes the 2x1x4 boards gain the 2 + 1 carried ticks of their 1.5 g, the first at f10).
-                flight_shape = FlightShape::from_part(solid.shape, Mat3::from(solid.frame.matrix3), matches!(class.as_ref(), "Part" | "SkateboardPlatform"));
+                // Studio 0.749 zz-probe/spin-band-classes: FlagStand, Seat and SkateboardPlatform fly a plain Part's
+                // cuboid band (10 of 10 lanes). A MeshPart or union only collides as its bounding box here, so it has none.
+                // A SkateboardPlatform changes rate at a Part's speed cuts (measure-movers/skateboard-air: on both band
+                // changes the 2x1x4 boards gain the 2 + 1 carried ticks of their 1.5 g, the first at f10).
+                let block_part = engine.reflection.is_a(state.dom.at(member).class, "Part");
+                flight_shape = FlightShape::from_part(solid.shape, Mat3::from(solid.frame.matrix3), block_part);
             }
             let edge = 2.0 * solid.half_extents().min_element();
             if edge > 0.0 { min_edge = min_edge.min(edge); }
