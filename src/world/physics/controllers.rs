@@ -57,6 +57,9 @@ struct Switches {
     ladder: bool,
     /// The stand's pose lift counts as a correction for the root's step rate (`REE_CONTROLLER_RATE=0` turns it off).
     rate: bool,
+    /// A floor velocity written at creation is not yet seen by a root born off the world step's grid
+    /// (`REE_CONTROLLER_CONVEYOR=0` sees it).
+    conveyor: bool,
 }
 
 impl Switches {
@@ -64,7 +67,7 @@ impl Switches {
         let flag = |name: &str| std::env::var(name).ok().and_then(|v| v.trim().parse::<u8>().ok());
         Self { on: flag("REE_CONTROLLERS") != Some(0), threshold: flag("REE_CONTROLLER_THRESHOLD").unwrap_or(0),
             edge: flag("REE_CONTROLLER_EDGE") != Some(0), rate: flag("REE_CONTROLLER_RATE") != Some(0),
-            ladder: flag("REE_CONTROLLER_LADDER") != Some(0) }
+            ladder: flag("REE_CONTROLLER_LADDER") != Some(0), conveyor: flag("REE_CONTROLLER_CONVEYOR") != Some(0) }
     }
 }
 
@@ -107,6 +110,15 @@ struct Floor {
     velocity: Vec3,
 }
 
+/// An anchored floor's velocity as the controller took it.
+#[derive(Clone, Copy)]
+struct Conveyor {
+    part: InstanceId,
+    taken: Vec3,
+    /// The velocity read at the last sense: a change is a new write, which the controller takes.
+    seen: Vec3,
+}
+
 #[derive(Default)]
 struct Memory {
     /// Scheduler frame of the last sense.
@@ -114,6 +126,8 @@ struct Memory {
     floor: Option<Floor>,
     /// Planar command of the AccelerationTime/DecelerationTime ramp, relative to the floor.
     ramp: Option<Vec3>,
+    /// The sensed anchored floor's velocity as taken on its first sense and on later writes.
+    conveyor: Option<Conveyor>,
     /// The sensor to publish the sensed floor to at the end of the frame.
     publish: Option<InstanceId>,
     /// Scheduler frame of the last ladder sense, the ladder, and the ClimbSensor to publish it to.
@@ -276,6 +290,23 @@ impl Controllers {
         best.map(|(_, part, body, point, normal, material)| (part, body, point, normal, material))
     }
 
+    /// An anchored floor's velocity is taken when the floor is first sensed and again whenever it changes
+    /// (CORE-O's probe-core-o/conveyor-residue: Studio carries a root on a floor whose velocity was written at its
+    /// creation only at creation residue 0; at residues 2 and 3 the root never moves, while a plain box on the same
+    /// floor is carried and a velocity written at PH5 carries the root at every residue). `unseen`: the first sense
+    /// comes before a creation-time write is visible, in the root's birth frame off the world step's grid. Only
+    /// floors created with their root were measured.
+    fn take_conveyor(step: &Step<'_>, conveyor: &mut Option<Conveyor>, floor: Option<&mut Floor>, unseen: bool) {
+        let Some(floor) = floor.filter(|floor| step.inverse_mass(floor.body) == 0.0) else { *conveyor = None; return };
+        let seen = floor.velocity;
+        let taken = match *conveyor {
+            Some(last) if last.part == floor.part => if seen == last.seen { last.taken } else { seen },
+            _ => if unseen { Vec3::ZERO } else { seen },
+        };
+        *conveyor = Some(Conveyor { part: floor.part, taken, seen });
+        floor.velocity = taken;
+    }
+
     fn floor_velocity(step: &Step<'_>, body: BodyId, point: Vec3) -> Vec3 {
         if step.inverse_mass(body) > 0.0 {
             let (linear, spin) = step.velocities(body);
@@ -372,6 +403,8 @@ impl Controllers {
                 let search = sensor.map_or_else(|| Self::number(state, controller, n.ground_offset) + 1.0, |s| Self::number(state, s, n.search_distance));
                 memory.floor = Self::sense(step, body, pose, size, search, edge).map(|(part, floor_body, point, normal, material)| Floor {
                     part, body: floor_body, point, normal, material, velocity: Self::floor_velocity(step, floor_body, point) });
+                let unseen = self.switches.conveyor && step.born(body) && step.off_world_grid();
+                Self::take_conveyor(step, &mut memory.conveyor, memory.floor.as_mut(), unseen);
             }
             memory.support = None;
             if ground {
@@ -592,7 +625,7 @@ impl Controllers {
     fn publish(&mut self, state: &mut State) {
         let reflection = self.reflection.clone();
         let n = &self.names;
-        for (_, memory) in self.memory.iter_mut() {
+        for memory in self.memory.values_mut() {
             for (sensor, floor) in [(memory.publish.take(), memory.shown), (memory.publish_ladder.take(), memory.shown_ladder)] {
                 let Some(sensor) = sensor else { continue };
                 if state.dom.get(sensor).is_none() { continue; }

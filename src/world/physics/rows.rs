@@ -673,6 +673,10 @@ impl<'a> Step<'a> {
     pub fn root(&self, id: BodyId) -> InstanceId { self.bodies.meta[id].root }
     pub fn cadence(&self, id: BodyId) -> Cadence { self.schedule.cadence(self.bodies.meta[id].clock()) }
     pub(super) fn fine_tick(&self) -> usize { self.schedule.first + self.schedule.slice }
+    /// The body is in its first frame.
+    pub(super) fn born(&self, id: BodyId) -> bool { self.bodies.meta[id].first }
+    /// The frame starts off the 60 Hz world step's grid of fine ticks: a world at creation residue 1 to 3.
+    pub(super) fn off_world_grid(&self) -> bool { !self.schedule.first.is_multiple_of(4) }
     pub(super) fn adaptive_translation(&self) -> bool { !self.world_clock.fixed.get() }
 
     /// Two complete numeric slices on this body's adaptive half-step grid.
