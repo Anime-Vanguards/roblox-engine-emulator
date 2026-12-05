@@ -690,12 +690,15 @@ impl NextGen {
                 for x in eq.j.iter_mut().flatten() { *x = -*x; }
             }
             eq.mu = eq.warm_start(row, h);
-            // A rope (the one row with its own PenaltyScaling) keeps ρ = 20·μ̄ however hard it pulls: the multiplier starts
-            // from its lagged force above, the penalty doesn't. In Studio 0.749's trace of nextgen-mech/cable-12-load-1000 (12
+            // A passive rope keeps ρ = 20·μ̄ however hard it pulls: the multiplier starts from its lagged force above, the
+            // penalty doesn't. Only a passive rope is a warm-started normal with its own PenaltyScaling and no Row::warm
+            // impulse: a ControllerManager row has a scale but is Row::warm, a torsion stop or a winch is a warm-started
+            // normal without one. In Studio 0.749's trace of nextgen-mech/cable-12-load-1000 (12
             // links of 0.0216 under 21.6, residue 2) the second solve's first AL error is 6.31377e-4 from the same start
             // feasibility 3.2274e-4; the lagged penalty gave 6.96e-4. Without it every solve's PCR counts and per-AL errors
             // match the trace through the first position correction.
-            if eq.kind == Kind::Normal && row.penalty_scale.is_some() && super::constraints::rope_chain_rule() {
+            if eq.kind == Kind::Normal && row.warm_start_normal && !row.warm && row.penalty_scale.is_some()
+                && super::constraints::rope_chain_rule() {
                 // A rope that pulled nothing on the previous step adds no curvature: fuzz-reduce-c1/r1387-nocontact (a wedge
                 // born on a rope 1.5 stud past its length, off-centre attachments) matches Studio's first frame to 4.6e-5
                 // stud without it and 0.154 with it, while r1523-nofloor (0.95 -> 0.10) and rotor-pendulum (0.84 -> 0.44
