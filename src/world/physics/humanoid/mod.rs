@@ -409,6 +409,19 @@ impl rows::Source for Motors {
         }
     }
 
+    fn nextgen_connections(&mut self, step: &Step<'_>, out: &mut Vec<rows::Connection>, rates: &mut Vec<([BodyId; 2], usize)>) {
+        self.connections(step, out);
+        // Studio 0.749 state-transitions sit, stand, ask-Seated and ask-PlatformStanding: a rig its controller has let
+        // go of still steps at 240 Hz. It falls 10, 36 and 78 g·h² over the first three frames, where its free
+        // assembly would take 60 Hz (16, 48, 96).
+        let controls = self.controls.borrow();
+        for id in &controls.activity.awake {
+            let r = &controls.rigs[controls.slots[id.index as usize]];
+            if !matches!(r.drive.state, SEATED | PLATFORM_STANDING) { continue; }
+            if let Some(body) = r.binding.body.filter(|&b| step.awake(b)) { rates.push(([body, body], 1)); }
+        }
+    }
+
     fn emit(&mut self, step: &Step<'_>, rows: &mut Vec<Row>) {
         self.supports.clear();
         self.redundant.clear();

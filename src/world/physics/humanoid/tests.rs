@@ -413,6 +413,31 @@ fn humanoid_idle_rig_sleeps_on_its_floor() {
 }
 
 #[test]
+fn nextgen_seated_and_platform_standing_rigs_fall_at_240_hz() {
+    // Studio 0.749 measure-humanoid/state-transitions sit and stand: a standing rig told to sit or platform-stand keeps
+    // its pose in the frame of the write, then drops 10, 36 and 78 g·h² over the next three frames (four single ticks
+    // a frame), not 16, 48 and 96.
+    for release in ["h.Sit = true", "h.PlatformStand = true"] {
+        let engine = Engine::new(Options { physics: true, physics_solver: Some(PhysicsSolver::NextGeneration), mode: "play".into(),
+            run_context: RunContext::Server, local_player: false, ..Options::default() }).unwrap();
+        let lua = mlua::Lua::new();
+        lua::start(&lua, &engine).unwrap();
+        run(&lua, &engine, &format!("{RIG}\n{}", format!(r#"
+            frames(39)
+            local y0 = root.Position.Y
+            assert(math.abs(y0 - 3) < 1e-4, "standing height " .. y0)
+            {release}
+            local gh2 = workspace.Gravity / 240 / 240
+            for _, expected in {{0, 10, 36, 78}} do
+                frames(1)
+                local drop = (y0 - root.Position.Y) / gh2
+                assert(math.abs(drop - expected) < 0.05, "{release}: drop " .. drop .. " g·h², Studio " .. expected)
+            end
+        "#)));
+    }
+}
+
+#[test]
 fn nextgen_rig_held_in_midair_stays_awake_past_the_sleep_window() {
     // Studio 0.749 measure-humanoid/vertical-reach: a rig a rigid AlignPosition holds still in midair keeps its
     // controller running well past the 120-tick NextGen sleep age (characters/ferry-passenger: a rider on a ferry).
