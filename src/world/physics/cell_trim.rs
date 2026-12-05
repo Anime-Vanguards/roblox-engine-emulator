@@ -1,14 +1,17 @@
 //! Studio 0.749 zz-probe/twin-clock (CORE-O, residues 0-3, gravity 0): a 4-stud cube stepping at 60 Hz and a 1-stud cube
-//! stepping at 120 Hz fly together along x, 1 to 20 studs apart in z. While they share an eight-stud contact cell, a step
-//! whose span holds the other body's start inside the frame keeps its impulse, but its pose stops at that start and the
-//! rest of the step is lost: at residues 0 and 3 the big cube advances half its velocity's distance a frame, and on the
-//! birth frame at residue 0 the small cube's 120 Hz step loses one tick to the big cube's last 240 Hz tick. The cell test
-//! is the broadphase's padded one (`broad::contact_cells`) on each step's own swept bounds: the stepping body's from
+//! stepping at 120 Hz fly together along x, 1 to 20 studs apart in z. While they share an eight-stud contact cell, a
+//! body's last step of the frame (the one whose pose is published) that holds the other body's start inside the frame
+//! keeps its impulse, but its pose stops at that start and the rest of the step is lost. At residues 0 and 3 the big cube
+//! advances half its velocity's distance a frame. On the birth frame at residue 0 the small cube's last step (ticks 2-4)
+//! loses tick 3 to the big cube's last 240 Hz tick; at residue 1 its middle step (ticks 1-3) holds the big cube's tick 2
+//! and loses nothing, so an earlier step is never trimmed. With several mate starts inside the step, the pose stops at
+//! the latest: a newborn's 240 Hz ticks cost a 60 Hz neighbour one tick (EVENTS-O's TRIAGE-O newborn probes). The cell
+//! test is the broadphase's padded one (`broad::contact_cells`) on each step's own swept bounds: the stepping body's from
 //! its step start, the mate's over the step it starts. Lanes 1, 3 and 6 studs apart couple on frames 2-17 and 22-25 and
-//! part as their x cells drift apart; 10 and 20 never couple; residues 1 and 2 never lose a tick. AERO-O's
-//! fluid-probe/plate-glide (a fluid plate beside a drag-free twin) is the same loss. Bodies whose flight prediction is
-//! published (not in contact, constrained or driven) take part, as trimmed and as mates; a contact body's starts are
-//! untested. REE_NEXTGEN_CELL_TRIM=0 turns it off.
+//! part as their x cells drift apart; 10 and 20 never couple; residues 1 and 2 never lose a tick after the birth frame.
+//! AERO-O's fluid-forces/plate-glide (a fluid plate beside a drag-free twin) is the same loss (1.54 -> 0.25 studs).
+//! Bodies whose flight prediction is published (not in contact, constrained or driven) take part, as trimmed and as
+//! mates; a contact body's starts are untested. REE_NEXTGEN_CELL_TRIM=0 turns it off.
 use std::ops::Range;
 use glam::{Mat3, Quat, Vec3};
 use super::{body::{Bodies, BodyId}, broad, gravity::Motion};
@@ -103,7 +106,8 @@ impl CellTrim {
                 f.cells = (lo, hi);
             }
             flights.sort_unstable_by(|a, b| a.cells.0.x.total_cmp(&b.cells.0.x));
-            let mut cut = vec![usize::MAX; self.steps.len()];
+            // The ticks a body's last step keeps (0: the whole step).
+            let mut cut = vec![0; self.steps.len()];
             for (i, a) in flights.iter().enumerate() {
                 for b in &flights[i + 1..] {
                     if b.cells.0.x > a.cells.1.x { break; }
@@ -115,7 +119,7 @@ impl CellTrim {
             for f in &flights {
                 let (mut linear, mut angular) = (Vec3::ZERO, Vec3::ZERO);
                 for k in f.steps.clone() {
-                    if cut[k] == usize::MAX { continue; }
+                    if cut[k] == 0 { continue; }
                     let step = self.steps[k];
                     let lost = (step.width - cut[k]) as f32 / 240.0;
                     linear += step.velocity * lost;
@@ -138,15 +142,14 @@ impl CellTrim {
         self.steps.clear();
     }
 
-    /// For each step of `a`, the earliest tick inside it, before `end`, where `b` starts a step that shares its cells.
+    /// The latest tick inside `a`'s last step, before `end`, where `b` starts a step that shares its cells.
     fn cut(&self, a: &Flight, b: &Flight, end: usize, cut: &mut [usize]) {
-        for k in a.steps.clone() {
-            let step = self.steps[k];
-            for &mate in &self.steps[b.steps.clone()] {
-                if mate.at <= step.at || mate.at >= step.at + step.width || mate.at >= end { continue; }
-                let offset = mate.at - step.at;
-                if offset < cut[k] && share(a.step_cells(step), b.step_cells(mate)) { cut[k] = offset; }
-            }
+        let k = a.steps.end - 1;
+        let step = self.steps[k];
+        for &mate in &self.steps[b.steps.clone()] {
+            if mate.at <= step.at || mate.at >= step.at + step.width || mate.at >= end { continue; }
+            let offset = mate.at - step.at;
+            if offset > cut[k] && share(a.step_cells(step), b.step_cells(mate)) { cut[k] = offset; }
         }
     }
 }
@@ -160,9 +163,12 @@ mod tests {
         // Studio 0.749 zz-probe/twin-clock, lane g6 (CORE-O): gravity 0, a 4-stud cube (60 Hz at 60 stud/s) and a 1-stud
         // cube (120 Hz) fly at (60, 0, 0) with 6 studs between them in z, in one eight-stud cell. At residue 0 the big
         // cube's 60 Hz step spans the small cube's start on tick 2: its velocity stays 60, and its pose stops at that
-        // tick, half a stud a frame on frames 2-17. At residue 2 the small cube starts on the big one's start and nothing
-        // is lost. A big cube alone flies a stud a frame at both.
-        for (residue, big) in [(0u8, 0.5f32), (2, 1.0)] {
+        // tick, half a stud a frame on frames 2-17. On the birth frame the small cube's last step (ticks 2-4) loses tick 3
+        // to the big cube's last 240 Hz tick (0.75). At residue 1 the small cube's middle birth step (ticks 1-3) holds the
+        // big cube's tick 2 and loses nothing (1.25, as alone), and later frames lose nothing. At residue 2 the small cube
+        // starts on the big one's start. A big cube alone flies a stud a frame.
+        let expected: [(u8, f32, f32, f32); 3] = [(0, 1.0, 0.75, 0.5), (1, 1.75, 1.25, 1.0), (2, 1.5, 1.0, 1.0)];
+        for (residue, born_big, born_small, big) in expected {
             let engine = Engine::new(Options { physics: true, physics_solver: Some(PhysicsSolver::NextGeneration),
                 mode: "play".into(), run_context: RunContext::Server, local_player: false, ..Options::default() }).unwrap();
             let vm = mlua::Lua::new();
@@ -179,6 +185,12 @@ mod tests {
                 end
             "#);
             crate::scheduler::step(&vm, &engine, Some(1.0 / 60.0)).unwrap();
+            run(&vm, &engine, &format!(r#"
+                for name, want in {{Big = {born_big}, Small = {born_small}, Solo = {born_big}}} do
+                    local x = workspace[name].Position.X
+                    assert(math.abs(x - want) < 1e-4, string.format("residue {residue} birth frame: %s at %.6f", name, x))
+                end
+            "#));
             for frame in 2..=12 {
                 run(&vm, &engine, r#"for _, p in workspace:GetChildren() do if p:IsA("Part") then p:SetAttribute("PriorX", p.Position.X) end end"#);
                 crate::scheduler::step(&vm, &engine, Some(1.0 / 60.0)).unwrap();
