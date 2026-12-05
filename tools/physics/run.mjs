@@ -27,6 +27,7 @@ import { compareBirthPhases, replayBirthPhases } from "./birth-comparison.mjs";
 import { prepareTimeComparison } from "./time-alignment.mjs";
 import { setupDeltas, setupYields, creationInventory, birthMeasurement, stepMeasurement, timeResidue } from "./birth.mjs";
 import { distributionMarkdown, latestDiagnostic, scoreDistributions } from "./score-distribution.mjs";
+import { rowFile } from "./row-file.mjs";
 import { readCachedRow, runKey, sceneKey, scoreCacheDirectory, scoreCacheOff, scorerDigest, writeCachedRow } from "./score-cache.mjs";
 
 const statuses = ["error", "diverged", "within-spread", "exact"];
@@ -580,6 +581,9 @@ function captureResidues(items, opts, scratch) {
 }
 
 const SUMMARY_EXITS = [0, 1, 126];
+
+// Scenes scored per chunk (main()): about 140 MB of traces and decoded truths each on a full NextGen board.
+const scoreChunk = 128;
 
 // Longest-Processing-Time-First heuristic so heavy scenarios (e.g. perf/pile-3000,
 // perf/pile-1000, perf/dominoes-500) start at t=0 rather than stalling the batch tail.
@@ -1284,7 +1288,7 @@ export async function main(argv) {
 		items = items.filter(s => guarded.has(s.name));
 	}
 	const scratch = fs.mkdtempSync(path.join(os.tmpdir(), "ree-physics-"));
-	let keep = false;
+	let keep = false, rowStore = null;
 	try {
 		if (opts.restore) {
 			let changed = 0;
@@ -1382,96 +1386,113 @@ export async function main(argv) {
 		const scoreVersion = solver.name === "nextgen" ? 4 : 2;
 		const cacheOff = timed.size ? "--perf" : scoreCacheOff(opts);
 		const cacheDir = cacheOff ? null : scoreCacheDirectory();
-		let work = items, keys = null, hits = null, prefetchedAll = null;
-		if (cacheDir) {
-			prefetchedAll = await prefetchTruths(items);
-			const shared = runKey({ build: inspectReeBinary(ree, true).build, scoreVersion, birthTicks: opts.birthTicks, scorer: scorerDigest() });
-			keys = new Map(items.map(s => [s.name, sceneKey(s, shared, prefetchedAll.get(s.name))]));
-			hits = new Map();
-			for (const s of items) {
-				const row = readCachedRow(cacheDir, keys.get(s.name));
-				if (row) hits.set(s.name, row);
-			}
-			work = items.filter(s => !hits.has(s.name));
-		}
-		const [runs, previous, truthPrep, expectedBytes] = await Promise.all([
-			runPhysicsBatchAsync(ree, work, scratch, extra, opts.birthTicks),
-			needPrevious
-				? fsp.readFile(previousFile, "utf8").then(JSON.parse).catch(err => (err.code === "ENOENT" ? null : Promise.reject(err)))
-				: Promise.resolve(null),
-			prepareTruthsAsync(work, timed, prefetchedAll),
-			opts.ci ? bytesAsync() : Promise.resolve(null),
-		]);
-		const { prepared } = truthPrep, prefetched = prefetchedAll ?? truthPrep.prefetched;
-		const replays = await replayBirthPhases(work, runs, prepared, opts.birthTicks,
-			(members, count, observeSteps, worldPhase) => runPhysicsBatchAsync(ree, members, scratch, extra, count, observeSteps, worldPhase));
-		const saved = new Map((previous?.studio === studio && previous?.build === build ? previous?.rows ?? [] : []).map(r => [r.name, storedTiming(r.perf)]));
-		const workIndex = new Map(work.map((s, j) => [s, j]));
-		const rows = [];
-		for (const s of items) {
-			const cached = hits?.get(s.name);
-			let row, truth = null, scored = false, missing = null, prepEntry = null;
-			if (cached) row = cached;
-			else {
-				const j = workIndex.get(s);
-				const messages = [runs[j], ...(replays.get(s)?.values() ?? [])].flatMap(run => run.messages);
-				missing = [...new Set(messages.filter(message => /\bmissing:|is not a valid member of/.test(message)))];
-				prepEntry = prepared.get(s.name);
-				try { ({ row, truth } = score(s, runs[j], prepEntry, prefetched, replays.get(s), opts.birthTicks)); scored = true; }
-				catch (err) { row = { name: s.name, context: s.context, tags: [...s.tags], status: "error", error: err.message,
-					...(err instanceof ArchiveUnavailable ? { reference: err.reference } : {}) }; }
-				// (holds perf's place among the row's fields, so a cached row writes out the same bytes)
-				row.perf = undefined;
-			}
-			try {
-				const previousTiming = saved.get(s.name);
-				const evidence = supplemental.get(s) ?? (previousTiming?.coverage === "declared PH windows" ? cohortEvidence(s) : null);
-				if (evidence && evidence.roles[s.context].length >= opts.takes) {
-					const key = digest(JSON.stringify(evidence));
-					if (timed.has(s)) row.perf = { ...performanceFromCohorts(s, evidence, ree, scratch, extra), key };
-					else if (previousTiming?.key === key) row.perf = previousTiming;
-				} else if (timed.has(s) || previousTiming) {
-					let key = !timed.has(s) && prepEntry?.ok ? prepEntry.timingKey : null;
-					if (key === null) {
-						truth ??= readPrefetchedTimingTruth(s, prefetched);
-						key = timingSamplesKey(s, truth);
-					}
-					if (timed.has(s)) {
-						try { row.perf = { ...timePhysics(s, truth, ree, scratch, extra), key }; }
-						catch (error) { row.perf = { error: error.message, key }; }
-					}
-					else if (previousTiming?.key === key) row.perf = previousTiming;
+		const shared = cacheDir ? runKey({ build: inspectReeBinary(ree, true).build, scoreVersion, birthTicks: opts.birthTicks, scorer: scorerDigest() }) : null;
+		const previousRead = needPrevious
+			? fsp.readFile(previousFile, "utf8").then(JSON.parse).catch(err => (err.code === "ENOENT" ? null : Promise.reject(err)))
+			: Promise.resolve(null);
+		const bytesRead = opts.ci ? bytesAsync() : Promise.resolve(null);
+		// The scenes go through in chunks, heaviest first: ree runs the next chunk while this one replays its birth phases and
+		// is scored, and a chunk's traces and decoded truths are dropped once its rows are written. Holding every scene's
+		// at once took a full NextGen board to 3.9 GB.
+		const weights = new Map(items.map(s => [s, scenarioWeight(s)]));
+		const ordered = items.map((s, i) => [s, i]).sort(([a, i], [b, j]) => weights.get(b) - weights.get(a) || i - j).map(([s]) => s);
+		const chunks = [];
+		for (let i = 0; i < ordered.length; i += scoreChunk) chunks.push(ordered.slice(i, i + scoreChunk));
+		const startChunk = async chunk => {
+			const prefetched = await prefetchTruths(chunk);
+			let work = chunk, keys = null, hits = null;
+			if (cacheDir) {
+				keys = new Map(chunk.map(s => [s.name, sceneKey(s, shared, prefetched.get(s.name))]));
+				hits = new Map();
+				for (const s of chunk) {
+					const row = readCachedRow(cacheDir, keys.get(s.name));
+					if (row) hits.set(s.name, row);
 				}
-			} catch (err) { row.perf = { error: err.message }; }
-			if (cached) {
-				if (row.perf === null) row.perf = undefined;
-				rows.push(row);
-				continue;
+				work = chunk.filter(s => !hits.has(s.name));
 			}
-			if (solver.flagFile && row.status !== "error") {
-				const gated = gatedMembers(s.text);
-				const identities = gated.length ? [...new Set(readTruth(s).takes.flatMap(t => Object.values(t).map(v => v.identity ?? null)))] : [];
-				// Takes from a session at another identity than a game script's may have made a change the game cannot.
-				if (identities.some(id => id !== 2)) row = { ...row, status: "error", error: "branch unconfirmed", scoredAs: row.status,
-					unconfirmed: { reason: "taken at script identity " + identities.map(id => id ?? "8 (unrecorded)").join(", ") + "; uses " + gated.join(", "), gated } };
+			const [runs, { prepared }] = await Promise.all([runPhysicsBatchAsync(ree, work, scratch, extra, opts.birthTicks), prepareTruthsAsync(work, timed, prefetched)]);
+			return { chunk, work, keys, hits, prefetched, runs, prepared };
+		};
+		const [previous, expectedBytes] = await Promise.all([previousRead, bytesRead]);
+		const saved = new Map((previous?.studio === studio && previous?.build === build ? previous?.rows ?? [] : []).map(r => [r.name, storedTiming(r.perf)]));
+		rowStore = rowFile(path.join(scratch, "rows.jsonl"));
+		const rows = rowStore.rows;
+		let reused = 0, upcoming = chunks.length ? startChunk(chunks[0]) : null;
+		for (let c = 0; c < chunks.length; c++) {
+			const ready = await upcoming;
+			upcoming = c + 1 < chunks.length ? startChunk(chunks[c + 1]) : null;
+			// (awaited on the next pass; a failure meanwhile must not end the process as an unhandled rejection)
+			upcoming?.catch(() => {});
+			const { work, keys, hits, prefetched, runs, prepared } = ready;
+			reused += hits?.size ?? 0;
+			const replays = await replayBirthPhases(work, runs, prepared, opts.birthTicks,
+				(members, count, observeSteps, worldPhase) => runPhysicsBatchAsync(ree, members, scratch, extra, count, observeSteps, worldPhase));
+			const workIndex = new Map(work.map((s, j) => [s, j]));
+			for (const s of ready.chunk) {
+				const cached = hits?.get(s.name);
+				let row, truth = null, scored = false, missing = null, prepEntry = null;
+				if (cached) row = cached;
+				else {
+					const j = workIndex.get(s);
+					const messages = [runs[j], ...(replays.get(s)?.values() ?? [])].flatMap(run => run.messages);
+					missing = [...new Set(messages.filter(message => /\bmissing:|is not a valid member of/.test(message)))];
+					prepEntry = prepared.get(s.name);
+					try { ({ row, truth } = score(s, runs[j], prepEntry, prefetched, replays.get(s), opts.birthTicks)); scored = true; }
+					catch (err) { row = { name: s.name, context: s.context, tags: [...s.tags], status: "error", error: err.message,
+						...(err instanceof ArchiveUnavailable ? { reference: err.reference } : {}) }; }
+					// (holds perf's place among the row's fields, so a cached row writes out the same bytes)
+					row.perf = undefined;
+				}
+				try {
+					const previousTiming = saved.get(s.name);
+					const evidence = supplemental.get(s) ?? (previousTiming?.coverage === "declared PH windows" ? cohortEvidence(s) : null);
+					if (evidence && evidence.roles[s.context].length >= opts.takes) {
+						const key = digest(JSON.stringify(evidence));
+						if (timed.has(s)) row.perf = { ...performanceFromCohorts(s, evidence, ree, scratch, extra), key };
+						else if (previousTiming?.key === key) row.perf = previousTiming;
+					} else if (timed.has(s) || previousTiming) {
+						let key = !timed.has(s) && prepEntry?.ok ? prepEntry.timingKey : null;
+						if (key === null) {
+							truth ??= readPrefetchedTimingTruth(s, prefetched);
+							key = timingSamplesKey(s, truth);
+						}
+						if (timed.has(s)) {
+							try { row.perf = { ...timePhysics(s, truth, ree, scratch, extra), key }; }
+							catch (error) { row.perf = { error: error.message, key }; }
+						}
+						else if (previousTiming?.key === key) row.perf = previousTiming;
+					}
+				} catch (err) { row.perf = { error: err.message }; }
+				if (cached) {
+					if (row.perf === null) row.perf = undefined;
+					rowStore.add(row);
+					continue;
+				}
+				if (solver.flagFile && row.status !== "error") {
+					const gated = gatedMembers(s.text);
+					const identities = gated.length ? [...new Set(readTruth(s).takes.flatMap(t => Object.values(t).map(v => v.identity ?? null)))] : [];
+					// Takes from a session at another identity than a game script's may have made a change the game cannot.
+					if (identities.some(id => id !== 2)) row = { ...row, status: "error", error: "branch unconfirmed", scoredAs: row.status,
+						unconfirmed: { reason: "taken at script identity " + identities.map(id => id ?? "8 (unrecorded)").join(", ") + "; uses " + gated.join(", "), gated } };
+				}
+				// A take without a birth witness leaves ree at world phase 0, whatever phase Roblox created the scene in.
+				if (Array.isArray(row.clocks) && row.clocks.some(t => Object.values(t).some(v => !v?.birth))) {
+					const recapture = `node tools/physics/run.mjs${solver.name === "legacy" ? "" : " --solver " + solver.name} capture ${s.name}` +
+						(s.context === "loopback" ? "" : " --creation-residue 0,1,2,3");
+					const birthWitness = { missing: true, reeWorldPhase: 0, recapture };
+					// Under the NextGen solver the first steps depend on the creation phase: no verdict without the witness.
+					row = solver.name === "nextgen" && row.status !== "error"
+						? { ...row, status: "error", error: "missing birth witness", scoredAs: row.status, birthWitness }
+						: { ...row, birthWitness };
+				}
+				const ref = prefetched.get(s.name);
+				row = { ...row, missing, source:s.hash, fixture:ref?.hash ?? null,
+					...(ref?.hashLF && ref.hashLF !== ref.hash ? {fixtureLF:ref.hashLF} : {}) };
+				if (scored && cacheDir) writeCachedRow(cacheDir, keys.get(s.name), { ...row, perf: null });
+				rowStore.add(row);
 			}
-			// A take without a birth witness leaves ree at world phase 0, whatever phase Roblox created the scene in.
-			if (Array.isArray(row.clocks) && row.clocks.some(t => Object.values(t).some(v => !v?.birth))) {
-				const recapture = `node tools/physics/run.mjs${solver.name === "legacy" ? "" : " --solver " + solver.name} capture ${s.name}` +
-					(s.context === "loopback" ? "" : " --creation-residue 0,1,2,3");
-				const birthWitness = { missing: true, reeWorldPhase: 0, recapture };
-				// Under the NextGen solver the first steps depend on the creation phase: no verdict without the witness.
-				row = solver.name === "nextgen" && row.status !== "error"
-					? { ...row, status: "error", error: "missing birth witness", scoredAs: row.status, birthWitness }
-					: { ...row, birthWitness };
-			}
-			const ref = prefetched.get(s.name);
-			row = { ...row, missing, source:s.hash, fixture:ref?.hash ?? null,
-				...(ref?.hashLF && ref.hashLF !== ref.hash ? {fixtureLF:ref.hashLF} : {}) };
-			if (scored && cacheDir) writeCachedRow(cacheDir, keys.get(s.name), { ...row, perf: null });
-			rows.push(row);
 		}
-		if (hits?.size) console.log(`${hits.size} of ${items.length} scenes reused their scores from ${cacheDir} (same ree, scorer, environment and truth; AV_SCORE_CACHE=0 rescores them).`);
+		if (reused) console.log(`${reused} of ${items.length} scenes reused their scores from ${cacheDir} (same ree, scorer, environment and truth; AV_SCORE_CACHE=0 rescores them).`);
 		rows.sort(order);
 		const totals = Object.fromEntries(statuses.map(st => [st, rows.filter(r => r.status === st).length]));
 		const report = { scoreVersion, solver: opts.solver, startup: solver.startup, studio, flagFile: solver.flagFile ?? null, engine: active ? "physics on" : "legacy free flight", build,
@@ -1517,7 +1538,7 @@ export async function main(argv) {
 		if (opts.canary) console.log(`Canary scored ${rows.length} scenes in ${((Date.now() - opts.canaryStarted) / 1000).toFixed(1)} s.`);
 		console.log(bandSummary(rows));
 		if (opts.explain) explain(rows[0]);
-		if (opts.json) atomic(path.resolve(opts.json), JSON.stringify(report) + "\n");
+		if (opts.json) rowStore.write(path.resolve(opts.json), report);
 		const incompleteProject = writeScoreboard && path.resolve(opts.out || boardRoot) === boardRoot && rows.some(r => r.reference?.coverage === "unavailable");
 		if (incompleteProject) console.error("The project scoreboard requires every archived reference. Use --out <directory> to save this checkout’s coverage.");
 		if (!incompleteProject && writeScoreboard) {
@@ -1530,7 +1551,7 @@ export async function main(argv) {
 				if (JSON.stringify(next) !== JSON.stringify(existing)) atomic(file, JSON.stringify(next, null, 2) + "\n");
 			}
 			atomic(path.join(out, "scoreboard.md"), markdown(report));
-			atomic(path.join(out, "scoreboard.json"), JSON.stringify(report) + "\n");
+			rowStore.write(path.join(out, "scoreboard.json"), report);
 		}
 		const timingErrors = rows.filter(r => r.perf?.error);
 		if (opts.perf) for (const r of rows.filter(r => r.perf)) {
@@ -1563,6 +1584,7 @@ export async function main(argv) {
 		}
 		throw error;
 	} finally {
+		rowStore?.close();
 		// mkdtemp above created this folder solely for this invocation.
 		if (!keep && path.dirname(fs.realpathSync(scratch)) === fs.realpathSync(os.tmpdir())) fs.rmSync(scratch, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 });
 	}

@@ -107,6 +107,8 @@ export function compareBirthPhases(clocks, requested, getClock, compareGroup, co
 	return result;
 }
 
+const replayGroups = 4;
+
 export async function replayBirthPhases(items, runs, prepared, requested, runPhase) {
 	const replays = new Map();
 	if (!runs.some(r => r.physicsClock || r.physicsClockBySide || !Object.hasOwn(r, "physicsClock"))) return replays;
@@ -137,10 +139,20 @@ export async function replayBirthPhases(items, runs, prepared, requested, runPha
 			byPhase.set(key,group);
 		}
 	}
-	for (const {count, phase, members, observeSteps} of byPhase.values()) {
-		const specs = members.map(({s,cohort}) => ({...s, replayFrameClock:cohort.frameClock && cohort.schedule != null, witnessHeight:cohort.height, independentClock:cohort.independentClock,
-			...(cohort.worldPhase != null && cohort.schedule ? {replayDt:cohort.schedule,setupDt:cohort.setupSchedule,setupYields:cohort.setupYields} : {})}));
-		const measured = await runPhase(specs, count, observeSteps, phase);
+	// Up to replayGroups phase groups replay at once: one at a time, a chunk of heavy scenes waited for each group's
+	// slowest scene in turn. Results go in in group order, so a row's messages keep their order.
+	const batches = [...byPhase.values()], results = new Array(batches.length);
+	let next = 0;
+	await Promise.all(Array.from({ length: Math.min(replayGroups, batches.length) }, async () => {
+		while (next < batches.length) {
+			const g = next++, {count, phase, members, observeSteps} = batches[g];
+			const specs = members.map(({s,cohort}) => ({...s, replayFrameClock:cohort.frameClock && cohort.schedule != null, witnessHeight:cohort.height, independentClock:cohort.independentClock,
+				...(cohort.worldPhase != null && cohort.schedule ? {replayDt:cohort.schedule,setupDt:cohort.setupSchedule,setupYields:cohort.setupYields} : {})}));
+			results[g] = await runPhase(specs, count, observeSteps, phase);
+		}
+	}));
+	for (const [g, {members}] of batches.entries()) {
+		const measured = results[g];
 		for (const [j,{s,cohort}] of members.entries()) {
 			const groups = replays.get(s) ?? new Map();
 			groups.set(cohort.key,measured[j]);

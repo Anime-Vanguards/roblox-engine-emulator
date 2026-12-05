@@ -24,8 +24,37 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { atomic, keepAcceptedTakes, resumeTakes } from "./truth.mjs";
+import { rowFile } from "./row-file.mjs";
 
 const s = { name: "test/cube", context: "server", frames: 2, tags: new Set(), hash: "fixture" };
+
+test("a board written from the row file is the board JSON.stringify gives, with rows read back on use", () => {
+	const dir = fs.mkdtempSync(path.join(os.tmpdir(), "row-file-"));
+	const store = rowFile(path.join(dir, "rows.jsonl"));
+	try {
+		const full = [
+			{ name: "b", status: "diverged", perf: undefined, max: { position: 2 }, clocks: [{ take: 1 }], sides: { server: { alignment: { method: "time" }, note: "é " } } },
+			{ name: "a", status: "error", error: "missing truth", perf: undefined },
+			{ name: "c", status: "exact", sides: { client: { max: -0 } }, clocks: null },
+		];
+		for (const row of full) store.add(row);
+		assert.deepEqual(store.rows.map(r => r.name), ["b", "a", "c"]);
+		assert.equal(store.rows[0].sides.server.alignment.method, "time");
+		assert.deepEqual(store.rows[0].clocks, [{ take: 1 }]);
+		assert.equal(store.rows[2].sides.client.max, 0);
+		assert.equal(store.rows[2].clocks, null);
+		assert.ok(!("sides" in store.rows[1]));
+		const sorted = [store.rows[1], store.rows[0], store.rows[2]];
+		const report = { scoreVersion: 3, solver: "nextgen", totals: { exact: 1 }, rows: sorted, distributions: { rows: [] } };
+		store.write(path.join(dir, "board", "scoreboard.json"), report);
+		const expected = JSON.stringify({ ...report, rows: [full[1], full[0], full[2]] }) + "\n";
+		assert.equal(fs.readFileSync(path.join(dir, "board", "scoreboard.json"), "utf8"), expected);
+		assert.throws(() => store.write(path.join(dir, "other.json"), { rows: [{ name: "x" }] }), /must come from this row file/);
+	} finally {
+		store.close();
+		fs.rmSync(dir, { recursive: true, force: true });
+	}
+});
 
 test("paired boards require the same binary and source and keep solver-specific gaps", () => {
 	const row = {name:"test/cube",source:"same source",status:"exact",fixture:"original"};
