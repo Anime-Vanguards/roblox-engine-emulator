@@ -101,15 +101,33 @@ jobs:
   # --nextgen), rebuilt with read access only; the pages job checks out nothing. The checkout holds only what collect.mjs
   # reads: the page's code and, for the coverage matrix (tools/physics/coverage-matrix.mjs), the scene files, the
   # reflection data and the profile boards' truth (tools/parity-page/collect.test.mjs runs collect.mjs in a copy of it).
+  # CI publishes the page too, with the Physics category it read from the published page while its tests ran, so this
+  # job reads the published page only once CI's runs on its commit have completed: the corpus's page goes up last.
   build:
     if: ${{ !github.event.repository.private && github.ref == 'refs/heads/main' && vars.PARITY_PAGE != 'off' }}
     needs: score
     name: Build the parity page with the corpus's scores
     runs-on: ubuntu-latest
-    timeout-minutes: 10
+    timeout-minutes: 60
     permissions:
       contents: read
+      actions: read
     steps:
+      # (every CI run on the commit, re-runs included, done with any conclusion; none after 2 minutes means CI did not run
+      # on it; after 45 minutes the page goes up anyway, with a warning)
+      - name: Wait for CI's runs on this commit
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          while :; do
+            if counts=$(gh run list --workflow ci.yml --commit "$GITHUB_SHA" --limit 50 --json status --jq '"\(length) \([.[] | select(.status != "completed")] | length)"') && read -r total open <<<"$counts"; then
+              if [ "$total" -gt 0 ] && [ "$open" -eq 0 ]; then echo "CI's $total run(s) on $GITHUB_SHA have completed"; break; fi
+              if [ "$total" -eq 0 ] && [ "$SECONDS" -ge 120 ]; then echo "no CI run on $GITHUB_SHA"; break; fi
+            fi
+            if [ "$SECONDS" -ge 2700 ]; then echo "::warning::CI is still running on $GITHUB_SHA after 45 minutes; publishing anyway"; break; fi
+            sleep 20
+          done
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false

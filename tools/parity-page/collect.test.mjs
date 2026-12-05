@@ -345,6 +345,23 @@ test('the corpus workflow checks out everything collect.mjs --nextgen reads', ()
 	}
 });
 
+// CI's pages job publishes the Physics category it read from the published page while its tests ran: a corpus page that
+// went up before it would be replaced by that older category, so the corpus reads the published page after CI is done
+test('the corpus workflow reads the published page only after CI\'s runs on its commit have completed', () => {
+	const root = join(dirname(fileURLToPath(import.meta.url)), '..', '..');
+	const workflow = readFileSync(join(root, '.github/workflows/physics-corpus.yml'), 'utf8').replaceAll('\r\n', '\n');
+	const job = workflow.slice(workflow.indexOf('\n  build:'), workflow.indexOf('\n  pages:'));
+	assert.match(job, /\n {6}actions: read\n/);
+	const wait = job.indexOf('gh run list --workflow ci.yml --commit "$GITHUB_SHA"');
+	assert.ok(wait > 0, 'the build job lists CI\'s runs on its commit');
+	assert.ok(wait < job.indexOf('/parity.json" -o'), 'it waits before it reads the published page');
+	// (all of CI's runs on the commit, any conclusion; a commit CI did not run on; a bound below the job's timeout)
+	assert.match(job, /select\(\.status != "completed"\)/);
+	assert.match(job, /"\$total" -eq 0 \] && \[ "\$SECONDS" -ge 120 \]/);
+	const bound = Number(/"\$SECONDS" -ge (\d+) \]; then echo "::warning::/.exec(job)?.[1]);
+	assert.ok(bound > 0 && bound / 60 + 10 <= Number(/timeout-minutes: (\d+)/.exec(job)[1]));
+});
+
 test('records without lines give counts alone, and records whose lines disagree with their counts fail', () => {
 	const made = probeGroup('server', 'Server', [{ name: 'animation_clips', total: 3, missing: 1 }]);
 	assert.equal(made.group.failing[0].match, 2);
