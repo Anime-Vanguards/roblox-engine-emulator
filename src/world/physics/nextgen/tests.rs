@@ -103,6 +103,53 @@ fn nextgen_slide_stops_rebound_away_from_either_limit() {
 }
 
 #[test]
+fn nextgen_a_cone_has_no_row_until_its_swing_sine_passes_a_hundredth() {
+    // zz-probe/cone-apex and cone-apex3, Studio 0.749 at residue 0, two identical takes: a rod swung off its cone's axis
+    // at 3 rad/s goes on through the step on a 0° cone (UpperAngle 0) from the axis itself or a tilt of 0.0099 rad, and
+    // on a 0.55° cone on its limit, but stops dead on a 0° cone tilted 0.0101 rad and on a 0.6° cone on its limit.
+    // ree engaged the 0° cone at once and, warm-started, kicked the rod on its axis back at -0.516 rad/s.
+    let (vm, engine) = make(Some(PhysicsSolver::NextGeneration));
+    run(&vm, &engine, r#"
+        workspace.Gravity = 0
+        _G.cases = { { 0, 0 }, { 0, 0.0099 }, { 0.55, math.rad(0.55) }, { 0, 0.0101 }, { 0.6, math.rad(0.6) } }
+        for i, case in _G.cases do
+            local origin = Vector3.new(12 * i, 64, 0)
+            local base = Instance.new("Part")
+            base.Size, base.CFrame, base.Anchored, base.CanCollide = Vector3.one, CFrame.new(origin), true, false
+            base.Parent = workspace
+            local rod = Instance.new("Part")
+            rod.Name, rod.Size, rod.CFrame, rod.CanCollide = "Rod" .. i, Vector3.new(4, 1, 1), CFrame.new(origin) * CFrame.new(2, 0, 0), false
+            rod.CustomPhysicalProperties = PhysicalProperties.new(1, 0, 0)
+            rod.Parent = workspace
+            local a0, a1 = Instance.new("Attachment"), Instance.new("Attachment")
+            a0.Parent = base
+            a1.CFrame, a1.Parent = CFrame.new(-2, 0, 0), rod
+            local socket = Instance.new("BallSocketConstraint")
+            socket.Attachment0, socket.Attachment1 = a0, a1
+            socket.LimitsEnabled, socket.UpperAngle, socket.TwistLimitsEnabled = true, case[1], false
+            socket.Parent = rod
+        end
+    "#);
+    frames(&vm, &engine, 8);
+    run(&vm, &engine, r#"
+        for i, case in _G.cases do
+            local origin, rod = Vector3.new(12 * i, 64, 0), workspace["Rod" .. i]
+            local pose = CFrame.new(origin) * CFrame.fromAxisAngle(Vector3.zAxis, case[2]) * CFrame.new(2, 0, 0)
+            rod.CFrame = pose
+            rod.AssemblyAngularVelocity = Vector3.zAxis * 3
+            rod.AssemblyLinearVelocity = (Vector3.zAxis * 3):Cross(pose.Position - origin)
+        end
+    "#);
+    frames(&vm, &engine, 1);
+    run(&vm, &engine, r#"
+        for i = 1, 5 do
+            local z = workspace["Rod" .. i].AssemblyAngularVelocity.Z
+            if i <= 3 then assert(z > 2.99, "free " .. i .. " " .. z) else assert(math.abs(z) < 1e-3, "stopped " .. i .. " " .. z) end
+        end
+    "#);
+}
+
+#[test]
 fn nextgen_hinge_holding_its_bar_brakes_axial_spin_at_a_constant_rate() {
     // zz-probe/cyl-stop-sweep, lane base, residue 0: a 3x0.8x0.8 bar hangs its weight (gravity 50) on a hinge about Y,
     // pivot 1.55 from its centre, and leaves its 45° stop. Studio 0.749's hinge friction row, bounded by 0.02 x the

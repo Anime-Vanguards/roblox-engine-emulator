@@ -23,6 +23,15 @@ fn axial_friction_off() -> bool {
     *OFF.get_or_init(|| std::env::var("REE_AXIAL_FRICTION").as_deref() == Ok("0"))
 }
 
+/// The sine of a cone's swing at and below which the Next Generation solver gives the cone no row: see Pair::cone.
+const CONE_FLOOR: f32 = 0.01;
+
+/// REE_CONE_FLOOR=0: a cone engages from a swing sine of 1e-6, and a 0° cone holds both tangents at its apex, as before.
+fn cone_floor_off() -> bool {
+    static OFF: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    *OFF.get_or_init(|| std::env::var("REE_CONE_FLOOR").as_deref() == Ok("0"))
+}
+
 /// REE_STOP_WARM=0: a joint stop starts every solve from zero force, as before stops were warm-started.
 fn cold_stops() -> bool {
     static COLD: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
@@ -428,7 +437,13 @@ impl Pair {
             } else { a.y_axis }
         });
         if self.next_generation {
-            if maximum == 0.0 {
+            // Studio 0.749 zz-probe/cone-apex, cone-apex2 and cone-apex3: a cone has no row while the sine of its swing
+            // is at most 0.01, whatever its UpperAngle. A 0° cone tilted 0.0100 rad (sine 0.0099998) or less lets a
+            // 3 rad/s swing through for the step, and one tilted 0.01001 rad stops it; so does a 0.6° cone on its limit,
+            // while a 0.55° cone on its limit lets it through. Past the floor a 0° cone is a cone with limit 0.
+            let floor = !cone_floor_off();
+            if floor && a.x_axis.dot(b.x_axis) > 0.0 && a.x_axis.cross(b.x_axis).length() <= CONE_FLOOR { return; }
+            if maximum == 0.0 && !floor {
                 // At the cone apex the normal is undefined. Constrain each of
                 // its two tangent directions even when both axes start aligned.
                 for (normal, upper, lower) in [(a.y_axis, Scalar::ConeYUpper, Scalar::ConeYLower),
