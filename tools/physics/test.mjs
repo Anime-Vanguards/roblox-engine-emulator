@@ -494,6 +494,19 @@ test("ree timings use one worker and retain observed ratios when host load preve
 	assert.doesNotMatch(report, /123\.4|\b51\b|\b63\b/);
 });
 
+test("a coverage matrix cell holding a backslash and a pipe stays one Markdown table cell", async () => {
+	const { markdown: coverageMarkdown } = await import("./coverage-matrix.mjs");
+	const label = "a\\|b\\";
+	const matrix = { summary: { scenes: 1, covered: 0, graded: 1, withExact: 0, zero: 0, thin: 1, parked: 0 }, scenes: ["test/cube"],
+		cells: [{ group: "Shapes", cell: label, level: "thin", legacy: false, scenes: [0], targeted: 1, exact: 0, matched: 0 }] };
+	const row = coverageMarkdown(matrix, "board.json").split("\n").find((l) => l.startsWith("| a"));
+	// (GFM splits a row at every pipe that is not the second half of a backslash pair)
+	const cells = row.slice(1, -1).match(/(?:\\.|[^|\\])+/g).map((c) => c.trim().replace(/\\(.)/g, "$1"));
+	assert.equal(cells.length, 7);
+	assert.equal(cells[0], label);
+	assert.equal(cells[6], "test/cube");
+});
+
 test("a configured scheduler reports both ends of a run and rejects a stale status", t => {
 	const file = path.resolve("test-scheduler-status.json");
 	const read = fs.readFileSync.bind(fs), stat = fs.statSync.bind(fs);
