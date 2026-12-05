@@ -17,7 +17,8 @@ const STEER_GAIN: f32 = 25000.0;
 const STEER_TORQUE: f32 = 25000.0;
 /// The target turns the other way to Steer (Steer 1 turns right, about -UpVector) and grows by 0.005 rad/s every solver
 /// step, from 0.0175 on the first: -0.0175, -0.0225, ... -0.7075 at PH149, with no cap, on 60 Hz and 120 Hz steps alike
-/// (skateboard-steer-air-gravity-196 at 120 Hz fits only a per-step ramp). Steer 2 turns exactly as Steer 1.
+/// (skateboard-steer-air-gravity-196 at 120 Hz fits only a per-step ramp). Steer 2 turns exactly as Steer 1, and going
+/// from 1 to 2 or 2 to 1 carries the ramp on (skateboard-steer-air-transitions).
 const STEER_START: f32 = 0.0125;
 const STEER_RAMP: f32 = 0.005;
 
@@ -37,9 +38,12 @@ pub(super) struct Board {
     look: Vec3,
     pub throttle: f32,
     steer: i32,
-    /// The turn rate the controller aims for, about UpVector. None until Steer is first set to a value other than 0.
+    /// The turn rate the controller aims for, about UpVector. None until Steer is first set to a value other than 0,
+    /// and again once Steer 0 has walked it all the way back.
     turn: Option<f32>,
-    /// Steer changed to a value other than 0 at the start of the last frame: the controller starts again this frame.
+    /// Steps the ramp has taken: one more for each step with Steer, one fewer for each step with Steer 0.
+    ramp: i32,
+    /// Steer changed sign to a value other than 0 at the start of the last frame: the controller starts again this frame.
     restart: bool,
 }
 
@@ -47,7 +51,7 @@ impl Board {
     /// A board that makes up a single-part assembly. Its part's rotation is `part` in the body frame.
     pub fn of(state: &State, names: Option<Names>, part: InstanceId, rotation: Mat3) -> Option<Self> {
         let names = names?;
-        (state.dom.class_of(part) == names.class).then(|| Self { up: rotation.y_axis, look: -rotation.z_axis, throttle: 0.0, steer: 0, turn: None, restart: false })
+        (state.dom.class_of(part) == names.class).then(|| Self { up: rotation.y_axis, look: -rotation.z_axis, throttle: 0.0, steer: 0, turn: None, ramp: 0, restart: false })
     }
 
     pub fn read(&mut self, state: &State, names: Option<Names>, part: InstanceId) {
@@ -56,17 +60,16 @@ impl Board {
         let steer = state.dom.number(part, names.steer).unwrap_or(0.0) as i32;
         if std::mem::take(&mut self.restart) {
             self.turn = Some(self.steer.signum() as f32 * -STEER_START);
+            self.ramp = -1;
         }
-        if steer != self.steer {
-            self.steer = steer;
-            // skateboard-steer-air-heavy SteerSequence: the frame after Steer goes from 1 to -1 (or 0 to 1) takes no
-            // steer torque at all and the next starts the ramp again; Steer 0 keeps the controller, and its target
-            // walks back toward 0 by the same 0.005 a step (0.2075, 0.2025, ...).
-            if steer != 0 {
-                self.turn = None;
-                self.restart = true;
-            }
+        // skateboard-steer-air-heavy SteerSequence: the frame after Steer goes from 1 to -1 (or 0 to 1) takes no steer
+        // torque at all and the next starts the ramp again. A change within one sign (1 to 2) changes nothing, and
+        // Steer 0 keeps the controller while its target walks back (skateboard-steer-air-transitions).
+        if steer.signum() != 0 && steer.signum() != self.steer.signum() {
+            self.turn = None;
+            self.restart = true;
         }
+        self.steer = steer;
     }
 
     pub fn steering(&self) -> bool { self.turn.is_some() }
@@ -75,10 +78,24 @@ impl Board {
     /// `spin` at the start of the step, and returns its angular impulse. Studio adds it after the step's spin damping.
     pub fn steer(&mut self, rotation: Mat3, spin: Vec3, h: f32) -> Option<Vec3> {
         let turn = self.turn.as_mut()?;
-        *turn = match self.steer.signum() {
-            0 => if *turn > 0.0 { (*turn - STEER_RAMP).max(0.0) } else { (*turn + STEER_RAMP).min(0.0) },
-            sign => *turn - sign as f32 * STEER_RAMP,
-        };
+        match self.steer.signum() {
+            // skateboard-steer-air-transitions Steer1To0Kick: Steer 0 at PH20 walks the target back from -0.0575 by 0.005
+            // a step to -0.0175, and the step after takes no torque: the board coasts at -0.0249 rad/s, and a spin
+            // given at PH60 decays as on a board that never steered.
+            0 if self.ramp == 0 => {
+                self.turn = None;
+                return None;
+            }
+            0 => {
+                self.ramp -= 1;
+                let back = turn.signum() * -STEER_RAMP;
+                *turn += back;
+            }
+            sign => {
+                self.ramp += 1;
+                *turn -= sign as f32 * STEER_RAMP;
+            }
+        }
         let up = rotation * self.up;
         let torque = (STEER_GAIN * (*turn - spin.dot(up))).clamp(-STEER_TORQUE, STEER_TORQUE);
         Some(up * (torque * h))
