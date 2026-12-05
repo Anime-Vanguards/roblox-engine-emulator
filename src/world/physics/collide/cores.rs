@@ -24,7 +24,7 @@
 use super::{Manifold, Pose, Shape, collide, collide_nextgen, round_to_faces};
 
 /// Studio's collision margin: cores are inset this far and grown back by it.
-const INSET: f32 = 0.05;
+pub(super) const INSET: f32 = 0.05;
 
 /// A shape's core, inset along its bounding axes, and the inset: the margin, or 0.9 of the thinnest half extent of a
 /// shape thinner than that, which keeps its surface where it is (t20: a 0.1-thick plate admits a rim as a thick one).

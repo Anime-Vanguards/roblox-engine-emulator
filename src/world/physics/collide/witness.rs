@@ -25,7 +25,7 @@
 //! A block resting on a lying cylinder is not this patch (t23 ot1/ot2, 2049, 2109: Studio's points there spread along
 //! the whole axis from the second tick), so it keeps the rounded contact.
 use glam::{DMat3, DVec3, Quat, Vec3};
-use super::cores::core;
+use super::cores::{core, INSET};
 use super::{ContactPoint, Manifold, Pose, Shape};
 
 /// Studio's GJK stops once the gap |v|² − v·w is under this share of |v|².
@@ -91,6 +91,8 @@ struct Cores {
     block: DVec3,
     block_rot: DMat3,
     half: DVec3,
+    /// The side, ±1 per local axis, the block's support takes on a zero direction component.
+    tie: DVec3,
     cylinder: DVec3,
     cylinder_rot: DMat3,
     r: f64,
@@ -147,11 +149,39 @@ fn closest(s: &[Vertex]) -> Option<Nearest> {
 }
 
 impl Cores {
-    /// A box's support takes + on a zero direction component.
+    /// A box's support takes the side `tie` gives on a zero direction component.
     fn block_support(&self, d: DVec3) -> DVec3 {
         let l = to_local(&self.block_rot, d);
-        let side = |c: f64, h: f64| if c < 0.0 { -h } else { h };
-        self.block + to_world(&self.block_rot, DVec3::new(side(l.x, self.half.x), side(l.y, self.half.y), side(l.z, self.half.z)))
+        let side = |c: f64, h: f64, t: f64| if c < 0.0 { -h } else if c > 0.0 { h } else { t * h };
+        let (h, t) = (self.half, self.tie);
+        self.block + to_world(&self.block_rot, DVec3::new(side(l.x, h.x, t.x), side(l.y, h.y, t.y), side(l.z, h.z, t.z)))
+    }
+
+    /// The sides a fresh patch's search takes on a zero component: on each of the block's axes across the cylinder's,
+    /// the side away from the cylinder's centre. EVENTS-O's ev-cyl/witness-sign probes (2x2x2 cylinders set on blocks,
+    /// Studio 0.749): a cylinder 0.25 off a 6x6x6 block's centre line rolls 7.50e-4 stud/s by f3 away from it, either
+    /// way, where this search gives 7.48e-4; set 1 off, the same side (1.55e-4, here 3.85e-5). A cylinder on the centre
+    /// line has no away side, and Studio's float32 search then lands by its rounding, which this only stands in for: the
+    /// point goes to − where the block's half height less 0.05 rounds up in float32 (6 tall: 9 world positions from z
+    /// −1620 to 5000, widths 2.2 to 60, lengths 2.2, 10 and 60) and to + where it rounds down (heights 1, 2 and 20,
+    /// the 190x2 and 240x1 floors of t7b and TRIAGE-O's cuts). It misses a block 3 long (+ at both positions) and a
+    /// cylinder 0.5 along its axis from the centre (+). Along the cylinder's axis the side stays +, and reruns keep + on
+    /// every axis (Studio's own start from its last v, see above).
+    fn first_ties(block_rot: &DMat3, block: DVec3, outer: Vec3, cylinder: DVec3, axis: DVec3) -> DVec3 {
+        let rel = to_local(block_rot, cylinder - block);
+        let along = to_local(block_rot, axis);
+        let up = to_local(block_rot, DVec3::Y).abs();
+        let k = if up.x >= up.y && up.x >= up.z { 0 } else if up.y >= up.z { 1 } else { 2 };
+        // Each half size less 0.05 on its own in float32 (the cores here round their insets to the largest axis,
+        // which this does not follow).
+        let rounded_up = f64::from(outer[k] - INSET) > f64::from(outer[k]) - 0.05;
+        let tie = |i: usize| {
+            if along[i].abs() >= f64::from(LYING) { 1.0 }
+            else if rel[i] > 0.0 { -1.0 }
+            else if rel[i] < 0.0 { 1.0 }
+            else if rounded_up { -1.0 } else { 1.0 }
+        };
+        DVec3::new(tie(0), tie(1), tie(2))
     }
 
     /// A cylinder's support takes the sign of a zero axial component (t7b: −0 for an unturned cylinder, +0 after a yaw)
@@ -224,13 +254,21 @@ impl WitnessPatch {
             _ => return false,
         };
         let &Shape::Cylinder { r: radius, half_len: length } = cylinder else { return false };
+        let &Shape::Box { half: outer } = block else { return false };
         let (Some((Shape::Box { half }, ib)), Some((Shape::Cylinder { r, half_len }, ic))) = (core(block), core(cylinder)) else { return false };
         let axis = pose.rot.x_axis;
         let turn = Quat::from_mat3(&(block_pose.rot.transpose() * pose.rot));
         let since = self.turn.conjugate() * turn;
         if self.len == 0 || 2.0 * Vec3::new(since.x, since.y, since.z).length().min(1.0).asin() * radius.max(length) > TURN {
+            let tie = if self.len == 0 {
+                let (at, rot) = (block_pose.pos.as_dvec3(), block_pose.rot.as_dmat3());
+                Cores::first_ties(&rot, at, outer, pose.pos.as_dvec3(), axis.as_dvec3())
+            } else {
+                DVec3::ONE
+            };
             let cores = Cores {
                 block: block_pose.pos.as_dvec3(), block_rot: block_pose.rot.as_dmat3(), half: half.as_dvec3(),
+                tie,
                 cylinder: pose.pos.as_dvec3(), cylinder_rot: pose.rot.as_dmat3(), r: f64::from(r), h: f64::from(half_len),
             };
             let Some((mid, v)) = cores.witness() else { return false };
@@ -324,6 +362,23 @@ mod tests {
         assert!((at.x + 0.0392887).abs() < 2e-6 && (at.z - 1.547279e-3).abs() < 2e-7, "{at}");
         let (at, ..) = first(&wide, &lying(1.5, Vec3::new(-3.0, 0.749, -0.7)));
         assert!((at.x - 0.0174057).abs() < 2e-6 && (at.z - 3.171337e-4).abs() < 2e-7, "{at}");
+    }
+
+    #[test]
+    fn nextgen_lying_cylinder_starts_away_from_its_offset_on_a_block() {
+        // EVENTS-O ev-cyl/witness-sign2, one 240 Hz tick after a 2x2x2 cylinder is set on a 6x6x6 block (y 1 − g/240²).
+        let block = floor(Vec3::splat(6.0), 0.0);
+        let across = |dz: f32| first(&block, &lying(2.0, Vec3::new(0.0, 0.996_593_8, dz))).0.z;
+        let near = |got: f32, want: f32| (got - want).abs() < 0.01 * want.abs();
+        // Centred: 3 − 0.05 rounds up in float32, so the point goes to − and Studio rolls it +z.
+        assert!(near(across(0.0), -4.86e-4), "{}", across(0.0));
+        // Off the centre line it goes away from the offset, mirrored either way.
+        let (plus, minus) = (across(0.25), across(-0.25));
+        assert!(near(plus, -9.18e-5) && near(minus, 9.18e-5), "{plus} {minus}");
+        // On a 6x1x6 block 0.5 − 0.05 rounds down: +.
+        let low = floor(Vec3::new(6.0, 1.0, 6.0), 0.0);
+        let centred = first(&low, &lying(2.0, Vec3::new(0.0, 0.996_593_8, 0.0))).0.z;
+        assert!(near(centred, 4.86e-4), "{centred}");
     }
 
     #[test]
