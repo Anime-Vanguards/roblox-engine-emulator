@@ -262,8 +262,9 @@ pub(super) fn birth_bands(bodies: &mut super::Bodies, islands: &mut super::Islan
 /// the box on frame 14 stays fine through frame 29 at r0 and through frame 29's first tick at r3 (ree took 60 Hz from
 /// frame 15 and crept 4 times faster, 1.9e-3 stud by frame 29); a cube or ball touching the box holds the same way at r0,
 /// where its contact comes inside the fine frame, and not at r3, where it comes on a coarse step. A newborn on an
-/// anchored floor alone takes its coarse rate on the boundary (unanchor-write-clock Launch). REE_NEXTGEN_NEWBORN_HOLD=0
-/// turns it off.
+/// anchored floor alone takes its coarse rate on the boundary (unanchor-write-clock Launch). Only free bodies in contact
+/// hold: a ragdoll's limbs split off by destroyed motors are newborns joined to the mature root by socket rows, and
+/// quasi-games/knockback-ragdoll-chain stays exact only without the hold. REE_NEXTGEN_NEWBORN_HOLD=0 turns it off.
 fn newborn_hold(bodies: &mut super::Bodies, islands: &mut super::Islands, members: &[super::body::BodyId], next: usize)
     -> bool {
     static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
@@ -272,7 +273,7 @@ fn newborn_hold(bodies: &mut super::Bodies, islands: &mut super::Islands, member
     let mut roots: Vec<super::body::BodyId> = Vec::new();
     for &id in members {
         let m = &bodies.meta[id];
-        if m.first && m.contact && boundary(m) { roots.push(islands.root(id)); }
+        if m.first && m.contact && !m.constrained && boundary(m) { roots.push(islands.root(id)); }
     }
     if roots.is_empty() { return false; }
     roots.sort_unstable();
@@ -280,7 +281,7 @@ fn newborn_hold(bodies: &mut super::Bodies, islands: &mut super::Islands, member
     let mut mature = vec![false; roots.len()];
     for &id in members {
         let m = &bodies.meta[id];
-        if m.first || !m.prepared || bodies.inv_mass[id] == 0.0 { continue; }
+        if m.first || !m.prepared || !m.contact || m.constrained || bodies.inv_mass[id] == 0.0 { continue; }
         if let Ok(i) = roots.binary_search(&islands.root(id)) { mature[i] = true; }
     }
     let mut changed = false;
