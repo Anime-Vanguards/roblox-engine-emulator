@@ -389,8 +389,8 @@ pub(super) fn install_count_without_physics(engine: &Rc<Engine>) {
 }
 
 /// Emit each convex piece with its pose relative to the part and its own local bounds centre and half extents.
-fn solver_colliders(state: &State, part: &query::Solid, next_generation: bool, mut emit: impl FnMut(Shape, Pose, Vec3, Vec3)) {
-    if crate::meshes_collision::colliders(state, part.part, part.half_extents() * 2.0, next_generation, &mut emit) {
+fn part_colliders(state: &State, part: &query::Solid, mut emit: impl FnMut(Shape, Pose, Vec3, Vec3)) {
+    if crate::meshes_collision::colliders(state, part.part, part.half_extents() * 2.0, |shape, centre, half| emit(shape, Pose::IDENTITY, centre, half)) {
         return;
     }
     let half = crate::meshes_collision::box_half(state, part.part, part.half_extents());
@@ -594,7 +594,7 @@ impl Physics {
                 let (group, mask) = collision_filter(state, member, names.group, &masks);
                 let material = Material::from_properties(gravity::physical_properties(state, setup, member));
                 let entered = if can_touch { super::broadphase::entered_at(state, member) } else { 0 };
-                solver_colliders(state, &solid, next_generation, |shape, local, centre, half| {
+                part_colliders(state, &solid, |shape, local, centre, half| {
                     let at = frame.compose(local);
                     let extent = if let Shape::Ball { r } = &shape { *r } else { half.length() };
                     radius = radius.max((at.pos + at.rot * centre).length() + extent);
@@ -1517,8 +1517,7 @@ impl Physics {
         self.events.glimpsed.clear();
         if !self.events.changed_parts.is_empty() {
             self.broad.changed_touches(&self.bodies, &self.sleep, &self.events.changed_parts, self.events.touch_groups(state, workspace));
-            let next_generation = self.next_generation();
-            self.events.sample(&self.bodies, &self.broad, state.sched.frame, events::TouchSample::Start, None, next_generation.then_some(&*state));
+            self.events.sample(&self.bodies, &self.broad, state.sched.frame, events::TouchSample::Start, None);
             self.events.changed_parts.clear();
         }
         let next_generation = self.next_generation();
@@ -1648,7 +1647,7 @@ impl Physics {
                 if !self.broad.touch_pairs.is_empty() {
                     let sample = if substep == 0 { events::TouchSample::Start } else { events::TouchSample::Step };
                     self.events.substep = substep;
-                    self.events.sample(b, &self.broad, state.sched.frame, sample, Some(tick), next_generation.then_some(&*state));
+                    self.events.sample(b, &self.broad, state.sched.frame, sample, Some(tick));
                 }
                 if next_generation {
                     self.nextgen.step(b, &mut self.contacts, &mut self.islands, &mut self.sources.rows, self.sources.distances.get_mut(), tick);
@@ -1765,7 +1764,7 @@ impl Physics {
         }
         if !self.broad.touch_pairs.is_empty() {
             self.events.substep = usize::MAX;
-            self.events.sample(b, &self.broad, state.sched.frame, events::TouchSample::Published, None, next_generation.then_some(&*state));
+            self.events.sample(b, &self.broad, state.sched.frame, events::TouchSample::Published, None);
         }
         for id in self.sources.invalid_rotations.get_mut().drain(..) {
             b.meta[id].invalid_rotation = true;

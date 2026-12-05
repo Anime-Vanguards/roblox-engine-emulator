@@ -284,7 +284,7 @@ pub(super) fn ray(shape: &Shape, origin: Vec3, direction: Vec3) -> Option<(f32, 
         Shape::Cylinder { half_len, r } => query::ray_cylinder(origin, direction, *half_len, *r),
         Shape::Wedge { half } => convex::Hull::new(convex::Kind::Wedge, *half).ray(origin, direction),
         Shape::CornerWedge { half } => convex::Hull::new(convex::Kind::CornerWedge, *half).ray(origin, direction),
-        Shape::Hull { hull, scale } | Shape::CookedHull { hull, scale } => {
+        Shape::Hull { hull, scale } => {
             let mut enter = f32::NEG_INFINITY;
             let mut exit = f32::INFINITY;
             let mut normal = Vec3::ZERO;

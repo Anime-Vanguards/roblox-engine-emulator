@@ -9,7 +9,6 @@ mod sphere;
 mod boxes;
 mod contacts;
 mod cylinder;
-mod cooked;
 mod poly;
 mod sat;
 mod support;
@@ -24,18 +23,12 @@ pub enum Shape {
     Wedge { half: Vec3 },
     CornerWedge { half: Vec3 },
     Hull { hull: Arc<Hull>, scale: Vec3 },
-    /// A shared mesh core with a spherical contact surface, created by `cooked_hull`.
-    CookedHull { hull: Arc<Hull>, scale: Vec3 },
 }
 
 #[derive(Clone, Copy, Debug)]
 pub struct Pose {
     pub pos: Vec3,
     pub rot: Mat3,
-}
-
-impl Pose {
-    pub const IDENTITY: Self = Self { pos: Vec3::ZERO, rot: Mat3::IDENTITY };
 }
 
 #[derive(Clone, Copy, Default, Debug)]
@@ -57,7 +50,6 @@ pub fn collide(a: &Shape, pa: &Pose, b: &Shape, pb: &Pose, margin: f32, out: &mu
     out.len = 0;
     match (a, b) {
         _ if !margin.is_finite() || margin < 0.0 || !contacts::valid(a, pa) || !contacts::valid(b, pb) => false,
-        (Shape::CookedHull { .. }, _) | (_, Shape::CookedHull { .. }) => cooked::collide(a, pa, b, pb, margin, out),
         (Shape::Ball { r: ra }, Shape::Ball { r: rb }) => sphere::balls(pa.pos, *ra, pb.pos, *rb, margin, out),
         (Shape::Ball { r }, Shape::Box { half }) => sphere::ball_box(pa.pos, *r, pb, *half, margin, out),
         (Shape::Box { half }, Shape::Ball { r }) => {

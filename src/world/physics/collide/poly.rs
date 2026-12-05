@@ -1,7 +1,6 @@
 use super::{Pose, Shape};
 use glam::{DMat3, DVec3, Vec3};
 use std::collections::{BTreeMap, BTreeSet};
-use std::sync::{Arc, OnceLock};
 #[path = "cloud.rs"]
 mod cloud;
 
@@ -62,7 +61,6 @@ pub struct Hull {
     edges: Vec<(u32, u32)>,
     directions: Vec<DVec3>,
     bounds: DVec3,
-    projections: OnceLock<Box<[OnceLock<Arc<Hull>>; 7]>>,
 }
 
 impl Hull {
@@ -91,34 +89,6 @@ impl Hull {
     }
     pub fn edges(&self) -> &[(u32, u32)] {
         &self.edges
-    }
-
-    // Collapsing axes changes the boundary topology. The projected topology is shared once
-    // per source hull and axis mask. Instance scale never enters the cached vertices.
-    pub(super) fn projection(&self, mask: u32) -> Arc<Self> {
-        let views = self.projections.get_or_init(|| Box::new(std::array::from_fn(|_| OnceLock::new())));
-        views[mask as usize].get_or_init(|| {
-            let axis = ((!mask) & 7).trailing_zeros() as usize;
-            let n = DVec3::AXES[axis];
-            let keep = glam::BVec3::new(mask & 1 != 0, mask & 2 != 0, mask & 4 != 0);
-            let mut projected: Vec<_> = self.vertices.iter().map(|&v| Vec3::select(keep, v, Vec3::ZERO).as_dvec3()).collect();
-            projected.sort_by(|a, b| a.x.total_cmp(&b.x).then(a.y.total_cmp(&b.y)).then(a.z.total_cmp(&b.z)));
-            projected.dedup();
-            let vertices: Vec<_> = if projected.len() <= 2 {
-                projected.iter().map(|p| p.as_vec3()).collect()
-            } else {
-                let ids = (0..projected.len() as u32).collect::<Vec<_>>();
-                cloud::outline(&projected, &ids, n, 0.0).into_iter().map(|i| projected[i as usize].as_vec3()).collect()
-            };
-            let bounds = vertices.iter().fold(DVec3::ZERO, |b, p| b.max(p.as_dvec3().abs()));
-            if vertices.len() <= 2 {
-                return Arc::new(Self::with_boundary(vertices, Vec::new(), Vec::new(), Vec::new(), bounds));
-            }
-            let face: Vec<_> = (0..vertices.len() as u32).collect();
-            let back = face.iter().copied().rev().collect();
-            let edges = face.iter().copied().zip(face.iter().copied().cycle().skip(1)).collect();
-            Arc::new(Self::with_boundary(vertices, vec![face, back], vec![n, -n], edges, bounds))
-        }).clone()
     }
 
     /// Faces list each convex boundary polygon in perimeter order. Either input winding is accepted.
@@ -212,7 +182,7 @@ impl Hull {
                 directions.push(d);
             }
         }
-        Self { vertices, faces: HullFaces::pack(faces), normals, edges, directions, bounds, projections: OnceLock::new() }
+        Self { vertices, faces: HullFaces::pack(faces), normals, edges, directions, bounds }
     }
 }
 
@@ -276,8 +246,8 @@ fn local_normal(shape: &Shape, i: usize) -> DVec3 {
             3 => DVec3::new(-f64::from(half.y), half.x.into(), 0.0).normalize(),
             _ => DVec3::new(0.0, half.z.into(), half.y.into()).normalize(),
         },
-        Shape::Hull { hull, scale } | Shape::CookedHull { hull, scale } if scale.x == scale.y && scale.y == scale.z => hull.normals[i],
-        Shape::Hull { hull, scale } | Shape::CookedHull { hull, scale } => {
+        Shape::Hull { hull, scale } if scale.x == scale.y && scale.y == scale.z => hull.normals[i],
+        Shape::Hull { hull, scale } => {
             let s = scale.as_dvec3();
             (hull.normals[i] * DVec3::new(s.y * s.z, s.z * s.x, s.x * s.y)).normalize()
         }
@@ -301,59 +271,20 @@ pub(super) struct Placed<'a> {
     pub shape: &'a Shape,
     pub rot: DMat3,
     pub center: DVec3,
-    cylinder: (f64, f64),
     frame: &'a Frame,
 }
 
 impl<'a> Placed<'a> {
     pub fn new(shape: &'a Shape, frame: &'a Frame, pose: &Pose, origin: Vec3) -> Self {
-        let cylinder = match shape {
-            Shape::Cylinder { r, half_len } => (f64::from(*r), f64::from(*half_len)),
-            _ => (0.0, 0.0),
-        };
-        Self { shape, rot: frame.rot, center: pose.pos.as_dvec3() - origin.as_dvec3(), frame, cylinder }
-    }
-
-    pub fn inset_cylinder(self, inset: f64) -> Self {
-        Self { cylinder: ((self.cylinder.0 - inset).max(0.0), (self.cylinder.1 - inset).max(0.0)), ..self }
-    }
-
-    pub fn cylinder_dimensions(&self) -> (f64, f64) {
-        self.cylinder
-    }
-
-    pub(super) fn physical_core(self) -> Self {
-        match self.shape {
-            Shape::Cylinder { .. } => self.inset_cylinder(f64::from(Shape::CONTACT_RIM)),
-            Shape::CookedHull { hull, .. } if hull.vertices.len() <= 2 => {
-                let start = self.vertex(0);
-                let end = self.vertex(hull.vertices.len() as u32 - 1);
-                let edge = end - start;
-                let Some(x) = edge.try_normalize() else {
-                    return Self { shape: &Shape::Ball { r: 0.0 }, center: start, ..self };
-                };
-                let y = x.any_orthonormal_vector();
-                Self {
-                    shape: &Shape::Cylinder { r: 0.0, half_len: 0.0 },
-                    rot: DMat3::from_cols(x, y, x.cross(y)),
-                    center: (start + end) * 0.5,
-                    cylinder: (0.0, edge.length() * 0.5),
-                    frame: self.frame,
-                }
-            }
-            _ => self,
-        }
+        Self { shape, rot: frame.rot, center: pose.pos.as_dvec3() - origin.as_dvec3(), frame }
     }
 
     pub fn radius(&self) -> f64 {
         match self.shape {
             Shape::Ball { r } => *r as f64,
-            Shape::Cylinder { .. } => {
-                let (r, h) = self.cylinder_dimensions();
-                r.hypot(h)
-            }
+            Shape::Cylinder { r, half_len } => f64::from(*r).hypot(f64::from(*half_len)),
             Shape::Box { half } | Shape::Wedge { half } | Shape::CornerWedge { half } => half.as_dvec3().length(),
-            Shape::Hull { hull, scale } | Shape::CookedHull { hull, scale } => (hull.bounds * scale.as_dvec3()).length(),
+            Shape::Hull { hull, scale } => (hull.bounds * scale.as_dvec3()).length(),
         }
     }
 
@@ -362,7 +293,7 @@ impl<'a> Placed<'a> {
             Shape::Box { .. } => 8,
             Shape::Wedge { .. } => 6,
             Shape::CornerWedge { .. } => 5,
-            Shape::Hull { hull, .. } | Shape::CookedHull { hull, .. } => hull.vertices.len(),
+            Shape::Hull { hull, .. } => hull.vertices.len(),
             _ => 0,
         }
     }
@@ -370,7 +301,7 @@ impl<'a> Placed<'a> {
     pub fn local_vertex(&self, i: u32) -> DVec3 {
         let half = match self.shape {
             Shape::Box { half } | Shape::Wedge { half } | Shape::CornerWedge { half } => half.as_dvec3(),
-            Shape::Hull { hull, scale } | Shape::CookedHull { hull, scale } => return hull.vertices[i as usize].as_dvec3() * scale.as_dvec3(),
+            Shape::Hull { hull, scale } => return hull.vertices[i as usize].as_dvec3() * scale.as_dvec3(),
             _ => unreachable!(),
         };
         let corner = corner(self.shape, i);
@@ -385,7 +316,7 @@ impl<'a> Placed<'a> {
     #[inline]
     pub fn vertex(&self, i: u32) -> DVec3 {
         match self.shape {
-            Shape::Hull { hull, scale } | Shape::CookedHull { hull, scale } => self.center + self.rot * (hull.vertices[i as usize].as_dvec3() * scale.as_dvec3()),
+            Shape::Hull { hull, scale } => self.center + self.rot * (hull.vertices[i as usize].as_dvec3() * scale.as_dvec3()),
             Shape::Box { .. } | Shape::Wedge { .. } | Shape::CornerWedge { .. } => {
                 // `rot * local_vertex(i)` term by term, in glam's order: ((x * lx) + (y * ly)) + (z * lz).
                 let corner = corner(self.shape, i);
@@ -422,7 +353,7 @@ impl<'a> Placed<'a> {
         match self.shape {
             Shape::Box { .. } => 6,
             Shape::Wedge { .. } | Shape::CornerWedge { .. } => 5,
-            Shape::Hull { hull, .. } | Shape::CookedHull { hull, .. } => hull.faces.len(),
+            Shape::Hull { hull, .. } => hull.faces.len(),
             _ => 0,
         }
     }
@@ -432,7 +363,7 @@ impl<'a> Placed<'a> {
             Shape::Box { .. } => BOX_FACES[i],
             Shape::Wedge { .. } => WEDGE_FACES[i],
             Shape::CornerWedge { .. } => CORNER_FACES[i],
-            Shape::Hull { hull, .. } | Shape::CookedHull { hull, .. } => &hull.faces[i],
+            Shape::Hull { hull, .. } => &hull.faces[i],
             _ => unreachable!(),
         }
     }
@@ -440,7 +371,7 @@ impl<'a> Placed<'a> {
     #[inline]
     pub fn normal(&self, i: usize) -> DVec3 {
         match self.shape {
-            Shape::Hull { hull, scale } | Shape::CookedHull { hull, scale } if scale.x == scale.y && scale.y == scale.z => self.rot * hull.normals[i],
+            Shape::Hull { hull, scale } if scale.x == scale.y && scale.y == scale.z => self.rot * hull.normals[i],
             Shape::Box { .. } | Shape::Wedge { .. } | Shape::CornerWedge { .. } if i < 6 => self.frame.normals[i],
             _ => self.rot * local_normal(self.shape, i),
         }
@@ -451,7 +382,7 @@ impl<'a> Placed<'a> {
             Shape::Box { .. } => &BOX_EDGES,
             Shape::Wedge { .. } => &WEDGE_EDGES,
             Shape::CornerWedge { .. } => &CORNER_EDGES,
-            Shape::Hull { hull, .. } | Shape::CookedHull { hull, .. } => &hull.edges,
+            Shape::Hull { hull, .. } => &hull.edges,
             _ => &[],
         }
     }
@@ -473,7 +404,7 @@ impl<'a> Placed<'a> {
                     && visit(axes * DVec3::new(0.0, h.y, -h.z).normalize())
                     && visit(axes * DVec3::new(h.x, h.y, -h.z).normalize())
             }
-            Shape::Hull { hull, scale } | Shape::CookedHull { hull, scale } => hull.directions.iter().all(|d| visit(axes * (*d * scale.as_dvec3()).normalize())),
+            Shape::Hull { hull, scale } => hull.directions.iter().all(|d| visit(axes * (*d * scale.as_dvec3()).normalize())),
             _ => unreachable!(),
         }
     }
@@ -497,7 +428,7 @@ impl<'a> Placed<'a> {
                 let width = v.x.abs() + v.z.abs();
                 ((-v.y - width).min(top), (-v.y + width).max(top))
             }
-            Shape::Hull { hull, scale } | Shape::CookedHull { hull, scale } => {
+            Shape::Hull { hull, scale } => {
                 let d = d * scale.as_dvec3();
                 let mut low = d.dot(hull.vertices[0].as_dvec3());
                 let mut high = low;
@@ -518,20 +449,19 @@ impl<'a> Placed<'a> {
         let d = self.rot.transpose() * dir;
         let p = match self.shape {
             Shape::Ball { r } => d.normalize_or(DVec3::X) * f64::from(*r),
-            Shape::Cylinder { .. } => {
-                let (r, half_len) = self.cylinder_dimensions();
+            Shape::Cylinder { half_len, r } => {
                 let radial = DVec3::new(0.0, d.y, d.z);
                 let tol = d.length() * 1e-15;
                 let radial = if radial.length_squared() > tol * tol { radial.normalize() } else { DVec3::ZERO };
                 DVec3::X
                     * if d.x > tol {
-                        half_len
+                        f64::from(*half_len)
                     } else if d.x < -tol {
-                        -half_len
+                        -f64::from(*half_len)
                     } else {
                         0.0
                     }
-                    + radial * r
+                    + radial * f64::from(*r)
             }
             Shape::Box { half } => d.signum() * half.as_dvec3(),
             Shape::Wedge { half } => {
@@ -549,7 +479,7 @@ impl<'a> Placed<'a> {
                 let top = DVec3::new(h.x, h.y, -h.z);
                 if d.dot(top) > d.dot(bottom) { top } else { bottom }
             }
-            Shape::Hull { hull, scale } | Shape::CookedHull { hull, scale } => {
+            Shape::Hull { hull, scale } => {
                 let scale = scale.as_dvec3();
                 let d = d * scale;
                 let mut best = hull.vertices[0].as_dvec3();

@@ -1,12 +1,17 @@
 use super::contacts::{self, Patch};
 use super::poly::Placed;
 use super::{Manifold, Pose, Shape, support};
-use glam::{DVec3, Vec3};
+use glam::DVec3;
 
-const RIM: f64 = Shape::CONTACT_RIM as f64;
+fn dimensions(p: Placed<'_>) -> (f64, f64) {
+    match p.shape {
+        Shape::Cylinder { r, half_len } => (f64::from(*r), f64::from(*half_len)),
+        _ => unreachable!(),
+    }
+}
 
 fn signed_distance(p: Placed<'_>, point: DVec3) -> (f64, DVec3, u32) {
-    let (r, h) = p.cylinder_dimensions();
+    let (r, h) = dimensions(p);
     let q = p.rot.transpose() * (point - p.center);
     let s = q.x.signum();
     let radial = DVec3::new(0.0, q.y, q.z);
@@ -42,42 +47,22 @@ pub(super) fn ball(r: f32, pa: &Pose, shape: &Shape, pb: &Pose, margin: f32, out
     contacts::single(pa.pos, n, n * (f64::from(r) - depth * 0.5), depth, id, out)
 }
 
-pub(super) fn ball_contact(point: DVec3, radius: f64, core: Placed<'_>, rim: f64, origin: Vec3, margin: f64, out: &mut Manifold) -> bool {
-    let (distance, outward, id) = if let Shape::Ball { r } = core.shape {
-        let delta = point - core.center;
-        (delta.length() - f64::from(*r), delta.normalize_or(DVec3::NEG_X), 0)
-    } else if matches!(core.shape, Shape::Cylinder { .. }) {
-        signed_distance(core, point)
-    } else {
-        let (d, _, n, id) = core.nearest(point);
-        (d, n, id)
-    };
-    let depth = radius + rim - distance;
-    if depth < -margin {
-        return false;
-    }
-    let n = -outward;
-    contacts::single(origin, n, point + n * (radius - depth * 0.5), depth, id, out)
-}
-
 fn patch<'a>(p: Placed<'a>, n: DVec3) -> Patch<'a> {
     support_patch(p, n, 1e-9, 1e-11)
 }
 
 fn support_patch<'a>(p: Placed<'a>, n: DVec3, cap_sine: f64, side_sine: f64) -> Patch<'a> {
-    let (r, h) = p.cylinder_dimensions();
+    let (r, h) = dimensions(p);
     let x = p.rot.x_axis;
     let axial = n.dot(x);
     let radial = n - axial * x;
     let s = if axial >= 0.0 { 1.0 } else { -1.0 };
     let cap = if s > 0.0 { 0x100 } else { 0x200 };
     if radial.length_squared() < cap_sine * cap_sine {
-        if r == 0.0 { return Patch::Point(p.center + x * (s * h), cap); }
         return Patch::Disk { center: p.center + x * (s * h), axis: x * s, tangent: p.rot.y_axis, r, id: cap };
     }
     let along = p.center + radial.normalize() * r;
     if axial.abs() < side_sine {
-        if h == 0.0 { return Patch::Point(along, 0x300); }
         return Patch::Line { ends: [along - x * h, along + x * h], ids: [0x208, 0x108], id: 0x300 };
     }
     Patch::Point(along + x * (s * h), cap + 8)
@@ -91,7 +76,7 @@ fn aligned_box(a: Placed<'_>, b: Placed<'_>, pa: &Pose, half: glam::Vec3, margin
         return None;
     }
     let h = half.as_dvec3();
-    let (r, len) = a.cylinder_dimensions();
+    let (r, len) = dimensions(a);
     let c = b.rot.transpose() * (a.center - b.center);
     let axial_sign = if c[i] < 0.0 { 1.0 } else { -1.0 };
     let axial_gap = c[i].abs() - h[i] - len;
@@ -164,8 +149,8 @@ fn aligned_box(a: Placed<'_>, b: Placed<'_>, pa: &Pose, half: glam::Vec3, margin
 }
 
 fn parallel(a: Placed<'_>, b: Placed<'_>, pa: &Pose, margin: f64, out: &mut Manifold) -> bool {
-    let (ra, ha) = a.cylinder_dimensions();
-    let (rb, hb) = b.cylinder_dimensions();
+    let (ra, ha) = dimensions(a);
+    let (rb, hb) = dimensions(b);
     let x = a.rot.x_axis;
     let delta = b.center - a.center;
     let axial = delta.dot(x);
@@ -246,7 +231,7 @@ fn vertex(a: Placed<'_>, b: Placed<'_>, pa: &Pose, margin: f64, eps: f64, out: &
 }
 
 fn cap_against_cylinder(a: Placed<'_>, b: Placed<'_>, pa: &Pose, margin: f64, eps: f64, out: &mut Manifold) -> Option<bool> {
-    let (r, h) = a.cylinder_dimensions();
+    let (r, h) = dimensions(a);
     for n in [a.rot.x_axis, -a.rot.x_axis] {
         let q = b.support(-n);
         let relative = q - a.center;
@@ -267,8 +252,8 @@ fn cap_against_cylinder(a: Placed<'_>, b: Placed<'_>, pa: &Pose, margin: f64, ep
 }
 
 fn generators(a: Placed<'_>, b: Placed<'_>, pa: &Pose, margin: f64, eps: f64, out: &mut Manifold) -> Option<bool> {
-    let (ra, ha) = a.cylinder_dimensions();
-    let (rb, hb) = b.cylinder_dimensions();
+    let (ra, ha) = dimensions(a);
+    let (rb, hb) = dimensions(b);
     let u = a.rot.x_axis;
     let v = b.rot.x_axis;
     let cross = u.cross(v);
@@ -312,7 +297,7 @@ fn projected_minima(axis: DVec3, cyl: Placed<'_>, delta: DVec3, test: &mut impl 
     let v = axis.cross(u);
     let du = u.dot(delta);
     let dv = v.dot(delta);
-    let (r, h) = cyl.cylinder_dimensions();
+    let (r, h) = dimensions(cyl);
     for n in [u, -u, v, -v] {
         test(n);
     }
@@ -356,7 +341,7 @@ fn projected_minima(axis: DVec3, cyl: Placed<'_>, delta: DVec3, test: &mut impl 
 /// If the whole other shape fits between the caps with enough room for the separating translation,
 /// its contact is the distance between its transverse projection and a disk.
 fn inside_caps(a: Placed<'_>, b: Placed<'_>, pa: &Pose, margin: f64, eps: f64, out: &mut Manifold) -> Option<bool> {
-    let (ra, ha) = a.cylinder_dimensions();
+    let (ra, ha) = dimensions(a);
     let x = a.rot.x_axis;
     let left = x.dot(a.center - b.support(-x));
     let right = x.dot(b.support(x) - a.center);
@@ -515,20 +500,7 @@ pub(super) fn collide(shape_a: &Shape, pa: &Pose, shape_b: &Shape, pb: &Pose, ma
     hit
 }
 
-pub(super) fn rounded_patch<'a>(core: Placed<'a>, n: DVec3) -> Patch<'a> {
-    match support_patch(core, n, 0.01, 0.01) {
-        Patch::Disk { center, axis, tangent, r, id } => Patch::Disk { center: center + axis * RIM, axis, tangent, r, id },
-        Patch::Line { ends, ids, id } => {
-            let axis = core.rot.x_axis;
-            let radial = (n - axis * n.dot(axis)).normalize();
-            Patch::Line { ends: ends.map(|p| p + radial * RIM), ids, id }
-        }
-        Patch::Point(p, id) => Patch::Point(p + n * RIM, id),
-        other => other,
-    }
-}
-
-pub(super) fn narrow(a: Placed<'_>, b: Placed<'_>, pa: &Pose, margin: f64, out: &mut Manifold) -> bool {
+fn narrow(a: Placed<'_>, b: Placed<'_>, pa: &Pose, margin: f64, out: &mut Manifold) -> bool {
     let scale = a.radius() + b.radius();
     let eps = scale * 2e-11;
     let round = matches!(b.shape, Shape::Cylinder { .. });
