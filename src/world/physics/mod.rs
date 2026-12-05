@@ -1061,6 +1061,7 @@ impl Physics {
         }
         self.contacts.finish_edits();
         self.contacts.discard_reframed(b);
+        self.contacts.held.extend(self.reframed.iter().copied().filter(|&id| b.meta[id].moved_asleep));
         for &id in &self.reframed { (b.meta[id].reframe, b.meta[id].moved_asleep) = (false, false); }
         self.reframed.clear();
     }

@@ -123,6 +123,8 @@ impl Cache {
 pub(super) struct Contacts {
     pub current: Vec<(Pair, Cache)>,
     pub retained: Vec<RetainedSupport>,
+    /// Bodies a pose write found asleep, until NextGen steps them: their contacts start within its held margin.
+    pub held: Vec<super::body::BodyId>,
     previous: Vec<(Pair, Cache)>,
     invalid: Vec<bool>,
     touched: Vec<usize>,

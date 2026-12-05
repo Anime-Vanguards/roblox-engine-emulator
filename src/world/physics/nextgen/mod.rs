@@ -97,7 +97,9 @@ const BOUNCE_FLOOR: f32 = 1.0;
 /// How far apart a held contact's surfaces may be and keep its rows. Studio 0.749 (measure-contact/lift-margin3 to 5): a
 /// sleeping 2-stud block set straight up off the floor it rested on keeps its rows at 0, 5e-7, 2e-6, 2.5e-6, 3e-6 and 3.5e-6,
 /// and loses them at 4e-6, 5e-6, 6e-6, 7e-6, 8e-6 and above, falling a 240 Hz tick first. Float32's 1 + 3.5e-6 and 1 + 4e-6
-/// put the bound between gaps of 3.46e-6 and 4.05e-6. A new contact gets no margin (`first_contact_tolerance`).
+/// put the bound between gaps of 3.46e-6 and 4.05e-6. Awake, the same lift loses them at any gap, 0 included, and a new
+/// contact gets no margin (`first_contact_tolerance`). ree drops a sleeping body's pairs, so the margin applies on the
+/// first contact pass after such a write (`Contacts::held`), to new and kept pairs alike.
 const HELD_MARGIN: f32 = 3.8e-6;
 /// The fine step: penalties are per 1/240 s².
 const FINE: f64 = 240.0;
@@ -535,14 +537,15 @@ impl NextGen {
                 centres[fixed] = old.old_centre;
                 old.used = true;
             }
-            let margin = if cache.len > 0 { HELD_MARGIN } else { MARGIN };
+            let held = !contacts.held.is_empty() && (contacts.held.contains(&i) || contacts.held.contains(&j));
+            let margin = if held { HELD_MARGIN } else { MARGIN };
             if !cache.nextgen_manifold_with(&a.shape, poses[0], &b.shape, poses[1], margin, &mut manifold) || !manifold.normal.is_finite() || manifold.len == 0
                 || manifold.points[..manifold.len as usize].iter().any(|p| !p.pos.is_finite() || !p.depth.is_finite()) {
                 cache.len = 0;
                 continue;
             }
             // A new contact may have to wait for overlap first (`first_contact_tolerance`).
-            if cache.len == 0 && let Some(touch) = Self::first_contact_tolerance(&a.shape, &b.shape)
+            if cache.len == 0 && !held && let Some(touch) = Self::first_contact_tolerance(&a.shape, &b.shape)
                 && manifold.points[..manifold.len as usize].iter().all(|p| p.depth <= touch) {
                 continue;
             }
@@ -638,6 +641,7 @@ impl NextGen {
         }
         contacts.retained.retain(|entry| !entry.used);
         debug_assert!(distances.windows(2).all(|pair| pair[0].0 < pair[1].0));
+        if !contacts.held.is_empty() { contacts.held.retain(|&id| bodies.live(id) && !Self::stepping(bodies, id, tick)); }
         let mut distance_index = 0;
         for (index, row) in rows.iter_mut().enumerate() {
             let write = if distances.get(distance_index).is_some_and(|(slot, _)| *slot == index) {
