@@ -600,6 +600,13 @@ pub struct Row {
     /// the legacy solver's `compliance` is not read there. A ControllerManager's rows are rigid (CONTROLLER-O: Studio holds
     /// a standing root at vy exactly 0 where the compliance leaves −1e-7·g·dt).
     pub rigid: bool,
+    /// Next Generation solver: a one-sided row's friction disc. Nonzero on a ControllerManager's stand row, which the next
+    /// two rows, marked `tangent` 1 and 2, follow as a contact's tangent pair: their combined impulse is at most
+    /// `disc`·(the stand row's impulse) (CONTROLLER-O: a walk takes no force while its stand row is slack).
+    pub disc: f32,
+    /// Next Generation solver: 1 and 2 for the two rows of a disc's tangent pair, right after the row with `disc`; 0
+    /// for any other row. Only this marker pairs a joint row with a disc.
+    pub tangent: u8,
 }
 
 /// A force along a row, `f = −stiffness·(extension + dt·J v) − damping·J v`, capped at `max_force` in magnitude, solved
@@ -624,14 +631,20 @@ impl Row {
     pub fn single(body: BodyId, jacobian: Jacobian, target: f32, limits: [f32; 2]) -> Self {
         Self { bodies: [body, body], mechanism: None, compliance: 0.0, jacobian: [jacobian, Jacobian::default()], target,
             position_target: None, joint_pose_mass: false, midpoint_axis: 0, pivot_start: false, min_impulse: limits[0], max_impulse: limits[1], impulse: 0.0, magnitude_axes: 1,
-            impulse_dt: 0.0, warm_start_normal: false, clamped_extension: false, error: None, block: 0, penalty_scale: None, position_penalty_scale: None, position_cap: None, force: None, position_arm: None, position_span: None, warm: false, rigid: false }
+            impulse_dt: 0.0, warm_start_normal: false, clamped_extension: false, error: None, block: 0, penalty_scale: None, position_penalty_scale: None, position_cap: None, force: None, position_arm: None, position_span: None, warm: false, rigid: false,
+            disc: 0.0,
+            tangent: 0,
+        }
     }
 
     /// Constrain B's point velocity minus A's along a unit world axis. Offsets are measured from each centre of mass.
     pub fn point(bodies: [BodyId; 2], offsets: [Vec3; 2], axis: Vec3, target: f32, limits: [f32; 2]) -> Self {
         Self { bodies, mechanism: None, compliance: 0.0, jacobian: [Jacobian { linear: -axis, angular: offsets[0].cross(-axis) },
             Jacobian { linear: axis, angular: offsets[1].cross(axis) }], target, position_target: None, joint_pose_mass: false, midpoint_axis: 0, pivot_start: false,
-            min_impulse: limits[0], max_impulse: limits[1], impulse: 0.0, impulse_dt: 0.0, warm_start_normal: false, clamped_extension: false, magnitude_axes: 1, error: None, block: 0, penalty_scale: None, position_penalty_scale: None, position_cap: None, force: None, position_arm: None, position_span: None, warm: false, rigid: false }
+            min_impulse: limits[0], max_impulse: limits[1], impulse: 0.0, impulse_dt: 0.0, warm_start_normal: false, clamped_extension: false, magnitude_axes: 1, error: None, block: 0, penalty_scale: None, position_penalty_scale: None, position_cap: None, force: None, position_arm: None, position_span: None, warm: false, rigid: false,
+            disc: 0.0,
+            tangent: 0,
+        }
     }
 
     /// Keep a full pivot together so the pose solve can account for the finite rotation of its arms.

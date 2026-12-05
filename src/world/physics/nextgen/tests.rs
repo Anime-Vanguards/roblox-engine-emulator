@@ -1261,6 +1261,38 @@ fn nextgen_an_unloaded_contact_at_rest_keeps_its_friction_stiffness() {
 }
 
 #[test]
+fn nextgen_a_controller_walk_disc_keeps_its_own_penalty_and_has_no_stick_test() {
+    use super::{Eq, Kind, Local};
+    // One island: a contact point (normal, tangent pair) and a ControllerManager's stand row with its walk pair, the
+    // joint rows `Row::disc` and `Row::tangent` make. Both discs have the coefficient 0.5.
+    let contact = |kind: Kind, k: f64, alpha: f64| Eq { friction: 0.5, alpha, ..equation(kind, false, k) };
+    let walk = |kind: Kind, k: f64| Eq { friction: if kind == Kind::Normal { 0.5 } else { 0.0 }, ..equation(kind, true, k) };
+    let mut eqs = [contact(Kind::Normal, 5.0, 0.0), contact(Kind::Tangent, 1.0, 0.05), contact(Kind::TangentSecond, 1.0, 0.3),
+        walk(Kind::Normal, 20.0), walk(Kind::Tangent, 7.0), walk(Kind::TangentSecond, 7.0)];
+    super::NextGen::share_tangent_penalties(&mut eqs, None);
+    // The contact's tangents take its normal's ρ = 5 (stiffness 1/(1/5 + 0.05) = 4 and 2); the walk keeps the joint
+    // penalty each of its rows was given.
+    assert_eq!(eqs.map(|eq| eq.rho), [5.0, 5.0, 5.0, 20.0, 7.0, 7.0]);
+    assert_eq!(eqs.map(|eq| eq.k), [5.0, 4.0, 2.0, 20.0, 7.0, 7.0]);
+    // No load and no trial impulse: the contact pair sticks with its stiffness, the walk has no stick test and is free.
+    super::NextGen::evaluate(&Local::default(), &mut eqs);
+    assert_eq!(eqs.map(|eq| eq.p), [0.0; 6]);
+    assert_eq!(eqs[1].h, [4.0, 0.0, 2.0]);
+    assert_eq!(eqs[4].h, [0.0; 3]);
+    // A slack stand row with a walk that wants to move: still no force.
+    eqs[4].target = 100.0;
+    super::NextGen::evaluate(&Local::default(), &mut eqs);
+    assert_eq!([eqs[4].p, eqs[5].p], [0.0; 2]);
+    // Loaded: each pair is bounded by 0.5 of its own normal's impulse, the stand row's 40 for the walk (20) and the
+    // contact normal's 10 for the contact (5).
+    for (e, target) in [(0, 2.0), (1, 100.0), (2, 100.0), (3, 2.0), (4, 100.0), (5, 100.0)] { eqs[e].target = target; }
+    super::NextGen::evaluate(&Local::default(), &mut eqs);
+    assert_eq!([eqs[0].p, eqs[3].p], [10.0, 40.0]);
+    assert!((eqs[1].p.hypot(eqs[2].p) - 5.0).abs() < 1e-12, "{:?}", eqs.map(|eq| eq.p));
+    assert!((eqs[4].p.hypot(eqs[5].p) - 20.0).abs() < 1e-12, "{:?}", eqs.map(|eq| eq.p));
+}
+
+#[test]
 fn nextgen_fast_slide_rises_to_the_allowance_floor_from_the_start_of_step_overlap() {
     // A frictionless 3x1x2 box written to 30 stud/s (Roblox's solver trace, 60 and 240 Hz): each step lifts it by
     // f·0.1·(d − a) with d its overlap at the start of the step, f = 4K/(A + 4K) = 0.950254 and a = −0.0025262. The

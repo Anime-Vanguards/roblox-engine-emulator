@@ -689,6 +689,17 @@ impl NextGen {
                 eq.target = -eq.target;
                 for x in eq.j.iter_mut().flatten() { *x = -*x; }
             }
+            // A ControllerManager's walk (CONTROLLER-O): its stand row carries `Row::disc`, and the two rows marked
+            // `Row::tangent` right after it are its tangent pair, bounded by disc·p_n in the disc branch as a contact's
+            // friction is. Only the marker pairs joint rows, so a rope or a stop (a joint Normal too) never gains a disc.
+            if row.disc > 0.0 && eq.kind == Kind::Normal && eq.sign > 0.0 { eq.friction = f64::from(row.disc); }
+            if row.tangent != 0 {
+                let normal = self.eqs.len().checked_sub(usize::from(row.tangent)).map(|i| self.eqs[i]);
+                let after_first = row.tangent == 1 || self.eqs.last().is_some_and(|first| first.kind == Kind::Tangent);
+                if after_first && normal.is_some_and(|n| n.joint && n.kind == Kind::Normal && n.friction > 0.0 && n.body == eq.body) {
+                    eq.kind = if row.tangent == 1 { Kind::Tangent } else { Kind::TangentSecond };
+                }
+            }
             eq.mu = eq.warm_start(row, h);
             // A passive rope keeps ρ = 20·μ̄ however hard it pulls: the multiplier starts from its lagged force above, the
             // penalty doesn't. Only a passive rope is a warm-started normal with its own PenaltyScaling and no Row::warm
@@ -1192,7 +1203,11 @@ impl NextGen {
                     // t10/t11, a 2-stud box born resting on a 25° slab: Roblox's seven iterates of the first solve (inertial
                     // term after the first 2.15663, AL 0.711833 before the second) are reproduced to 6 digits at μ 0.5
                     // and 0.3 this way, and the inertial terms at μ 0; a free pair gives 1.81845 and 6.28762.
-                    if size <= bound {
+                    if eqs[e].joint && bound <= 0.0 {
+                        // A ControllerManager's walk (`Row::tangent`) has no stick test: a slack stand row gives it no
+                        // force and no stiffness.
+                        eqs[e].p = 0.0; eqs[e + 1].p = 0.0; eqs[e].h = [0.0; 3];
+                    } else if size <= bound {
                         eqs[e].p = y[0]; eqs[e + 1].p = y[1]; eqs[e].h = [k[0], 0.0, k[1]];
                     } else if bound <= 0.0 {
                         eqs[e].p = 0.0; eqs[e + 1].p = 0.0; eqs[e].h = [0.0; 3];

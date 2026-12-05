@@ -45,6 +45,10 @@ const SKIN: f32 = 0.01;
 /// 0.86602), uphill, downhill, at Friction 1 and at gravity 100, wherever the sensor's hit lies.
 const MIN_LOAD: f32 = 0.866_025_4;
 
+/// The floor normal's least height in the walk disc's coefficient, load/n.y (`Switches::disc`): slopes are measured to
+/// 50° (n.y 0.643), and a wall-like sense must not blow the coefficient up.
+const DISC_MIN_NORMAL_Y: f32 = 0.5;
+
 /// A SwimController without water drives each world axis toward the command with at most this force (batch 8, r02heavy:
 /// a mass-28 root gains 5.952 stud/s a frame on x and y at once) and, with no command, brakes each planar axis with at most
 /// `SWIM_BRAKE_FORCE` (r01, r02, t01 diagonal: 5.952 a frame on x and z each at mass 2.8, 0.595 at mass 28), the vertical
@@ -78,6 +82,13 @@ struct Switches {
     /// hit's 0.01 skin, the stand target along the hit's leg and the walk's normal load (`REE_CONTROLLER_SLOPE=0` turns
     /// them off).
     slope: bool,
+    /// A GroundController's walk is a friction disc around its stand row (`Row::disc`): the planar rows' combined force is
+    /// at most the stand row's times the steady walk coefficient, and there is no walk without a stand row
+    /// (`REE_CONTROLLER_DISC=0` bounds each planar row by the steady force whenever a floor is sensed).
+    disc: bool,
+    /// A new stand row (after a frame without one, or along another normal) acts only in the position stage while the root
+    /// separates from the floor (`REE_CONTROLLER_FRESH_STAND=0` solves its velocity too).
+    fresh: bool,
 }
 
 impl Switches {
@@ -86,7 +97,10 @@ impl Switches {
         Self { on: flag("REE_CONTROLLERS") != Some(0), threshold: flag("REE_CONTROLLER_THRESHOLD").unwrap_or(0),
             edge: flag("REE_CONTROLLER_EDGE") != Some(0), rate: flag("REE_CONTROLLER_RATE") != Some(0),
             ladder: flag("REE_CONTROLLER_LADDER") != Some(0), conveyor: flag("REE_CONTROLLER_CONVEYOR") != Some(0),
-            slope: flag("REE_CONTROLLER_SLOPE") != Some(0) }
+            slope: flag("REE_CONTROLLER_SLOPE") != Some(0),
+            disc: flag("REE_CONTROLLER_DISC") != Some(0),
+            fresh: flag("REE_CONTROLLER_FRESH_STAND") != Some(0),
+        }
     }
 }
 
@@ -174,6 +188,8 @@ struct Memory {
     force: Vec3,
     torque: Vec3,
     dt: f32,
+    /// The normal the last frame's GroundController stand row held along, None after a frame without one.
+    stood: Option<Vec3>,
 }
 
 pub(super) struct Controllers {
@@ -456,7 +472,10 @@ impl Controllers {
             let edge = self.switches.edge;
             let slope = self.switches.slope;
             let ladder_on = self.switches.ladder;
+            let disc = self.switches.disc;
+            let fresh_rule = self.switches.fresh;
             let first = rows.len();
+            let mut pose_only = None;
             let mut drive = Drive { step, body, rows: &mut *rows };
             let memory = self.memory.entry(id).or_default();
             let (carried_force, carried_torque) = (std::mem::take(&mut memory.force), std::mem::take(&mut memory.torque));
@@ -473,6 +492,7 @@ impl Controllers {
                 Self::take_conveyor(step, &mut memory.conveyor, memory.floor.as_mut(), unseen);
             }
             memory.support = None;
+            let stood = memory.stood.take();
             if ground {
                 let offset = Self::number(state, controller, n.ground_offset);
                 self.last_active.insert(controller, memory.floor.is_some());
@@ -489,7 +509,20 @@ impl Controllers {
                     offset * normal.dot(floor.leg) + size.y * 0.5 * normal.y
                 } else { offset + size.y * 0.5 };
                 let threshold = if threshold_mode == 1 { 0.005 } else { 0.0025 * offset };
-                if height - target <= threshold {
+                let standing = height - target <= threshold;
+                // A new stand row (no stand row the frame before, or one along another normal) acts only in the pose
+                // stage while the root separates from the floor along the normal at the step's start: Studio's velocity
+                // is free and its pose still lifted. sensor-step-walk, walking off the step's edge: f60 falls freely
+                // (vy −3.27, vx 16 kept) with the edge sensed in reach, f61 too with a 0.0047 lift, f62 is caught;
+                // walking up it, f22 keeps vy 3.296 − 3.27 and vx 15.6568 and is lifted 0.1084. Solved as usual, a slack
+                // stand row stays in the solve's Hessian and slows the root's free motion along it (−0.0903 stud/s
+                // instead of −3.27 a frame: k = 999·m against m over 28 AL iterations).
+                let fresh = stood.is_none_or(|previous| previous.dot(normal) < 1.0 - 1e-6);
+                let separating = normal.dot(velocity - floor.velocity) > 0.0;
+                let pose_stand = fresh_rule && standing && fresh && separating;
+                let stand = drive.rows.len();
+                if standing {
+                    if pose_stand { pose_only = Some(stand); } else { memory.stood = Some(normal); }
                     // A one-sided row: it stops the fall (no speculative approach) and the pose stage lifts the root by
                     // 0.999·(depth − 0.01·GroundOffset), at most 10 studs/s of the step (c02high: 0.041625 a 1/240 s tick).
                     let mut row = Row::single(body, Jacobian { linear: normal, angular: Vec3::ZERO }, normal.dot(floor.velocity), [0.0, f32::INFINITY]);
@@ -523,7 +556,23 @@ impl Controllers {
                 // MIN_LOAD (a stop on 40° decelerates at μ·g·cos30° + g·sin40° = 321.5, on 15° at μ·g·cos15° + g·sin15°).
                 let load = if slope { normal.y.max(MIN_LOAD) } else { 1.0 };
                 let acceleration = load * if goal == Vec3::ZERO { mu * gravity } else { mu * mu * gravity };
-                drive.planar(normal, relative, goal, mass * acceleration * dt, slope);
+                // The walk is a friction disc around the stand row, radius coefficient·p_stand, the coefficient set so a
+                // stand row holding the root's weight (m·g·n.y·dt) gives the steady bound. Studio: climb-truss-over-top
+                // f72-f79 (a switch to ground in mid-air, the floor in reach) walks not at all, and its f80 catch reaches
+                // 16 stud/s in one frame; sensor-step-walk f22 (stand row slack, the root rising) and f64-f67 (the floor
+                // far below) keep vx 15.6568. The bound is a disc, not a box: ground-walk-ice-diagonal gains 3.0579 a frame
+                // on each axis, the disc's radius/√2.
+                if (standing && !pose_stand) || !disc {
+                    drive.planar(normal, relative, goal, mass * acceleration * dt, slope);
+                    if disc && drive.rows.len() == stand + 3 {
+                        let coefficient = load * (if goal == Vec3::ZERO { mu } else { mu * mu }) / normal.y.max(DISC_MIN_NORMAL_Y);
+                        if coefficient.is_finite() && coefficient > 0.0 {
+                            drive.rows[stand].disc = coefficient;
+                            drive.rows[stand + 1].tangent = 1;
+                            drive.rows[stand + 2].tangent = 2;
+                        }
+                    }
+                }
                 // The planar rows drive the velocity relative to the floor; add the floor's back.
                 let floor_planar = floor.velocity - normal * normal.dot(floor.velocity);
                 for row in &mut drive.rows[first..] {
@@ -603,6 +652,15 @@ impl Controllers {
                 row.warm = true;
                 row.rigid = true;
                 row.impulse = (row.jacobian[0].linear.dot(carried_force) + row.jacobian[0].angular.dot(carried_torque)) * dt;
+            }
+            // A pose-only stand row: no velocity penalty, so the velocity solve leaves it out (ρ at its 1e-12 floor), and the
+            // pose stage's own penalty.
+            if let Some(index) = pose_only {
+                let row = &mut rows[index];
+                row.penalty_scale = Some(0.0);
+                row.position_penalty_scale = Some(CONTROLLER_PENALTY);
+                row.warm = false;
+                row.impulse = 0.0;
             }
         }
     }
