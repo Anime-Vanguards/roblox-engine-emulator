@@ -14,7 +14,11 @@
 //! starts, and nothing is lost. The pair must meet in the broadphase: both collidable, or a Touched or TouchEnded
 //! connection on either side (a CanCollide=false ball beside a newborn loses nothing without one; queries alone don't
 //! count). The cell test is the broadphase's padded one (`broad::contact_cells`) on each step's own swept bounds: the
-//! stepping body's from its step start, the mate's over the step it starts (newborn-reach fits it to the stud).
+//! stepping body's from its step start, the mate's over the step it starts (newborn-reach fits it to the stud). A
+//! ball's cell is its sphere's bounds, not its turned cube's: in bounce-pads/touched-launch (residue 3, frame 87, both
+//! takes) the launched 2-stud ball, turned 45 degrees and stepping finer than 60 Hz, would share the falling 60 Hz
+//! block's cell through its cube (1.407 studs half height) but not through its sphere, and the block keeps its whole
+//! step.
 //!
 //! The trimmed body's flight is replayed with a zero-length last step whose overlap rewinds the cut ticks, as
 //! `gravity::flight_steps` interpolates between two rounded poses: Studio's pose rounds the same way (newborn-gravity exact at
@@ -25,7 +29,7 @@
 use std::{ops::Range, rc::Rc};
 use glam::{Mat3, Quat, Vec3};
 use crate::world::{aero, gravity};
-use super::{body::{Bodies, BodyId}, broad::{self, Broad}};
+use super::{body::{Bodies, BodyId}, broad::{self, Broad}, collide};
 
 pub(super) fn enabled() -> bool {
     static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
@@ -79,13 +83,19 @@ impl Flight {
 
 fn share(a: (Vec3, Vec3), b: (Vec3, Vec3)) -> bool { a.0.cmple(b.1).all() && b.0.cmple(a.1).all() }
 
-/// A body's broadphase bounds (shapes that collide or can be touched), whether it collides, and whether it has touch
-/// interest.
+/// A body's broadphase bounds (shapes that collide or can be touched; a ball by its sphere), whether it collides, and
+/// whether it has touch interest.
 fn cell_shape(bodies: &Bodies, id: BodyId) -> Option<(Vec3, Vec3, bool, bool)> {
     let (mut lo, mut hi, mut collide, mut interest) = (Vec3::INFINITY, Vec3::NEG_INFINITY, false, false);
     for shape in &bodies.shapes[bodies.meta[id].shapes.clone()] {
         if !(shape.collidable || shape.can_touch || shape.interested) { continue; }
-        let (l, h) = Broad::collider_bounds(shape);
+        let (l, h) = match shape.shape {
+            collide::Shape::Ball { r } => {
+                let centre = shape.pose.pos + shape.pose.rot * shape.centre;
+                (centre - Vec3::splat(r), centre + Vec3::splat(r))
+            }
+            _ => Broad::collider_bounds(shape),
+        };
         (lo, hi) = (lo.min(l), hi.max(h));
         collide |= shape.collidable;
         interest |= shape.interested;
@@ -281,6 +291,46 @@ mod tests {
                         assert(math.abs(moved - want) < 1e-4, string.format("residue {residue} frame {frame}: %s moved %.6f", name, moved))
                         assert(p.AssemblyLinearVelocity == Vector3.new(60, 0, 0), name)
                     end
+                "#));
+            }
+        }
+    }
+
+    #[test]
+    fn a_turned_ball_meets_cell_mates_by_its_sphere() {
+        // Studio 0.749 bounce-pads/touched-launch, residue 3, frame 87: a ball turned 45 degrees shares a 60 Hz block's
+        // cell through its turned cube but not through its sphere, and the block keeps its whole step. Here, at residue 0
+        // and gravity 0, a 4-stud cube (60 Hz) and a 1-stud ball fly at (60, 0, 0); the cube's lowest cell starts at
+        // y 40. The ball at y 39.1, turned 45 degrees about x, reaches 39.807 + 0.3 pad through its cube and 39.9 through
+        // its sphere: the cube flies a stud a frame. At y 39.5 its sphere reaches 40.3 and the cube loses the ticks after
+        // the ball's start inside its step.
+        for (y, keeps) in [(39.1f32, true), (39.5, false)] {
+            let engine = Engine::new(Options { physics: true, physics_solver: Some(PhysicsSolver::NextGeneration),
+                mode: "play".into(), run_context: RunContext::Server, local_player: false, ..Options::default() }).unwrap();
+            let vm = mlua::Lua::new();
+            crate::lua::start(&vm, &engine).unwrap();
+            super::super::set_test_clock(&engine, Some(0), None);
+            run(&vm, &engine, &format!(r#"
+                workspace.Gravity = 0
+                local big = Instance.new("Part")
+                big.Name, big.Size, big.Position = "Big", Vector3.one * 4, Vector3.new(0, 50, 0)
+                big.Parent = workspace
+                local ball = Instance.new("Part")
+                ball.Name, ball.Shape, ball.Size = "Ball", Enum.PartType.Ball, Vector3.one
+                ball.CFrame = CFrame.new(0, {y}, 0) * CFrame.Angles(math.rad(45), 0, 0)
+                ball.Parent = workspace
+                for _, p in {{big, ball}} do p.AssemblyLinearVelocity = Vector3.new(60, 0, 0) end
+            "#));
+            crate::scheduler::step(&vm, &engine, Some(1.0 / 60.0)).unwrap();
+            for frame in 2..=8 {
+                run(&vm, &engine, r#"workspace.Big:SetAttribute("PriorX", workspace.Big.Position.X)"#);
+                crate::scheduler::step(&vm, &engine, Some(1.0 / 60.0)).unwrap();
+                run(&vm, &engine, &format!(r#"
+                    local big = workspace.Big
+                    local moved = big.Position.X - big:GetAttribute("PriorX")
+                    local keeps = math.abs(moved - 1) < 1e-4
+                    assert(keeps == {keeps}, string.format("ball at y {y}, frame {frame}: Big moved %.6f", moved))
+                    assert(big.AssemblyLinearVelocity == Vector3.new(60, 0, 0))
                 "#));
             }
         }
