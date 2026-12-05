@@ -624,7 +624,8 @@ fs.writeFile(args[2], roblox.serializePlace(roblox.deserializePlace(fs.readFile(
 	const serverOnly = !timing && !calibration && items.length > 0 && items.every(s => s.context === "server");
 	if (trace && !serverOnly) throw new Error("capture --solver-trace records server scenes in a server-only session.");
 	const traceLog = trace ? path.join(scratch, "solver-trace.log") : null;
-	const clients = serverOnly ? 0 : 1;
+	// (a clients=2 scene's second player joins too and runs no job; the first client records: run.mjs keeps such scenes apart)
+	const clients = serverOnly ? 0 : Math.max(1, ...items.map(s => s.clients ?? 1));
 	let idlePercent = null;
 	if (calibration) {
 		// The exclusive queue drains compiler jobs before this point. Let their pages and
@@ -713,7 +714,7 @@ return solverWitness()`;
 			const roles = Object.fromEntries(Object.keys(raw.sides).map(side => [side, clock === "frame"
 				? (side === "client" ? "leading-client" : serverOnly ? "leading-server" : "lockstep-server") : side]));
 			const clockReason = timing ? "Exclusive performance measurement uses the normal clock." : s.context === "client" ? clientReason : serverReason;
-			fs.writeFileSync(destination, JSON.stringify({ hash: s.hash, preludeHash, studio, ...(solverEvidence ? { solver: solverEvidence } : {}), mode: timing ? "timing" : "trace", clock, clockReason, roles, ...(timing ? {} : { clockId }), rejected, ...raw }));
+			fs.writeFileSync(destination, JSON.stringify({ hash: s.hash, preludeHash, studio, ...(solverEvidence ? { solver: solverEvidence } : {}), mode: timing ? "timing" : "trace", clock, clockReason, roles, ...(timing ? {} : { clockId }), ...(clients > 1 ? { clients } : {}), rejected, ...raw }));
 			completed++;
 			if (Date.now() - lastProgress >= 30_000) {
 				console.error(`Captured ${completed} new takes, latest ${s.name}.`);

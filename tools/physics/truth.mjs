@@ -196,7 +196,7 @@ export function fixture(s, captures, horizontalClock = true) {
 			}
 			const creation = creationInventory(witness?.creations,s.frames);
 			return [side, { trace: encode(t), ...(raw.order?.[side] ? { order: {...raw.order[side], session:raw.nativeSession, clockId:raw.clockId} } : {}), ...(raw.solver?.startup ? { startupWitness: raw.solver.roles[side === "server" ? "server" : "client 1"] } : {}), ...(raw.solver?.identity ? { identity: raw.solver.identity } : {}), ...(timing ? { timing } : {}),
-				clock: raw.clock ?? "normal", role: raw.roles?.[side] ?? side,
+				clock: raw.clock ?? "normal", role: raw.roles?.[side] ?? side, ...(raw.clients > 1 ? { clients: raw.clients } : {}),
 				...(raw.birth ? { birth: { ...birthMeasurement(raw.birth[side], horizontalClock), clockId: raw.clockId, sessionId: raw.nativeSession } } : {}),
 				...(stepClock ? { stepClock } : {}),
 				...(creation ? { creation } : {}),
@@ -372,6 +372,12 @@ export function expandFixture(raw) {
 	return truth;
 }
 
+// ree plays a clients=2 scene with a second player: truth from a session of one client would score against another world.
+export function checkTruthClients(s, truth) {
+	if ((s.clients ?? 1) > 1 && !truth.takes.every(take => Object.values(take).every(role => role.clients === s.clients)))
+		throw new Error(`truth recorded without the scene's ${s.clients} clients; capture it again`);
+}
+
 function finalizeTruth(s, rawTruth, archivedBuf, archivedFile, compact = false) {
 	let truth = rawTruth;
 	if (![format, 2, 3, archiveFormat].includes(truth.format)) throw new Error("Unsupported physics reference format. Update the runner.");
@@ -388,6 +394,7 @@ function finalizeTruth(s, rawTruth, archivedBuf, archivedFile, compact = false) 
 		}
 	}
 	if (!Array.isArray(truth.takes) || truth.takes.length < 2) throw new Error("incomplete truth");
+	checkTruthClients(s, truth);
 	const expanded = expandFixture(truth);
 	if (manifest?.scoringClass) expanded.scoringClass = manifest.scoringClass;
 	if (manifest?.updatedTiming) expanded.timingTakes = timingFromManifest(manifest).timingTakes;

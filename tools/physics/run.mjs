@@ -8,7 +8,7 @@ import { createHash } from "node:crypto";
 import { fileURLToPath } from "node:url";
 import { runBatch } from "../parity/run.mjs";
 import { compareNativeBranches, nativeBranchEvidence, matchesWarm } from "./branch-scoring.mjs";
-import { here, scenarios, scenariosAsync, scenariosDirect, reeRun, studio, solver, digest, useSolver } from "./scenario.mjs";
+import { here, scenarios, scenariosAsync, scenariosDirect, reeRun, studio, solver, digest, useSolver, oneClientCount } from "./scenario.mjs";
 import { attestedSession, throughQueue } from "./capture.mjs";
 import { useExpected, atomic, budget, bytes, bytesAsync, cacheDirectory, cachedResidueTakes, publishCaptures, compactCorpus, decode, keepAcceptedTakes, prefetchTruths, protectFixture, readPrefetchedTimingTruth, readPrefetchedTruth, readTimingTruth, readTruth, recordedTimings, referenceLocation, restoreCapture, restoreStoredCapture, resumeTakes, storeMeasuredClocks, saveCaptures, timingTakes } from "./truth.mjs";
 import { partialMotionSummary } from "./partial-motion.mjs";
@@ -369,6 +369,7 @@ function capture(items, opts, scratch) {
 		return;
 	}
 	if (opts["solver-trace"] != null) return traceCapture(items, opts, scratch);
+	oneClientCount(items);
 	const cache = cacheDirectory();
 	if (opts.perf) items = timingSelection(items, opts.names.length > 0);
 	const mode = opts.perf ? "timing" : "trace";

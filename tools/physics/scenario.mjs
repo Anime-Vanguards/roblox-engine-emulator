@@ -62,7 +62,11 @@ export function parseScenario(root, file, rawText) {
 	const tags = new Set(String(options.tags || "").split(",").filter(Boolean));
 	for (const tag of ["perf", "chaotic"]) if (options[tag]) tags.add(tag);
 	const cohorts = cohortRanges(options["perf-cohorts"], perfFrom, frames);
-	return { name, frames, perfFrom, cohorts, context, tags, hash: digest(text), text };
+	// clients=2: a loopback scene's session has a second playing client that runs none of the scene (a player the server can
+	// hand assemblies to); the first client records as usual.
+	const clients = Number(options.clients ?? 1);
+	if (![1, 2].includes(clients) || clients === 2 && context !== "loopback") throw new Error(`${name}: clients=2 needs context=loopback`);
+	return { name, frames, perfFrom, cohorts, context, tags, hash: digest(text), text, ...(clients === 2 ? { clients } : {}) };
 }
 
 export function scenarios() {
@@ -165,6 +169,15 @@ function section(text, side) {
 	}).join("\n");
 }
 
+// ree's name for a clients=2 scene's second player, whose Client entry runs nothing.
+export const secondClient = "PhysicsSecondClient";
+
+// One capture session has one number of clients: a second player changes the other scenes' worlds.
+export function oneClientCount(items) {
+	if (items.some(s => (s.clients ?? 1) !== (items[0].clients ?? 1)))
+		throw new Error("Capture clients=2 scenes in a session of their own: a second player changes the other scenes' worlds.");
+}
+
 // The same code runs at the same scheduler point in both engines. A session supplies a cleanup
 // callback so a loopback server can leave its scene intact until its client has sampled it.
 export const factory = `${heartbeatWait}
@@ -215,6 +228,8 @@ export function reeRun(s, scratch, extra = [], repeats = 1, profiled = false, ob
 	const span = s.replayDt?.reduce((total,dt)=>total+dt,(s.setupDt??[]).reduce((total,dt)=>total+dt,1/60)) ?? (s.frames+2)/60;
 	const seconds = Math.ceil(span*repeats) + 10;
 	const args = ["--roots", path.join(scratch, "empty"), "--seconds", String(seconds), "--run-context", s.context, ...extra];
+	// (the second client of a clients=2 scene: a roster's second player, named so its Client entry knows to run nothing)
+	if (s.clients === 2) args.push("--client-profile", `[{},{"identity":{"name":"${secondClient}"}}]`);
 	if (solver.key && solver.key !== solver.name) {
 		const place = path.join(scratch, solver.key + ".rbxlx");
 		if (!fs.existsSync(place)) fs.writeFileSync(place, solverPlace(source(path.join(here, "empty.rbxlx")), solver));
@@ -245,7 +260,7 @@ for i = 1, #payload, 4096 do print("PH-STEP ${side} " .. string.sub(payload, i, 
 	let text;
 	if (s.context === "loopback") {
 		// The last side to finish prints @done. The server and client have distinct Lua globals.
-		text = `${bootstrap}\nreturn {\nServer = function(Context)\n${body("server")}\nlocal marker = Instance.new("Folder")\nmarker.Name = "__PhysicsServerDone"\nmarker.Parent = game:GetService("ReplicatedStorage")\nend,\nClient = function(Context)\n${body("client")}\ngame:GetService("ReplicatedStorage"):WaitForChild("__PhysicsServerDone")\nprint("@done")\nend,\n}`;
+		text = `${bootstrap}\nreturn {\nServer = function(Context)\n${body("server")}\nlocal marker = Instance.new("Folder")\nmarker.Name = "__PhysicsServerDone"\nmarker.Parent = game:GetService("ReplicatedStorage")\nend,\nClient = function(Context)\n${s.clients === 2 ? `if game:GetService("Players").LocalPlayer.Name == "${secondClient}" then return end\n` : ""}${body("client")}\ngame:GetService("ReplicatedStorage"):WaitForChild("__PhysicsServerDone")\nprint("@done")\nend,\n}`;
 	} else {
 		if (repeats === 1) text = `${bootstrap}\nreturn function(Context)\n${body(s.context)}\nprint("@done")\nend`;
 		else {

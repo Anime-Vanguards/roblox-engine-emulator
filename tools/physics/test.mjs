@@ -2,14 +2,14 @@ import { compareNativeBranches, nativeBranchEvidence, matchesWarm } from "./bran
 import assert from "node:assert/strict";
 import test from "node:test";
 import { spawnSync } from "node:child_process";
-import { digest, here, studio, preludeHash, cohortRanges, reeRun, scenarios, scenariosAsync, scenariosDirect, scenariosDirectAsync, setupYieldReplay, useSolver } from "./scenario.mjs";
+import { digest, here, studio, preludeHash, cohortRanges, reeRun, scenarios, scenariosAsync, scenariosDirect, scenariosDirectAsync, setupYieldReplay, useSolver, parseScenario, oneClientCount, secondClient } from "./scenario.mjs";
 import { windowRate } from "./cohorts.mjs";
 import { parseTrace, compare, frameCadence, clockDivergence } from "./trace.mjs";
 import { birthMeasurement, creationInventory, heartbeatWait, isFrameDelta, stepMeasurement, timeResidue, setupDeltas, setupYields, useRateIncreaseRule } from "./birth.mjs";
 import { compareBirthPhases, effectivePhase, phaseGroups } from "./birth-comparison.mjs";
 import { close32, rotationExcess, spacing } from "./precision.mjs";
 import { prepareTimeComparison } from "./time-alignment.mjs";
-import { base32, fromBase32, bytes, bytesAsync, decode, expandFixture, fixture, matchingRecording, readTimingTruth, serializeFixture, timingTakes, useExpected } from "./truth.mjs";
+import { base32, fromBase32, bytes, bytesAsync, checkTruthClients, decode, expandFixture, fixture, matchingRecording, readTimingTruth, serializeFixture, timingTakes, useExpected } from "./truth.mjs";
 import { markdown, options, regression, timingSamplesKey, timingSelection, traceBirth, emptyTrace, agreementText, updateKnown } from "./run.mjs";
 import { compareBoards } from "./solver-boards.mjs";
 import { explainedRegressions, notComparableLines, regressions, regressionLines } from "./regressions.mjs";
@@ -53,6 +53,26 @@ test("ordinary, phase-observed and timed NextGen replays request the engine solv
 		}
 	} finally { useSolver("legacy"); }
 	assert.ok(!reeRun(scene,os.tmpdir()).args.includes("nextgen"));
+});
+
+test("a clients=2 loopback scene runs a second player that does nothing and keeps its own sessions and truth", () => {
+	const parse = header => parseScenario(here, path.join(here, "scenarios", "test", "two.luau"), `-- physics: frames=3 ${header}\nPH.run()\n`);
+	const two = parse("context=loopback clients=2"), one = parse("context=loopback");
+	assert.equal(two.clients, 2);
+	assert.ok(!("clients" in one));
+	for (const header of ["context=client clients=2", "context=server clients=2", "context=loopback clients=3", "context=loopback clients=x"])
+		assert.throws(() => parse(header), /clients=2 needs context=loopback/);
+	const run = reeRun(two, os.tmpdir());
+	const at = run.args.indexOf("--client-profile");
+	assert.deepEqual(JSON.parse(run.args[at + 1]), [{}, { identity: { name: secondClient } }]);
+	assert.match(run.text, new RegExp(`Client = function\\(Context\\)\\nif game:GetService\\("Players"\\)\\.LocalPlayer\\.Name == "${secondClient}" then return end\\n`));
+	assert.ok(!reeRun(one, os.tmpdir()).args.includes("--client-profile"));
+	assert.doesNotThrow(() => oneClientCount([two, { ...two }]));
+	assert.throws(() => oneClientCount([one, two]), /session of their own/);
+	const truth = clients => ({ takes: [0, 1].map(() => ({ server: { ...(clients ? { clients } : {}) }, client: { ...(clients ? { clients } : {}) } })) });
+	assert.doesNotThrow(() => checkTruthClients(two, truth(2)));
+	assert.throws(() => checkTruthClients(two, truth()), /without the scene's 2 clients/);
+	assert.doesNotThrow(() => checkTruthClients(one, truth()));
 });
 
 test("the 16 round-2 denominators retain their source, pin and two timing windows", () => {
