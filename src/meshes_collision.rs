@@ -182,6 +182,8 @@ struct Surface {
     bounds: OnceCell<Option<(Vec3, Vec3)>>,
     /// None is the stored BLOCK or an unreadable stream. An empty slice is a decoded empty surface.
     pieces: OnceCell<Option<Rc<[Piece]>>>,
+    /// The pieces' box tree for rays, made at the first ray that asks ([`ray_geometry`]; None: a few pieces)
+    tree: OnceCell<Option<Rc<ray::PieceTree>>>,
 }
 
 impl Drop for Surface {
@@ -246,7 +248,9 @@ impl Source {
         self.surface.get_or_init(|| match &self.input {
             Input::Empty => None,
             Input::File { data, streams } => Streams::surface(streams, data),
-            Input::Created { .. } => Some(Rc::new(Surface { file: None, bounds: OnceCell::new(), pieces: OnceCell::new() })),
+            Input::Created { .. } => Some(Rc::new(Surface { file: None, bounds: OnceCell::new(), pieces: OnceCell::new(),
+                tree: OnceCell::new(),
+            })),
         }).as_ref()
     }
 
@@ -351,7 +355,9 @@ impl Streams {
             return Some(found);
         }
         let surface = Rc::new(Surface { file: Some(FileStream { data: file.clone(), hash, address, pool: Rc::downgrade(surfaces) }),
-            bounds: OnceCell::new(), pieces: OnceCell::new() });
+            bounds: OnceCell::new(), pieces: OnceCell::new(),
+            tree: OnceCell::new(),
+        });
         bucket.push(Rc::downgrade(&surface));
         // Only index bytes pinned by this surface itself. A separate import with the same contents
         // can release its source plan while this one is still alive.
@@ -413,6 +419,23 @@ pub(crate) fn has_hull_bounds(state: &State, part: InstanceId) -> bool {
 }
 
 pub(crate) fn geometry(state: &State, part: InstanceId, size: Vec3) -> Option<(Rc<[Piece]>, Vec3)> {
+    let (_, pieces, scale) = surface_geometry(state, part, size)?;
+    Some((pieces, scale))
+}
+
+/// A part's pieces, their box tree for rays and the scale ([`ray_geometry`])
+type RayGeometry = (Rc<[Piece]>, Option<Rc<ray::PieceTree>>, Vec3);
+
+/// [`geometry`] with its pieces' box tree for rays ([`ray::PieceTree`]: made at the first ray that asks and kept with the
+/// surface; None for a few pieces)
+fn ray_geometry(state: &State, part: InstanceId, size: Vec3) -> Option<RayGeometry> {
+    let (surface, pieces, scale) = surface_geometry(state, part, size)?;
+    let tree = surface.tree.get_or_init(|| ray::PieceTree::new(&pieces).map(Rc::new)).clone();
+    Some((pieces, tree, scale))
+}
+
+/// [`geometry`] and the surface holding its pieces
+fn surface_geometry(state: &State, part: InstanceId, size: Vec3) -> Option<(Rc<Surface>, Rc<[Piece]>, Vec3)> {
     let meshes = state.mesh_collision.as_ref()?;
     let source = meshes.source(state, part)?;
     let (_, scale) = meshes.dimensions(state, part, &source, size)?;
@@ -425,7 +448,7 @@ pub(crate) fn geometry(state: &State, part: InstanceId, size: Vec3) -> Option<(R
         Input::Created { shape, .. } => shape.pieces(),
         Input::Empty => None,
     });
-    Some((pieces.clone()?, scale))
+    Some((surface.clone(), pieces.clone()?, scale))
 }
 
 fn core_fraction(size: Vec3) -> Vec3 {

@@ -1077,8 +1077,8 @@ fn a_ray_skips_the_pieces_it_cannot_reach_and_answers_as_from_every_piece() {
                 let path = end - start;
                 let (o, d) = (start / scale, path / scale);
                 let (start, path) = (o * scale, d * scale);
-                let every = ray::pieces_ray(&pieces, scale, (o, d), (start, path), false);
-                let some = ray::pieces_ray(&pieces, scale, (o, d), (start, path), true);
+                let every = ray::pieces_ray(&pieces, None, scale, (o, d), (start, path), false);
+                let some = ray::pieces_ray(&pieces, None, scale, (o, d), (start, path), true);
                 assert_eq!(bits(some), bits(every), "start {start} path {path} scale {scale}: {some:?} against {every:?}");
                 hits += usize::from(every.is_some());
                 suppressed += usize::from(pieces.len() > 1 && every.is_none());
@@ -1094,4 +1094,80 @@ fn a_ray_skips_the_pieces_it_cannot_reach_and_answers_as_from_every_piece() {
     }
     // (the rays tried hit, missed and were culled, all of them)
     assert!(hits > 1000 && suppressed > 1000 && culled > 1000, "{hits} hits, {suppressed} misses or suppressed, {culled} pieces culled");
+}
+
+#[test]
+fn a_ray_through_a_compound_of_many_pieces_tests_the_pieces_its_tree_finds_with_the_same_answer() {
+    use glam::{DVec3, Quat, Vec3};
+    struct Rng(u64);
+    impl Rng {
+        fn next(&mut self) -> f64 {
+            self.0 ^= self.0 << 13;
+            self.0 ^= self.0 >> 7;
+            self.0 ^= self.0 << 17;
+            (self.0 >> 11) as f64 / (1u64 << 53) as f64
+        }
+        fn vec(&mut self) -> DVec3 {
+            DVec3::new(self.next(), self.next(), self.next())
+        }
+    }
+    let bits = |hit: Option<(f64, DVec3, DVec3)>| hit.map(|(t, n, p)| [t, n.x, n.y, n.z, p.x, p.y, p.z].map(f64::to_bits));
+    let mut rng = Rng(0x2545_f491_4f6c_dd1d);
+    let (mut hits, mut suppressed, mut looked, mut every_piece, mut rays) = (0, 0, 0usize, 0usize, 0usize);
+    for count in [9usize, 40, 160, 400] {
+        // turned boxes of many sizes, some thin, some apart, some overlapping
+        let pieces: Vec<Piece> = (0..count)
+            .map(|index| {
+                let size = (rng.vec() * 2.0 + 0.02).as_vec3() * if index % 7 == 0 { Vec3::new(1.0, 0.02, 1.0) } else { Vec3::ONE };
+                let centre = ((rng.vec() - 0.5) * if index % 5 == 0 { 30.0 } else { 8.0 }).as_vec3();
+                let turn = Quat::from_euler(glam::EulerRot::XYZ, rng.next() as f32 * 6.3, rng.next() as f32 * 6.3, rng.next() as f32 * 6.3);
+                let corners: Vec<Vec3> = (0..8).map(|corner| centre + turn * (size * 0.5 * Vec3::new([-1.0, 1.0][corner & 1], [-1.0, 1.0][(corner >> 1) & 1], [-1.0, 1.0][corner >> 2]))).collect();
+                Piece::new(&corners).expect("a box's hull")
+            })
+            .collect();
+        let tree = ray::PieceTree::new(&pieces).expect("a tree of more than 8 pieces");
+        let (low, high) = pieces.iter().fold((Vec3::INFINITY, Vec3::NEG_INFINITY), |(low, high), piece| (low.min(piece.centre - piece.half), high.max(piece.centre + piece.half)));
+        for scale in [DVec3::ONE, DVec3::new(2.0, 0.5, 3.0), DVec3::splat(40.0), DVec3::new(0.05, 7.0, 1.0)] {
+            let (low, high) = (low.as_dvec3() * scale, high.as_dvec3() * scale);
+            let extent = (high - low).max(DVec3::splat(0.01));
+            let within = |rng: &mut Rng, reach: f64| low - extent * reach + extent * (1.0 + 2.0 * reach) * rng.vec();
+            for index in 0..1500 {
+                let vertex = {
+                    let piece = &pieces[index % pieces.len()];
+                    piece.hull.vertices()[index % piece.hull.vertices().len()].as_dvec3() * scale
+                };
+                let (start, end) = match index % 5 {
+                    0 => (within(&mut rng, 1.5), within(&mut rng, 0.1)),
+                    1 => (vertex + (rng.vec() - 0.5) * 2e-3, within(&mut rng, 1.0)),
+                    2 => (within(&mut rng, 3.0), vertex),
+                    3 => {
+                        let start = within(&mut rng, 0.5);
+                        (start, start + (rng.vec() - 0.5) * extent * 0.2)
+                    }
+                    _ => {
+                        let start = within(&mut rng, 0.2);
+                        let mut end = start;
+                        let axis = index % 3;
+                        end[axis] = if rng.next() < 0.5 { low[axis] - extent[axis] } else { high[axis] + extent[axis] };
+                        (start, end)
+                    }
+                };
+                let path = end - start;
+                let (o, d) = (start / scale, path / scale);
+                let (start, path) = (o * scale, d * scale);
+                let every = ray::pieces_ray(&pieces, None, scale, (o, d), (start, path), false);
+                let culled = ray::pieces_ray(&pieces, None, scale, (o, d), (start, path), true);
+                let treed = ray::pieces_ray(&pieces, Some(&tree), scale, (o, d), (start, path), true);
+                assert_eq!(bits(culled), bits(every), "{count} pieces, start {start} path {path} scale {scale}: culled {culled:?} against {every:?}");
+                assert_eq!(bits(treed), bits(every), "{count} pieces, start {start} path {path} scale {scale}: through the tree {treed:?} against {every:?}");
+                hits += usize::from(every.is_some());
+                suppressed += usize::from(every.is_none());
+                looked += tree.met(scale, start, path).len();
+                every_piece += pieces.len();
+                rays += 1;
+            }
+        }
+    }
+    // (rays that hit and that missed, the tree looking at a small share of the pieces)
+    assert!(hits > 1000 && suppressed > 1000 && looked * 4 < every_piece, "{rays} rays: {hits} hits, {suppressed} misses or suppressed, {looked} of {every_piece} pieces looked at");
 }
