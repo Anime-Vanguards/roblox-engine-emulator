@@ -224,6 +224,8 @@ end
 ${calls}`;
 }
 
+export const loopbackClientStart = 3;
+
 export function reeRun(s, scratch, extra = [], repeats = 1, profiled = false, observeSteps = false) {
 	const span = s.replayDt?.reduce((total,dt)=>total+dt,(s.setupDt??[]).reduce((total,dt)=>total+dt,1/60)) ?? (s.frames+2)/60;
 	const seconds = Math.ceil(span*repeats) + 10;
@@ -260,7 +262,11 @@ for i = 1, #payload, 4096 do print("PH-STEP ${side} " .. string.sub(payload, i, 
 	let text;
 	if (s.context === "loopback") {
 		// The last side to finish prints @done. The server and client have distinct Lua globals.
-		text = `${bootstrap}\nreturn {\nServer = function(Context)\n${body("server")}\nlocal marker = Instance.new("Folder")\nmarker.Name = "__PhysicsServerDone"\nmarker.Parent = game:GetService("ReplicatedStorage")\nend,\nClient = function(Context)\n${s.clients === 2 ? `if game:GetService("Players").LocalPlayer.Name == "${secondClient}" then return end\n` : ""}${body("client")}\ngame:GetService("ReplicatedStorage"):WaitForChild("__PhysicsServerDone")\nprint("@done")\nend,\n}`;
+		// The capture's client case is a separate job that starts after the server's: its PH clock starts
+		// loopbackClientStart frames after the server's (Studio 0.749, OWNERSHIP-O: every server change reached the client
+		// at server frame -3 in its own frames, 13 of 13 steps in both takes). ree starts both cases on one frame, so the
+		// client case waits that many frames first.
+		text = `${bootstrap}\nreturn {\nServer = function(Context)\n${body("server")}\nlocal marker = Instance.new("Folder")\nmarker.Name = "__PhysicsServerDone"\nmarker.Parent = game:GetService("ReplicatedStorage")\nend,\nClient = function(Context)\n${s.clients === 2 ? `if game:GetService("Players").LocalPlayer.Name == "${secondClient}" then return end\n` : ""}for _ = 1, ${loopbackClientStart} do game:GetService("RunService").Heartbeat:Wait() end\n${body("client")}\ngame:GetService("ReplicatedStorage"):WaitForChild("__PhysicsServerDone")\nprint("@done")\nend,\n}`;
 	} else {
 		if (repeats === 1) text = `${bootstrap}\nreturn function(Context)\n${body(s.context)}\nprint("@done")\nend`;
 		else {
