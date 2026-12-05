@@ -141,6 +141,8 @@ struct Rig {
     walk_plane: Option<floor::WalkPlane>,
     saw_air: bool,
     touchdown_brake: bool,
+    /// The planar walk target of the last step with traction (HUMANOID-O's NextGen air rule).
+    floor_target: Option<Vec3>,
     in_range: bool,
     floor_part: Option<InstanceId>,
     sensed_floor: Option<InstanceId>,
@@ -342,7 +344,7 @@ impl Controllers {
                 self.slots[slot] = self.rigs.len();
                 self.add_holder(holder);
                 self.rigs.push(Rig { id: input.id, holder, drive, sensor, feedback: Feedback::default(), launch_pending: drive.state == JUMPING,
-                    jumped_from_climb: false, floor, material_frame: None, walk_plane: None, saw_air: false, touchdown_brake: false,
+                    jumped_from_climb: false, floor, material_frame: None, walk_plane: None, saw_air: false, touchdown_brake: false, floor_target: None,
                     in_range: false, floor_part: None, sensed_floor: None, floor_offset: Vec3::ZERO, floor_velocity: Vec3::ZERO, planar_floor_velocity: Vec3::ZERO,
                     relative: Vec3::ZERO, changed: false, reported_speed: 0.0,
                     binding: activity::Binding::default(), first_observation: None,
@@ -493,6 +495,10 @@ impl rows::Source for Motors {
             // settled at three studs in Running or Landed on the same catch floor.
             let suspended = if above_target { lowering } else {
                 drive.can_support && floor.is_some() && (lift >= -0.00001 || lowering || retained && loaded) && !r.launch_pending && drive.state != JUMPING
+                    // NextGen (HUMANOID-O): a standing rig asked into Freefall or GettingUp fell free for that frame, four ticks
+                    // (state-transitions ask-Freefall/ask-GettingUp f40, ask-Swimming/ask-Ragdoll's GettingUp f41: vy -3.27),
+                    // and Landed or Running caught it on the next. Swimming held it on its legs at g·h² (ask-Swimming f40).
+                    && !(step.next_generation && motion::states_enabled() && matches!(drive.state, FREEFALL | GETTING_UP | SWIMMING))
                     && (loaded || drive_relative.y <= 0.0001 || r.support_speed.is_some_and(|last| drive_relative.y <= last + 0.0001) || lowering && r.onset)
             };
             // In rig-comparison both roles expose the material for the root's
@@ -649,7 +655,13 @@ impl rows::Source for Motors {
             let relative = if mobile_floor.is_some() { drive_v - r.planar_floor_velocity }
                 else if traction.is_some() { drive_relative } else { drive_v };
             let current = Vec3::new(relative.x, 0.0, relative.z);
-            let flat = Vec3::new(desired.x, 0.0, desired.z);
+            let air_rule = step.next_generation && motion::air_rule_enabled();
+            // Running over Air keeps the walk target it had on its last floor step: walking/speed-64 left the floor at f89
+            // walking +X, ignored Move(0) from PH93 and held vx 64 through f95, braking from f96 (Freefall); platforms/belt-24
+            // left the belt at f100 with no input and braked to rest at the air rate from f100, still Running.
+            let walk_target = Vec3::new(desired.x, 0.0, desired.z);
+            let flat = if !air_rule { walk_target } else if traction.is_some() { r.floor_target = Some(walk_target); walk_target }
+                else if drive.state == RUNNING { r.floor_target.unwrap_or(walk_target) } else { walk_target };
             // traction-inertia: horizontal acceleration scales with assembly mass and
             // mixed friction, with the same coefficient at all three Workspace gravities.
             let acceleration = traction.map_or(motion::AIR_ACCELERATION, |s| s.friction * mass * 196.2);
@@ -657,7 +669,12 @@ impl rows::Source for Motors {
             let cap = mass * acceleration * step.dt;
             // Both the three- and four-tick truss releases retained their full
             // outward speed until Freefall resumed planar braking.
-            let planar_axes: &[Vec3] = if r.jumped_from_climb { &[] } else { &[Vec3::X, Vec3::Z] };
+            // NextGen (HUMANOID-O, Studio 0.749): the launch frame keeps its planar speed (platforms belt-jump and
+            // constraint-jump f86: vx 12 through all four ticks, then braking from f87), and the air brake is the exact
+            // capped impulse (jump-arc air-stop and both platform jumps lose 0.5958333 = 143/240 studs/s a tick, and the
+            // small-error tail goes 0.0714836 -> 0.0014136 = 0.375^4). A bounded joint row in the NextGen solve gave 87.6 %.
+            let coasting = air_rule && drive.state == JUMPING;
+            let planar_axes: &[Vec3] = if r.jumped_from_climb || coasting { &[] } else { &[Vec3::X, Vec3::Z] };
             for &axis in planar_axes {
                 let speed = target.dot(axis);
                 if isolated && speed == current.dot(axis) { self.redundant.push((rows.len(), body)); }
@@ -666,7 +683,7 @@ impl rows::Source for Motors {
                 // requested normal speed. Bound each component by the walking
                 // impulse computed before contacts, including at a zero speed error.
                 let effort = (speed - current.dot(axis)) * mass;
-                let limits = if incoming.is_some() || mobile_floor.is_some() {
+                let limits = if incoming.is_some() || mobile_floor.is_some() || air_rule && traction.is_none() && !contact {
                     // A running +16 X rig received +32 Z and ended the frame at
                     // +16 X / +23.9181 Z. Only the last two ticks braked the push.
                     [effort, effort]
@@ -752,6 +769,11 @@ impl rows::Source for Motors {
 
 fn floor_row(step: &Step<'_>, body: BodyId, floor: Surface, axis: Vec3, target: f32, limits: [f32; 2]) -> Row {
     Row::point([floor.body, body], [floor.point - step.centre(floor.body), Vec3::ZERO], axis, target, limits)
+}
+
+/// HUMANOID-O's state rules (limb collisions in FallingDown, Physics and Swimming) apply: NextGen with `REE_HUMANOID_O_STATES` on.
+pub(in crate::world) fn state_collisions(engine: &Engine) -> bool {
+    motion::states_enabled() && engine.state.borrow().physics.as_ref().is_some_and(|scene| scene.next_generation())
 }
 
 fn single_linear(body: BodyId, axis: Vec3, target: f32, limits: [f32; 2]) -> Row {

@@ -750,6 +750,19 @@ fn go(engine: &Rc<Engine>, names: &Names, id: InstanceId, frame: &Frame, to: u8)
             let r15 = engine.state.borrow().dom.raw_get(id, names.rig_type).and_then(Value::as_enum) == names.r15;
             super::physics::humanoid::ragdoll::set_collisions(engine, id, root, r15, to);
         }
+        // NextGen (HUMANOID-O, Studio 0.749 state-transitions ask-FallingDown/Physics/Swimming, disable-GettingUp): the
+        // limbs collide from the first step in FallingDown, Physics and Swimming. The root fell one tick (g·h², 34.9965935)
+        // onto the legs and held there; GettingUp's frame fell free. With EvaluateStateMachine off (evaluate) the legs
+        // passed through the floor in Physics.
+        if engine.options.physics && let Some(root) = frame.root && super::physics::humanoid::state_collisions(engine)
+            && engine.state.borrow().dom.boolean(id, names.evaluate) != Some(false) {
+            let held = |s| matches!(s, FALLING_DOWN | PHYSICS | SWIMMING);
+            let mask = if held(to) { Some(to) } else if held(from) && !matches!(to, DEAD | RAGDOLL) { Some(RUNNING) } else { None };
+            if let Some(mask) = mask {
+                let r15 = engine.state.borrow().dom.raw_get(id, names.rig_type).and_then(Value::as_enum) == names.r15;
+                super::physics::humanoid::ragdoll::set_collisions(engine, id, root, r15, mask);
+            }
+        }
     }
     let mut state = engine.state.borrow_mut();
     if !frame.remote && engine.options.physics && (to == DEAD || from == DEAD && to == RUNNING) {

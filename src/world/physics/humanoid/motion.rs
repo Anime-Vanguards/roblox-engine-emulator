@@ -156,6 +156,19 @@ pub(super) fn launch_tick(target: f32, v: f32, mass: f32, gravity: f32, h: f32) 
     (speed, target - speed > 0.000001)
 }
 
+/// `REE_HUMANOID_O_STATES=0` turns off the NextGen state rules: no support in Freefall/GettingUp, limbs collide in
+/// FallingDown/Physics/Swimming (read once).
+pub(super) fn states_enabled() -> bool {
+    static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    *ON.get_or_init(|| std::env::var("REE_HUMANOID_O_STATES").as_deref() != Ok("0"))
+}
+
+/// `REE_HUMANOID_O_AIR=0` keeps the planar rows of the launch frame and the bounded air-brake row (read once).
+pub(super) fn air_rule_enabled() -> bool {
+    static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    *ON.get_or_init(|| std::env::var("REE_HUMANOID_O_AIR").as_deref() != Ok("0"))
+}
+
 /// `REE_HUMANOID_O_LAUNCH=0` keeps the one-tick launch that targets J exactly (read once).
 pub(super) fn launch_force_enabled() -> bool {
     static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
