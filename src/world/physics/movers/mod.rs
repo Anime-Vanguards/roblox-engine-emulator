@@ -95,6 +95,11 @@ impl Source for Movers {
             if let Drive::Velocity(velocity) = &entry.drive && velocity.keeps_awake() {
                 corrections.awake.extend(connection.bodies.into_iter().filter(|&id| step.awake(id)));
             }
+            // measure-contact/mover-deep-overlap(-holds): such a drive holds its block 2.05 studs into the floor to a
+            // 0.027 climb per coarse frame at any MaxForce, and Studio keeps it coarse there.
+            if let Drive::Velocity(velocity) = &entry.drive && velocity.holds_point() {
+                corrections.held.extend(connection.bodies.into_iter().filter(|&id| step.awake(id)));
+            }
             let Drive::Alignment(align) = &entry.drive else { continue };
             // Studio 0.749 FUZZ 1263 cut (movers-o-probe/r1263-cut): a free truss under a rigid
             // OneAttachment AlignOrientation turning 0.2 rad per frame took frame 2 as one old-width
@@ -104,6 +109,7 @@ impl Source for Movers {
                 corrections.angular.push(connection.bodies);
             }
             let Some((world, centre)) = align.rigid_position_target() else { continue };
+            corrections.held.extend(connection.bodies.into_iter().filter(|&id| step.awake(id)));
             corrections.linear.push(connection.bodies);
             let id = connection.bodies[0];
             let previous = step.previous_mechanism_dt(id);

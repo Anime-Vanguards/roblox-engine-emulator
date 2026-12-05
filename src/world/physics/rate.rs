@@ -113,12 +113,16 @@ impl super::Physics {
                     None => deep.push((id, depth)),
                 }
             }
+            // measure-contact/mover-deep-overlap(-holds): a block a mover holds in the position stage climbs 0.027 a
+            // coarse frame from 2.05 studs deep and stays coarse.
+            let held = &self.sources.correction_rates.inputs.held;
             for &id in &self.rate_members {
                 let depth = deep.iter().find(|(other, _)| *other == id).map_or(0.0, |&(_, depth)| depth);
                 // The coarse push estimate against the coarse step's travel, as correction_requests_fine_step.
                 let push = DEEP_LADDER_SHARE * (depth - 0.051).max(0.0);
                 let travel = bodies.velocity.linear[id].length() * (4.0 / 240.0);
-                let fine = depth >= DEEP_LADDER_CUT && push > 0.6 * ((travel * travel + push * push).sqrt() + 0.05);
+                let fine = !held.contains(&id)
+                    && depth >= DEEP_LADDER_CUT && push > 0.6 * ((travel * travel + push * push).sqrt() + 0.05);
                 let m = &mut bodies.meta[id];
                 let want: u8 = if fine { 1 } else if m.deep_stride == 1 && depth > 0.0 { 2 } else { 0 };
                 m.deep_stride = want;
@@ -128,6 +132,15 @@ impl super::Physics {
                 }
             }
         }
+        // The even-tick birth below holds for contact islands (the clock test's Gap cube) and islands a joint row holds
+        // (zz-probe/spring-orbit, birth-force-lanes); an island only a slack rope holds takes single ticks to its boundary
+        // (solver-probes/rope-mixed-starts, both takes).
+        let inputs = &self.sources.correction_rates.inputs;
+        let roots = |ends: &[[super::body::BodyId; 2]], islands: &mut super::Islands| -> Vec<super::body::BodyId> {
+            ends.iter().flatten().filter(|&&id| bodies.live(id) && bodies.inv_mass[id] > 0.0).map(|&id| islands.root(id)).collect()
+        };
+        let row_roots = roots(&inputs.row_ends, islands);
+        let slack_only: Vec<_> = roots(&inputs.slack_ends, islands).into_iter().filter(|root| !row_roots.contains(root)).collect();
         let recovery = &mut self.sources.correction_rates;
         recovery.begin(bodies, islands);
         for &id in &self.rate_members {
@@ -147,6 +160,7 @@ impl super::Physics {
             // Studio 0.749 zz-probe/spring-orbit (CONSTRAINTS-B-O): a 120 Hz island born more than 2 ticks before its
             // birth boundary takes single ticks to the even tick before it, then two-tick steps (r0 1,1,2; r1 1,2,2).
             if m.first && m.stride == 2 && m.source_change.is_none()
+                && !slack_only.contains(&root)
                 && let Some(change) = m.rate_change && change.before == 1 && change.tick.saturating_sub(frame.schedule.first) > 2 {
                 m.rate_change = Some(RateChange { tick: change.tick, before: 2 });
                 m.source_change = Some(SourceChange::Rejoin(RateChange { tick: change.tick - 2, before: 1 }));

@@ -75,6 +75,12 @@ impl Velocity {
         !self.legacy && matches!(self.at, At::Points) && self.frame != Frame::Second && force && moving
     }
 
+    /// A Vector or Plane drive at the attachment's points, not relative to Attachment1, holds the point in NextGen's
+    /// position stage (`emit`).
+    pub fn holds_point(&self) -> bool {
+        matches!(self.at, At::Points) && self.frame != Frame::Second && matches!(self.target, Target::Vector(_) | Target::Plane { .. })
+    }
+
     pub fn emit(&self, step: &Step<'_>, rows: &mut Vec<Row>, pair: Pair, dt: f32) {
         let basis = self.frame.basis(pair);
         let motion = Axes { pair, at: self.at, reaction: self.reaction };
@@ -92,8 +98,7 @@ impl Velocity {
         // Plane birth snap matches Studio to 3.6e-4 stud free and misses by 1.4 studs held. mover-awake-rules: Vector (also
         // blocked, also MaxForce 0) and Plane drives hold, push-out 1.594e-2 on PH1 where Line, Enabled false and a
         // drive relative to Attachment1 climb 0.1496 like the VectorForce control.
-        if step.next_generation && matches!(self.at, At::Points) && self.frame != Frame::Second
-            && matches!(self.target, Target::Vector(_) | Target::Plane { .. }) {
+        if step.next_generation && self.holds_point() {
             for row in &mut rows[first..] { if row.error.is_none() && row.position_target.is_none() { row.position_target = Some(0.0); } }
             // mover-awake-rules NoForce: MaxForce 0 holds exactly like MaxForce 1 (1.594e-2 on PH1) though it drives nothing.
             // Its rows get the smallest nonzero bounds: zero bounds would also pin them in the position stage.

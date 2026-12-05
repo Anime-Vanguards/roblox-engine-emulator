@@ -61,6 +61,13 @@ pub struct CorrectionRateInputs {
     /// Ends of a spring stiffer than 200 whose island takes the stiff-spring birth
     /// schedule (`spring_birth`).
     pub springs: Vec<[BodyId; 2]>,
+    /// Ends of every joint that pushes a row, a rope only while taut or stretched.
+    pub row_ends: Vec<[BodyId; 2]>,
+    /// Ends of a slack rope, which pushes no row: an island only such ropes hold keeps single ticks to its birth boundary.
+    pub slack_ends: Vec<[BodyId; 2]>,
+    /// Bodies a mover holds in the position stage (a LinearVelocity's Vector or Plane drive at its points, a rigid
+    /// AlignPosition). Contact push-out barely moves them, so they take no deep push-out ladder.
+    pub held: Vec<BodyId>,
 }
 
 /// CONSTRAINTS-B-O stiff-spring births (Studio 0.749 stepping-stiff-spring, creation residues 0-3). A spring island
@@ -945,6 +952,9 @@ impl Sources {
         self.correction_rates.inputs.initially_fine.clear();
         self.correction_rates.inputs.awake.clear();
         self.correction_rates.inputs.springs.clear();
+        self.correction_rates.inputs.row_ends.clear();
+        self.correction_rates.inputs.slack_ends.clear();
+        self.correction_rates.inputs.held.clear();
         let step = Step::new(state, bodies, broad, &self.world_clock, &self.distances, &self.invalid_rotations, schedule, self.next_generation);
         for source in &mut self.list {
             if !source.active() { continue; }

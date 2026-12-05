@@ -595,6 +595,21 @@ impl Source for Articulations {
             // 2, MaxForce 1000) and spring-cap-hard-2037 (k 50000, MaxForce 100) take Studio's full first frame (soft vx
             // -68.2091, hard vz 6.82091), where the schedule gave two thirds of it. The hook reads `springs` only during the
             // birth frames, so the length is tested every step.
+            // Studio 0.749 solver-probes/rope-mixed-starts (both takes): an island only a slack rope holds takes single
+            // ticks to its birth boundary. A spring at rest or saturated, a rod and a rope born taut or stretched take the
+            // even-tick birth (zz-probe/spring-orbit, CONSTRAINTS-B-O's zz-probe/birth-force-lanes). A slack rope pushes no
+            // row (rope::emit).
+            let taut = |length: f32| matches!(joint.ends.map(|end| step.part_pose(end.part).map(|pose| pose.compose(end.local).pos)),
+                [Some(p0), Some(p1)] if (p1 - p0).length() >= length);
+            let row = match &joint.settings {
+                Settings::Distance(DistanceJoint::Rope { length, winch, .. }) => taut(*length) && (*winch).is_none_or(|motor| motor.pulls()),
+                _ => true,
+            };
+            if row {
+                corrections.row_ends.push(bodies);
+            } else {
+                corrections.slack_ends.push(bodies);
+            }
             if let Settings::Distance(DistanceJoint::Spring { rest, gains, .. }) = &joint.settings
                 && let [Some(p0), Some(p1)] = joint.ends.map(|end| step.part_pose(end.part).map(|pose| pose.compose(end.local).pos))
                 && let stretch = ((p1 - p0).length() - rest).abs()
