@@ -96,19 +96,36 @@ pub(in crate::world) fn attach(engine: &Engine, seat: InstanceId, humanoid: Inst
     state.humanoids.seats.as_mut().unwrap().mounted.push(Mount { seat, humanoid, root, weld });
 }
 
-pub(in crate::world) fn advance(engine: &Engine) {
+pub(in crate::world) fn advance(engine: &Engine) { release(engine, false); }
+
+/// A seat disabled while occupied frees its rider in the same frame on NextGen: Studio 0.749 drops the rig in the frame of
+/// a PreSimulation `Disabled = true` (seats disable-after f67: four single ticks of fall, py 35.9659348, vy -3.27 at every
+/// residue; HUMANOID-O), where the Humanoid step's release would wait for the next frame. Runs before the physics step and
+/// releases only the mounts whose Occupant was cleared (the Disabled hook). `REE_HUMANOID_O_SEAT=0` turns it off.
+pub(in crate::world::physics) fn release_vacated(engine: &Engine) {
+    static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    if !*ON.get_or_init(|| std::env::var("REE_HUMANOID_O_SEAT").as_deref() != Ok("0")) || !engine.options.server() { return; }
+    let state = engine.state.borrow();
+    if !state.physics.as_ref().is_some_and(|scene| scene.next_generation())
+        || state.humanoids.seats.as_ref().is_none_or(|seats| seats.mounted.is_empty()) { return; }
+    drop(state);
+    release(engine, true);
+}
+
+fn release(engine: &Engine, vacated_only: bool) {
     let mut state = engine.state.borrow_mut();
     let now = state.sched.now;
     let Some(seats) = &mut state.humanoids.seats else { return };
-    seats.cooldowns.retain(|&(_, _, until)| until > now);
+    if !vacated_only { seats.cooldowns.retain(|&(_, _, until)| until > now); }
     let n = seats.n;
     for index in (0..seats.mounted.len()).rev() {
         let m = state.humanoids.seats.as_ref().unwrap().mounted[index];
         let gone = |id| state.dom.get(id).is_none_or(|instance| instance.parent.is_none());
-        let release = gone(m.seat) || gone(m.humanoid) || gone(m.root) || gone(m.weld)
+        let vacated = state.dom.get(m.seat).is_none() || state.dom.raw_get(m.seat, n.occupant).and_then(Value::as_instance) != Some(m.humanoid);
+        if vacated_only && !vacated { continue; }
+        let release = vacated || gone(m.seat) || gone(m.humanoid) || gone(m.root) || gone(m.weld)
             || state.dom.at(m.weld).parent != Some(m.seat)
             || state.dom.raw_get(m.weld, n.part1).and_then(Value::as_instance) != Some(m.root)
-            || state.dom.raw_get(m.seat, n.occupant).and_then(Value::as_instance) != Some(m.humanoid)
             || state.dom.boolean(m.humanoid, n.sit) != Some(true)
             || state.dom.boolean(m.humanoid, n.jump) == Some(true)
             || state.dom.number(m.humanoid, n.health).is_some_and(|health| health <= 0.0)

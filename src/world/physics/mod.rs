@@ -2063,6 +2063,7 @@ impl FlightShape {
 pub(crate) fn step(engine: &Engine, delta: f64) -> bool {
     let start = engine.state.borrow().physics.as_ref().filter(|scene| scene.timings.is_some()).map(|scene| (Instant::now(), scene.clock.next));
     super::ownership::restore_velocities(&mut engine.state.borrow_mut(), &engine.reflection);
+    humanoid::seat::release_vacated(engine);
     let (skipped, signals_pending) = simulate(engine, delta);
     humanoid::publish(engine);
     super::ownership::finish_step(engine);
