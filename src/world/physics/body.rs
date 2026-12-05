@@ -196,6 +196,18 @@ fn put<T>(items: &mut Vec<T>, at: usize, item: T) {
     if at == items.len() { items.push(item); } else { items[at] = item; }
 }
 
+/// The NextGen solver's pose step on a body's raw turn `v`, before any trapezoid or settled turn: the series branch of
+/// Studio 0.749's turn map ([`crate::world::gravity::series_angle`]) about v, the angle itself above 0.3 rad. The spin is
+/// the one after this step's damping. In Roblox's solver trace (FRICTION-O) balls rolling at 13 and 14 rad/s on 60 Hz
+/// steps turned by this series to about 1e-7 a frame; rolling/ball-floor's per-frame rotation error fell from 5.7e-6 to
+/// 5e-8 rad with it, and a free 10 rad/s spin at 60 Hz (gravity/spin-principal) falls short by the same law.
+pub(super) fn series_turn(v: Vec3) -> Quat {
+    match crate::world::gravity::series_angle(f64::from(v.length())) {
+        Some(turned) => Quat::from_axis_angle(v / v.length(), turned as f32),
+        None => Quat::from_scaled_axis(v),
+    }
+}
+
 fn cross_matrix(v: Vec3) -> Mat3 {
     Mat3::from_cols(Vec3::new(0.0, v.z, -v.y), Vec3::new(-v.z, 0.0, v.x), Vec3::new(v.y, -v.x, 0.0))
 }
@@ -255,17 +267,17 @@ fn scale_turn(turn: Quat, fraction: f32) -> Quat {
     Quat::from_axis_angle(vector / sine, 2.0 * sine.atan2(turn.w) * fraction)
 }
 
-/// Studio 0.749 Next Generation turns a step below 0.01 rad by atan(angle) about the same axis, the first-order rotation
-/// (R + h[w]R, orthonormalised), and a larger step by the angle itself. angular-velocity-limits `world` (60 Hz, spin along
-/// (1, 1, 1)) fits atan to 5e-10 on frames 2-6 (step 0.00397-0.00972 rad) and the exact angle to 8e-10 from frame 7
-/// (0.01115); r1037-min (an AngularVelocity block, 0.00834 rad) fits atan on all 29 coarse frames, where the exact angle
-/// gained 1.9e-7 rad a frame; velocity-first-steps angular.fast (1/240 s, 0.00417 rad) fits atan and angular.unit
-/// (1/60 s, 0.0167 rad) the exact angle.
+/// The turn a NextGen solver body ends its step with, by the small branch of Studio 0.749's turn map
+/// ([`crate::world::gravity::small_angle`]): atan below 0.01 rad about its own axis, kept as it is above. Reads the angle
+/// with atan2: acos(w) loses the small turns.
 fn small_turn(turn: Quat) -> Quat {
     let vector = turn.xyz();
     let sine = vector.length();
     let angle = 2.0 * sine.atan2(turn.w);
-    if sine > 0.0 && angle < 0.01 { Quat::from_axis_angle(vector / sine, angle.atan()) } else { turn }
+    match crate::world::gravity::small_angle(f64::from(angle)) {
+        Some(mapped) if sine > 0.0 => Quat::from_axis_angle(vector / sine, mapped as f32),
+        _ => turn,
+    }
 }
 
 #[derive(Default)]
@@ -604,7 +616,8 @@ impl Bodies {
         self.meta[id].last_pose_dt = position_dt;
         self.pos[id] = origin + (self.velocity.linear[id] + self.correction.linear[id]) * position_dt;
         let spin = self.velocity.spin[id];
-        let mut turn = Quat::from_scaled_axis((spin + self.correction.spin[id]) * dt);
+        let scaled = (spin + self.correction.spin[id]) * dt;
+        let mut turn = if self.next_generation && crate::world::gravity::turn_map_on() { series_turn(scaled) } else { Quat::from_scaled_axis(scaled) };
         if turn != Quat::IDENTITY {
             let mut momentum = self.momentum(id);
             // A settled turn already takes the small-turn branch inside the trapezoid.
@@ -621,7 +634,9 @@ impl Bodies {
                     }
                 } else {
                     // In articulation-frames the pose correction rotates the already projected spin.
-                    // Subtract the ordinary physical rotation, which conserves world momentum.
+                    // Subtract the ordinary physical rotation, which conserves world momentum. Under NextGen `turn` is
+                    // the series turn and `physical` the exact one, so the correction also carries the step's series
+                    // shortfall, and a settled link takes the series once through it.
                     let physical = Quat::from_scaled_axis(spin * dt);
                     let correction = turn * physical.conjugate();
                     momentum = correction * momentum;
@@ -656,6 +671,25 @@ impl Bodies {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn rigid_physics_series_turn_falls_short_by_the_fifth_order_term() {
+        // Roblox's trace of balls rolling at 13 and 14 rad/s on 60 Hz steps: each turn is (ω·dt)⁴/120 of itself short.
+        for theta in [0.05f32, 0.2167, 0.2333, 0.2422, 0.2997653] {
+            let turn = series_turn(Vec3::new(0.0, 0.0, -theta));
+            let (axis, angle) = turn.to_axis_angle();
+            assert!(axis.abs_diff_eq(Vec3::NEG_Z, 1e-6), "{axis:?}");
+            let short = (theta - angle) / theta;
+            let law = theta.powi(4) / 120.0;
+            assert!((short - law).abs() <= 0.05 * law + 3e-7, "θ {theta}: short {short}, law {law}");
+        }
+        assert_eq!(series_turn(Vec3::ZERO), Quat::IDENTITY);
+        // Above 0.3 rad per step the turn is exact (CORE-O's T13 at 0.300021712, CORE's controls to 0.48378).
+        for theta in [0.3000218f32, 0.30274, 0.48378, 0.7741] {
+            let v = Vec3::new(0.0, theta, 0.0);
+            assert_eq!(series_turn(v), Quat::from_scaled_axis(v), "θ {theta}");
+        }
+    }
 
     #[test]
     fn rigid_physics_angular_impulse_uses_the_current_world_inertia() {

@@ -1445,9 +1445,72 @@ fn exp64(v: [f64; 3]) -> M64 {
     [[t * x * x + c, t * x * y - s * z, t * x * z + s * y], [t * x * y + s * z, t * y * y + c, t * y * z - s * x], [t * x * z - s * y, t * y * z + s * x, t * z * z + c]]
 }
 
-/// Studio 0.749's small turn (MOVERS-O, angular-velocity-limits `world` frames 6/7): a step under 0.01 rad turns to the
-/// polar factor of the first-order frame R + [θ]×R, which is atan |θ| about θ; from 0.01 rad on it turns by exactly |θ|.
+/// Studio 0.749 Next Generation's turn per step: the angle a step whose rotation vector has length `angle` turns by, about
+/// the same axis, or None where it turns by the angle itself (the turn kept bit for bit). Measured, not derived:
+/// - below 0.01 rad, [`small_angle`]: atan(angle);
+/// - to 0.3 rad, [`series_angle`]: the fourth-order series, about θ⁴/120 short;
+/// - above, the angle itself.
+///
+/// A free part's step takes the whole map: its explicit turn and its implicit trapezoid's R' ([`trapezoid_step`]). A
+/// solver body takes it in two places (body.rs): the series on its raw step, before any trapezoid or settled turn, and
+/// the small branch on the turn it ends with. A jointed link's settled turn takes neither inside its trapezoid, but its
+/// pose correction (the series turn over the exact physical one, body.rs) carries the whole step's series shortfall
+/// once; whether Studio's settled links take it is open (NEXTGEN-CORE).
+///
+/// Open: a free 1/240 birth step of 0.2-0.25 rad (|ω| >= 48) turns a further ~40e-6 short at the birth frame only.
+pub(in crate::world) fn turn_map(angle: f64) -> Option<f64> {
+    small_angle(angle).or_else(|| series_angle(angle))
+}
+
+/// The small branch of [`turn_map`]: below 0.01 rad a step turns by atan(angle), the polar factor of the first-order
+/// frame R + [θ]×R. MOVERS-O: angular-velocity-limits `world` (60 Hz, spin along (1, 1, 1)) fits atan to 5e-10 on
+/// frames 2-6 (0.00397-0.00972 rad) and the angle to 8e-10 from frame 7 (0.01115); r1037-min (an AngularVelocity block,
+/// 0.00834 rad) fits atan on all 29 coarse frames, where the angle gained 1.9e-7 rad a frame; velocity-first-steps
+/// angular.fast (1/240 s, 0.00417 rad) fits atan and angular.unit (1/60 s, 0.0167 rad) the angle. A free part:
+/// FLOAT-O float-probes free-spin-axis c01's four 1/240 birth steps of 0.005 rad, -8.32e-6 against -8.32e-6.
+pub(in crate::world) fn small_angle(angle: f64) -> Option<f64> {
+    (angle < SMALL_TURN).then(|| angle.atan())
+}
+
+/// The series branch of [`turn_map`], up to 0.3 rad: the rotation-matrix exponential cut after its fourth-order term,
+/// I + K(θ − θ³/6) + K²(θ²/2 − θ⁴/24), made orthonormal, turns by atan2(θ − θ³/6, 1 − θ²/2 + θ⁴/24), (ω·dt)⁴/120 short
+/// of ω·dt. None for 0, a non-finite angle and above 0.3.
+/// - Roblox's own solver trace (FRICTION-O, 2026-12-04): balls rolling at 13 and 14 rad/s on 60 Hz steps, with and
+///   without friction, turned (ω·dt)⁴/120 short per step (2.3e-5 of the turn), matched to 1e-7.
+/// - Free parts (FLOAT-O float-probes free-spin-axis and free-spin-cut, cubes and principal-axis boxes spun free at
+///   gravity 0, one 1/60 step a frame, 33 lanes), angle per frame against |ω_end| h: c06 at 0.0998 rad -0.8e-6, c12
+///   0.1997 -13.0e-6, c15 0.2496 -31.5e-6, w18.00 0.2995 -65.0e-6 (this series -0.8, -13.1, -31.6, -64.9; the same in
+///   1/240 birth steps of 0.0125 to 0.15 rad within 0.15e-6); w18.24 at 0.3035 rad and every faster lane to 0.6 rad
+///   turn by the angle within 0.2e-6. A free 10 rad/s spin at 60 Hz (gravity/spin-principal) falls short by the same law.
+/// - The cut: CORE-O's probe-core-o/turns (15 free cubes at 60 Hz, 14.4 to 18.6 rad/s, 2 takes): T13 turned 0.300021724
+///   for θ 0.300021712 (exact) and 0.299745816 for θ 0.299765333 (series 0.29974582); the other 14 bodies fit on every
+///   frame f3-f24 within 4e-8. CORE's FUZZ and MOVERS controls fit the series at 0.12124 to 0.24229 rad per step and the
+///   exponential at 0.30274 to 0.48378 rad (CORE.md, held-out angle law).
+pub(in crate::world) fn series_angle(angle: f64) -> Option<f64> {
+    if angle == 0.0 || !angle.is_finite() || angle > SERIES_TURN { return None; }
+    let a2 = angle * angle;
+    Some((angle - a2 * angle / 6.0).atan2(1.0 - a2 / 2.0 + a2 * a2 / 24.0))
+}
+
 const SMALL_TURN: f64 = 0.01;
+const SERIES_TURN: f64 = 0.3;
+
+/// Kill switch: `REE_TURN_MAP=0` turns a NextGen free part as before the map: its explicit turn by the angle itself, its
+/// trapezoid as a jointed link's (the first-order frame below 0.01 rad, the angle above, no |Δθ|²/8); and a solver body's
+/// raw step by the angle itself, without the series (body.rs `series_turn`).
+pub(in crate::world) fn turn_map_on() -> bool {
+    static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    *ON.get_or_init(|| std::env::var("REE_TURN_MAP").as_deref() != Ok("0"))
+}
+
+/// The rotation of a free NextGen step with rotation vector `v`: exp(v) at the angle [`turn_map`] gives.
+fn mapped64(v: [f64; 3]) -> M64 {
+    let angle = (v[0] * v[0] + v[1] * v[1] + v[2] * v[2]).sqrt();
+    match turn_map(angle) {
+        Some(mapped) if angle > 0.0 => exp64(v.map(|c| c * (mapped / angle))),
+        _ => exp64(v),
+    }
+}
 
 /// The first-order frame R + [θ]×R of a small turn, not orthonormal.
 fn first_order64(v: [f64; 3], r: &M64) -> M64 {
@@ -1455,11 +1518,12 @@ fn first_order64(v: [f64; 3], r: &M64) -> M64 {
     std::array::from_fn(|i| std::array::from_fn(|j| r[i][j] + s[i][j]))
 }
 
-/// One free step of a NextGen anisotropic part, Studio 0.749's implicit trapezoid at its damped
-/// world momentum L. The turn θ solves θ = h (ω(R) + ω(R')) / 2 with ω(M) = M I⁻¹ Mᵀ L (Newton, float64).
-/// - From 0.01 rad on, R' is exp(θ) R and the rotation becomes it. fuzz-reduce-c1 r1199-rod (2 x 200 x 2),
-///   r1186-noweld-block and r1218-block step from Studio's own state to its next frame within float32 this way, where an
-///   explicit turn by ω h ends the rod 169° off.
+/// One step of a NextGen anisotropic part, free (`free`) or a jointed link's settled turn, Studio 0.749's implicit
+/// trapezoid at its damped world momentum L. The turn θ solves θ = h (ω(R) + ω(R')) / 2 with ω(M) = M I⁻¹ Mᵀ L (Newton,
+/// float64).
+/// - From 0.01 rad on, R' is the turn of θ by [`turn_map`] (a settled turn's: the angle itself) and the rotation becomes
+///   it. fuzz-reduce-c1 r1199-rod (2 x 200 x 2), r1186-noweld-block and r1218-block step from Studio's own state to its
+///   next frame within float32 this way, where an explicit turn by ω h ends the rod 169° off.
 /// - Below 0.01 rad, R' is the first-order frame R + [θ]×R as it stands, before orthonormalising, and the rotation becomes
 ///   its polar factor. That is the rod's birth frame, four 1/240 steps of 0.0088 rad: reading ω' at exp(θ) R ends it 187″
 ///   off about the rod's long axis, at R + [θ]×R 6.6″ (open: Studio's long-axis spin rises 3.8% more); the 2 x 20 x 2 rod
@@ -1468,21 +1532,38 @@ fn first_order64(v: [f64; 3], r: &M64) -> M64 {
 ///   spin (0.0177 rad steps), or a later 1/60 frame, takes the exp branch.
 /// - The branch holds for a whole solve, taken from the first guess h ω(R), and the solve runs again in the other branch
 ///   when its result lands across the cut, so Newton sees a smooth map and the turn matches the frame ω' was read at.
+/// - A free turn is longer than the trapezoid's by |Δθ|²/8, Δθ = h (ω(R') - ω(R)), along θ itself: θ = h (ω(R) + ω(R')) / 2
+///   (1 + |Δθ|²/8). Measured, not derived. FLOAT-O float-probes/free-tumble from Studio's own state at f1 and f2: the
+///   turn lies on the trapezoid's axis within 5e-8 rad (against up to 8e-6 rad along it), and its excess over the map is
+///   0.125 ± 0.005 |Δθ|² on lanes a b c e f g h k l m n, on both frame pairs and on both sides of the 0.3 rad cut. Ruled
+///   out: a midpoint, body-frame or composed (Crouch-Grossman) trapezoid, which tilts the axis by about |θ| |Δθ| / 8; a
+///   capped Newton or fixed-point solve; a Cayley or truncated frame inside the solve; a quaternion or matrix average of
+///   the two end turns (1/6 of the excess); an energy-keeping rescale (needs 1e-3). With it and the map, free-tumble's
+///   f2 mean |Δq| goes 4.3e-7 -> 2.1e-8, lane h (2 x 3 x 5, ω (15, -4, 1)) 3.8e-6 -> 2.4e-8. A settled turn takes neither
+///   the series nor this: with both, nextgen-mech/linkage-parallel ends 4x further off and stepping-motor-chain
+///   11.88 -> 12.03 studs.
 ///
 /// Newton stops once its step is a few float64 spacings of θ; on a singular or non-finite step it keeps its last finite
 /// iterate, and when its very first step fails it takes a few fixed-point steps instead (a contraction at these spins).
-fn trapezoid_step(rotation: &mut M64, local_inverse: &M64, momentum: [f64; 3], h: f32) {
-    let half = f64::from(h) * 0.5;
+fn trapezoid_step(rotation: &mut M64, local_inverse: &M64, momentum: [f64; 3], h: f32, free: bool) {
+    let step = f64::from(h);
+    let half = step * 0.5;
     let spin = |r: &M64| mul64(r, mul64(local_inverse, mul64(&mt64(r), momentum)));
     let start = spin(rotation);
     let small = |v: [f64; 3]| (v[0] * v[0] + v[1] * v[1] + v[2] * v[2]).sqrt() < SMALL_TURN;
-    let turned = |v: [f64; 3], first_order: bool| if first_order { first_order64(v, rotation) } else { mm64(&exp64(v), rotation) };
+    let exact_or_mapped = |v: [f64; 3]| if free { mapped64(v) } else { exp64(v) };
+    let turned = |v: [f64; 3], first_order: bool| if first_order { first_order64(v, rotation) } else { mm64(&exact_or_mapped(v), rotation) };
     let size = |v: [f64; 3]| v.iter().fold(0.0f64, |m, c| m.max(c.abs()));
     let finite = |v: &[f64; 3]| v.iter().all(|c| c.is_finite());
     let det3 = |m: &M64| m[0][0] * (m[1][1] * m[2][2] - m[1][2] * m[2][1]) - m[0][1] * (m[1][0] * m[2][2] - m[1][2] * m[2][0]) + m[0][2] * (m[1][0] * m[2][1] - m[1][1] * m[2][0]);
-    let guess = start.map(|c| c * f64::from(h));
+    let guess = start.map(|c| c * step);
     let solve = |first_order: bool| -> [f64; 3] {
-        let blend = |v: [f64; 3]| -> [f64; 3] { let end = spin(&turned(v, first_order)); std::array::from_fn(|i| (start[i] + end[i]) * half) };
+        let blend = |v: [f64; 3]| -> [f64; 3] {
+            let end = spin(&turned(v, first_order));
+            let change: f64 = (0..3).map(|i| ((end[i] - start[i]) * step).powi(2)).sum();
+            let longer = if free { 1.0 + change / 8.0 } else { 1.0 };
+            std::array::from_fn(|i| (start[i] + end[i]) * half * longer)
+        };
         let mut v = guess;
         for iteration in 0..12 {
             let target = blend(v);
@@ -1520,7 +1601,10 @@ fn trapezoid_step(rotation: &mut M64, local_inverse: &M64, momentum: [f64; 3], h
         first_order = !first_order;
         v = solve(first_order);
     }
-    *rotation = if first_order {
+    *rotation = if free {
+        // below 0.01 rad the map's atan is the polar factor of R + [θ]×R
+        mm64(&mapped64(v), rotation)
+    } else if first_order {
         // R + [θ]×R is off orthonormal by about |θ|² (1e-4 at most); four Newton–Schulz steps reach its polar factor
         let mut r = first_order64(v, rotation);
         for _ in 0..4 { r = super::physics::newton_schulz64(r); }
@@ -1529,9 +1613,10 @@ fn trapezoid_step(rotation: &mut M64, local_inverse: &M64, momentum: [f64; 3], h
 }
 
 /// The physical turn of a NextGen body whose spin the solve has settled (a jointed one): the same implicit trapezoid as a
-/// free part's, from its float32 frame at the world momentum of that spin (the solve has already damped it). Explicit, the
-/// turn keeps L but not a·L: stepping-motor-chain's links gained 5.85 % of their long-axis spin per 240 Hz step (3e-5 to
-/// 1380 rad/s by f60) where Studio holds them at 0. None when the inertia has no inverse.
+/// free part's without the free series and |Δθ|²/8 ([`turn_map`]), from its float32 frame at the world momentum of that
+/// spin (the solve has already damped it). Explicit, the turn keeps L but not a·L: stepping-motor-chain's links gained
+/// 5.85 % of their long-axis spin per 240 Hz step (3e-5 to 1380 rad/s by f60) where Studio holds them at 0. None when the
+/// inertia has no inverse.
 pub(in crate::world) fn settled_turn(frame: Mat3, local_inertia: Mat3, spin: Vec3, h: f32) -> Option<Quat> {
     let local_inverse = inverse64(local_inertia)?;
     let start = rotation64(frame);
@@ -1540,7 +1625,7 @@ pub(in crate::world) fn settled_turn(frame: Mat3, local_inertia: Mat3, spin: Vec
     let w = [f64::from(spin.x), f64::from(spin.y), f64::from(spin.z)];
     let momentum = mul64(&start, mul64(&local, mul64(&mt64(&start), w)));
     let mut rotation = start;
-    trapezoid_step(&mut rotation, &local_inverse, momentum, h);
+    trapezoid_step(&mut rotation, &local_inverse, momentum, h, false);
     let m = mm64(&rotation, &mt64(&start));
     let column = |j: usize| Vec3::new(m[0][j] as f32, m[1][j] as f32, m[2][j] as f32);
     let turn = Quat::from_mat3(&Mat3::from_cols(column(0), column(1), column(2))).normalize();
@@ -1726,7 +1811,7 @@ pub(super) fn flight_steps<const RIGID: bool>(input: Input, body: Option<Body>,
                 }
                 let torque = [aero_impulse.1.x, aero_impulse.1.y, aero_impulse.1.z].map(f64::from);
                 t.momentum = std::array::from_fn(|i| t.momentum[i] + torque[i]);
-                trapezoid_step(&mut t.rotation, &t.local_inverse, t.momentum, h);
+                trapezoid_step(&mut t.rotation, &t.local_inverse, t.momentum, h, turn_map_on());
                 turn = t.turn();
                 prior_spin = t.spin();
                 continue;
@@ -1753,6 +1838,7 @@ pub(super) fn flight_steps<const RIGID: bool>(input: Input, body: Option<Body>,
             prior_spin = omega;
             let angle = omega.length() * h;
             if angle > 0.0 {
+                let angle = if next_generation && turn_map_on() { turn_map(f64::from(angle)).map_or(angle, |a| a as f32) } else { angle };
                 turn = (Quat::from_axis_angle(omega / omega.length(), angle) * turn).normalize();
             }
         }
@@ -2044,7 +2130,7 @@ mod trapezoid_tests {
         let inverse = inverse64(local).unwrap();
         for _ in 0..4 {
             momentum = momentum.map(|c| c * (-0.051295f64 / 240.0).exp());
-            trapezoid_step(&mut rotation, &inverse, momentum, 1.0 / 240.0);
+            trapezoid_step(&mut rotation, &inverse, momentum, 1.0 / 240.0, true);
         }
         let studio = rotation64(frame(-0.286249369, -0.122657125, 0.0369767426, 0.949552132));
         let m = mm64(&mt64(&rotation), &studio);
@@ -2069,7 +2155,7 @@ mod trapezoid_tests {
         let inverse = inverse64(local).unwrap();
         for _ in 0..4 {
             momentum = momentum.map(|c| c * (-0.051295f64 / 240.0).exp());
-            trapezoid_step(&mut rotation, &inverse, momentum, 1.0 / 240.0);
+            trapezoid_step(&mut rotation, &inverse, momentum, 1.0 / 240.0, true);
         }
         let studio = rotation64(frame(-0.209395944, 0.197598767, -0.41047504, 0.865227314));
         let m = mm64(&mt64(&rotation), &studio);
@@ -2091,7 +2177,7 @@ mod trapezoid_tests {
         let inertia: M64 = std::array::from_fn(|i| std::array::from_fn(|j| f64::from(c[j][i])));
         let spin = [0.536424458f32, 0.48371765, -2.00823975].map(f64::from);
         let momentum = mul64(&rotation, mul64(&inertia, mul64(&mt64(&rotation), spin))).map(|c| c * (-0.051295f64 / 60.0).exp());
-        trapezoid_step(&mut rotation, &inverse64(local).unwrap(), momentum, 1.0 / 60.0);
+        trapezoid_step(&mut rotation, &inverse64(local).unwrap(), momentum, 1.0 / 60.0, true);
         let studio = rotation64(frame(-0.203899767, 0.205945408, -0.423062344, 0.858504305));
         let m = mm64(&mt64(&rotation), &studio);
         let angle = ((m[2][1] - m[1][2]).powi(2) + (m[0][2] - m[2][0]).powi(2) + (m[1][0] - m[0][1]).powi(2)).sqrt() / 2.0;
@@ -2112,7 +2198,7 @@ mod trapezoid_tests {
         let mut momentum = mul64(&inertia, [8.0, 0.0, -4.0]);
         for _ in 0..3 {
             momentum = momentum.map(|c| c * (-0.051295f64 / 60.0).exp());
-            trapezoid_step(&mut rotation, &inverse, momentum, 1.0 / 60.0);
+            trapezoid_step(&mut rotation, &inverse, momentum, 1.0 / 60.0, true);
         }
         let w = mul64(&rotation, mul64(&inverse, mul64(&mt64(&rotation), momentum)));
         let studio_spin = [7.98308182, 0.0617216267, -3.98220396];
@@ -2159,7 +2245,7 @@ mod trapezoid_tests {
                 starts.push(start);
                 momentum = momentum.map(|c| c * f64::from(physical_spin_damping(h)));
                 if steered { let j = torque(start); momentum = [momentum[0] + f64::from(j.x), momentum[1] + f64::from(j.y), momentum[2] + f64::from(j.z)]; }
-                trapezoid_step(&mut rotation, &inverse, momentum, h);
+                trapezoid_step(&mut rotation, &inverse, momentum, h, turn_map_on());
                 start = spin_of(&rotation, momentum);
             }
             (start, starts)
