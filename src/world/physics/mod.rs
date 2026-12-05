@@ -1121,6 +1121,9 @@ impl Physics {
                     let masses = &b.part_mass[m.parts.clone()];
                     Some(gravity::body_with_scratch(state, setup, parts, &mut self.mass_parts, |i, _| masses[i]))
                 }
+            } else if next_generation {
+                // A NextGen assembly falls by gravity's force at its summed mass (gravity::flight_steps).
+                Some(b.world_body(id))
             } else { None };
             let body_rot = b.rot[id];
             let board = b.meta[id].board.map(|board| (board, b.rot_mat[id], b.meta[id].mass));

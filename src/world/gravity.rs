@@ -1403,6 +1403,13 @@ fn nearmiss_flight_twist() -> bool {
     *ON.get_or_init(|| std::env::var_os("REE_NEARMISS_FLIGHT_TWIST").is_none_or(|v| v != "0"))
 }
 
+/// Kill switch: `REE_ASSEMBLY_GRAVITY=0` gives a NextGen assembly g * dt again, in flight ([`flight_steps`]) and in the
+/// solve (body.rs `apply_gravity`), not gravity's force at its summed mass.
+pub(in crate::world) fn assembly_gravity_on() -> bool {
+    static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    *ON.get_or_init(|| std::env::var("REE_ASSEMBLY_GRAVITY").as_deref() != Ok("0"))
+}
+
 #[inline]
 pub(super) fn gravity_delta(g: Vec3, dt: f32, mass: Option<(f32, f32)>) -> Vec3 {
     match mass {
@@ -1783,9 +1790,13 @@ pub(super) fn flight_steps<const RIGID: bool>(input: Input, body: Option<Body>,
     let mut prior_spin = initial_spin;
 
     // The 5.6-mass cube in both world-roots takes distinguishes force * dt * inverse mass
-    // from g * dt at gravity 24. At gravity 196.2 the same order retains all seed/spinning-cube velocities.
+    // from g * dt at gravity 24. At gravity 196.2 the same order retains all seed/spinning-cube velocities. A NextGen
+    // assembly falls the same way at its summed mass: Studio 0.749 fuzz-reduce-c1 r1199-nothrust-nospin (805.6, gravity
+    // 24, from 0.5) reads 0.100000016, -0.299999982, -0.699999988 after its 1/240 birth and first 1/60 steps, the force
+    // form on all 8 frames, where g * dt reads 0.0999999344, -0.300000101, -0.700000167.
     let origin = part.map_or(Vec3::ZERO, |p| p.centre);
-    let mass = part.map(|p| (p.mass, p.mass.recip()));
+    let assembly = body.as_ref().filter(|b| next_generation && b.mass > 0.0 && b.mass.is_finite() && assembly_gravity_on());
+    let mass = part.map(|p| p.mass).or(assembly.map(|b| b.mass)).map(|m| (m, m.recip()));
     let mut position = origin;
     let mut turn = Quat::IDENTITY;
     // A NextGen free single part on the scalar turn steps its stored frame per physics step ([`stored_frame_step`]), a
@@ -1822,9 +1833,11 @@ pub(super) fn flight_steps<const RIGID: bool>(input: Input, body: Option<Body>,
         *drift = FlightDrift { start: position, dt: h };
         let g = gravity(turn, linear);
         linear = match pending_push.take() {
-            // A single part sums both impulses in momentum; a multi-part assembly keeps its g h (no measurement with both).
+            // A body with a mass sums both impulses in momentum: a single part, and under the one gravity rule a NextGen
+            // assembly at its summed mass (no measurement with both on an assembly yet). With REE_ASSEMBLY_GRAVITY=0 an
+            // assembly keeps its g h.
             Some((push, inverse)) => match mass {
-                Some((m, single_inverse)) => unpushed + (push + (g * m) * h) * single_inverse,
+                Some((m, mass_inverse)) => unpushed + (push + (g * m) * h) * mass_inverse,
                 None => unpushed + push * inverse + gravity_delta(g, h, None),
             },
             None => linear + gravity_delta(g, h, mass),

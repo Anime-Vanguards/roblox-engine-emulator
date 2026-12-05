@@ -611,7 +611,9 @@ impl Bodies {
 
     pub fn apply_gravity(&mut self, id: BodyId, g: Vec3, dt: f32) {
         let parts = &self.meta[id].parts;
-        let mass = (parts.len() == 1).then(|| (self.meta[id].mass, self.inv_mass[id]));
+        // A NextGen assembly in the solve takes the force form at its summed mass, as in flight (gravity::flight_steps).
+        let assembly = self.next_generation && crate::world::gravity::assembly_gravity_on();
+        let mass = (parts.len() == 1 || assembly).then(|| (self.meta[id].mass, self.inv_mass[id]));
         self.velocity.linear[id] += crate::world::gravity::gravity_delta(g, dt, mass);
     }
 
