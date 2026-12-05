@@ -919,6 +919,7 @@ fn equation(kind: super::Kind, joint: bool, k: f64) -> super::Eq {
         force: 0.0,
         exits: false,
         left: false,
+        pin: false,
         scale: JOINT_PENALTY, position_scale: JOINT_PENALTY, positional: false, sign: 1.0, boundary: 0.0, boundary_pose: 0.0, arm: None, span: None, write: Write::None, magnitude_axes: 1, active: true, p: 0.0, h: [0.0; 3] }
 }
 
@@ -1127,7 +1128,7 @@ fn nextgen_direct_two_body_matches_roblox_plane_pair_bits() {
             row.lo = f64::NEG_INFINITY;
             row.shift = f64::from(a - b);
             row.target = row.shift / dt;
-            let correction = NextGen::direct_two_body(&weights, &[row], &[k32], dt).unwrap();
+            let correction = NextGen::direct_two_body(&weights, &[row], &[k32], None, dt).unwrap();
             a += correction[0][0] * h;
             b += correction[1][0] * h;
         }
@@ -1136,6 +1137,43 @@ fn nextgen_direct_two_body_matches_roblox_plane_pair_bits() {
     assert_eq!(solve(4), (-0.99999887f32, -0.9999989f32));
     assert_eq!(solve(6), solve(4));
     assert_eq!(solve(3), (-0.9999988f32, -0.999999f32));
+}
+
+#[test]
+fn nextgen_direct_two_body_pin_form_matches_roblox_socket_birth_bits() {
+    // fuzz/ball-socket-constraint-52 and hinge-constraint-51: two free unit cubes (mass 0.7) a stud apart, joined at their
+    // centres. Frame 1 is four 240 Hz position passes on the decoupled x pair, each with the midpoint arms ±C/2 in its block
+    // mean and the 0.3 stud cap a target velocity of 72. Studio 0.749 NextGen reads the body at x 0.499793589; the plane
+    // and rod form gives 0.499793559 (CONSTRAINTS-A-O).
+    use super::{Kind, Local, NextGen, pin_penalty};
+    let mass = f64::from(0.7f32);
+    let w = mass.powf(0.3);
+    let inertia = f64::from(0.7f32 * 2.0 / 12.0) * (w * 20.0 / mass);
+    let weights = Local { m: vec![w; 2], inv_m: vec![1.0 / w; 2], inertia: vec![[inertia, 0.0, 0.0, 0.0, inertia, 0.0, 0.0, 0.0, inertia]; 2],
+        inv_inertia: vec![[1.0 / inertia, 0.0, 0.0, 0.0, 1.0 / inertia, 0.0, 0.0, 0.0, 1.0 / inertia]; 2], ..Local::default() };
+    let dt = 1.0 / 240.0;
+    let h = dt as f32;
+    let cap = 72.0 * h;
+    let (mut a, mut b) = (0.0f32, 1.0f32);
+    let mut path = Vec::new();
+    for _ in 0..4 {
+        let gap = b - a;
+        let arm = f64::from(gap) / 2.0;
+        let block = 3.0 / (6.0 / w + 4.0 * arm * arm / inertia);
+        let pin = pin_penalty(250.0, block as f32, false, dt);
+        let mut row = equation(Kind::Bounded, true, f64::from(pin[0]));
+        row.local = [0, 1];
+        row.j[0][0] = -1.0;
+        row.j[1][0] = 1.0;
+        row.lo = f64::NEG_INFINITY;
+        row.shift = -f64::from(gap.min(cap));
+        row.target = row.shift / dt;
+        let correction = NextGen::direct_two_body(&weights, &[row], &[0.0], Some(&[pin]), dt).unwrap();
+        a += correction[0][0] * h;
+        b += correction[1][0] * h;
+        path.push(a);
+    }
+    assert_eq!(path, [0.14937344f32, 0.29876065, 0.4481583, 0.4997936]);
 }
 
 #[test]

@@ -163,6 +163,9 @@ struct Eq {
     joint: bool,
     /// The pivot's velocity Jacobian is rebuilt at each iterate.
     curved: bool,
+    /// The first point row of a NextGen pin (`Row::pivot_start` with an error): its two-body island takes Direct_TwoBody's
+    /// pin form (`direct_two_body`).
+    pin: bool,
     /// No joint compliance in either stage (`Row::rigid`).
     rigid: bool,
     /// The row source's owner and block, for joint penalty blocks.
@@ -463,6 +466,31 @@ fn row6(linear: Vec3, angular: Vec3) -> [f64; 6] {
 #[inline]
 fn dot6(a: &[f64; 6], b: &[f64; 6]) -> f64 { a.iter().zip(b).map(|(x, y)| x * y).sum() }
 
+/// Whether a pin's two-body island takes Studio's pin form of Direct_TwoBody (`direct_two_body` with `pin`): attachment 1's
+/// body eliminated first, reciprocal pivots, velocity units and the pin penalty chain (`pin_penalty`). REE_PIN_D2B=0
+/// keeps every two-body island on the plane and rod form.
+fn pin_d2b() -> bool {
+    static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    *ON.get_or_init(|| std::env::var("REE_PIN_D2B").as_deref() != Ok("0"))
+}
+
+/// Studio's float32 penalty chain for a pin's Direct_TwoBody, as [K, ρh, sc], for a row of PenaltyScaling `scale` on a
+/// block of mean mass `block` at the step `dt` (CONSTRAINTS-A-O, zz-probe/pin-gap-lanes and pin-fixed-arm: the
+/// worst body's exact u at 26 first solves). P = scale·μ̄, ρ = (P/h²)/(N²·h²) with N the step rate (240 or 60),
+/// α = (1e-7·h²)/μ̄, sc = 1/(1 + ρα), K = ρ·(sc·h²); ρh = (P·N)/(N²·h²) sizes the right-hand side h·((ρh·t)·sc). K sits
+/// 2.07e-7 relative under 1/(1/P + 1e-7/μ̄) because N²·h² rounds above 1 in float32. A rigid row has no compliance.
+fn pin_penalty(scale: f32, block: f32, rigid: bool, dt: f64) -> [f32; 3] {
+    let h = dt as f32;
+    let h2 = h * h;
+    let rate = (1.0 / dt).round() as f32;
+    let unit = (rate * rate) * h2;
+    let p = scale * block;
+    let rho = (p / h2) / unit;
+    let alpha = if rigid { 0.0 } else { ((JOINT_COMPLIANCE * f64::from(h2)) as f32) / block };
+    let sc = 1.0 / (1.0 + rho * alpha);
+    [rho * (sc * h2), (p * rate) / unit, sc]
+}
+
 /// Whether a solve starts without the frame's script impulses: its v0, and the start velocity that sizes the slide
 /// allowance, the approach and the restitution target, leave out what ApplyImpulse or ApplyAngularImpulse added. That
 /// is Studio's start (FRICTION-O t12-t16 on resting bodies; t27: the first solve of two blocks unanchored and kicked
@@ -624,6 +652,7 @@ impl NextGen {
                         force: 0.0,
                         exits: false,
                         left: false,
+                        pin: false,
                         angular: false, joint: false, rigid: false, owner: None, block: 0, scale: JOINT_PENALTY, position_scale: JOINT_PENALTY, positional: false, sign: 1.0, boundary: 0.0, boundary_pose: 0.0, arm: None, span: None, write: Write::None, magnitude_axes: 1, active: false, p: 0.0, h: [0.0; 3] };
                     let jac = [row6(-axis, offsets[0].cross(-axis)), row6(axis, offsets[1].cross(axis))];
                     for side in 0..2 {
@@ -708,6 +737,7 @@ impl NextGen {
                 lo: f64::from(row.min_impulse), hi: f64::from(row.max_impulse), alpha: 0.0, rho: 0.0, k: 0.0, mu: 0.0, kind: Kind::Bounded,
                 friction: 0.0, mass, curved: row.pivot_start && row.error.is_some(), lagged: 0.0, shift: row.error.map(|error| -f64::from(error))
                     .or_else(|| row.position_target.map(|t| f64::from(t) * f64::from(dt) / fraction)).map_or(0.0, |shift| shift.clamp(-limit, limit)),
+                pin: row.pivot_start && row.error.is_some(),
                 angular, joint: true, rigid: row.rigid, owner: row.mechanism, block: row.block, scale: row.penalty_scale.map_or(JOINT_PENALTY, f64::from),
                 position_scale: row.position_penalty_scale.or(row.penalty_scale).map_or(JOINT_PENALTY, f64::from), positional: row.error.is_some() || row.position_target.is_some(), sign: 1.0, boundary: 0.0, boundary_pose: 0.0,
                 arm: row.position_arm.map(|arms| arms.map(|arm| [f64::from(arm.x), f64::from(arm.y), f64::from(arm.z)])),
@@ -1678,6 +1708,7 @@ impl NextGen {
         // Joint rows: PenaltyScaling·μ̄ of their block on the position stage's weights (NEXTGEN-MEASURE round 4: the
         // unit-cube share 0.99582 against 0.9958 measured).
         let mut k32 = vec![0.0f32; rows.len()];
+        let mut pin32 = vec![[0.0f32; 3]; rows.len()];
         let mut e = 0;
         while e < rows.len() {
             let mut end = e + 1;
@@ -1691,6 +1722,11 @@ impl NextGen {
                 for (row, k) in rows[e..end].iter().zip(&mut k32[e..end]) {
                     let compliance = if row.rigid { 0.0 } else { JOINT_COMPLIANCE as f32 / block32 };
                     *k = if block32 > 0.0 { 1.0 / (1.0 / (row.position_scale as f32 * block32).max(1e-12) + compliance) } else { 0.0 };
+                }
+                if block32 > 0.0 {
+                    for (row, pin) in rows[e..end].iter().zip(&mut pin32[e..end]) {
+                        *pin = pin_penalty(row.position_scale as f32, block32, row.rigid, dt);
+                    }
                 }
             }
             e = end;
@@ -1731,9 +1767,11 @@ impl NextGen {
             e = end;
         }
         // Exact arithmetic is unchanged: the same solution as the f64 solve of u = Δx/dt, scaled; only the rounding moves.
-        // A curved island (`extra` non-empty) takes the f64 solve; every other two-body joint island keeps Direct_TwoBody.
+        // A curved island (`extra` non-empty) takes the f64 solve; every other two-body joint island keeps Direct_TwoBody,
+        // in its pin form when a NextGen pin's point rows are in it.
+        let pin = pin_d2b() && rows.iter().any(|row| row.pin);
         if n == 2 && !rows.is_empty() && rows.iter().all(|row| row.joint) && extra.is_empty()
-            && let Some(correction) = Self::direct_two_body(&weights, &rows, &k32, dt) {
+            && let Some(correction) = Self::direct_two_body(&weights, &rows, &k32, pin.then_some(&pin32[..]), dt) {
             let shift = correction.iter().map(|c| std::array::from_fn(|i| f64::from(c[i]) * dt)).collect();
             return (shift, Some(correction));
         }
@@ -1754,14 +1792,22 @@ impl NextGen {
     /// compression and stretch to the bit. Returns each body's correction velocity: x itself in velocity units, f32(Δ/h)
     /// in position units (the integrator adds f32(correction·h), which gives Δ back on the measured pair). None when no
     /// row couples the two bodies, which Roblox solves per body.
+    ///
+    /// A pin's island (`pin`, each row's [K, ρh, sc] from `pin_penalty`) takes Studio's other form, fitted on the worst
+    /// body's exact u at the first solves of zz-probe/pin-gap-lanes and pin-fixed-arm and confirmed closed loop on
+    /// fuzz/ball-socket-constraint-52, hinge-constraint-51 and universal-constraint-55's px (CONSTRAINTS-A-O). Attachment
+    /// 1's body is eliminated first, each pivot is a reciprocal (l = a·(1/d), x·(1/d)), and every row is in velocity units
+    /// with the right-hand side h·((ρh·t)·sc), t = shift/h. The plane and rod form above misses those lanes; this form
+    /// misses plane-offset-clock by 27-41 ULP, because d2 = d − l·K cancels by about K/w.
     #[allow(clippy::needless_range_loop)]
-    fn direct_two_body(weights: &Local, rows: &[Eq], k32: &[f32], dt: f64) -> Option<Vec<[f32; 6]>> {
+    fn direct_two_body(weights: &Local, rows: &[Eq], k32: &[f32], pin: Option<&[[f32; 3]]>, dt: f64) -> Option<Vec<[f32; 6]>> {
         // A joint row's side 0 is its attachment 0's body (Row::bodies), so the first coupling row names the body to eliminate first.
-        let first = rows.iter().find(|row| row.local[0] != FIXED && row.local[1] != FIXED && row.local[0] != row.local[1])?.local[0] as usize;
+        let coupling = rows.iter().find(|row| row.local[0] != FIXED && row.local[1] != FIXED && row.local[0] != row.local[1])?;
+        let first = coupling.local[usize::from(pin.is_some())] as usize;
         let order = [first, 1 - first];
         let slot = |l: u32| if l as usize == first { 0 } else { 6 };
         let h = dt as f32;
-        let velocity = rows.iter().any(|row| row.capped);
+        let velocity = pin.is_some() || rows.iter().any(|row| row.capped);
         let mut a = [[0.0f32; 12]; 12];
         let mut x = [0.0f32; 12];
         for (s, &l) in order.iter().enumerate() {
@@ -1769,14 +1815,20 @@ impl NextGen {
             let i = &weights.inertia[l];
             for r in 0..3 { for c in 0..3 { a[6 * s + 3 + r][6 * s + 3 + c] = i[c * 3 + r] as f32; } }
         }
-        for (row, &k) in rows.iter().zip(k32) {
+        for (index, row) in rows.iter().enumerate() {
+            let k = pin.map_or(k32[index], |chain| chain[index][0]);
             // The active set of the f64 path's evaluate at rest: a one-sided row keeps its penalty and pushes only when its
             // target does; a bounded row whose target leaves its bounds drops out.
             let y = row.k * row.target;
             let (kept, push) = if row.kind == Kind::Normal { (true, y > 0.0) } else { let on = y > row.lo && y < row.hi; (on, on) };
             if !kept { continue; }
             let shift = row.shift as f32;
-            let p = if !push { 0.0 } else if velocity { k * (shift / h) } else { k * shift };
+            let p = match pin {
+                _ if !push => 0.0,
+                Some(chain) => h * ((chain[index][1] * (shift / h)) * chain[index][2]),
+                None if velocity => k * (shift / h),
+                None => k * shift,
+            };
             for sa in 0..2 {
                 if row.local[sa] == FIXED { continue; }
                 let oa = slot(row.local[sa]);
@@ -1801,7 +1853,8 @@ impl NextGen {
             let d = a[k][k];
             if !(d > 0.0 && d.is_finite()) { return None; }
             let mut l = [0.0f32; 12];
-            for i in k + 1..12 { l[i] = a[i][k] / d; }
+            let recip = 1.0 / d;
+            for i in k + 1..12 { l[i] = if pin.is_some() { a[i][k] * recip } else { a[i][k] / d }; }
             for i in k + 1..12 {
                 if l[i] == 0.0 { continue; }
                 for j in k + 1..=i { a[i][j] -= l[i] * a[j][k]; }
@@ -1809,7 +1862,7 @@ impl NextGen {
             for i in k + 1..12 { a[i][k] = l[i]; }
         }
         for i in 0..12 { for k in 0..i { if a[i][k] != 0.0 { x[i] -= a[i][k] * x[k]; } } }
-        for i in 0..12 { x[i] /= a[i][i]; }
+        for i in 0..12 { if pin.is_some() { x[i] *= 1.0 / a[i][i]; } else { x[i] /= a[i][i]; } }
         for k in (0..12).rev() { for i in k + 1..12 { if a[i][k] != 0.0 { x[k] -= a[i][k] * x[i]; } } }
         let mut correction = vec![[0.0f32; 6]; 2];
         for (s, &l) in order.iter().enumerate() {
