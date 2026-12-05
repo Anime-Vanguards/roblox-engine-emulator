@@ -8,7 +8,7 @@ export const archiveFormat = 4;
 export const repositoryTarget = 4_800_000;
 // Each NextGen folder under expected/ holds its whole corpus, so the parity page scores every scene with takes
 // (.github/workflows/physics-corpus.yml).
-export const nextgenRepositoryTarget = 60_000_000;
+export const nextgenRepositoryTarget = 68_000_000;
 const sha256 = bytes => createHash("sha256").update(bytes).digest("hex");
 
 export function archiveDirectory() {
