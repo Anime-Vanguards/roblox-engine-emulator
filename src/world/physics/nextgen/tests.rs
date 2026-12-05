@@ -695,6 +695,64 @@ fn nextgen_air_controller_turns_only_with_a_command_or_without_maintained_spin()
 }
 
 #[test]
+fn nextgen_ground_controller_rests_on_a_slope_along_its_hit_leg() {
+    // CONTROLLER-O batch 10: a 2x2x1 root lifted onto a tilted floor. At 10° its footprint's edge rises 0.1675, under 0.2,
+    // so the centre's hit decides and the root rests 2.97990 above the slope straight below it (w2a10), not 2.98 along the
+    // normal. At 40° the edge rises 0.797 and decides: the root holds in the band from 3.4276 to 3.4566 (b40y*; w2a40
+    // rests at 3.42892).
+    for (degrees, low, high) in [(10.0, 2.9797, 2.9801), (40.0, 3.4270, 3.4570)] {
+        let (vm, engine) = make(Some(PhysicsSolver::NextGeneration));
+        run(&vm, &engine, &format!(r#"
+            local floor = Instance.new("Part")
+            floor.Anchored, floor.Size = true, Vector3.new(200, 2, 200)
+            floor.CFrame = CFrame.Angles(0, 0, math.rad({degrees})) * CFrame.new(0, -1, 0)
+            floor.Parent = workspace
+            {STANDING_ROOT}
+            workspace.Floor:Destroy()
+            workspace.Walker.Root.CFrame = CFrame.new(0, 2.6, 0)
+        "#));
+        frames(&vm, &engine, 12);
+        run(&vm, &engine, &format!(r#"
+            local p = workspace.Walker.Root.Position
+            local above = p.Y - p.X * math.tan(math.rad({degrees}))
+            assert(above > {low} and above < {high}, above)
+        "#));
+    }
+}
+
+#[test]
+fn nextgen_ground_controller_walks_up_a_slope_at_its_normal_load() {
+    // CONTROLLER-O batch 13: walking up a z-slope the planar bound is μ²·g·max(n.y, cos 30°) against gravity's g·sinθ along
+    // it (μ 1.15 for Plastic and the default Friction 2): 199.86 stud/s² at 15° (ua15) and 98.59 at 40° (ua40), not
+    // μ²·g − g·sinθ (208.69 and 133.36).
+    for (degrees, rate) in [(15.0, 199.86), (40.0, 98.59)] {
+        let (vm, engine) = make(Some(PhysicsSolver::NextGeneration));
+        run(&vm, &engine, &format!(r#"
+            local floor = Instance.new("Part")
+            floor.Anchored, floor.Size = true, Vector3.new(200, 2, 200)
+            floor.CFrame = CFrame.Angles(math.rad({degrees}), 0, 0) * CFrame.new(0, -1, 0)
+            floor.Parent = workspace
+            {STANDING_ROOT}
+            workspace.Floor:Destroy()
+            workspace.Walker.Root.CFrame = CFrame.new(0, 2.6, 0)
+        "#));
+        frames(&vm, &engine, 12);
+        run(&vm, &engine, "workspace.Walker.ControllerManager.MovingDirection = Vector3.new(0, 0, -1)");
+        frames(&vm, &engine, 2);
+        run(&vm, &engine, &format!(r#"
+            local up = Vector3.new(0, math.sin(math.rad({degrees})), -math.cos(math.rad({degrees})))
+            workspace:SetAttribute("Along", workspace.Walker.Root.AssemblyLinearVelocity:Dot(up))
+        "#));
+        frames(&vm, &engine, 1);
+        run(&vm, &engine, &format!(r#"
+            local up = Vector3.new(0, math.sin(math.rad({degrees})), -math.cos(math.rad({degrees})))
+            local rate = (workspace.Walker.Root.AssemblyLinearVelocity:Dot(up) - workspace:GetAttribute("Along")) * 60
+            assert(math.abs(rate - {rate}) < 0.5, rate)
+        "#));
+    }
+}
+
+#[test]
 fn nextgen_swim_controller_brakes_a_stopped_command_by_its_force() {
     // CONTROLLER-O batch 8: without water a SwimController reaches its command in one frame (force 10000), and with no
     // command brakes the planar velocity by 1000/mass a second: 16 → 10.048 → 4.095 → 0 at mass 2.8.

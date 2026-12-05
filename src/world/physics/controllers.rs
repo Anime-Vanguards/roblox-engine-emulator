@@ -31,6 +31,20 @@ const FOOTPRINT: f32 = 0.95;
 /// Only 2-stud-tall roots were measured.
 const EDGE_RISE: f32 = 0.2;
 
+/// Ahead of the root, along its look vector (−Z), the footprint reaches this much further than 0.95 of the half-depth: a
+/// root facing up a 40° slope hits 1.425·hz ahead for depths 0.5 to 2 and any width (batch 12, fz*), while its corners
+/// stay at 0.95 (l04slope15turn at 42° of yaw) and a root facing down the slope reaches 0.95·hz behind (fzback).
+const AHEAD: f32 = 1.5;
+
+/// Each footprint ray is a ball this wide: on a slope the hit lies this far along the floor's normal from the sample's
+/// column, 0.01·sin θ uphill (batch 10: 0.00086 at 5° to 0.00766 at 50°, for centre and edge hits alike).
+const SKIN: f32 = 0.01;
+
+/// The lowest normal load the ground walk's planar bound counts, cos 30°: batch 13's walks up z-slopes accelerate at
+/// μ²·g·cosθ − g·sinθ to 30° (199.86 at 15°) and at μ²·g·cos30° − g·sinθ from 35° to 50° (98.59 at 40°, load 0.86596 to
+/// 0.86602), uphill, downhill, at Friction 1 and at gravity 100, wherever the sensor's hit lies.
+const MIN_LOAD: f32 = 0.866_025_4;
+
 /// A SwimController without water drives each world axis toward the command with at most this force (batch 8, r02heavy:
 /// a mass-28 root gains 5.952 stud/s a frame on x and y at once) and, with no command, brakes each planar axis with at most
 /// `SWIM_BRAKE_FORCE` (r01, r02, t01 diagonal: 5.952 a frame on x and z each at mass 2.8, 0.595 at mass 28), the vertical
@@ -60,6 +74,10 @@ struct Switches {
     /// A floor velocity written at creation is not yet seen by a root born off the world step's grid
     /// (`REE_CONTROLLER_CONVEYOR=0` sees it).
     conveyor: bool,
+    /// The slope rules: the centre's hit unless the footprint rises more than 0.2 above it, the longer reach ahead, the
+    /// hit's 0.01 skin, the stand target along the hit's leg and the walk's normal load (`REE_CONTROLLER_SLOPE=0` turns
+    /// them off).
+    slope: bool,
 }
 
 impl Switches {
@@ -67,7 +85,8 @@ impl Switches {
         let flag = |name: &str| std::env::var(name).ok().and_then(|v| v.trim().parse::<u8>().ok());
         Self { on: flag("REE_CONTROLLERS") != Some(0), threshold: flag("REE_CONTROLLER_THRESHOLD").unwrap_or(0),
             edge: flag("REE_CONTROLLER_EDGE") != Some(0), rate: flag("REE_CONTROLLER_RATE") != Some(0),
-            ladder: flag("REE_CONTROLLER_LADDER") != Some(0), conveyor: flag("REE_CONTROLLER_CONVEYOR") != Some(0) }
+            ladder: flag("REE_CONTROLLER_LADDER") != Some(0), conveyor: flag("REE_CONTROLLER_CONVEYOR") != Some(0),
+            slope: flag("REE_CONTROLLER_SLOPE") != Some(0) }
     }
 }
 
@@ -108,6 +127,18 @@ struct Floor {
     normal: Vec3,
     material: Material,
     velocity: Vec3,
+    /// The unit vector from the hit to the root's centre when the floor was sensed. The stand target reads it, so it holds
+    /// for the whole frame: recomputed at each fine step, a lift along a tilted normal turns the leg and chases its own
+    /// target (0.00088 above the rest at 10°; batches 10–12 fit the leg of the sensing pose).
+    leg: Vec3,
+}
+
+impl Floor {
+    /// The floor `sense` met from a root centred at `centre`.
+    fn new(step: &Step<'_>, centre: Vec3, (part, body, point, normal, material): (InstanceId, BodyId, Vec3, Vec3, Material)) -> Self {
+        Self { part, body, point, normal, material, velocity: Controllers::floor_velocity(step, body, point),
+            leg: (centre - point).try_normalize().unwrap_or(normal) }
+    }
 }
 
 /// An anchored floor's velocity as the controller took it.
@@ -178,10 +209,19 @@ impl Drive<'_, '_> {
 
     /// Two rows in the plane normal to `normal` that take the planar velocity to `goal`, the first along the change, so a
     /// box bound on each row acts as the measured isotropic bound (ground walk on the diagonal: 3.0579 a frame per axis).
-    fn planar(&mut self, normal: Vec3, velocity: Vec3, goal: Vec3, bound: f32) {
+    ///
+    /// With `steady` (the slope rules) the first axis stays in the plane, and lies along the goal while the change is under
+    /// 1e-4 of it: at speed the change is float noise (1e-6) that may point anywhere, out of the plane too, and on a slope,
+    /// where the rows carry gravity's pull, the warm-started force then lands on a turned axis (ground-slope-40: every third
+    /// frame the row sat at its bound against the stand row, 1.2355 stud/s short and 0.0546 off the slope).
+    fn planar(&mut self, normal: Vec3, velocity: Vec3, goal: Vec3, bound: f32, steady: bool) {
         let planar = velocity - normal * normal.dot(velocity);
         let change = goal - planar;
-        let first = change.try_normalize().unwrap_or_else(|| normal.any_orthonormal_vector());
+        let first = if steady {
+            let change = change - normal * normal.dot(change);
+            if change.length() > 1e-4 * goal.length().max(1.0) { change.normalize() }
+            else { goal.try_normalize().unwrap_or_else(|| normal.any_orthonormal_vector()) }
+        } else { change.try_normalize().unwrap_or_else(|| normal.any_orthonormal_vector()) };
         let second = normal.cross(first);
         self.linear(first, first.dot(goal), bound);
         self.linear(second, second.dot(goal), bound);
@@ -248,7 +288,14 @@ impl Controllers {
     /// Sense the floor below the root: the root's footprint cast down from 0.05 stud above its bottom face for the
     /// sensor's SearchDistance (h05tallsearch: a 4-stud root at y=5 saw the floor at 3.1 and not at 3.0). The hit is the
     /// root's centre projected onto the highest face met, clamped into a box face (n05step: the step corner (4, 1)).
-    fn sense(step: &Step<'_>, owner: BodyId, pose: Pose, size: Vec3, search: f32, edge: bool) -> Option<(InstanceId, BodyId, Vec3, Vec3, Material)> {
+    ///
+    /// With the slope rules (batches 10–12), the centre's own ray decides unless the footprint meets a face more than
+    /// `EDGE_RISE` higher (a 2-wide root takes its edge from 15° of slope, a 1-wide one from 25°; at 15°, reaches 0.665 and
+    /// 0.7125 keep the centre and 0.76 takes the edge). The footprint is its corners and edge midpoints at 0.95 of the
+    /// half-extents, the one ahead at `AHEAD` times that; on a tie the midpoints come first (w2a*: the hit lies level with
+    /// the centre across the slope). A hit on a sloped face lies `SKIN` along the normal from its column.
+    fn sense(step: &Step<'_>, owner: BodyId, pose: Pose, size: Vec3, search: f32, edge: bool, slope: bool) -> Option<(InstanceId, BodyId, Vec3, Vec3, Material)> {
+        type Hit = (f32, InstanceId, BodyId, Vec3, Vec3, Material);
         let half = size * 0.5;
         let lowest = pose.rot.x_axis.y.abs() * half.x + pose.rot.y_axis.y.abs() * half.y + pose.rot.z_axis.y.abs() * half.z;
         let origin = pose.pos.y - lowest + 0.05;
@@ -257,21 +304,24 @@ impl Controllers {
         let right = pose.rot.x_axis.with_y(0.0) * (half.x * reach);
         let back = pose.rot.z_axis.with_y(0.0) * (half.z * reach);
         let centre = pose.pos.with_y(origin);
-        let samples = [centre, centre + right + back, centre + right - back, centre - right + back, centre - right - back];
-        let extent = right.abs() + back.abs();
+        let ordered = [centre, centre + right, centre - right, centre + back, centre - back * AHEAD,
+            centre + right + back, centre + right - back, centre - right + back, centre - right - back];
+        let legacy = [centre, centre + right + back, centre + right - back, centre - right + back, centre - right - back];
+        let samples: &[Vec3] = if slope { &ordered } else { &legacy };
+        let extent = right.abs() + back.abs() * if slope { AHEAD } else { 1.0 };
         let lo = (pose.pos - extent).with_y(origin - search);
         let hi = (pose.pos + extent).with_y(origin);
         let direction = Vec3::NEG_Y * search;
-        let mut best: Option<(f32, InstanceId, BodyId, Vec3, Vec3, Material)> = None;
+        let mut best: [Option<Hit>; 9] = [None; 9];
         step.visit_floor_geometry(owner, lo, hi, |piece: &Collider| {
             let inverse = piece.pose.rot.transpose();
             let down = inverse * direction;
-            for sample in &samples {
+            for (index, sample) in samples.iter().enumerate() {
                 let Some((t, normal)) = ray(&piece.shape, inverse * (*sample - piece.pose.pos), down) else { continue };
                 let normal = piece.pose.rot * normal;
                 if normal.y <= 0.0 { continue; }
                 let height = origin - t * search;
-                if best.as_ref().is_some_and(|b| b.0 >= height) { continue; }
+                if best[index].as_ref().is_some_and(|b| b.0 >= height) { continue; }
                 let (point, normal) = if let Shape::Box { half: face } = &piece.shape && normal.y > 1.0 - 1e-5 {
                     let local = inverse * (pose.pos - piece.pose.pos);
                     let clamped = local.clamp(-*face, *face);
@@ -282,12 +332,28 @@ impl Controllers {
                         Some(outward) => (normal * (right.dot(outward).abs() + back.dot(outward).abs()) + outward * EDGE_RISE).normalize(),
                         _ => normal,
                     };
-                    (piece.pose.pos + piece.pose.rot * clamped, normal)
-                } else { (*sample, normal) };
-                best = Some((height, piece.part, piece.body, point.with_y(height), normal, piece.material));
+                    ((piece.pose.pos + piece.pose.rot * clamped).with_y(height), normal)
+                } else if slope {
+                    // The ball's contact: SKIN back along the normal across, and on the face's plane.
+                    let across = Vec3::new(normal.x, 0.0, normal.z);
+                    (sample.with_y(height) - across * SKIN + Vec3::Y * (SKIN * across.length_squared() / normal.y), normal)
+                } else { (sample.with_y(height), normal) };
+                best[index] = Some((height, piece.part, piece.body, point, normal, piece.material));
             }
         });
-        best.map(|(_, part, body, point, normal, material)| (part, body, point, normal, material))
+        // The first of the highest; with the slope rules, near-equal heights (a slope along an edge) keep the earlier sample.
+        let highest = |hits: &[Option<Hit>], tie: f32| hits.iter().flatten().fold(None::<Hit>, |top, hit| match top {
+            Some(top) if hit.0 <= top.0 + tie => Some(top),
+            _ => Some(*hit),
+        });
+        let chosen = if slope {
+            match (best[0], highest(&best[1..samples.len()], 1e-5)) {
+                (Some(centre), Some(foot)) if foot.0 > centre.0 + EDGE_RISE => Some(foot),
+                (Some(centre), _) => Some(centre),
+                (None, foot) => foot,
+            }
+        } else { highest(&best[..samples.len()], 0.0) };
+        chosen.map(|(_, part, body, point, normal, material)| (part, body, point, normal, material))
     }
 
     /// An anchored floor's velocity is taken when the floor is first sensed and again whenever it changes
@@ -388,6 +454,7 @@ impl Controllers {
             let mass = 1.0 / step.inverse_mass(body);
             let threshold_mode = self.switches.threshold;
             let edge = self.switches.edge;
+            let slope = self.switches.slope;
             let ladder_on = self.switches.ladder;
             let first = rows.len();
             let mut drive = Drive { step, body, rows: &mut *rows };
@@ -401,8 +468,7 @@ impl Controllers {
                 // s14nosensorhigh, x01nosensorfloorlow: without a GroundSensor the controller still finds a floor 3.05 studs
                 // below the cast origin and not 3.52; GroundOffset + 1 is assumed.
                 let search = sensor.map_or_else(|| Self::number(state, controller, n.ground_offset) + 1.0, |s| Self::number(state, s, n.search_distance));
-                memory.floor = Self::sense(step, body, pose, size, search, edge).map(|(part, floor_body, point, normal, material)| Floor {
-                    part, body: floor_body, point, normal, material, velocity: Self::floor_velocity(step, floor_body, point) });
+                memory.floor = Self::sense(step, body, pose, size, search, edge, slope).map(|hit| Floor::new(step, pose.pos, hit));
                 let unseen = self.switches.conveyor && step.born(body) && step.off_world_grid();
                 Self::take_conveyor(step, &mut memory.conveyor, memory.floor.as_mut(), unseen);
             }
@@ -414,9 +480,14 @@ impl Controllers {
                 memory.support = Some(floor.body);
                 let normal = floor.normal;
                 // h01tall, h03short: the stand target is GroundOffset plus half the root's height above the floor, held
-                // 0.01·GroundOffset low (2.98 at offset 2, 4.96 at offset 4).
-                let target = offset + size.y * 0.5;
+                // 0.01·GroundOffset low (2.98 at offset 2, 4.96 at offset 4). Along the floor's normal n, the half
+                // height counts as h·n.y and GroundOffset along the leg from the hit to the centre, GroundOffset·(n·leg):
+                // that fits every slope rest of batches 10–12 (centre hits at 5°–20° to 2e-5, edge hits at 15°–40° of
+                // reach 0.76 to 2.85, and the 40° band from 3.4276 to 3.4566 of height); on flat ground both are 1.
                 let height = normal.dot(pose.pos - floor.point);
+                let target = if slope {
+                    offset * normal.dot(floor.leg) + size.y * 0.5 * normal.y
+                } else { offset + size.y * 0.5 };
                 let threshold = if threshold_mode == 1 { 0.005 } else { 0.0025 * offset };
                 if height - target <= threshold {
                     // A one-sided row: it stops the fall (no speculative approach) and the pose stage lifts the root by
@@ -428,7 +499,8 @@ impl Controllers {
                 }
                 // Friction: the controller's Friction and FrictionWeight combine with the floor's material as two contacting
                 // parts do. The planar bound is μ²·g per unit mass while a command stands, μ·g when it is zero (w01-w14, w1g*).
-                let controller_material = Material::from_properties([0.0, Self::number(state, controller, n.friction), 0.0,
+                // Studio keeps Friction at most 2 (batch 13: a Friction of 4 reads back 2 and walks as 2).
+                let controller_material = Material::from_properties([0.0, Self::number(state, controller, n.friction).min(2.0), 0.0,
                     Self::number(state, controller, n.friction_weight), 0.0, 0.0]);
                 let mu = floor.material.combine(controller_material).0;
                 let relative = velocity - floor.velocity;
@@ -447,8 +519,11 @@ impl Controllers {
                     memory.ramp = Some(next);
                     next
                 } else { memory.ramp = None; goal };
-                let acceleration = if goal == Vec3::ZERO { mu * gravity } else { mu * mu * gravity };
-                drive.planar(normal, relative, goal, mass * acceleration * dt);
+                // Batch 13 and the slope scenes' stops: both bounds carry the floor's normal load n.y, no lower than
+                // MIN_LOAD (a stop on 40° decelerates at μ·g·cos30° + g·sin40° = 321.5, on 15° at μ·g·cos15° + g·sin15°).
+                let load = if slope { normal.y.max(MIN_LOAD) } else { 1.0 };
+                let acceleration = load * if goal == Vec3::ZERO { mu * gravity } else { mu * mu * gravity };
+                drive.planar(normal, relative, goal, mass * acceleration * dt, slope);
                 // The planar rows drive the velocity relative to the floor; add the floor's back.
                 let floor_planar = floor.velocity - normal * normal.dot(floor.velocity);
                 for row in &mut drive.rows[first..] {
@@ -465,7 +540,7 @@ impl Controllers {
                 // keeps its velocity.
                 let maintain = state.dom.boolean(controller, n.maintain_linear) != Some(false);
                 if command != Vec3::ZERO || !maintain {
-                    drive.planar(up, velocity, command, Self::number(state, controller, n.move_max_force) * dt);
+                    drive.planar(up, velocity, command, Self::number(state, controller, n.move_max_force) * dt, slope);
                 }
                 // a03turn, a12nomomturn: with MaintainAngularMomentum the yaw is left free while there is no command. Batch 7: any
                 // command, however small (m06: 0.001) and with MoveMaxForce 0 (m08), turns it exactly as MaintainAngularMomentum
@@ -481,8 +556,7 @@ impl Controllers {
                     memory.ladder_sensed = Some(frame);
                     let search = climb_sensor.map_or(0.0, |s| Self::number(state, s, n.search_distance));
                     let below = if ladder_on { ladder_drop(size.y) } else { 0.0 };
-                    memory.ladder = truss.and_then(|truss| Self::sense_ladder(step, body, pose, below, search, truss)).map(|(part, ladder_body, point, normal, material)| Floor {
-                        part, body: ladder_body, point, normal, material, velocity: Self::floor_velocity(step, ladder_body, point) });
+                    memory.ladder = truss.and_then(|truss| Self::sense_ladder(step, body, pose, below, search, truss)).map(|hit| Floor::new(step, pose.pos, hit));
                 }
                 self.last_active.insert(controller, memory.ladder.is_some());
                 let Some(ladder) = memory.ladder else { continue };
@@ -551,11 +625,11 @@ impl Controllers {
             let size = Self::vector(state, root, n.size);
             let sensor = self.reference(state, id, n.ground_sensor).filter(|_| sensed == Some(frame));
             let ladder_sensor = self.reference(state, id, n.climb_sensor).filter(|_| ladder_sensed == Some(frame));
-            let floor = sensor.and_then(|s| Self::sense(step, body, pose, size, Self::number(state, s, n.search_distance), self.switches.edge));
+            let floor = sensor.and_then(|s| Self::sense(step, body, pose, size, Self::number(state, s, n.search_distance), self.switches.edge, self.switches.slope));
             let ladder = ladder_sensor.zip(self.classes.truss).and_then(|(s, truss)| Self::sense_ladder(step, body, pose,
                 if self.switches.ladder { ladder_drop(size.y) } else { 0.0 }, Self::number(state, s, n.search_distance), truss));
-            let floor = floor.map(|(part, floor_body, point, normal, material)| Floor { part, body: floor_body, point, normal, material, velocity: Self::floor_velocity(step, floor_body, point) });
-            let ladder = ladder.map(|(part, ladder_body, point, normal, material)| Floor { part, body: ladder_body, point, normal, material, velocity: Self::floor_velocity(step, ladder_body, point) });
+            let floor = floor.map(|hit| Floor::new(step, pose.pos, hit));
+            let ladder = ladder.map(|hit| Floor::new(step, pose.pos, hit));
             let Some(memory) = self.memory.get_mut(&id) else { continue };
             if let Some(sensor) = sensor {
                 if floor.is_some() || floor.map(|f| f.part) != memory.shown.map(|f| f.part) { memory.publish = Some(sensor); }
