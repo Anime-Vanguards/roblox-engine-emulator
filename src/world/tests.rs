@@ -5963,10 +5963,12 @@ fn a_frames_first_rejoin_and_second_split_cost_more() {
 
 /// Link changes of every kind in a large assembly walk none of it: 300 rounds on an anchored hub welded to 5,000 parts of a leaf's
 /// weld re-pointed to a spare part and back (Part1, then Part0), its Part1 set to nil and back, another leaf destroyed and another's
-/// Parent set to nil, each change followed by a third leaf's AssemblyRootPart read, take about the host time of the same rounds on
-/// hubs welded to four parts (a hub of its own each round), as a client's later changes cost the same at any size. A re-point
-/// dropped the components of its parts and walked them again (2.2 to 3.1 ms at 10,000), and a part taken out of its world dropped
-/// its component for the next read to walk again.
+/// Parent set to nil, each change followed by a third leaf's AssemblyRootPart read, take fewer steps (joints::steps: the joints'
+/// walks, and the places their lists fill and give up) than one walk of the big hub more than the same rounds on hubs welded to
+/// four parts (a hub of its own each round), as a client's later changes cost the same at any size. A re-point dropped the
+/// components of its parts and walked them again (2.2 to 3.1 ms at 10,000), and a part taken out of its world dropped its
+/// component for the next read to walk again. Host time only suggested it: three or four builds beside it stretched the big
+/// hub's rounds to 0.361 s and 0.487 s against 0.112 s and 0.151 s.
 #[test]
 fn link_changes_of_every_kind_in_a_large_assembly_walk_none_of_it() {
     let (lua, engine) = start_play();
@@ -6032,34 +6034,29 @@ fn link_changes_of_every_kind_in_a_large_assembly_walk_none_of_it() {
     );
     let prep_small = compile(&lua, &engine, "local From, To = ...; shared.PrepSmall(From, To)");
     let rounds = compile(&lua, &engine, "local Which, From, To = ...; shared.Rounds(Which, From, To)");
-    let time = |which: &str, from: usize, to: usize| {
-        let start = std::time::Instant::now();
+    let steps = |which: &str, from: usize, to: usize| {
+        let before = super::joints::steps();
         call(&lua, &engine, &rounds, (which, from, to));
-        start.elapsed().as_secs_f64()
+        super::joints::steps() - before
     };
     call(&lua, &engine, &prep_small, (1usize, 20usize));
     call(&lua, &engine, &rounds, ("Big", 1usize, 20usize));
     call(&lua, &engine, &rounds, ("Small", 1usize, 20usize));
-    let (mut large, mut small) = (0.0, 0.0);
-    for attempt in 0..3 {
-        let from = 21 + attempt * 300;
-        let to = from + 299;
-        call(&lua, &engine, &prep_small, (from, to));
-        (large, small) = (time("Big", from, to), time("Small", from, to));
-        if large < 2.0 * small + 0.05 {
-            break;
-        }
-    }
-    assert!(large < 2.0 * small + 0.05, "300 rounds of link changes took {large:.3} s of host time on a hub with 5,000 parts, {small:.3} s on hubs with 4");
+    call(&lua, &engine, &prep_small, (21usize, 320usize));
+    let (large, small) = (steps("Big", 21, 320), steps("Small", 21, 320));
+    // (one walk of the big hub takes up its 5,001 parts)
+    assert!(large < small + 5001, "300 rounds of link changes took {large} steps through the joints' walks on a hub with 5,000 parts, {small} on hubs with 4");
     super::joints::check_index(&mut engine.state.borrow_mut(), &engine.reflection).expect("the joint index");
 }
 
 /// Joints and parts taken into a world join a large assembly without walking it: 300 rounds on an anchored hub welded to 5,000 parts
 /// of a leaf's weld taken out and parented back, another leaf (its weld under it) taken out and parented back, and a Folder holding
 /// a third leaf's two welds (to the hub and to a spare part, each taken out of the leaf before) parented into the Workspace and out,
-/// each followed by a fourth leaf's AssemblyRootPart read, take about the host time of the same rounds on hubs welded to four parts
-/// (a hub of its own each round), as a client's later link changes cost the same at any size. Each such write walked the whole
-/// assembly again (5.6 to 7.3 ms at 10,000).
+/// each followed by a fourth leaf's AssemblyRootPart read, take fewer steps (joints::steps: the joints' walks, and the places
+/// their lists fill and give up) than one walk of the big hub more than the same rounds on hubs welded to four parts (a hub of its
+/// own each round), as a client's later link changes cost the same at any size. Each such write walked the whole assembly again
+/// (5.6 to 7.3 ms at 10,000). Host time only suggested it: a loaded host stretched the big hub's rounds to 2.8 times the small
+/// ones'.
 #[test]
 fn entering_a_large_assembly_walks_none_of_it() {
     let (lua, engine) = start_play();
@@ -6125,25 +6122,18 @@ fn entering_a_large_assembly_walks_none_of_it() {
     );
     let prep_small = compile(&lua, &engine, "local From, To = ...; shared.PrepSmall(From, To)");
     let rounds = compile(&lua, &engine, "local Which, From, To = ...; shared.Rounds(Which, From, To)");
-    let time = |which: &str, from: usize, to: usize| {
-        let start = std::time::Instant::now();
+    let steps = |which: &str, from: usize, to: usize| {
+        let before = super::joints::steps();
         call(&lua, &engine, &rounds, (which, from, to));
-        start.elapsed().as_secs_f64()
+        super::joints::steps() - before
     };
     call(&lua, &engine, &prep_small, (1usize, 20usize));
     call(&lua, &engine, &rounds, ("Big", 1usize, 20usize));
     call(&lua, &engine, &rounds, ("Small", 1usize, 20usize));
-    let (mut large, mut small) = (0.0, 0.0);
-    for attempt in 0..3 {
-        let from = 21 + attempt * 300;
-        let to = from + 299;
-        call(&lua, &engine, &prep_small, (from, to));
-        (large, small) = (time("Big", from, to), time("Small", from, to));
-        if large < 2.0 * small + 0.05 {
-            break;
-        }
-    }
-    assert!(large < 2.0 * small + 0.05, "300 rounds of joints and parts taken in took {large:.3} s of host time on a hub with 5,000 parts, {small:.3} s on hubs with 4");
+    call(&lua, &engine, &prep_small, (21usize, 320usize));
+    let (large, small) = (steps("Big", 21, 320), steps("Small", 21, 320));
+    // (one walk of the big hub takes up its 5,001 parts)
+    assert!(large < small + 5001, "300 rounds of joints and parts taken in took {large} steps through the joints' walks on a hub with 5,000 parts, {small} on hubs with 4");
     super::joints::check_index(&mut engine.state.borrow_mut(), &engine.reflection).expect("the joint index");
 }
 
