@@ -2936,6 +2936,22 @@ fn cframe_bits_eq(a: &rbx_dom_weak::types::CFrame, b: &rbx_dom_weak::types::CFra
         && ao.z.z.to_bits() == bo.z.z.to_bits()
 }
 
+/// A part's frame after its assembly turns by `turn` about its centre `c` and moves by `moved`. A part whose origin is
+/// the centre of mass lands on the integrated centre exactly, as in Studio (fuzz-reduce-c1/r1218-block); composing the
+/// affine about the world-space centre cancels two terms of size |c| and left pz 119 ulp off at f1, 16 studs up. Parts
+/// off the centre keep the affine composition (the turned offset left welded rows worse). Kill switch REE_TURN_ABOUT_OFFSET=0.
+fn turn_about(c: glam::Vec3, moved: glam::Vec3, turn: glam::Quat, cur: glam::Affine3A) -> glam::Affine3A {
+    static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    let mut target = glam::Affine3A::from_translation(c + moved)
+        * glam::Affine3A::from_quat(turn)
+        * glam::Affine3A::from_translation(-c)
+        * cur;
+    if glam::Vec3::from(cur.translation) == c && *ON.get_or_init(|| std::env::var("REE_TURN_ABOUT_OFFSET").as_deref() != Ok("0")) {
+        target.translation = (c + moved).into();
+    }
+    target
+}
+
 impl Dom {
     /// Bulk-publishes a physics step's CFrame and velocity updates for one BasePart with a single
     /// slot lookup, in-place `CFrame`/`Vector3` mutation when unshared, and a single version/log
@@ -2980,10 +2996,7 @@ impl Dom {
         };
         // A turn about `c`. A single part whose step left its exact stored rotation takes it; the turn still places it.
         let turned = |c: glam::Vec3, cur: glam::Affine3A| {
-            let mut target = glam::Affine3A::from_translation(c + moved)
-                * glam::Affine3A::from_quat(turn)
-                * glam::Affine3A::from_translation(-c)
-                * cur;
+            let mut target = turn_about(c, moved, turn, cur);
             if let Some(rotation) = rotation { target.matrix3 = rotation.into(); }
             let r = glam::Vec3::from(target.translation) - (c + moved);
             (target, linear + omega.cross(r))
@@ -3898,6 +3911,21 @@ mod tests {
         assert_eq!((dom.at(named).name.as_bytes(), dom.name_version), (&b"Kept"[..], before), "a stored name stays");
         dom.set_class(&reflection, unnamed, frame);
         assert_eq!(dom.name_version, before, "the same class: the same name");
+    }
+
+    #[test]
+    #[allow(clippy::approx_constant)] // -0.785398 is r1218-block's authored tilt as written, not pi/4
+    fn turning_a_part_about_its_own_centre_keeps_the_integrated_centre() {
+        // fuzz-reduce-c1/r1218-block: a centred block 16 studs up turning 0.2 rad in a frame. Studio publishes the
+        // integrated centre exactly; composing the turn about the world-space centre left pz 119 ulp off.
+        let c = glam::Vec3::new(0.0, 16.0, 0.0);
+        let moved = glam::Vec3::new(0.0, -0.0368061, 0.008333334);
+        let cur = glam::Affine3A::from_rotation_translation(glam::Quat::from_euler(glam::EulerRot::XYZ, -0.785398, -0.261799, 0.0), c);
+        let turn = glam::Quat::from_scaled_axis(glam::Vec3::new(0.2, 0.004, -0.003));
+        let target = turn_about(c, moved, turn, cur);
+        assert_eq!(glam::Vec3::from(target.translation).to_array().map(f32::to_bits), (c + moved).to_array().map(f32::to_bits));
+        let old = glam::Affine3A::from_translation(c + moved) * glam::Affine3A::from_quat(turn) * glam::Affine3A::from_translation(-c) * cur;
+        assert_eq!(target.matrix3.to_cols_array().map(f32::to_bits), old.matrix3.to_cols_array().map(f32::to_bits));
     }
 
     #[test]
