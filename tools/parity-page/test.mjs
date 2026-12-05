@@ -158,6 +158,21 @@ test('a category with a coverage matrix links its page: groups, cells with their
 	assert.ok(!pages.some((p) => p.dir === 'script-api/coverage-2/plane/'));
 });
 
+test('a cell another board scores says elsewhere in place of its counts, and its page names that board', () => {
+	const data = covered();
+	data.categories[0].coverage.cells[1].elsewhere = { boards: ['streaming 256'], scenes: ['edge/stream <far>'] };
+	assert.deepEqual(validate(data), []);
+	const pages = renderSite(data);
+	const html = pageAt(pages, 'script-api/coverage-2/');
+	// (the counts column is wide enough for the word)
+	assert.match(html, /<div class="matrix" style="--count:9ch">/);
+	assert.match(html, /<a class="row" href="plane\/"><span class="name">Plane<\/span><span class="level none">none<\/span><span class="count">elsewhere<\/span><\/a>/);
+	const cell = pageAt(pages, 'script-api/coverage-2/plane/');
+	assert.match(cell, /<p class="rule"><span class="level none">none<\/span><\/p><p class="rule">Scored on the streaming 256 board, not on this page yet<\/p><ul class="names"><li><a href="[^"]*\/tools\/physics\/scenarios\/edge\/stream%20%3Cfar%3E\.luau">edge\/<wbr>stream &lt;far&gt;<\/a><\/li><\/ul>/);
+	// (the other cells render as before)
+	assert.match(html, /<a class="row" href="ropeconstraint\/"><span class="name">RopeConstraint<\/span><span class="level covered">covered<\/span><span class="count">1 \/ 3<\/span><\/a>/);
+});
+
 test('a category without a coverage matrix renders as it did before coverage existed', async () => {
 	const { createHash } = await import('node:crypto');
 	// (the pages this file's samples gave before coverage was added: ror and rur, which never set coverage, keep them)
@@ -172,6 +187,7 @@ test('validate rejects a coverage matrix whose cells or summary do not add up', 
 		[(c) => { c.cells[0].exact = 4; }, /bad counts 4 \/ 3/],
 		[(c) => { c.summary.covered = 2; }, /the summary does not count its cells/],
 		[(c) => { c.cells = []; }, /not a matrix/],
+		[(c) => { c.cells[1].elsewhere = { boards: [], scenes: ['a'] }; }, /cell Plane names no board or scene elsewhere/],
 	];
 	for (const [edit, problem] of cases) {
 		const data = covered();
