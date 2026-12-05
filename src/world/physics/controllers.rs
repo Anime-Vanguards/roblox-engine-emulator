@@ -4,7 +4,7 @@
 //! a GroundController is one constraint of 3 linear rows (stand along the floor normal, 2 move rows in its plane) and
 //! 3 angular rows (turn about the up axis, 2 balance rows); an AirController has 2 move rows and up to 4 angular rows. A
 //! ClimbController holds the root at a TrussPart its ClimbSensor sees; a SwimController (no water yet) takes the 3D command.
-//! Rows are emitted on Next Generation worlds only, and only with `REE_CONTROLLERS=1` until the rules land.
+//! Rows are emitted on Next Generation worlds only. Kill switch: `REE_CONTROLLERS=0`.
 use std::{cell::RefCell, rc::Rc, sync::Arc};
 use glam::Vec3;
 use rustc_hash::FxHashMap;
@@ -20,18 +20,44 @@ use super::rows::{self, BodyId, Connection, Jacobian, Row, Step};
 /// further off. The stand's pose lift is the same 999/1000 (c02high: 0.041625 a 1/240 s tick).
 const CONTROLLER_PENALTY: f32 = 999.0;
 
+/// The ground search's footprint reaches 0.95 of the root's half-extents: a 2-wide root at x = 3.4 sees a step whose face
+/// starts at x = 4 (n17stand), one at x = 2.99 does not (n18standnear), and walking roots first see it between 0.95 and
+/// 0.995 of a half-width away (n10, n15slow).
+const FOOTPRINT: f32 = 0.95;
+
+/// While the root's centre is off a box face its footprint still meets, HitNormal leans away from the face's edge by
+/// this rise over the footprint's reach across the edge: tan 0.2/0.95 for a 2-wide root (n05step: (−4, 19)/√377), 0.2/1.9
+/// for a 4-wide one (n12wide), whatever the step's height, the root's depth, GroundOffset, speed or approach (n10–n16).
+/// Only 2-stud-tall roots were measured.
+const EDGE_RISE: f32 = 0.2;
+
+/// How far below the root's centre the ClimbSensor's level ray runs, for a root `height` studs tall: h/1.05 − 0.3. Batch 6
+/// reads HitFrame 0.65238, 1.60476 and 3.50952 below the centre for roots 1, 2 and 4 tall; width, depth, GroundOffset,
+/// the distance to the truss, SearchDistance, UpDirection and FacingDirection change nothing. climb-truss-over-top lets go
+/// of a truss whose top is 1.6048 below the centre. A root pitched 20° reads 1.2408 (j13), which fits neither its own up
+/// axis (ree's choice) nor world up.
+fn ladder_drop(height: f32) -> f32 { height / 1.05 - 0.3 }
+
 /// Runtime switches, read once. Each candidate rule can be scored on and off with one exe.
 #[derive(Clone, Copy)]
 struct Switches {
     on: bool,
     /// Activation threshold above the stand target: 0.0025·GroundOffset (0), or a constant 0.005 stud (1).
     threshold: u8,
+    /// The 0.95 footprint and the step-edge HitNormal (`REE_CONTROLLER_EDGE=0` turns both off).
+    edge: bool,
+    /// The ClimbSensor's ray below the centre (`REE_CONTROLLER_LADDER=0` casts from the centre).
+    ladder: bool,
+    /// The stand's pose lift counts as a correction for the root's step rate (`REE_CONTROLLER_RATE=0` turns it off).
+    rate: bool,
 }
 
 impl Switches {
     fn read() -> Self {
         let flag = |name: &str| std::env::var(name).ok().and_then(|v| v.trim().parse::<u8>().ok());
-        Self { on: flag("REE_CONTROLLERS") == Some(1), threshold: flag("REE_CONTROLLER_THRESHOLD").unwrap_or(0) }
+        Self { on: flag("REE_CONTROLLERS") != Some(0), threshold: flag("REE_CONTROLLER_THRESHOLD").unwrap_or(0),
+            edge: flag("REE_CONTROLLER_EDGE") != Some(0), rate: flag("REE_CONTROLLER_RATE") != Some(0),
+            ladder: flag("REE_CONTROLLER_LADDER") != Some(0) }
     }
 }
 
@@ -149,7 +175,8 @@ impl Drive<'_, '_> {
 
 /// Studio's virtual PD tick, as AlignOrientation in Next Generation: four explicit 1/240 s ticks of
 /// `a = (R/2)²·e − R·v; e −= v·h; v += a·h` per 1/60 s step. Ground turn and balance fit R = 100, the air controller
-/// R = 40 (CONTROLLER-O c09turn, c17airtilt: residuals near 1e-7 rad/s with the 2·tan(θ/2) error).
+/// R = 40. Balance's error is 2·tan(θ/2) of the tilt (c17airtilt, a11airtiltz: 1e-7 rad/s, the raw angle 1e-4); the
+/// turn's is the yaw angle itself (t02turn30 and a12nomomturn: 1e-7 to 1e-9 rad/s, 2·tan(θ/2) 1e-5 to 3e-4).
 fn pd(mut error: Vec3, mut velocity: Vec3, responsiveness: f32, dt: f32) -> Vec3 {
     let ticks = ((dt * 240.0).round() as usize).max(1);
     let h = dt / ticks as f32;
@@ -200,13 +227,14 @@ impl Controllers {
     /// Sense the floor below the root: the root's footprint cast down from 0.05 stud above its bottom face for the
     /// sensor's SearchDistance (h05tallsearch: a 4-stud root at y=5 saw the floor at 3.1 and not at 3.0). The hit is the
     /// root's centre projected onto the highest face met, clamped into a box face (n05step: the step corner (4, 1)).
-    fn sense(step: &Step<'_>, owner: BodyId, pose: Pose, size: Vec3, search: f32) -> Option<(InstanceId, BodyId, Vec3, Vec3, Material)> {
+    fn sense(step: &Step<'_>, owner: BodyId, pose: Pose, size: Vec3, search: f32, edge: bool) -> Option<(InstanceId, BodyId, Vec3, Vec3, Material)> {
         let half = size * 0.5;
         let lowest = pose.rot.x_axis.y.abs() * half.x + pose.rot.y_axis.y.abs() * half.y + pose.rot.z_axis.y.abs() * half.z;
         let origin = pose.pos.y - lowest + 0.05;
         if search.is_nan() || search <= 0.0 || !origin.is_finite() { return None; }
-        let right = pose.rot.x_axis.with_y(0.0) * half.x;
-        let back = pose.rot.z_axis.with_y(0.0) * half.z;
+        let reach = if edge { FOOTPRINT } else { 1.0 };
+        let right = pose.rot.x_axis.with_y(0.0) * (half.x * reach);
+        let back = pose.rot.z_axis.with_y(0.0) * (half.z * reach);
         let centre = pose.pos.with_y(origin);
         let samples = [centre, centre + right + back, centre + right - back, centre - right + back, centre - right - back];
         let extent = right.abs() + back.abs();
@@ -223,9 +251,18 @@ impl Controllers {
                 if normal.y <= 0.0 { continue; }
                 let height = origin - t * search;
                 if best.as_ref().is_some_and(|b| b.0 >= height) { continue; }
-                let point = if let Shape::Box { half } = &piece.shape && normal.y > 1.0 - 1e-5 {
-                    piece.pose.pos + piece.pose.rot * (inverse * (pose.pos - piece.pose.pos)).clamp(-*half, *half)
-                } else { *sample };
+                let (point, normal) = if let Shape::Box { half: face } = &piece.shape && normal.y > 1.0 - 1e-5 {
+                    let local = inverse * (pose.pos - piece.pose.pos);
+                    let clamped = local.clamp(-*face, *face);
+                    let past = piece.pose.rot * (local - clamped);
+                    let past = past - normal * normal.dot(past);
+                    // n10–n16: the centre is past the face's edge, so the normal leans away from it.
+                    let normal = match past.try_normalize().filter(|_| edge && past.length_squared() > 1e-6) {
+                        Some(outward) => (normal * (right.dot(outward).abs() + back.dot(outward).abs()) + outward * EDGE_RISE).normalize(),
+                        _ => normal,
+                    };
+                    (piece.pose.pos + piece.pose.rot * clamped, normal)
+                } else { (*sample, normal) };
                 best = Some((height, piece.part, piece.body, point.with_y(height), normal, piece.material));
             }
         });
@@ -242,18 +279,27 @@ impl Controllers {
         }
     }
 
-    /// Sense a ladder for a ClimbController: one ray from the root's centre along its horizontal look direction for the
-    /// ClimbSensor's SearchDistance, meeting TrussParts only (climb-truss-sideways: the hold ends on the first step that
-    /// starts with the centre past the truss's edge).
-    fn sense_ladder(step: &Step<'_>, owner: BodyId, pose: Pose, search: f32, truss: ClassId) -> Option<(InstanceId, BodyId, Vec3, Vec3, Material)> {
+    /// Sense a ladder for a ClimbController: a level ray along the root's horizontal look direction for the ClimbSensor's
+    /// SearchDistance, meeting TrussParts only. It runs `below` under the centre (batch 6), or as low as the truss reaches
+    /// when that is higher, up to the centre: climb-weak-force keeps its truss with the root sunk to y = 1, whose ray height
+    /// would pass 0.6 under it. climb-truss-sideways: the hold ends on the first step that starts with the centre past the
+    /// truss's edge.
+    fn sense_ladder(step: &Step<'_>, owner: BodyId, pose: Pose, below: f32, search: f32, truss: ClassId) -> Option<(InstanceId, BodyId, Vec3, Vec3, Material)> {
         if search.is_nan() || search <= 0.0 { return None; }
         let look = (-pose.rot.z_axis).with_y(0.0).try_normalize()?;
-        let origin = pose.pos;
+        let low = pose.pos - pose.rot.y_axis * below;
         let direction = look * search;
-        let end = origin + direction;
+        let (min, max) = (low.min(pose.pos), low.max(pose.pos));
         let mut best: Option<(f32, InstanceId, BodyId, Vec3, Vec3, Material)> = None;
-        step.visit_geometry(owner, origin.min(end), origin.max(end), |piece: &Collider| {
+        step.visit_geometry(owner, min.min(min + direction), max.max(max + direction), |piece: &Collider| {
             if step.state.dom.get(piece.part).is_none_or(|obj| obj.class != truss) { return; }
+            let rot = piece.pose.rot;
+            let reach = match &piece.shape {
+                Shape::Box { half } => rot.x_axis.y.abs() * half.x + rot.y_axis.y.abs() * half.y + rot.z_axis.y.abs() * half.z,
+                _ => f32::INFINITY,
+            };
+            let origin = low.with_y(low.y.max(piece.pose.pos.y - reach + 1e-4));
+            if origin.y > pose.pos.y.max(low.y) { return; }
             let inverse = piece.pose.rot.transpose();
             let Some((t, normal)) = ray(&piece.shape, inverse * (origin - piece.pose.pos), inverse * direction) else { return };
             if best.as_ref().is_some_and(|b| b.0 <= t) { return; }
@@ -303,6 +349,8 @@ impl Controllers {
             let balance_torque = Self::number(state, controller, n.balance_max_torque);
             let mass = 1.0 / step.inverse_mass(body);
             let threshold_mode = self.switches.threshold;
+            let edge = self.switches.edge;
+            let ladder_on = self.switches.ladder;
             let first = rows.len();
             let mut drive = Drive { step, body, rows: &mut *rows };
             let memory = self.memory.entry(id).or_default();
@@ -315,7 +363,7 @@ impl Controllers {
                 // s14nosensorhigh, x01nosensorfloorlow: without a GroundSensor the controller still finds a floor 3.05 studs
                 // below the cast origin and not 3.52; GroundOffset + 1 is assumed.
                 let search = sensor.map_or_else(|| Self::number(state, controller, n.ground_offset) + 1.0, |s| Self::number(state, s, n.search_distance));
-                memory.floor = Self::sense(step, body, pose, size, search).map(|(part, floor_body, point, normal, material)| Floor {
+                memory.floor = Self::sense(step, body, pose, size, search, edge).map(|(part, floor_body, point, normal, material)| Floor {
                     part, body: floor_body, point, normal, material, velocity: Self::floor_velocity(step, floor_body, point) });
             }
             memory.support = None;
@@ -390,7 +438,8 @@ impl Controllers {
                 if memory.ladder_sensed != Some(frame) {
                     memory.ladder_sensed = Some(frame);
                     let search = climb_sensor.map_or(0.0, |s| Self::number(state, s, n.search_distance));
-                    memory.ladder = truss.and_then(|truss| Self::sense_ladder(step, body, pose, search, truss)).map(|(part, ladder_body, point, normal, material)| Floor {
+                    let below = if ladder_on { ladder_drop(size.y) } else { 0.0 };
+                    memory.ladder = truss.and_then(|truss| Self::sense_ladder(step, body, pose, below, search, truss)).map(|(part, ladder_body, point, normal, material)| Floor {
                         part, body: ladder_body, point, normal, material, velocity: Self::floor_velocity(step, ladder_body, point) });
                 }
                 self.last_active.insert(controller, memory.ladder.is_some());
@@ -423,7 +472,8 @@ impl Controllers {
                     for axis in [Vec3::X, Vec3::Y, Vec3::Z] { drive.angular(axis, axis.dot(target), f32::INFINITY); }
                 }
             }
-            // Each row is its own penalty block and starts from the force it carried in the previous step (c09turn: the turn
+            // Each row is its own penalty block, rigid (ground-turn: Studio holds the root at vy exactly 0, where the joint
+            // compliance left −1e-7·g·dt), and starts from the force it carried in the previous step (c09turn: the turn
             // row enters its first unsaturated frame at its bound and stops 0.0018 rad/s short of the clamp; the stand row
             // starts each step holding the root's weight).
             for (slot, row) in rows[first..].iter_mut().enumerate() {
@@ -431,6 +481,7 @@ impl Controllers {
                 row.block = slot as u16 + 1;
                 row.penalty_scale = Some(CONTROLLER_PENALTY);
                 row.warm = true;
+                row.rigid = true;
                 row.impulse = (row.jacobian[0].linear.dot(carried_force) + row.jacobian[0].angular.dot(carried_torque)) * dt;
             }
         }
@@ -454,8 +505,9 @@ impl Controllers {
             let size = Self::vector(state, root, n.size);
             let sensor = self.reference(state, id, n.ground_sensor).filter(|_| sensed == Some(frame));
             let ladder_sensor = self.reference(state, id, n.climb_sensor).filter(|_| ladder_sensed == Some(frame));
-            let floor = sensor.and_then(|s| Self::sense(step, body, pose, size, Self::number(state, s, n.search_distance)));
-            let ladder = ladder_sensor.zip(self.classes.truss).and_then(|(s, truss)| Self::sense_ladder(step, body, pose, Self::number(state, s, n.search_distance), truss));
+            let floor = sensor.and_then(|s| Self::sense(step, body, pose, size, Self::number(state, s, n.search_distance), self.switches.edge));
+            let ladder = ladder_sensor.zip(self.classes.truss).and_then(|(s, truss)| Self::sense_ladder(step, body, pose,
+                if self.switches.ladder { ladder_drop(size.y) } else { 0.0 }, Self::number(state, s, n.search_distance), truss));
             let floor = floor.map(|(part, floor_body, point, normal, material)| Floor { part, body: floor_body, point, normal, material, velocity: Self::floor_velocity(step, floor_body, point) });
             let ladder = ladder.map(|(part, ladder_body, point, normal, material)| Floor { part, body: ladder_body, point, normal, material, velocity: Self::floor_velocity(step, ladder_body, point) });
             let Some(memory) = self.memory.get_mut(&id) else { continue };
@@ -487,8 +539,13 @@ impl Controllers {
         let look = -pose.rot.z_axis;
         let look = (look - up * up.dot(look)).try_normalize();
         let goal = (facing - up * up.dot(facing)).try_normalize();
-        // c11turn180: an opposite goal turns the positive way about up.
-        let error = match (look, goal) { (Some(l), Some(g)) => up.dot(tangent_error(l, g, up)), _ => 0.0 };
+        // ground-turn f15–f20: the PD leaving the BaseTurnSpeed clamp matches Studio to 1e-6 rad/s on the yaw angle (2·tan(θ/2)
+        // is 0.046 off). c11turn180: an opposite goal turns the positive way about up.
+        let error = match (look, goal) {
+            (Some(l), Some(g)) if 1.0 + l.dot(g) <= 1e-6 => std::f32::consts::PI,
+            (Some(l), Some(g)) => up.dot(l.cross(g)).atan2(l.dot(g)),
+            _ => 0.0,
+        };
         let target = pd(up * error, up * up.dot(spin), responsiveness, dt).dot(up).clamp(-limit.abs(), limit.abs());
         drive.angular(up, target, bound);
     }
@@ -589,6 +646,29 @@ impl rows::Source for Source {
             let Some(body) = step.body(root).filter(|&b| step.awake(b)) else { continue };
             let floor = controllers.memory.get(&id).and_then(|m| m.support).unwrap_or(body);
             out.push(Connection { owner: id, bodies: [body, floor] });
+        }
+    }
+
+    /// A GroundController's stand lift is a linear correction, so a large one promotes the root to 1/240 s steps and holds
+    /// them 60 ticks, as a mature joint's does. c03low and c02high: a coarse start that lifts the root 0.1665 trims its pose
+    /// to one tick, the rest of the frame and the next 15 frames run fine, then the root rejoins the coarse grid
+    /// (ground-stand-rise and -drop at creation residues 2 and 3: 2 and 3 ticks of lift in the birth or catching frame, not
+    /// 4). It does so in the root's birth frame too, unlike a joint's correction, and on the first frame the sensor sees the
+    /// floor (sensor-short-search: the f12 catch puts f13 on fine steps). The same travel test as a joint's keeps a root
+    /// that walks fast onto a step coarse (n15slow promotes at its step).
+    fn nextgen_motion_rate_inputs(&mut self, step: &Step<'_>, out: &mut Vec<Connection>,
+        rates: &mut Vec<([BodyId; 2], usize)>, corrections: &mut rows::CorrectionRateInputs) {
+        self.nextgen_connections(step, out, rates);
+        let controllers = self.0.borrow();
+        if !controllers.switches.rate || !step.next_generation { return; }
+        let state = step.state;
+        for &id in &controllers.managers {
+            if state.dom.get(id).is_none() { continue; }
+            let Some(root) = controllers.reference(state, id, controllers.names.root_part) else { continue };
+            let Some(controller) = controllers.reference(state, id, controllers.names.active_controller) else { continue };
+            if !controllers.reflection.class(state.dom.at(controller).class).is_a(controllers.classes.ground) { continue; }
+            let Some(body) = step.body(root).filter(|&b| step.awake(b)) else { continue };
+            corrections.birth_linear.push([body, body]);
         }
     }
 

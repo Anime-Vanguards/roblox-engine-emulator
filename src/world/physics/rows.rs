@@ -49,6 +49,10 @@ pub struct DistanceGeometry {
 pub struct CorrectionRateInputs {
     pub linear: Vec<[BodyId; 2]>,
     pub angular: Vec<[BodyId; 2]>,
+    /// Linear corrections that promote in the body's birth frame too. A ControllerManager's stand lift does (CONTROLLER-O
+    /// c03low: the birth frame's coarse start is trimmed to one tick, `1+1+4+1`); a joint's birth offset closes on the
+    /// coarse step instead (solver-probes/joint-offset).
+    pub birth_linear: Vec<[BodyId; 2]>,
     /// Begin on fine steps for this body's linear correction. Its component can
     /// return to the ordinary grid once the delivered correction subsides.
     pub initially_fine: Vec<BodyId>,
@@ -81,7 +85,7 @@ pub(super) fn spring_birth_change(born: usize) -> RateChange {
 }
 
 impl CorrectionRateInputs {
-    pub(super) fn is_empty(&self) -> bool { self.linear.is_empty() && self.angular.is_empty() }
+    pub(super) fn is_empty(&self) -> bool { self.linear.is_empty() && self.angular.is_empty() && self.birth_linear.is_empty() }
 }
 
 /// Signed physical travel and pose correction over the same old-width step, in
@@ -579,6 +583,10 @@ pub struct Row {
     /// rows' force over from the previous step (CONTROLLER-O c09turn: Studio's turn row starts the first unsaturated
     /// frame at its bound).
     pub warm: bool,
+    /// Next Generation solver: the row has no joint compliance (DebugSimPrimalVel/PosStageMinComplianceE7) in either stage;
+    /// the legacy solver's `compliance` is not read there. A ControllerManager's rows are rigid (CONTROLLER-O: Studio holds
+    /// a standing root at vy exactly 0 where the compliance leaves −1e-7·g·dt).
+    pub rigid: bool,
 }
 
 /// A force along a row, `f = −stiffness·(extension + dt·J v) − damping·J v`, capped at `max_force` in magnitude, solved
@@ -603,14 +611,14 @@ impl Row {
     pub fn single(body: BodyId, jacobian: Jacobian, target: f32, limits: [f32; 2]) -> Self {
         Self { bodies: [body, body], mechanism: None, compliance: 0.0, jacobian: [jacobian, Jacobian::default()], target,
             position_target: None, joint_pose_mass: false, midpoint_axis: 0, pivot_start: false, min_impulse: limits[0], max_impulse: limits[1], impulse: 0.0, magnitude_axes: 1,
-            impulse_dt: 0.0, warm_start_normal: false, clamped_extension: false, error: None, block: 0, penalty_scale: None, position_penalty_scale: None, position_cap: None, force: None, position_arm: None, position_span: None, warm: false }
+            impulse_dt: 0.0, warm_start_normal: false, clamped_extension: false, error: None, block: 0, penalty_scale: None, position_penalty_scale: None, position_cap: None, force: None, position_arm: None, position_span: None, warm: false, rigid: false }
     }
 
     /// Constrain B's point velocity minus A's along a unit world axis. Offsets are measured from each centre of mass.
     pub fn point(bodies: [BodyId; 2], offsets: [Vec3; 2], axis: Vec3, target: f32, limits: [f32; 2]) -> Self {
         Self { bodies, mechanism: None, compliance: 0.0, jacobian: [Jacobian { linear: -axis, angular: offsets[0].cross(-axis) },
             Jacobian { linear: axis, angular: offsets[1].cross(axis) }], target, position_target: None, joint_pose_mass: false, midpoint_axis: 0, pivot_start: false,
-            min_impulse: limits[0], max_impulse: limits[1], impulse: 0.0, impulse_dt: 0.0, warm_start_normal: false, clamped_extension: false, magnitude_axes: 1, error: None, block: 0, penalty_scale: None, position_penalty_scale: None, position_cap: None, force: None, position_arm: None, position_span: None, warm: false }
+            min_impulse: limits[0], max_impulse: limits[1], impulse: 0.0, impulse_dt: 0.0, warm_start_normal: false, clamped_extension: false, magnitude_axes: 1, error: None, block: 0, penalty_scale: None, position_penalty_scale: None, position_cap: None, force: None, position_arm: None, position_span: None, warm: false, rigid: false }
     }
 
     /// Keep a full pivot together so the pose solve can account for the finite rotation of its arms.
@@ -923,6 +931,7 @@ impl Sources {
         self.requested_rates.clear();
         self.correction_rates.inputs.linear.clear();
         self.correction_rates.inputs.angular.clear();
+        self.correction_rates.inputs.birth_linear.clear();
         self.correction_rates.inputs.initially_fine.clear();
         self.correction_rates.inputs.awake.clear();
         self.correction_rates.inputs.springs.clear();

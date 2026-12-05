@@ -375,7 +375,7 @@ fn nextgen_selection_follows_the_override_then_the_place_then_the_default() {
 fn equation(kind: super::Kind, joint: bool, k: f64) -> super::Eq {
     use super::{Eq, Write, FIXED, JOINT_PENALTY};
     Eq { body: [FIXED; 2], local: [FIXED; 2], j: [[0.0; 6]; 2], target: 0.0, lo: 0.0, hi: f64::INFINITY, capped: false,
-        alpha: 0.0, rho: k, k, mu: 0.0, kind, curved: false, friction: 0.0, mass: 1.0, lagged: 0.0, shift: 0.0, angular: false, joint, owner: None, block: 0,
+        alpha: 0.0, rho: k, k, mu: 0.0, kind, curved: false, friction: 0.0, mass: 1.0, lagged: 0.0, shift: 0.0, angular: false, joint, rigid: false, owner: None, block: 0,
         scale: JOINT_PENALTY, position_scale: JOINT_PENALTY, positional: false, sign: 1.0, boundary: 0.0, boundary_pose: 0.0, arm: None, span: None, write: Write::None, magnitude_axes: 1, active: true, p: 0.0, h: [0.0; 3] }
 }
 
@@ -556,4 +556,68 @@ fn nextgen_point_curvature_lumps_to_its_planar_part_on_the_normal_axis() {
     let g = lumped_curvature(&h, [true, false], 0);
     assert!((g[5] - dt * k * (2.0 * 0.5 + 0.5 * 0.25)).abs() < 1e-12);
     assert_eq!(g[..3], [0.0; 3]);
+}
+
+const STANDING_ROOT: &str = r#"
+    local floor = Instance.new("Part")
+    floor.Name, floor.Anchored, floor.Size, floor.Position = "Floor", true, Vector3.new(200, 2, 200), Vector3.new(0, -1, 0)
+    floor.Parent = workspace
+    local model = Instance.new("Model")
+    model.Name = "Walker"
+    local root = Instance.new("Part")
+    root.Name, root.Size, root.CFrame = "Root", Vector3.new(2, 2, 1), CFrame.new(0, 3, 0)
+    root.Parent = model
+    local cm = Instance.new("ControllerManager")
+    local ground = Instance.new("GroundController")
+    ground.GroundOffset = 2
+    ground.Parent = cm
+    local sensor = Instance.new("ControllerPartSensor")
+    sensor.SensorMode, sensor.SearchDistance = Enum.SensorMode.Floor, 6
+    sensor.Parent = root
+    cm.RootPart, cm.GroundSensor, cm.FacingDirection, cm.ActiveController = root, sensor, Vector3.new(0, 0, -1), ground
+    cm.Parent = model
+    model.PrimaryPart = root
+    model.Parent = workspace
+"#;
+
+#[test]
+fn nextgen_controller_rows_hold_a_standing_root_without_compliance() {
+    // CONTROLLER-O ground-turn: Studio's root reads vy exactly 0 after the 4-tick birth and after each 1/60 step. A compliant
+    // stand row leaves −1e-7·g·dt: −8.175e-8 and −3.27e-7. ree's f64 iterate stops at −1.7e-20, the gradient's round-off
+    // over m + k; Studio's float32 solve lands on 0 (FLOAT-O).
+    let (vm, engine) = make(Some(PhysicsSolver::NextGeneration));
+    run(&vm, &engine, STANDING_ROOT);
+    for _ in 0..2 {
+        frames(&vm, &engine, 1);
+        run(&vm, &engine, r#"
+            local root = workspace.Walker.Root
+            assert(root.Position.Y == 3, root.Position.Y)
+            assert(math.abs(root.AssemblyLinearVelocity.Y) < 1e-15, root.AssemblyLinearVelocity.Y)
+        "#);
+    }
+}
+
+#[test]
+fn nextgen_joint_rows_keep_their_compliance() {
+    // A ball socket at the body's centre: block mass m, α = 1e-7/m, so the held body settles at −α·λ = −1e-7·g·dt.
+    let (vm, engine) = make(Some(PhysicsSolver::NextGeneration));
+    run(&vm, &engine, r#"
+        local anchor = Instance.new("Part")
+        anchor.Name, anchor.Anchored, anchor.CanCollide, anchor.Size, anchor.Position = "Anchor", true, false, Vector3.one, Vector3.new(0, 20, 0)
+        anchor.Parent = workspace
+        local body = Instance.new("Part")
+        body.Name, body.CanCollide, body.Size, body.Position = "Body", false, Vector3.one * 2, Vector3.new(0, 20, 0)
+        body.Parent = workspace
+        local a0, a1 = Instance.new("Attachment"), Instance.new("Attachment")
+        a0.Parent, a1.Parent = anchor, body
+        local ball = Instance.new("BallSocketConstraint")
+        ball.Attachment0, ball.Attachment1 = a0, a1
+        ball.Parent = workspace
+    "#);
+    frames(&vm, &engine, 2);
+    run(&vm, &engine, r#"
+        local vy = workspace.Body.AssemblyLinearVelocity.Y
+        local want = -1e-7 * workspace.Gravity / 60
+        assert(math.abs(vy - want) < 1e-9, vy)
+    "#);
 }

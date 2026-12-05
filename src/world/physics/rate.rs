@@ -219,9 +219,9 @@ impl CorrectionRates {
     pub fn promote(&mut self, bodies: &mut super::Bodies, islands: &mut super::Islands,
         members: &[super::body::BodyId], tick: super::Substep, contacts: bool) -> bool {
         self.roots.clear();
-        let requests = |id: super::body::BodyId, velocity: glam::Vec3, correction: glam::Vec3| {
+        let requests = |id: super::body::BodyId, velocity: glam::Vec3, correction: glam::Vec3, birth: bool| {
             let m = &bodies.meta[id];
-            if m.first || !m.prepared || m.held || bodies.inv_mass[id] == 0.0 { return false; }
+            if (m.first && !birth) || !m.prepared || m.held || bodies.inv_mass[id] == 0.0 { return false; }
             let Some((width, dt)) = tick.duration(m.clock()) else { return false };
             width > 1 && super::rows::correction_requests_fine_step(velocity * dt, correction * dt)
         };
@@ -231,19 +231,20 @@ impl CorrectionRates {
             for &id in members {
                 let m = &bodies.meta[id];
                 if m.valid && m.rate_link == RateLink::Contact && m.contact
-                    && requests(id, bodies.velocity.linear[id], bodies.correction.linear[id]) {
+                    && requests(id, bodies.velocity.linear[id], bodies.correction.linear[id], false) {
                     self.roots.push(islands.root(id));
                 }
             }
         }
-        for (edges, velocity, correction) in [
-            (&self.inputs.linear, &bodies.velocity.linear, &bodies.correction.linear),
-            (&self.inputs.angular, &bodies.velocity.spin, &bodies.correction.spin),
+        for (edges, velocity, correction, birth) in [
+            (&self.inputs.linear, &bodies.velocity.linear, &bodies.correction.linear, false),
+            (&self.inputs.birth_linear, &bodies.velocity.linear, &bodies.correction.linear, true),
+            (&self.inputs.angular, &bodies.velocity.spin, &bodies.correction.spin, false),
         ] {
             for &[a, b] in edges {
                 if !bodies.live(a) || !bodies.live(b) || bodies.meta[a].world != bodies.meta[b].world { continue; }
                 for id in [a, b] {
-                    if requests(id, velocity[id], correction[id]) {
+                    if requests(id, velocity[id], correction[id], birth) {
                         self.roots.push(islands.root(id));
                         break;
                     }

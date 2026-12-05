@@ -111,6 +111,8 @@ struct Eq {
     joint: bool,
     /// The pivot's velocity Jacobian is rebuilt at each iterate.
     curved: bool,
+    /// No joint compliance in either stage (`Row::rigid`).
+    rigid: bool,
     /// The row source's owner and block, for joint penalty blocks.
     owner: Option<crate::InstanceId>,
     block: u16,
@@ -135,6 +137,14 @@ struct Eq {
     active: bool,
     p: f64,
     h: [f64; 3],
+}
+
+impl Eq {
+    /// A joint row's compliance on its block's mass `mass`, or on its own inverse mass `w` without one: the flag's 1e-7,
+    /// zero for a rigid row. Both stages read it here so neither can drop the rigid case.
+    fn joint_compliance(&self, mass: f64, w: f64) -> f64 {
+        if self.rigid { 0.0 } else if mass > 0.0 { JOINT_COMPLIANCE / mass } else { JOINT_COMPLIANCE * w }
+    }
 }
 
 #[derive(Clone, Copy)]
@@ -460,7 +470,7 @@ impl NextGen {
                 let make = |axis: Vec3, target: f64, kind: Kind, lagged: f64| {
                     let mut eq = Eq { body: [FIXED; 2], local: [FIXED; 2], j: [[0.0; 6]; 2], target, lo: 0.0, hi: f64::INFINITY, capped: false,
                         alpha: 0.0, rho: 0.0, k: 0.0, mu: 0.0, kind, curved: false, friction: f64::from(friction), mass, lagged, shift: 0.0,
-                        angular: false, joint: false, owner: None, block: 0, scale: JOINT_PENALTY, position_scale: JOINT_PENALTY, positional: false, sign: 1.0, boundary: 0.0, boundary_pose: 0.0, arm: None, span: None, write: Write::None, magnitude_axes: 1, active: false, p: 0.0, h: [0.0; 3] };
+                        angular: false, joint: false, rigid: false, owner: None, block: 0, scale: JOINT_PENALTY, position_scale: JOINT_PENALTY, positional: false, sign: 1.0, boundary: 0.0, boundary_pose: 0.0, arm: None, span: None, write: Write::None, magnitude_axes: 1, active: false, p: 0.0, h: [0.0; 3] };
                     let jac = [row6(-axis, offsets[0].cross(-axis)), row6(axis, offsets[1].cross(axis))];
                     for side in 0..2 {
                         if solved[side] {
@@ -550,7 +560,7 @@ impl NextGen {
                 lo: f64::from(row.min_impulse), hi: f64::from(row.max_impulse), alpha: 0.0, rho: 0.0, k: 0.0, mu: 0.0, kind: Kind::Bounded,
                 friction: 0.0, mass, curved: row.pivot_start && row.error.is_some(), lagged: 0.0, shift: row.error.map(|error| -f64::from(error))
                     .or_else(|| row.position_target.map(|t| f64::from(t) * f64::from(dt) / fraction)).map_or(0.0, |shift| shift.clamp(-limit, limit)),
-                angular, joint: true, owner: row.mechanism, block: row.block, scale: row.penalty_scale.map_or(JOINT_PENALTY, f64::from),
+                angular, joint: true, rigid: row.rigid, owner: row.mechanism, block: row.block, scale: row.penalty_scale.map_or(JOINT_PENALTY, f64::from),
                 position_scale: row.position_penalty_scale.or(row.penalty_scale).map_or(JOINT_PENALTY, f64::from), positional: row.error.is_some() || row.position_target.is_some(), sign: 1.0, boundary: 0.0, boundary_pose: 0.0,
                 arm: row.position_arm.map(|arms| arms.map(|arm| [f64::from(arm.x), f64::from(arm.y), f64::from(arm.z)])),
                 span: row.position_span.map(|span| [f64::from(span.x), f64::from(span.y), f64::from(span.z)]),
@@ -808,7 +818,7 @@ impl NextGen {
                 // ratios 0.01 to 100, 240 and 60 Hz). The multiplier starts at zero except on a pivot's point rows.
                 let _ = effective;
                 eq.rho = (eq.scale * eq.mass).max(PENALTY * eq.lagged / (FINE * FINE)).max(1e-12);
-                eq.alpha = if eq.mass > 0.0 { JOINT_COMPLIANCE / eq.mass } else { JOINT_COMPLIANCE * w };
+                eq.alpha = eq.joint_compliance(eq.mass, w);
                 // A pivot's point rows keep the multiplier their emitter started them from.
                 if let Write::Row(i) = eq.write { if rows[i as usize].warm { eq.mu = (eq.sign * f64::from(rows[i as usize].impulse)).clamp(eq.lo, eq.hi); } }
             } else {
@@ -1357,12 +1367,12 @@ impl NextGen {
                 while end < rows.len() && rows[end].joint && rows[end].owner == rows[e].owner && rows[end].body == rows[e].body && rows[end].block == rows[e].block { end += 1; }
                 let trace: f64 = rows[e..end].iter().map(|row| row.rho).sum();
                 let block = if trace > 0.0 { (end - e) as f64 / trace } else { 0.0 };
-                let compliance = if block > 0.0 { JOINT_COMPLIANCE / block } else { 0.0 };
-                for row in &mut rows[e..end] { row.k = 1.0 / (1.0 / (row.position_scale * block).max(1e-12) + compliance); }
-                // The same K in float32 for Direct_TwoBody: f32(1/(f32(1/125) + f32(2e-7))) for two unit cubes.
+                for row in &mut rows[e..end] { row.k = 1.0 / (1.0 / (row.position_scale * block).max(1e-12) + row.joint_compliance(block, 0.0)); }
+                // The same K in float32 for Direct_TwoBody: f32(1/(f32(1/125) + f32(2e-7))) for two unit cubes; a rigid row has no compliance.
                 let block32 = block as f32;
                 for (row, k) in rows[e..end].iter().zip(&mut k32[e..end]) {
-                    *k = if block32 > 0.0 { 1.0 / (1.0 / (row.position_scale as f32 * block32).max(1e-12) + JOINT_COMPLIANCE as f32 / block32) } else { 0.0 };
+                    let compliance = if row.rigid { 0.0 } else { JOINT_COMPLIANCE as f32 / block32 };
+                    *k = if block32 > 0.0 { 1.0 / (1.0 / (row.position_scale as f32 * block32).max(1e-12) + compliance) } else { 0.0 };
                 }
             }
             e = end;
