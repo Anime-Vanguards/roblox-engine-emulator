@@ -103,6 +103,129 @@ fn nextgen_slide_stops_rebound_away_from_either_limit() {
 }
 
 #[test]
+fn nextgen_hinge_holding_its_bar_brakes_axial_spin_at_a_constant_rate() {
+    // zz-probe/cyl-stop-sweep, lane base, residue 0: a 3x0.8x0.8 bar hangs its weight (gravity 50) on a hinge about Y,
+    // pivot 1.55 from its centre, and leaves its 45° stop. Studio 0.749's hinge friction row, bounded by 0.02 x the
+    // alignment rows' last impulses, brakes it by 0.00288 rad/s every frame: -0.0322, -0.0294, -0.0265, -0.0236, then
+    // holds it at rest. Without the row the bar kept -0.0672.
+    let (vm, engine) = make(Some(PhysicsSolver::NextGeneration));
+    run(&vm, &engine, r#"
+        workspace.Gravity = 50
+        local origin = Vector3.new(14, 10, 0)
+        local function part(name, size, cframe, anchored)
+            local p = Instance.new("Part")
+            p.Name, p.Size, p.CFrame, p.Anchored = name, size, cframe, anchored
+            p.CanCollide, p.CanTouch = false, false
+            p.Parent = workspace
+            return p
+        end
+        local base = part("Base", Vector3.one, CFrame.new(origin), true)
+        local pivot = origin + Vector3.new(0.55, 0, 0)
+        local bar = part("Bar", Vector3.new(3, 0.8, 0.8), CFrame.new(pivot + Vector3.new(1.55, 0, 0)), false)
+        local z = Vector3.yAxis:Cross(Vector3.xAxis).Unit
+        local frame = CFrame.fromMatrix(pivot, Vector3.yAxis, z:Cross(Vector3.yAxis).Unit, z)
+        local a0, a1 = Instance.new("Attachment"), Instance.new("Attachment")
+        a0.CFrame, a0.Parent = base.CFrame:ToObjectSpace(frame), base
+        a1.CFrame, a1.Parent = bar.CFrame:ToObjectSpace(frame), bar
+        local hinge = Instance.new("HingeConstraint")
+        hinge.Attachment0, hinge.Attachment1 = a0, a1
+        hinge.LimitsEnabled, hinge.LowerAngle, hinge.UpperAngle = true, -15, 45
+        hinge.Parent = base
+        _G.pivot = pivot
+    "#);
+    frames(&vm, &engine, 7);
+    run(&vm, &engine, r#"
+        local bar, pivot = workspace.Bar, _G.pivot
+        local pose = CFrame.new(pivot) * CFrame.Angles(0, math.rad(45.87), 0) * CFrame.new(1.55, 0, 0)
+        bar.CFrame = pose
+        bar.AssemblyAngularVelocity = Vector3.new(0, 6.62, 0)
+        bar.AssemblyLinearVelocity = Vector3.new(0, 6.62, 0):Cross(pose.Position - pivot)
+        _G.spins = {}
+    "#);
+    for _ in 0..16 {
+        frames(&vm, &engine, 1);
+        run(&vm, &engine, "table.insert(_G.spins, workspace.Bar.AssemblyAngularVelocity.Y)");
+    }
+    run(&vm, &engine, r#"
+        local spins, studio = _G.spins, { 0, -0.0322, -0.0294, -0.0265, -0.0236 }
+        for i, expected in studio do
+            assert(math.abs(spins[i] - expected) < 2e-4, string.format("frame %d: %.6f, Studio %.6f", i, spins[i], expected))
+        end
+        for i = #spins - 2, #spins do assert(math.abs(spins[i]) < 1e-4, string.format("frame %d still turns %.6f", i, spins[i])) end
+    "#);
+}
+
+#[test]
+fn nextgen_hinge_friction_lag_belongs_to_the_constraint() {
+    // zz-probe/hinge-rebuild2: hinges hold a bar's weight (gravity 50) about Y, and each bar is set spinning at
+    // -0.05 rad/s. Studio 0.749 brakes the first frame by 0.00807 from the alignment impulses of the hinge's last
+    // solve: when it is kept, given a new Attachment1 in that frame, or disabled for the frame before. A new
+    // HingeConstraint on the same attachments has no lagged impulse: the first frame keeps the spin and the brake
+    // starts on the second.
+    let (vm, engine) = make(Some(PhysicsSolver::NextGeneration));
+    run(&vm, &engine, r#"
+        workspace.Gravity = 50
+        _G.lanes = {}
+        for i, name in { "Kept", "Attach1", "Toggled", "Fresh" } do
+            local origin = Vector3.new(i * 14, 10, 0)
+            local function part(suffix, size, cframe, anchored)
+                local p = Instance.new("Part")
+                p.Name, p.Size, p.CFrame, p.Anchored = name .. suffix, size, cframe, anchored
+                p.CanCollide, p.CanTouch = false, false
+                p.Parent = workspace
+                return p
+            end
+            local base = part("Base", Vector3.one, CFrame.new(origin), true)
+            local pivot = origin + Vector3.new(0.55, 0, 0)
+            local bar = part("", Vector3.new(3, 0.8, 0.8), CFrame.new(pivot + Vector3.new(1.55, 0, 0)), false)
+            local z = Vector3.yAxis:Cross(Vector3.xAxis).Unit
+            local frame = CFrame.fromMatrix(pivot, Vector3.yAxis, z:Cross(Vector3.yAxis).Unit, z)
+            local a0, a1 = Instance.new("Attachment"), Instance.new("Attachment")
+            a0.CFrame, a0.Parent = base.CFrame:ToObjectSpace(frame), base
+            a1.CFrame, a1.Parent = bar.CFrame:ToObjectSpace(frame), bar
+            local hinge = Instance.new("HingeConstraint")
+            hinge.Attachment0, hinge.Attachment1 = a0, a1
+            hinge.Parent = base
+            _G.lanes[name] = { base = base, bar = bar, pivot = pivot, hinge = hinge, a0 = a0, a1 = a1, spins = {} }
+        end
+    "#);
+    frames(&vm, &engine, 6);
+    run(&vm, &engine, "_G.lanes.Toggled.hinge.Enabled = false");
+    frames(&vm, &engine, 1);
+    run(&vm, &engine, r#"
+        for name, lane in _G.lanes do
+            lane.bar.AssemblyAngularVelocity = Vector3.new(0, -0.05, 0)
+            lane.bar.AssemblyLinearVelocity = Vector3.new(0, -0.05, 0):Cross(lane.bar.Position - lane.pivot)
+        end
+        local attach1 = _G.lanes.Attach1
+        local fresh = Instance.new("Attachment")
+        fresh.CFrame, fresh.Parent = attach1.a1.CFrame, attach1.bar
+        attach1.hinge.Attachment1 = fresh
+        _G.lanes.Toggled.hinge.Enabled = true
+        local lane = _G.lanes.Fresh
+        lane.hinge:Destroy()
+        local hinge = Instance.new("HingeConstraint")
+        hinge.Attachment0, hinge.Attachment1 = lane.a0, lane.a1
+        hinge.Parent = lane.base
+    "#);
+    for _ in 0..2 {
+        frames(&vm, &engine, 1);
+        run(&vm, &engine, "for _, lane in _G.lanes do table.insert(lane.spins, lane.bar.AssemblyAngularVelocity.Y) end");
+    }
+    run(&vm, &engine, r#"
+        local braked, unbraked = { -0.04193, -0.03386 }, { -0.04999, -0.04192 }
+        local studio = { Kept = braked, Attach1 = braked, Toggled = braked, Fresh = unbraked }
+        for name, expected in studio do
+            for i, value in expected do
+                local spin = _G.lanes[name].spins[i]
+                local message = string.format("%s, frame %d: %.6f, Studio %.6f", name, i, spin, value)
+                assert(math.abs(spin - value) < 5e-5, message)
+            end
+        end
+    "#);
+}
+
+#[test]
 fn nextgen_free_spin_samples_the_physical_damping_interval() {
     let (vm, engine) = make(Some(PhysicsSolver::NextGeneration));
     run(&vm, &engine, r#"

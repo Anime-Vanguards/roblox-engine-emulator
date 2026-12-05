@@ -3,7 +3,7 @@ use glam::{Affine3A, Mat3};
 use rustc_hash::FxHashMap;
 use crate::{Engine, InstanceId, State, reflection::{ClassId, NameId}, value::Value, world::{self, frame, joints}};
 use super::super::{collide::Pose, rows::{self, BodyChange, BodyChangeKind, BodyId, Connection, Row, Source, Step}};
-use super::{Inputs, Keys, Pair, Rows, Warm, distance::{DistanceKind, DistanceJoint}, ball_socket::BallSocket, cylindrical::Cylindrical, hinge::Hinge,
+use super::{Alignment, Inputs, Keys, Pair, Rows, Warm, distance::{DistanceKind, DistanceJoint}, ball_socket::BallSocket, cylindrical::Cylindrical, hinge::Hinge,
     prismatic::Prismatic, universal::Universal};
 
 #[derive(Clone, Copy, PartialEq)]
@@ -220,6 +220,12 @@ struct Registry {
     running: Vec<usize>,
     emitted: Vec<usize>,
     winches: Vec<InstanceId>,
+    /// The alignment impulses of a constraint that left the solve while it still exists (disabled, an end out of the
+    /// world), for when it comes back: Studio 0.749 zz-probe/hinge-rebuild2, a hinge disabled for a frame brakes on
+    /// its first frame back. Dropped when the instance is freed: the DOM reuses an id only after instance_freed ran for
+    /// it (lua::raw's collection is the only caller of Dom::free). The registry lives as long as its engine, and a place
+    /// reload makes a new engine, so no pair outlives its world.
+    parked: FxHashMap<InstanceId, Alignment>,
 }
 
 impl Registry {
@@ -298,7 +304,7 @@ impl Registry {
                     self.body_users[body].push(id);
                 }
                 joint.bodies = bodies;
-                joint.warm = Warm::default();
+                joint.warm.restart();
             }
             let valid = matches!(bodies, [Some(a), Some(b)] if a != b &&
                 (step.inverse_mass(a) > 0.0 || step.inverse_mass(b) > 0.0));
@@ -339,17 +345,19 @@ impl Registry {
         self.bind(step);
     }
 
-    fn remove(&mut self, state: &mut State, id: InstanceId) {
-        if let Some(slot) = self.index.remove(&id) {
-            self.joints[slot].wake(state);
-            self.winches.retain(|&owner| owner != id);
-            self.forget_ends(state, slot);
-            self.joints.swap_remove(slot);
-            if let Some(other) = self.joints.get(slot) {
-                self.index.insert(other.id, slot);
-                if let Some(at) = other.running_slot { self.running[at] = slot; }
-            }
+    /// Returns the removed constraint's alignment impulses.
+    fn remove(&mut self, state: &mut State, id: InstanceId) -> Option<Alignment> {
+        let slot = self.index.remove(&id)?;
+        let alignment = self.joints[slot].warm.alignment;
+        self.joints[slot].wake(state);
+        self.winches.retain(|&owner| owner != id);
+        self.forget_ends(state, slot);
+        self.joints.swap_remove(slot);
+        if let Some(other) = self.joints.get(slot) {
+            self.index.insert(other.id, slot);
+            if let Some(at) = other.running_slot { self.running[at] = slot; }
         }
+        alignment
     }
 
     fn update(&mut self, state: &mut State, engine: &Engine, id: InstanceId, kind: Kind) {
@@ -358,7 +366,7 @@ impl Registry {
             return;
         }
         let Some(ends) = self.keys.endpoints(state, engine, id) else {
-            self.remove(state, id);
+            if let Some(alignment) = self.remove(state, id) { self.parked.insert(id, alignment); }
             return;
         };
         let settings = kind.read(&Inputs { keys: &self.keys, state, id });
@@ -374,7 +382,7 @@ impl Registry {
             let winch_changed = matches!((joint.settings, settings),
                 (Settings::Distance(DistanceJoint::Rope { winch: old, .. }),
                  Settings::Distance(DistanceJoint::Rope { winch: new, .. })) if old.is_some() != new.is_some());
-            if changed_ends || winch_changed { joint.warm = Warm::default(); }
+            if changed_ends || winch_changed { joint.warm.restart(); }
             if winch_changed || joint.ends.map(|e| (e.part, e.attachment)) != ends.map(|e| (e.part, e.attachment)) {
                 joint.active = false;
             }
@@ -394,7 +402,7 @@ impl Registry {
             changed_parts
         } else {
             self.index.insert(id, self.joints.len());
-            let joint = Joint { id, ends, settings, active: false, warm: Warm::default(),
+            let joint = Joint { id, ends, settings, active: false, warm: Warm::resuming(self.parked.remove(&id)),
                 bodies: [None; 2], running_slot: None, pending_bind: false, recovering_birth: false, winch_dt: 1.0 / 240.0, winch_speed: 0.0 };
             joint.wake(state);
             self.joints.push(joint);
@@ -676,7 +684,7 @@ pub(super) fn install(engine: &Rc<Engine>, keys: Rc<Keys>) {
     let properties = keys.properties();
     let registry = Rc::new(RefCell::new(Registry { keys, kinds, classes, joints: Vec::new(), index: FxHashMap::default(),
         pending: Vec::new(), part_users: FxHashMap::default(), body_users: Vec::new(), awake: Vec::new(), binding: Vec::new(),
-        changed_users: Vec::new(), running: Vec::new(), emitted: Vec::new(), winches: Vec::new() }));
+        changed_users: Vec::new(), running: Vec::new(), emitted: Vec::new(), winches: Vec::new(), parked: FxHashMap::default() }));
     if let Some(scene) = &mut state.physics {
         scene.mechanical_links = Some(MechanicalLinks { registry: registry.clone(), engine: Rc::downgrade(engine) });
     }
@@ -722,5 +730,9 @@ pub(super) fn install(engine: &Rc<Engine>, keys: Rc<Keys>) {
         }
         registry.update_all(state, &engine);
     }));
-    hooks.instance_freed.push(Box::new(move |state, id| { registry.borrow_mut().remove(state, id); }));
+    hooks.instance_freed.push(Box::new(move |state, id| {
+        let mut registry = registry.borrow_mut();
+        registry.remove(state, id);
+        registry.parked.remove(&id);
+    }));
 }

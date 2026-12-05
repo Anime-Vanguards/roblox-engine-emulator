@@ -14,6 +14,14 @@ const JOINT_COMPLIANCE: f32 = 1.0e-5;
 // or stop have independent penalties and lagged impulses (spec §13.2).
 const POINT: u16 = 0;
 const ALIGNMENT: u16 = 1;
+/// Roblox's Align2Axes hinge friction (DebugSimPrimalAlign2AxesDeactivateHingeFriction): see Pair::axial_friction.
+const AXIAL_FRICTION: f32 = 0.02;
+
+/// REE_AXIAL_FRICTION=0: no hinge friction row, as before it was emitted.
+fn axial_friction_off() -> bool {
+    static OFF: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    *OFF.get_or_init(|| std::env::var("REE_AXIAL_FRICTION").as_deref() == Ok("0"))
+}
 
 /// REE_STOP_WARM=0: a joint stop starts every solve from zero force, as before stops were warm-started.
 fn cold_stops() -> bool {
@@ -25,7 +33,7 @@ fn cold_stops() -> bool {
 #[repr(u16)]
 pub(super) enum Scalar {
     LinearMotor, AngularMotor, LinearUpper, LinearLower, AngularUpper, AngularLower,
-    ConeUpper, ConeYUpper, ConeYLower, ConeZUpper, ConeZLower, Friction,
+    ConeUpper, ConeYUpper, ConeYLower, ConeZUpper, ConeZLower, Friction, AxialFriction,
 }
 
 #[derive(Default)]
@@ -36,12 +44,24 @@ pub(super) struct Warm {
     pub impulse_dt: f32,
     previous_scalars: u16,
     scalars: u16,
-    scalar_impulses: [f32; Scalar::Friction as usize + 1],
+    scalar_impulses: [f32; Scalar::AxialFriction as usize + 1],
     /// The step width of this emission, and of the solve the scalar impulses came from (Next Generation solver).
     pub width: f32,
     scalar_dt: f32,
     /// The step width the pivot's point impulses were solved over (Next Generation solver).
     pub point_dt: f32,
+    /// Where this emission's two alignment rows sit among its structural rows (Next Generation solver).
+    alignment_at: Option<usize>,
+    /// What those two rows ended the constraint's last solve with: the only input of the hinge friction bound.
+    pub alignment: Option<Alignment>,
+}
+
+/// A hinge or cylinder's two alignment impulses from its last solve, and that solve's width. They belong to the
+/// constraint, not to its rows' places or its ends.
+#[derive(Clone, Copy)]
+pub(super) struct Alignment {
+    impulses: [f32; 2],
+    dt: f32,
 }
 
 impl Warm {
@@ -49,6 +69,7 @@ impl Warm {
         self.start = start;
         self.count = 0;
         self.scalars = 0;
+        self.alignment_at = None;
     }
 
     pub fn solved(&mut self, rows: &[Row]) {
@@ -61,6 +82,21 @@ impl Warm {
         }
         self.previous_scalars = self.scalars;
         self.scalar_dt = self.width;
+        let dt = self.width;
+        self.alignment = self.alignment_at.map(|at| Alignment { impulses: [rows[at].impulse, rows[at + 1].impulse], dt });
+    }
+
+    /// The constraint's ends or bodies changed: its rows start cold, but it keeps its alignment impulses. Studio 0.749
+    /// zz-probe/hinge-rebuild2, a held bar spun at -0.05 rad/s: a new Attachment1, Attachment0 moved to another part, an
+    /// Attachment1 turned about the axis, or a frame with the hinge disabled all brake the first frame as the kept hinge
+    /// does (-0.04193); only a new HingeConstraint does not (-0.04999).
+    pub fn restart(&mut self) {
+        *self = Self::resuming(self.alignment);
+    }
+
+    /// Cold rows for a constraint that comes back to the solve with the alignment impulses it left with.
+    pub fn resuming(alignment: Option<Alignment>) -> Self {
+        Warm { alignment, ..Warm::default() }
     }
 }
 
@@ -100,7 +136,7 @@ impl Rows<'_> {
             // a restitution-0 impact starts from the impact's multipliers, and the slack stop's penalty lets the rod leave
             // with 0.9912 % of the swing at 60 Hz, 1.2259 % at 120, 1.3634 % at 240. cone-stop-rate: after a 60 Hz or
             // 120 Hz impact the 240 Hz rebound is exactly a quarter or a half of the rebound after a 240 Hz one.
-            let stop = !matches!(scalar, Scalar::LinearMotor | Scalar::AngularMotor | Scalar::Friction);
+            let stop = !matches!(scalar, Scalar::LinearMotor | Scalar::AngularMotor | Scalar::Friction | Scalar::AxialFriction);
             if stop && !cold_stops() {
                 if self.warm.scalar_dt > 0.0 && self.warm.width > 0.0 { row.impulse *= self.warm.width / self.warm.scalar_dt; }
                 row.warm = true;
@@ -316,10 +352,13 @@ impl Pair {
             let bend = reference.x_axis.cross(moving);
             let direction = bend.normalize_or_zero();
             let shrink = 0.5 * (1.0 - reference.x_axis.dot(moving).clamp(-1.0, 1.0));
+            let lagged = rows.warm.alignment;
+            rows.warm.alignment_at = Some(rows.warm.count);
             for normal in [reference.y_axis, reference.z_axis] {
                 let jacobian = normal - direction * (shrink * direction.dot(normal));
                 rows.lock_error(self.angular(jacobian), ALIGNMENT, bend.dot(normal));
             }
+            self.axial_friction(reference.x_axis, lagged, rows);
             return;
         }
         let (axis, angle) = cross_axis(reference.x_axis, moving, 1e-6, || reference.y_axis);
@@ -327,6 +366,25 @@ impl Pair {
         for normal in [reference.y_axis, reference.z_axis] {
             self.lock_angular(normal, turn.dot(normal), rows);
         }
+    }
+
+    /// A hinge or cylinder's friction about its free axis (Next Generation solver). Studio 0.749 measure-constraints/
+    /// hinge-transverse-spin: the row opposes relative axial spin with an impulse bounded by 0.02 × the L2 norm of the
+    /// two alignment rows' impulses from its last solve, rescaled to this width, so it acts from a new constraint's
+    /// second solve. A passive hinge spun at (4, 1, 0) rad/s keeps 3.97404599 axial; a bar held by its hinge brakes
+    /// 0.00807 rad/s a frame (zz-probe/hinge-rebuild), and at a constant rate once it rebounds off a stop
+    /// (zz-probe/cyl-stop-sweep); so does a cylinder's free rotation, and a cylinder falling along its axis, whose
+    /// alignment carries no load, keeps its spin until it lands on its slide limit (zz-probe/cyl-stop-decel).
+    fn axial_friction(&self, axis: Vec3, lagged: Option<Alignment>, rows: &mut Rows<'_>) {
+        if axial_friction_off() { return; }
+        let Some(Alignment { impulses: [y, z], dt: previous }) = lagged else { return };
+        if previous <= 0.0 { return; }
+        let bound = AXIAL_FRICTION * y.hypot(z) * (self.dt / previous);
+        if !(bound > 0.0 && bound.is_finite()) { return; }
+        let mut row = self.angular(axis);
+        row.min_impulse = -bound;
+        row.max_impulse = bound;
+        rows.scalar(row, Scalar::AxialFriction);
     }
 
     pub fn lock_rotation(&self, rows: &mut Rows<'_>) {
@@ -499,6 +557,50 @@ mod tests {
                 assert!((f64::from(correction) - observed).abs() < 4e-7, "{degrees}° around {axis}: {correction}");
             }
         }
+    }
+
+    #[test]
+    fn nextgen_hinge_friction_bound_reads_only_its_own_alignment_rows() {
+        fn emit(pair: &Pair, warm: &mut Warm, output: &mut Vec<Row>, pivot: bool) {
+            output.clear();
+            warm.begin(0);
+            warm.width = pair.dt;
+            let mut rows = Rows { output, warm };
+            if pivot { pair.pin(&mut rows) } else { pair.rail(&mut rows) }
+            pair.align_axis(Mat3::IDENTITY, &mut rows);
+        }
+        let friction = |output: &[Row]| output.iter().find(|row| row.block == 2 + Scalar::AxialFriction as u16).copied();
+        let mut pair = pair();
+        pair.frames[1].pos = Vec3::new(0.0, 0.6, 0.8);
+        let mut output = Vec::new();
+        let mut warm = Warm::default();
+        emit(&pair, &mut warm, &mut output, true);
+        assert_eq!(output.len(), 5);
+        assert!(friction(&output).is_none(), "the first solve has no lagged alignment impulse");
+        for (row, impulse) in output.iter_mut().zip([90.0, 90.0, 90.0, 3.0, -4.0]) { row.impulse = impulse; }
+        warm.solved(&output);
+
+        // Two rail rows now sit before the alignment rows where three point rows were: the bound still reads the
+        // alignment pair (|(3, -4)| = 5), never the 90 a positional read would find.
+        pair.dt = 1.0 / 60.0;
+        emit(&pair, &mut warm, &mut output, false);
+        assert_eq!(output.len(), 5);
+        let row = friction(&output).unwrap();
+        assert!((row.max_impulse - 0.02 * 5.0 * 4.0).abs() < 1e-6, "{}", row.max_impulse);
+        assert_eq!(row.min_impulse, -row.max_impulse);
+        for (row, impulse) in output.iter_mut().zip([70.0, 70.0, 6.0, 8.0, 0.5]) { row.impulse = impulse; }
+        warm.solved(&output);
+        emit(&pair, &mut warm, &mut output, true);
+        assert!((friction(&output).unwrap().max_impulse - 0.02 * 10.0).abs() < 1e-6);
+
+        // New ends restart the rows but keep the constraint's pair; only a new constraint has none.
+        warm.restart();
+        emit(&pair, &mut warm, &mut output, true);
+        assert!(output[..5].iter().all(|row| row.impulse == 0.0));
+        assert!((friction(&output).unwrap().max_impulse - 0.02 * 10.0).abs() < 1e-6);
+        let mut warm = Warm::default();
+        emit(&pair, &mut warm, &mut output, true);
+        assert!(friction(&output).is_none());
     }
 
     #[test]

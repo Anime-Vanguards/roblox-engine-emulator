@@ -26,7 +26,7 @@ use crate::{Engine, services::{getter, method}, world};
 pub(super) use articulated::MechanicalLinks;
 use articulated::{CLASSES, Kind, pose};
 use drive::{Coordinate, Drive, Limits};
-use geometry::{Pair, Rows, Warm, angle, cross_axis, position};
+use geometry::{Alignment, Pair, Rows, Warm, angle, cross_axis, position};
 use inputs::{Inputs, Keys};
 pub(super) use pivot_pairs::PivotPairs;
 
