@@ -1456,7 +1456,7 @@ fn trapezoid_step(rotation: &mut M64, local_inverse: &M64, momentum: [f64; 3], h
             let det = det3(&j);
             let mut next = v;
             if det.is_finite() && det != 0.0 {
-                for k in 0..3 { let mut m = j; for i in 0..3 { m[i][k] = r[i]; } next[k] -= det3(&m) / det; }
+                for (k, out) in next.iter_mut().enumerate() { let mut m = j; for i in 0..3 { m[i][k] = r[i]; } *out -= det3(&m) / det; }
             }
             if !(det.is_finite() && det != 0.0 && finite(&next)) {
                 if iteration == 0 {
