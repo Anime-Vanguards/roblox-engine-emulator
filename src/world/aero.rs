@@ -36,14 +36,15 @@ fn plate_c(s: f32) -> f32 {
 }
 
 #[derive(Clone, Copy, Debug)]
-struct Sample { p: Vec3, n: Vec3, w: f32, plate: bool }
+struct Sample { p: Vec3, n: Vec3, w: f32, plate: bool, tri: u8 }
 
 #[derive(Clone, Copy, Debug)]
 struct Ball { centre: Vec3, d: f32 }
 
-/// One box part: its centre (body frame) and its face samples relative to that centre, for both passes.
+/// One box part: its centre (body frame) and its face samples relative to that centre, for both passes; its box (for
+/// shielding) and the shield factor of each face triangle (face * 2 + triangle), 1 when nothing blocks it.
 #[derive(Clone, Debug, Default)]
-struct Faces { centre: Vec3, samples: Vec<Sample>, mirror: Vec<Sample> }
+struct Faces { centre: Vec3, samples: Vec<Sample>, mirror: Vec<Sample>, rot: Mat3, half: Vec3, shield: [f32; 12] }
 
 /// A body's aerodynamic surface in its own frame (relative to its centre of mass, as installed).
 #[derive(Clone, Debug, Default)]
@@ -81,6 +82,32 @@ const STRANG: [[f32; 3]; 3] = [[2.0 / 3.0, 1.0 / 6.0, 1.0 / 6.0], [1.0 / 6.0, 2.
 /// (k+1, k+2) axes, 1 the other diagonal (s19/s20: the torque about the flow axis from partly windward faces).
 const SPLITS: [usize; 6] = [0, 1, 0, 1, 1, 0];
 
+/// Shielding inside an assembly (s30-s51, results/AERO-O.md): each face triangle of a fluid-forced box casts N rays
+/// outward, and every ray that hits another fluid-forced box of the assembly takes 1/N of that triangle's force away (in
+/// both passes: the second pass reads the opposite face's triangle, so parts behind a face shield it too).
+/// N = min(64, ceil(30·P·A_face/(A_x + A_y + A_z))), P the assembly's fluid-forced parts. Ray k starts at barycentric
+/// RAY_ORIGINS[k]/24 of the triangle's vertices in TRI_VERTS order (the centroids of its 8x8 sub-triangles, in Studio's
+/// order) and points along Halton(2, 3) point 67·g + k, g = 2·NormalId + triangle: cos θ = 1 - RAY_CAP·RI2 from the
+/// face normal, azimuth 2π·(turn + sign·RI3) in the face's (k+1, k+2) axes (RAY_FRAME).
+const RAY_ORIGINS: [[u8; 3]; 64] = [
+    [8, 8, 8], [16, 4, 4], [4, 16, 4], [4, 4, 16], [4, 10, 10], [20, 2, 2], [8, 14, 2], [8, 2, 14], [10, 4, 10], [14, 8, 2],
+    [2, 20, 2], [2, 8, 14], [10, 10, 4], [14, 2, 8], [2, 14, 8], [2, 2, 20], [10, 7, 7], [14, 5, 5], [2, 17, 5], [2, 5, 17],
+    [2, 11, 11], [22, 1, 1], [10, 13, 1], [10, 1, 13], [8, 5, 11], [16, 7, 1], [4, 19, 1], [4, 7, 13], [8, 11, 5], [16, 1, 7],
+    [4, 13, 7], [4, 1, 19], [7, 10, 7], [17, 2, 5], [5, 14, 5], [5, 2, 17], [5, 8, 11], [19, 4, 1], [7, 16, 1], [7, 4, 13],
+    [11, 2, 11], [13, 10, 1], [1, 22, 1], [1, 10, 13], [11, 8, 5], [13, 4, 7], [1, 16, 7], [1, 4, 19], [7, 7, 10], [17, 5, 2],
+    [5, 17, 2], [5, 5, 14], [5, 11, 8], [19, 1, 4], [7, 13, 4], [7, 1, 16], [11, 5, 8], [13, 7, 4], [1, 19, 4],
+    // The last five are measured as a set; their order is not known yet.
+    [1, 1, 22], [1, 7, 16], [1, 13, 10], [13, 1, 10], [11, 11, 2],
+];
+/// Vertex order (corner indices) of each face's two triangles, faces in this file's order, triangles as in `add_box`.
+const TRI_VERTS: [[[usize; 3]; 2]; 6] =
+    [[[0, 1, 2], [3, 0, 2]], [[3, 2, 1], [0, 3, 1]], [[0, 1, 2], [3, 0, 2]], [[2, 1, 3], [1, 0, 3]], [[1, 2, 3], [0, 1, 3]], [[1, 0, 2], [0, 3, 2]]];
+/// Azimuth (turn, sign) of the rays per face.
+const RAY_FRAME: [(f32, f32); 6] = [(0.5, -1.0), (0.0, 1.0), (0.5, -1.0), (0.0, 1.0), (0.5, -1.0), (0.0, 1.0)];
+/// 1 - cos 75°: the rays fill a 75° cone around the normal, uniform in solid angle.
+const RAY_CAP: f32 = 0.741_181;
+const RAY_STRIDE: usize = 67;
+
 impl AeroBody {
     pub fn is_empty(&self) -> bool { self.parts.is_empty() && self.balls.is_empty() && self.volume == 0.0 }
 
@@ -99,7 +126,7 @@ impl AeroBody {
         let unique = dims.iter().filter(|&&d| d == least).count() == 1;
         let corners = [[-1.0f32, -1.0], [1.0, -1.0], [1.0, 1.0], [-1.0, 1.0]];
         let triangles = [[[0, 1, 2], [0, 2, 3]], [[1, 2, 3], [1, 3, 0]]];
-        let mut part = Faces { centre: pos, ..Faces::default() };
+        let mut part = Faces { centre: pos, rot, half: h, shield: [1.0; 12], ..Faces::default() };
         for k in 0..3 {
             let (i, j) = ((k + 1) % 3, (k + 2) % 3);
             let rule: &[[f32; 3]] = if unique && dims[k] == least { &STRANG } else { &CENTROID };
@@ -109,13 +136,15 @@ impl AeroBody {
                 let mut n = Vec3::ZERO;
                 n[k] = sign;
                 for (pass, split) in [SPLITS[face], 1 - SPLITS[face]].into_iter().enumerate() {
-                    for tri in triangles[split] {
+                    // The second pass is the opposite face's triangle seen from behind: it takes that triangle's shield.
+                    let owner = if pass == 0 { face } else { face ^ 1 };
+                    for (t, tri) in triangles[split].into_iter().enumerate() {
                         for bary in rule {
                             let mut local = Vec3::ZERO;
                             local[k] = sign * h[k];
                             local[i] = tri.iter().zip(bary).map(|(&c, &l)| l * corners[c][0]).sum::<f32>() * h[i];
                             local[j] = tri.iter().zip(bary).map(|(&c, &l)| l * corners[c][1]).sum::<f32>() * h[j];
-                            let sample = Sample { p: rot * local, n: rot * n, w, plate };
+                            let sample = Sample { p: rot * local, n: rot * n, w, plate, tri: (owner * 2 + t) as u8 };
                             if pass == 0 { part.samples.push(sample) } else { part.mirror.push(sample) }
                         }
                     }
@@ -123,6 +152,51 @@ impl AeroBody {
             }
         }
         self.parts.push(part);
+    }
+
+    /// Shield the boxes against each other once every part is added (REE_AERO_SHIELD=0 leaves them unshielded).
+    /// Balls count in P but neither cast nor block rays (not measured yet).
+    pub fn finish(&mut self) {
+        if self.parts.len() < 2 || !shield_enabled() { return; }
+        let count = (self.parts.len() + self.balls.len()) as f32;
+        let boxes: Vec<(Vec3, Mat3, Vec3)> = self.parts.iter().map(|p| (p.centre, p.rot, p.half)).collect();
+        let corners = [[-1.0f32, -1.0], [1.0, -1.0], [1.0, 1.0], [-1.0, 1.0]];
+        for (me, part) in self.parts.iter_mut().enumerate() {
+            let h = part.half;
+            let areas = [4.0 * h.y * h.z, 4.0 * h.z * h.x, 4.0 * h.x * h.y];
+            let total = areas[0] + areas[1] + areas[2];
+            for face in 0..6 {
+                let (k, sign) = (face / 2, if face % 2 == 0 { 1.0f32 } else { -1.0 });
+                let (i, j) = ((k + 1) % 3, (k + 2) % 3);
+                let rays = ((30.0 * count * areas[k] / total).ceil() as usize).clamp(1, RAY_ORIGINS.len());
+                let normal_id = k + 3 * (face % 2);
+                let (turn, turn_sign) = RAY_FRAME[face];
+                for (t, verts) in TRI_VERTS[face].iter().enumerate() {
+                    let mut blocked = 0;
+                    for (r, bary) in RAY_ORIGINS[..rays].iter().enumerate() {
+                        let mut local = Vec3::ZERO;
+                        local[k] = sign * h[k];
+                        for (&c, &l) in verts.iter().zip(bary) {
+                            local[i] += f32::from(l) / 24.0 * corners[c][0] * h[i];
+                            local[j] += f32::from(l) / 24.0 * corners[c][1] * h[j];
+                        }
+                        let index = (RAY_STRIDE * (2 * normal_id + t) + r) as u32;
+                        let cos = 1.0 - RAY_CAP * radical_inverse(index, 2);
+                        let sin = (1.0 - cos * cos).max(0.0).sqrt();
+                        let azimuth = std::f32::consts::TAU * (turn + turn_sign * radical_inverse(index, 3));
+                        let mut dir = Vec3::ZERO;
+                        dir[k] = sign * cos;
+                        dir[i] = sin * azimuth.cos();
+                        dir[j] = sin * azimuth.sin();
+                        let (origin, dir) = (part.centre + part.rot * local, part.rot * dir);
+                        if boxes.iter().enumerate().any(|(other, &(c, rot, half))| other != me && ray_hits_box(origin, dir, c, rot, half)) {
+                            blocked += 1;
+                        }
+                    }
+                    part.shield[face * 2 + t] = 1.0 - blocked as f32 / rays as f32;
+                }
+            }
+        }
     }
 
     pub fn add_ball(&mut self, pos: Vec3, diameter: f32, forces: bool) {
@@ -147,8 +221,8 @@ impl AeroBody {
         for part in &self.parts {
             // Each part as EvaluateAsync sees it: its own velocity, the two passes about its own centre.
             let at = v + w.cross(part.centre);
-            let (first, first_torque) = faces(&part.samples, at, w, rho);
-            let (second, second_torque) = faces(&part.mirror, at, -w, rho);
+            let (first, first_torque) = faces(&part.samples, &part.shield, at, w, rho);
+            let (second, second_torque) = faces(&part.mirror, &part.shield, at, -w, rho);
             let f = (first + second) * 0.5;
             force += f;
             torque += (first_torque - second_torque) * 0.5 + part.centre.cross(f);
@@ -172,8 +246,36 @@ impl AeroBody {
     }
 }
 
+fn radical_inverse(mut i: u32, base: u32) -> f32 {
+    let (mut f, mut r) = (1.0f64, 0.0f64);
+    while i > 0 {
+        f /= f64::from(base);
+        r += f * f64::from(i % base);
+        i /= base;
+    }
+    r as f32
+}
+
+/// Whether the ray from `origin` along `dir` meets the box at `centre`/`rot` with half extents `half` (ahead of the origin).
+fn ray_hits_box(origin: Vec3, dir: Vec3, centre: Vec3, rot: Mat3, half: Vec3) -> bool {
+    let back = rot.transpose();
+    let (o, d) = (back * (origin - centre), back * dir);
+    let (mut near, mut far) = (0.0f32, f32::INFINITY);
+    for a in 0..3 {
+        if d[a].abs() < 1e-12 {
+            if o[a].abs() > half[a] { return false; }
+            continue;
+        }
+        let (t0, t1) = ((-half[a] - o[a]) / d[a], (half[a] - o[a]) / d[a]);
+        near = near.max(t0.min(t1));
+        far = far.min(t0.max(t1));
+        if near > far { return false; }
+    }
+    true
+}
+
 /// Force and torque of one pass over the face samples (body frame).
-fn faces(samples: &[Sample], v: Vec3, w: Vec3, rho: f32) -> (Vec3, Vec3) {
+fn faces(samples: &[Sample], shield: &[f32; 12], v: Vec3, w: Vec3, rho: f32) -> (Vec3, Vec3) {
     let (mut force, mut torque) = (Vec3::ZERO, Vec3::ZERO);
     for s in samples {
         let u = v + w.cross(s.p);
@@ -182,7 +284,7 @@ fn faces(samples: &[Sample], v: Vec3, w: Vec3, rho: f32) -> (Vec3, Vec3) {
         let u2 = u.length_squared();
         let speed = u2.sqrt();
         let c = if s.plate { plate_c(un / speed) } else { (un / speed).min(1.0) };
-        let f = s.n * (-(rho * u2 * s.w * c));
+        let f = s.n * (-(rho * u2 * s.w * c * shield[s.tri as usize]));
         force += f;
         torque += s.p.cross(f);
     }
@@ -203,6 +305,12 @@ pub struct Flight<'a> {
 pub fn enabled() -> bool {
     static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
     *ON.get_or_init(|| std::env::var("REE_AERO").as_deref() != Ok("0"))
+}
+
+/// Boxes of one assembly shield each other (`AeroBody::finish`); REE_AERO_SHIELD=0 turns that off.
+pub fn shield_enabled() -> bool {
+    static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    *ON.get_or_init(|| std::env::var("REE_AERO_SHIELD").as_deref() != Ok("0"))
 }
 
 /// A fluid-forced NextGen body with unequal inertia turns by the implicit trapezoid at its world momentum (gravity.rs);
@@ -304,5 +412,39 @@ mod tests {
         }
         assert!((spin.truncate() - glam::Vec2::new(-0.2225, -0.0898)).length() < 0.02, "{spin}");
         assert!(linear.z.abs() < 1e-3, "{linear}");
+    }
+
+    fn pair(at: Vec3) -> AeroBody {
+        // A 2-stud cube with a 0.02 cube (0.05, the minimum part size) welded at `at`, both fluid-forced.
+        let mut body = AeroBody::default();
+        body.add_box(Vec3::ZERO, Mat3::IDENTITY, Vec3::ONE, true, 1.0);
+        body.add_box(at, Mat3::IDENTITY, Vec3::splat(0.01), true, 1.0);
+        body.finish();
+        body
+    }
+
+    #[test]
+    fn rays_match_studio_scans() {
+        // Studio 0.749 sweeps (s50 g10, s35 back): the small cube 0.11 in front of the cube's +x face or 0.04 behind its -x
+        // face takes one of its triangle's 20 rays exactly where that ray passes, and none between rays. The JS twin of
+        // this rule (tools/shieldmodel.mjs) matched all 29241 + 22801 cells of both sweeps.
+        let one = |i: usize| -> [f32; 12] { std::array::from_fn(|k| if k == i { 0.95 } else { 1.0 }) };
+        for (at, expect) in [(Vec3::new(1.11, -1.02, -0.86), one(1)), (Vec3::new(-1.04, -0.96, 0.04), one(3)), (Vec3::new(1.11, 0.0, 0.0), [1.0; 12])] {
+            let got = pair(at).parts[0].shield;
+            assert!(got.iter().zip(&expect).all(|(a, b)| (a - b).abs() < 1e-6), "{at}: {got:?}");
+        }
+    }
+
+    #[test]
+    fn shielded_pair_force_matches_studio() {
+        // Studio (s50 g10a cell -51 -43, y = 50, moving at (30, 0, 0)): F.x = T0 + O0 - 1.010·T0/80, T0 = -4.313534 the
+        // cube's own force and O0 = -0.002695959 the small cube's: one ray off the cube's +x face, and 16 of the 40 rays
+        // of the small cube's back face run into the cube.
+        let body = pair(Vec3::new(1.11, -1.02, -0.86));
+        let rho = Air { density: 0.0012, wind: Vec3::ZERO }.density_at(50.0);
+        let (f, _) = body.evaluate(Mat3::IDENTITY, Vec3::new(30.0, 0.0, 0.0), Vec3::ZERO, Vec3::ZERO, rho);
+        let (t0, o0) = (-4.313534f32, -0.002695959f32);
+        let studio = t0 + o0 - 1.010 * t0 / 80.0;
+        assert!((f.x - studio).abs() < 1e-4, "{f} vs {studio}");
     }
 }

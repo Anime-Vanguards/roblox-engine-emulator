@@ -665,7 +665,7 @@ impl Physics {
         } else { flight_shape };
         b.meta[id].min_edge = min_edge;
         if self.aero.len() <= id { self.aero.resize(id + 1, None); }
-        self.aero[id] = aero_body.filter(|a| !a.is_empty()).map(Rc::new);
+        self.aero[id] = aero_body.filter(|a| !a.is_empty()).map(|mut a| { a.finish(); Rc::new(a) });
         if fixed {
             let input = motion_input(gravity::take_motion::<true>(state, setup, parts, root));
             b.velocity.linear[id] = input.linear;
