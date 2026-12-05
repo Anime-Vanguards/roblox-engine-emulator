@@ -887,7 +887,7 @@ impl NextGen {
             // the matrix and only loses its force, so a body leaving a warm contact moves a fraction μ/(μ+K) of the way
             // per iteration (NEXTGEN-MEASURE round 4: a leaving ball's push 3.27·r^28 = 0.797101 measured exactly).
             let linear_stats = Self::newton(local, eqs, &self.distances, &mut self.grad, &mut self.delta, &mut self.dense, &mut self.diag, &mut self.pcr, &mut self.blocks, n, cap, &self.pivots, dt, &[]);
-            point::Pivot::limit_step(&self.pivots, eqs, &self.grad, &mut self.delta, dt);
+            let cut = point::Pivot::limit_step(&self.pivots, eqs, &self.grad, &mut self.delta, dt);
             // A distance row limits the whole island step, including contacts sharing that island.
             let fraction = distance::step_fraction(&self.distances, eqs, &self.grad, &self.delta, dt);
             if fraction == 0.0 {
@@ -900,7 +900,8 @@ impl NextGen {
             }
             for pivot in &self.pivots { pivot.linearize(eqs, &local.v, dt); }
             for distance in &self.distances { distance.update(local, eqs, dt); }
-            Self::dual_update(local, eqs);
+            // A cut step keeps its multipliers (point::dual_after_cut).
+            if !cut || point::dual_after_cut() { Self::dual_update(local, eqs); }
             if let (Some(log), Some(before), Some(stats)) = (log.as_mut(), before, stats) {
                 let after = Self::objective(local, eqs, &local.v, dt);
                 let error = eqs.iter().filter(|eq| eq.kind != Kind::TangentSecond && eq.kind != Kind::Tangent)

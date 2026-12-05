@@ -155,13 +155,15 @@ impl Pivot {
         work
     }
 
-    pub(super) fn limit_step(pivots: &[Self], eqs: &[Eq], rhs: &[f64], delta: &mut [f64], dt: f64) {
-        if pivots.is_empty() { return; }
+    /// Backtrack a Newton step against the pivots' omitted higher-order work. Returns whether it cut the step, so the
+    /// caller can skip that iteration's dual update (see [`dual_after_cut`]).
+    pub(super) fn limit_step(pivots: &[Self], eqs: &[Eq], rhs: &[f64], delta: &mut [f64], dt: f64) -> bool {
+        if pivots.is_empty() { return false; }
         let mut work = [0.0; 3];
         for pivot in pivots {
             for (sum, value) in work.iter_mut().zip(pivot.step_work(eqs, delta, dt)) { *sum += value; }
         }
-        if work == [0.0; 3] { return; }
+        if work == [0.0; 3] { return false; }
         let descent: f64 = rhs.iter().zip(delta.iter()).map(|(r, d)| r * d).sum();
         let fraction = super::linear::step_fraction(descent, work);
         if fraction == 0.0 {
@@ -169,6 +171,7 @@ impl Pivot {
         } else if fraction < 1.0 {
             for v in delta { *v *= fraction; }
         }
+        fraction < 1.0
     }
 
     pub(super) fn restore(&self, eqs: &mut [Eq], rows: &[Row]) {
@@ -186,9 +189,32 @@ impl Pivot {
     }
 }
 
+/// Whether a Newton step that [`Pivot::limit_step`] cut still runs its dual update. Off: a cut step leaves the primal
+/// iterate short of the step the multipliers were linearised for, and updating them there inflates them solve after
+/// solve. characters/socket-ragdoll (world phase 0, 2026-12-05), whose six-body island is cut 5 to 18 times around the
+/// f22 motor-to-socket switch: with the cut and the update it peaks at 11.7 studs on this base and at NaN under the
+/// current-impulse friction disc; with no limit it goes NaN at f22 on this base (one cut there has work 3.2e6 against
+/// descent 7.6e4, so the limit is needed); with the cut and no update it stays under 10 studs throughout (peak 8.25).
+/// Kill switch: REE_PIVOT_DUAL_AFTER_CUT=1 restores the update.
+pub(super) fn dual_after_cut() -> bool {
+    static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    *ON.get_or_init(|| dual_after_cut_requested(std::env::var("REE_PIVOT_DUAL_AFTER_CUT").ok().as_deref()))
+}
+
+fn dual_after_cut_requested(value: Option<&str>) -> bool { value == Some("1") }
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn nextgen_dual_update_after_a_cut_step_is_off_unless_requested() {
+        // characters/socket-ragdoll blows up when the multipliers keep updating after a cut step (see dual_after_cut).
+        assert!(!dual_after_cut_requested(None));
+        assert!(!dual_after_cut_requested(Some("0")));
+        assert!(!dual_after_cut_requested(Some("")));
+        assert!(dual_after_cut_requested(Some("1")));
+    }
 
     #[test]
     fn nextgen_loaded_point_bounds_the_second_directional_derivative() {
