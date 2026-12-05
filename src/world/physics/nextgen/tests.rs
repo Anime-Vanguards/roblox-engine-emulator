@@ -748,6 +748,49 @@ fn nextgen_sleeping_block_moved_within_the_held_margin_keeps_its_contact() {
 }
 
 #[test]
+fn nextgen_slack_ceiling_row_leaves_when_the_f32_free_velocity_overshoots() {
+    // measure-contact/slack-sweep-*: a block spawned 0.01 into a ceiling's underside and moving down at c0 gets slack
+    // contact rows. At c0 in [32, 64) fl32(c0 + fl32(g/240)) rounds up, the rows leave at the third dual iterate and the
+    // block falls freely; in [16, 32) it rounds down, they stay, and the step's 0.8175 stud/s of gravity reaches the
+    // block as 0.395 (Studio 0.749: c0 = 20 ends its frame 0.42256 slower than free fall). A block 1.5 deep leaves the
+    // velocity stage the same way and is still pushed out by the position stage. Under a ceiling tilted 0.5° the rows
+    // stay at c0 = 40 (measure-contact/slack-sweep-tilt3): the gain along the normal falls short of the whole g·dt.
+    let (vm, engine) = make(Some(PhysicsSolver::NextGeneration));
+    run(&vm, &engine, r#"
+        workspace.Gravity = 196.2
+        local ceiling = Instance.new("Part")
+        ceiling.Anchored, ceiling.Size, ceiling.Position, ceiling.Parent = true, Vector3.new(60, 2, 20), Vector3.new(0, 20, 0), workspace
+        local lanes = { { "Leave", 40, -10 }, { "LeaveFree", 40, 100 }, { "Stay", 20, 10 }, { "StayFree", 20, 120 },
+            { "Deep", 40, -25, 1.5 }, { "DeepFree", 40, 140, 1.5 } }
+        for _, lane in lanes do
+            local block = Instance.new("Part")
+            block.Name, block.Size, block.Parent = lane[1], Vector3.new(2, 2, 2), workspace
+            block.Position = Vector3.new(lane[3], 18 + (lane[4] or 0.01), 0)
+            block.AssemblyLinearVelocity = Vector3.new(0, -lane[2], 0)
+        end
+        local tilted = CFrame.new(-60, 20, 0) * CFrame.Angles(0, 0, math.rad(0.5))
+        local slope = Instance.new("Part")
+        slope.Anchored, slope.Size, slope.CFrame, slope.Parent = true, Vector3.new(10, 2, 20), tilted, workspace
+        for name, cf in { Tilted = tilted, TiltedFree = tilted + Vector3.new(220, 0, 0) } do
+            local block = Instance.new("Part")
+            block.Name, block.Size, block.CFrame, block.Parent = name, Vector3.new(2, 2, 2), cf * CFrame.new(0, -1.99, 0), workspace
+            block.AssemblyLinearVelocity = -tilted.UpVector * 40
+        end
+    "#);
+    frames(&vm, &engine, 1);
+    run(&vm, &engine, r#"
+        local function vy(name) return workspace[name].AssemblyLinearVelocity.Y end
+        local held = vy("Tilted") - vy("TiltedFree")
+        assert(held > 0.3, "tilted rows hold back " .. held)
+        assert(math.abs(vy("Leave") - vy("LeaveFree")) < 1e-4, "leaving rows " .. vy("Leave") .. " against free fall " .. vy("LeaveFree"))
+        local kept = vy("Stay") - vy("StayFree")
+        assert(math.abs(kept - 0.42256) < 2e-3, "staying rows hold back " .. kept)
+        local pushed = workspace.DeepFree.Position.Y - workspace.Deep.Position.Y
+        assert(pushed > 0.1, "the deep block's push-out " .. pushed)
+    "#);
+}
+
+#[test]
 fn nextgen_contact_force_is_capped_at_penalty_max() {
     // measure-contact/force-cap: a 2.3e6-mass ball created touching a floor at 50 stud/s (no gravity or bounce) needs
     // far more than 1e9 of force to stop on its first frame. Studio leaves it approaching at -1.43; whatever the birth
@@ -874,6 +917,8 @@ fn equation(kind: super::Kind, joint: bool, k: f64) -> super::Eq {
     Eq { body: [FIXED; 2], local: [FIXED; 2], j: [[0.0; 6]; 2], target: 0.0, lo: 0.0, hi: f64::INFINITY, capped: false,
         alpha: 0.0, rho: k, k, mu: 0.0, kind, curved: false, friction: 0.0, mass: 1.0, lagged: 0.0, shift: 0.0, angular: false, joint, rigid: false, owner: None, block: 0,
         force: 0.0,
+        exits: false,
+        left: false,
         scale: JOINT_PENALTY, position_scale: JOINT_PENALTY, positional: false, sign: 1.0, boundary: 0.0, boundary_pose: 0.0, arm: None, span: None, write: Write::None, magnitude_axes: 1, active: true, p: 0.0, h: [0.0; 3] }
 }
 

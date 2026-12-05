@@ -63,6 +63,24 @@ const PENALTY_MAX: f64 = 1e9;
 /// DebugSimPrimalPenaltyScaling 250: a joint or mover row's penalty is `PenaltyScaling · μ̄`, μ̄ its block's scalar
 /// effective mass (NEXTGEN-MEASURE §13; Penalty and gravity had no effect).
 const JOINT_PENALTY: f64 = 250.0;
+/// The dual iterate a slack contact normal leaves the velocity stage's Newton matrix at, when gravity carries its body
+/// apart and the float32 free velocity overshoots the exact one: fl32(c0 + fl32(g·dt)) > c0 + g·dt, c0 the start
+/// separation speed. Otherwise it keeps its penalty for every iterate (ties included: a touching rest, c0 = 0, stays).
+/// Fitted on 399 of 399 solves of measure-contact/slack-sweep-* at 240 Hz (separation speeds 0 to 272, mass 8 and 16,
+/// depths 0.002 to 0.2) and 4 of 4 at 60 Hz: it gives the binade bands (240 Hz: [16,32) and [64,128) stay, [32,64)
+/// and [128,256) leave) and the mixed lanes at their edges (15.205 stays, 15.235 leaves; 31.194 leaves, 31.198 stays).
+/// A staying row slows the fall: 0.395 stud/s of a 240 Hz step's 0.8175 reach the body, 0.8175·(1 − 0.910034⁷).
+/// The test reads the float32 free velocity's gain along the normal against the whole gravity step |g|·dt, so a normal
+/// tilted by θ falls short by |g|·dt·(1 − cos θ): at 0.05° a 40 stud/s row still leaves and a 10 stud/s one stays, and
+/// from 0.5° to 85° every row stays, with or without friction, while a level row leaves by the same test under a
+/// sideways slide (measure-contact/slack-sweep-tilt, -tilt2, -tilt3: 80 of 80 traced solves). A wall's row gains
+/// nothing along its normal and never leaves. The comparison is f64 on float32 inputs: ṽ − v0 per axis is exact in f64
+/// and |g|·dt is scaled by the float32 normal's |j|; float32 arithmetic would lose the 0.05° lanes, which sit 2e-7 to
+/// 7e-7 from the line. Contact normals between one free body and a fixed one only: joint and limit rows and a pair of
+/// free bodies keep every iterate (no traced lane shows two free bodies leaving).
+const SLACK_EXIT_ITERATE: usize = 2;
+/// `REE_SLACK_EXIT=0` keeps every slack row for all iterates, as before the exit rule.
+static SLACK_EXIT: std::sync::LazyLock<bool> = std::sync::LazyLock::new(|| std::env::var_os("REE_SLACK_EXIT").is_none_or(|v| v != "0"));
 /// DebugSimPrimalCollisionVelStageMinComplianceE7 10010: contact compliance per unit of the point's inverse effective
 /// mass. A body resting on a support then sinks at `c/(1+c) · g·dt` (0.003273 stud/s at 60 Hz, solver-probes/rest-creep).
 const CONTACT_COMPLIANCE: f64 = 1.001e-3;
@@ -169,6 +187,10 @@ struct Eq {
     /// Validated width of a velocity impulse disk or ball, stored on its first equation.
     magnitude_axes: u8,
     active: bool,
+    /// A slack contact normal that leaves the velocity stage at `SLACK_EXIT_ITERATE` if it is still slack there.
+    exits: bool,
+    /// Out of the velocity stage's Newton matrix: no force and no weight.
+    left: bool,
     p: f64,
     h: [f64; 3],
 }
@@ -600,6 +622,8 @@ impl NextGen {
                     let mut eq = Eq { body: [FIXED; 2], local: [FIXED; 2], j: [[0.0; 6]; 2], target, lo: 0.0, hi: f64::INFINITY, capped: false,
                         alpha: 0.0, rho: 0.0, k: 0.0, mu: 0.0, kind, curved: false, friction: f64::from(friction), mass, lagged, shift: 0.0,
                         force: 0.0,
+                        exits: false,
+                        left: false,
                         angular: false, joint: false, rigid: false, owner: None, block: 0, scale: JOINT_PENALTY, position_scale: JOINT_PENALTY, positional: false, sign: 1.0, boundary: 0.0, boundary_pose: 0.0, arm: None, span: None, write: Write::None, magnitude_axes: 1, active: false, p: 0.0, h: [0.0; 3] };
                     let jac = [row6(-axis, offsets[0].cross(-axis)), row6(axis, offsets[1].cross(axis))];
                     for side in 0..2 {
@@ -689,6 +713,8 @@ impl NextGen {
                 arm: row.position_arm.map(|arms| arms.map(|arm| [f64::from(arm.x), f64::from(arm.y), f64::from(arm.z)])),
                 span: row.position_span.map(|span| [f64::from(span.x), f64::from(span.y), f64::from(span.z)]),
                 force: 0.0,
+                exits: false,
+                left: false,
                 write, magnitude_axes: 1, active: false, p: 0.0, h: [0.0; 3] };
             let cached_dt = if row.impulse_dt > 0.0 { row.impulse_dt } else { dt };
             eq.lagged = (f64::from(row.impulse) / f64::from(cached_dt)).abs();
@@ -942,6 +968,7 @@ impl NextGen {
         let dt32 = stride as f32 / 240.0;
         let g = f64::from(gravity.length());
         let gravity64 = [gravity.x, gravity.y, gravity.z].map(f64::from);
+        let fall_size = [gravity.x, gravity.y, gravity.z].map(|g| f64::from(g) * f64::from(dt32)).iter().map(|x| x * x).sum::<f64>().sqrt();
         let n = (b1 - b0) as usize;
         let local = &mut self.local;
         local.clear();
@@ -1010,6 +1037,20 @@ impl NextGen {
                 // 2.0654).
                 let c0 = Self::jv(local, eq, &local.v0) - eq.target;
                 let speed = if eq.kind == Kind::Normal { (-c0).max(0.0) } else { c0.abs() };
+                if eq.kind == Kind::Normal && *SLACK_EXIT {
+                    // SLACK_EXIT_ITERATE: the float32 free velocity's gain along the normal, from per-axis differences
+                    // that are exact in f64, against the whole gravity step over the normal's reach.
+                    let (mut gain, mut reach, mut moving) = (0.0, 0.0, 0);
+                    for side in 0..2 {
+                        let l = eq.local[side];
+                        if l == FIXED { continue; }
+                        let (vt, v0, j) = (&local.vt[l as usize], &local.v0[l as usize], &eq.j[side]);
+                        reach += (j[0] * j[0] + j[1] * j[1] + j[2] * j[2]).sqrt();
+                        gain += j[0] * (vt[0] - v0[0]) + j[1] * (vt[1] - v0[1]) + j[2] * (vt[2] - v0[2]);
+                        moving += 1;
+                    }
+                    eq.exits = moving == 1 && gain > fall_size * reach;
+                }
                 let closing = (!cold_sum && eq.kind == Kind::Normal).then(|| Self::closing_gravity(eq, gravity64));
                 let force = Self::start_force(eq, effective, speed / dt, g, closing);
                 eq.force = force;
@@ -1036,7 +1077,13 @@ impl NextGen {
             trace::Step::new(self.frame, self.world_phase, index as usize, dt, n, eqs, &local.m, iterations, cap, rows_listed)
         });
         for distance in &self.distances { distance.update(local, eqs, dt); }
+        let exits = eqs.iter().any(|eq| eq.exits);
         for iteration in 0..iterations {
+            if exits && iteration == SLACK_EXIT_ITERATE {
+                for eq in eqs.iter_mut().filter(|eq| eq.exits) {
+                    eq.left = eq.mu - eq.k * (Self::jv(local, eq, &local.v) - eq.target + eq.alpha * eq.mu) <= 0.0;
+                }
+            }
             let before = log.as_ref().map(|_| Self::objective(local, eqs, &local.v, dt));
             let stats = log.as_ref().map(|_| Self::kkt(local, eqs, dt));
             // One Newton step per dual iteration, from the previous iterate. A slack unilateral row keeps its penalty in
@@ -1245,6 +1292,7 @@ impl NextGen {
             match eqs[e].kind {
                 Kind::Normal | Kind::Bounded => {
                     let eq = &mut eqs[e];
+                    if eq.left { (eq.p, eq.h) = (0.0, [0.0; 3]); e += 1; continue; }
                     let c = Self::jv(local, eq, &local.v) - eq.target + eq.alpha * eq.mu;
                     let y = eq.mu - eq.k * c;
                     if eq.kind == Kind::Normal && (eq.hi == f64::INFINITY || y <= eq.hi) {
@@ -1596,6 +1644,8 @@ impl NextGen {
             row.magnitude_axes = 1;
             row.mu = 0.0;
             row.alpha = 0.0;
+            // A slack row that left the velocity stage still pushes here.
+            (row.exits, row.left) = (false, false);
             // In velocity units u = Δx/dt, as Roblox's PCR stop rule measures it.
             row.target = eq.shift / dt;
             row.k = if eq.joint {
