@@ -558,6 +558,41 @@ fn nextgen_point_curvature_lumps_to_its_planar_part_on_the_normal_axis() {
     assert_eq!(g[..3], [0.0; 3]);
 }
 
+#[test]
+fn nextgen_joint_rows_start_cold_unless_warm() {
+    // The one warm rule (NEXTGEN-CORE, CONTROLLER-O): a joint row starts at zero unless its row carries its force over. A
+    // Row::warm row starts at its carried impulse, signed as solved and clamped to its bounds; a warm_start_normal row
+    // solved as a normal (a taut rope) at its lagged force over the step, at most its bound.
+    use super::Kind;
+    use super::super::rows::{Jacobian, Row};
+    let eq = |kind: Kind, sign: f64, lo: f64, hi: f64| { let mut eq = equation(kind, true, 1.0); eq.sign = sign; eq.lo = lo; eq.hi = hi; eq };
+    let row = |warm: bool, normal: bool, impulse: f32| {
+        let mut row = Row::single(0, Jacobian { linear: glam::Vec3::X, angular: glam::Vec3::ZERO }, 0.0, [f32::NEG_INFINITY, f32::INFINITY]);
+        row.warm = warm;
+        row.warm_start_normal = normal;
+        row.impulse = impulse;
+        row
+    };
+    let (free, h) = ((f64::NEG_INFINITY, f64::INFINITY), 1.0 / 60.0);
+    assert_eq!(eq(Kind::Bounded, 1.0, free.0, free.1).warm_start(&row(true, false, 2.5), h), 2.5);
+    assert_eq!(eq(Kind::Bounded, 1.0, free.0, free.1).warm_start(&row(false, false, 2.5), h), 0.0);
+    // A one-sided row authored as [−∞, 0] is solved flipped on [0, ∞]: its carried −2.5 starts at 2.5, a carried 3 at 0.
+    assert_eq!(eq(Kind::Normal, -1.0, 0.0, f64::INFINITY).warm_start(&row(true, false, -2.5), h), 2.5);
+    assert_eq!(eq(Kind::Normal, -1.0, 0.0, f64::INFINITY).warm_start(&row(true, false, 3.0), h), 0.0);
+    // A bounded row starts inside its bounds.
+    assert_eq!(eq(Kind::Bounded, 1.0, -1.0, 1.0).warm_start(&row(true, false, 2.5), h), 1.0);
+    // A taut rope starts at its lagged force over the step, at most its bound; a row not solved as a normal does not.
+    let mut rope = eq(Kind::Normal, 1.0, 0.0, f64::INFINITY);
+    rope.lagged = 150.0;
+    assert_eq!(rope.warm_start(&row(false, true, 0.0), h), 150.0 * h);
+    rope.hi = 1.0;
+    assert_eq!(rope.warm_start(&row(false, true, 0.0), h), 1.0);
+    assert_eq!(eq(Kind::Bounded, 1.0, free.0, free.1).warm_start(&row(false, true, 2.5), h), 0.0);
+    // A force or prescribed row never starts warm.
+    assert_eq!(eq(Kind::Force, 1.0, free.0, free.1).warm_start(&row(true, false, 2.5), h), 0.0);
+    assert_eq!(eq(Kind::Prescribed, 1.0, 0.0, 0.0).warm_start(&row(true, true, 2.5), h), 0.0);
+}
+
 const STANDING_ROOT: &str = r#"
     local floor = Instance.new("Part")
     floor.Name, floor.Anchored, floor.Size, floor.Position = "Floor", true, Vector3.new(200, 2, 200), Vector3.new(0, -1, 0)
