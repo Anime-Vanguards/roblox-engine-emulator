@@ -58,6 +58,11 @@ pub(super) struct Assembly {
     pub deep_stride: u8,
     /// The free-flight velocity published last frame and the tick that frame ended on (NextGen).
     pub band_velocity: Option<(Vec3, usize)>,
+    /// The published velocity whose band this frame's first step keeps, when the frame starts where the last one ended
+    /// (NextGen).
+    pub band_start: Option<Vec3>,
+    /// The swept-box speed cut of a single-part body, for a band picked between frames (NextGen).
+    pub band_cut: Option<Vec3>,
     pub flight_drift: crate::world::gravity::FlightDrift,
     pub flight_spin: super::rate::FlightSpin,
     pub contact: bool,
@@ -402,6 +407,8 @@ impl Bodies {
             written_frame_end,
             deep_stride: 0,
             band_velocity: None,
+            band_start: None,
+            band_cut: None,
             predicted: Motion { linear: Vec3::ZERO, omega: Vec3::ZERO, moved: Vec3::ZERO, single_position: None, turn: Quat::IDENTITY, centre: None, rotation: None },
         });
         put(&mut self.pos, id, body.centre);

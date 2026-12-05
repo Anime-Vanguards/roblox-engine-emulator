@@ -85,7 +85,8 @@ impl super::Physics {
         }
         for &id in &self.rate_members {
             let root = islands.root(id);
-            let stride = if frame.fixed { 1 } else { bodies.meta[id].stride.min(nextgen_stride(bodies, id)) };
+            let band = bodies.meta[id].band_start.unwrap_or(bodies.velocity.linear[id]);
+            let stride = if frame.fixed { 1 } else { bodies.meta[id].stride.min(nextgen_stride_at(bodies, id, band)) };
             islands.stride[root] = islands.stride[root].min(stride);
             islands.rate_change[root] = islands.rate_change[root].max(bodies.meta[id].rate_change);
             let previous = bodies.meta[id].last_source_width;
@@ -193,6 +194,65 @@ impl super::Physics {
             m.source_change = clock.source_change;
         }
     }
+}
+
+/// Studio 0.749 zz-probe/unanchor-write-clock (CORE-O, 4 residues, 2 takes each) and FRICTION-O's
+/// fo-probe/impact-friction: an assembly unanchored this frame picks its band again from the velocity its last step
+/// left, on the even tick before its birth boundary (where a 120 Hz island would join its half grid) and on the
+/// boundary. A cube unanchored on the floor and written to (60, -40) stud/s solves the impact on a fine step and then
+/// takes 60 Hz (r0 1,1,1,1|4; r1 1,2|4; r2 1,1|4), where one written 0.3 studs above the floor keeps 120 Hz until it
+/// lands (r0 1,1,2|4; r1 1,2,2,2|4).
+pub(super) fn birth_bands(bodies: &mut super::Bodies, islands: &mut super::Islands, members: &[super::body::BodyId],
+    next: usize, end: usize) -> bool {
+    let due = |m: &super::body::Assembly| {
+        let Some(change) = m.rate_change else { return false };
+        let half_grid = change.before == 2 && change.tick == next + 2
+            && matches!(m.source_change, Some(SourceChange::Rejoin(r)) if r.tick == next && r.before == 1);
+        let rejoined = match m.source_change { None => true, Some(SourceChange::Rejoin(r)) => r.tick <= next, _ => false };
+        half_grid || (change.tick == next && next < end && rejoined)
+    };
+    let mut roots: Vec<(super::body::BodyId, usize)> = Vec::new();
+    for &id in members {
+        let m = &bodies.meta[id];
+        if m.first && due(m) { roots.push((islands.root(id), 4)); }
+    }
+    if roots.is_empty() { return false; }
+    roots.sort_unstable();
+    roots.dedup();
+    // Only islands made of such newborn bodies in contact, with no other rate request.
+    for &id in members {
+        let root = islands.root(id);
+        let Ok(i) = roots.binary_search_by_key(&root, |&(r, _)| r) else { continue };
+        let m = &bodies.meta[id];
+        let alone = m.first && due(m) && m.rate_link == RateLink::Contact && m.requested_source_width == 4
+            && m.deep_stride == 0 && m.rate_change == bodies.meta[root].rate_change;
+        roots[i].1 = match (alone, m.band_cut) {
+            (true, Some(cut)) if roots[i].1 != 0 => roots[i].1
+                .min(super::turned_box_stride(bodies.velocity.linear[id], bodies.velocity.spin[id], cut))
+                .min(nextgen_stride(bodies, id)),
+            _ => 0,
+        };
+    }
+    let mut changed = false;
+    for &id in members {
+        let root = islands.root(id);
+        let Ok(i) = roots.binary_search_by_key(&root, |&(r, _)| r) else { continue };
+        let band = roots[i].1;
+        if band == 0 { continue; }
+        let m = &mut bodies.meta[id];
+        let Some(change) = m.rate_change else { continue };
+        if change.tick != next {
+            if band != 2 {
+                m.rate_change = Some(RateChange { tick: change.tick, before: 1 });
+                m.source_change = None;
+                changed = true;
+            }
+        } else if m.stride != band {
+            m.stride = band;
+            changed = true;
+        }
+    }
+    changed
 }
 
 /// The share of a deep overlap (less 0.051 studs) one coarse push removes (spawn-depth-floor).
@@ -362,7 +422,10 @@ fn rate_edge(bodies: &mut super::Bodies, islands: &mut super::Islands, members: 
 }
 
 fn nextgen_stride(bodies: &super::Bodies, id: super::body::BodyId) -> usize {
-    let velocity = bodies.velocity.linear[id];
+    nextgen_stride_at(bodies, id, bodies.velocity.linear[id])
+}
+
+fn nextgen_stride_at(bodies: &super::Bodies, id: super::body::BodyId, velocity: glam::Vec3) -> usize {
     if bodies.meta[id].rate_link == RateLink::IndependentDrive
         && let super::FlightShape::Cube { speed_cut } = bodies.meta[id].flight_shape {
         return super::cube_stride(velocity, speed_cut).min(nextgen_angular_stride(bodies.velocity.spin[id]));
