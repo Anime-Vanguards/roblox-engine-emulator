@@ -1,6 +1,6 @@
 //! SkateboardPlatform's own force (spec/skateboard.md). Studio applies it to a board that is an assembly by itself, on
 //! both solvers, as an acceleration that joins gravity in the same integration.
-use glam::{Mat3, Vec3};
+use glam::{Mat3, Quat, Vec3};
 use crate::{ClassId, InstanceId, NameId, State};
 
 /// Throttle's force along the LookVector while the board's forward speed is below `DRIVE_SPEED`.
@@ -9,30 +9,85 @@ use crate::{ClassId, InstanceId, NameId, State};
 const DRIVE_FORCE: f32 = 2000.0;
 /// The drive stays off on a frame that starts at 40.33 or 40.39 stud/s forward and pushes at 38.86 and 38.92.
 const DRIVE_SPEED: f32 = 40.0;
+/// Steer's turn controller (measure-movers/skateboard-steer-air and -heavy, Studio 0.749 NextGen and 0.747, every take
+/// identical): each solver step it pushes the spin about the board's UpVector toward a target turn rate with a torque of
+/// 25000 per rad/s of difference, at most 25000. The density-5 and density-20 4x1x8 boards (inertia 1067 and 4267) follow
+/// the same 25000 gain; a 2x1x4 board (inertia 9.33) overshoots every step and swings between +33.1 and -11.6 rad/s.
+const STEER_GAIN: f32 = 25000.0;
+const STEER_TORQUE: f32 = 25000.0;
+/// The target turns the other way to Steer (Steer 1 turns right, about -UpVector) and grows by 0.005 rad/s every solver
+/// step, from 0.0175 on the first: -0.0175, -0.0225, ... -0.7075 at PH149, with no cap, on 60 Hz and 120 Hz steps alike
+/// (skateboard-steer-air-gravity-196 at 120 Hz fits only a per-step ramp). Steer 2 turns exactly as Steer 1.
+const STEER_START: f32 = 0.0125;
+const STEER_RAMP: f32 = 0.005;
 
 #[derive(Clone, Copy)]
-pub(super) struct Names { class: ClassId, throttle: NameId }
+pub(super) struct Names { class: ClassId, throttle: NameId, steer: NameId }
 
 impl Names {
     pub fn resolve(r: &crate::Reflection) -> Option<Self> {
-        Some(Self { class: r.class_id("SkateboardPlatform")?, throttle: r.name_id("Throttle")? })
+        Some(Self { class: r.class_id("SkateboardPlatform")?, throttle: r.name_id("Throttle")?, steer: r.name_id("Steer")? })
     }
 }
 
-/// The board's axes in its body frame and the Throttle read at the start of the frame.
+/// The board's axes in its body frame, the Throttle read at the start of the frame and Steer's turn controller.
 #[derive(Clone, Copy)]
-pub(super) struct Board { up: Vec3, look: Vec3, pub throttle: f32 }
+pub(super) struct Board {
+    up: Vec3,
+    look: Vec3,
+    pub throttle: f32,
+    steer: i32,
+    /// The turn rate the controller aims for, about UpVector. None until Steer is first set to a value other than 0.
+    turn: Option<f32>,
+    /// Steer changed to a value other than 0 at the start of the last frame: the controller starts again this frame.
+    restart: bool,
+}
 
 impl Board {
     /// A board that makes up a single-part assembly. Its part's rotation is `part` in the body frame.
     pub fn of(state: &State, names: Option<Names>, part: InstanceId, rotation: Mat3) -> Option<Self> {
         let names = names?;
-        (state.dom.class_of(part) == names.class).then(|| Self { up: rotation.y_axis, look: -rotation.z_axis, throttle: 0.0 })
+        (state.dom.class_of(part) == names.class).then(|| Self { up: rotation.y_axis, look: -rotation.z_axis, throttle: 0.0, steer: 0, turn: None, restart: false })
     }
 
     pub fn read(&mut self, state: &State, names: Option<Names>, part: InstanceId) {
         let Some(names) = names else { return };
         self.throttle = state.dom.number(part, names.throttle).unwrap_or(0.0) as f32;
+        let steer = state.dom.number(part, names.steer).unwrap_or(0.0) as i32;
+        if std::mem::take(&mut self.restart) {
+            self.turn = Some(self.steer.signum() as f32 * -STEER_START);
+        }
+        if steer != self.steer {
+            self.steer = steer;
+            // skateboard-steer-air-heavy SteerSequence: the frame after Steer goes from 1 to -1 (or 0 to 1) takes no
+            // steer torque at all and the next starts the ramp again; Steer 0 keeps the controller, and its target
+            // walks back toward 0 by the same 0.005 a step (0.2075, 0.2025, ...).
+            if steer != 0 {
+                self.turn = None;
+                self.restart = true;
+            }
+        }
+    }
+
+    pub fn steering(&self) -> bool { self.turn.is_some() }
+
+    /// Advances the turn controller by one solver step of `h` seconds for the board turned by `rotation`, spinning at
+    /// `spin` at the start of the step, and returns its angular impulse. Studio adds it after the step's spin damping.
+    pub fn steer(&mut self, rotation: Mat3, spin: Vec3, h: f32) -> Option<Vec3> {
+        let turn = self.turn.as_mut()?;
+        *turn = match self.steer.signum() {
+            0 => if *turn > 0.0 { (*turn - STEER_RAMP).max(0.0) } else { (*turn + STEER_RAMP).min(0.0) },
+            sign => *turn - sign as f32 * STEER_RAMP,
+        };
+        let up = rotation * self.up;
+        let torque = (STEER_GAIN * (*turn - spin.dot(up))).clamp(-STEER_TORQUE, STEER_TORQUE);
+        Some(up * (torque * h))
+    }
+
+    /// `steer` for a body that has turned by `turn` from `rotation` during a free flight.
+    pub fn steer_in_flight(&mut self, rotation: Mat3, turn: Quat, spin: Vec3, h: f32) -> Option<Vec3> {
+        let rotation = if turn == Quat::IDENTITY { rotation } else { Mat3::from_quat(turn) * rotation };
+        self.steer(rotation, spin, h)
     }
 
     /// The board's acceleration in place of gravity `g`, with the body turned by `rotation`, moving at `linear`.
@@ -86,6 +141,38 @@ mod tests {
                 near(workspace.UpsideDown.AssemblyLinearVelocity, Vector3.new(0, -0.5 * g, 0))
                 near(workspace.OnSide.AssemblyLinearVelocity, Vector3.new(-g, 0.5 * g, 0))
                 assert(workspace.OnSide.AssemblyAngularVelocity.Magnitude == 0)
+            "#);
+        }
+    }
+
+    #[test]
+    fn steer_turns_a_board_through_its_controller_on_both_solvers() {
+        // measure-movers/skateboard-steer-air (Studio 0.749 NextGen and 0.747, every take): no torque on the frame Steer
+        // is written, then -0.78125 rad/s (25000 * -0.0175 over the 2x1x4 board's inertia 9.33, one 60 Hz step), then
+        // the controller overshoots to +33.09.
+        for solver in [PhysicsSolver::Legacy, PhysicsSolver::NextGeneration] {
+            let engine = Engine::new(Options { physics: true, mode: "play".into(), run_context: RunContext::Server,
+                physics_solver: Some(solver), ..Options::default() }).unwrap();
+            let vm = mlua::Lua::new();
+            lua::start(&vm, &engine).unwrap();
+            super::super::set_test_clock(&engine, Some(0), None);
+            run(&vm, &engine, r#"
+                workspace.Gravity = 0
+                local p = Instance.new("SkateboardPlatform")
+                p.Name, p.Size, p.CFrame, p.Parent = "Board", Vector3.new(2, 1, 4), CFrame.new(0, 300, 0), workspace
+                _G.spins = {}
+            "#);
+            for _ in 0..2 { crate::scheduler::step(&vm, &engine, Some(1.0 / 60.0)).unwrap(); }
+            run(&vm, &engine, "workspace.Board.Steer = 1");
+            for _ in 0..3 {
+                crate::scheduler::step(&vm, &engine, Some(1.0 / 60.0)).unwrap();
+                run(&vm, &engine, "table.insert(_G.spins, workspace.Board.AssemblyAngularVelocity)");
+            }
+            run(&vm, &engine, r#"
+                local s = _G.spins
+                assert(s[1].Magnitude == 0, tostring(s[1]))
+                assert((s[2] - Vector3.new(0, -0.78125, 0)).Magnitude < 1e-4, tostring(s[2]))
+                assert((s[3] - Vector3.new(0, 33.0922, 0)).Magnitude < 1e-3, tostring(s[3]))
             "#);
         }
     }

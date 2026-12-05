@@ -1321,6 +1321,8 @@ pub(super) struct Input {
     pub twist: Vec3,
     pub blast_twist: Vec3,
     pub first: bool,
+    /// A SkateboardPlatform whose Steer controller turns it (physics::skateboard).
+    pub steering: bool,
 }
 
 pub(super) fn take_motion<const RIGID: bool>(state: &mut State, setup: &Setup, component: &[InstanceId], part: InstanceId) -> Input {
@@ -1343,7 +1345,7 @@ pub(super) fn take_motion<const RIGID: bool>(state: &mut State, setup: &Setup, c
             impulses.blast_angular += pending.blast_angular;
         }
     }
-    Input { linear, spin, push: impulses.linear, twist: impulses.angular, blast_twist: impulses.blast_angular, first: flight.is_none() }
+    Input { linear, spin, push: impulses.linear, twist: impulses.angular, blast_twist: impulses.blast_angular, first: flight.is_none(), steering: false }
 }
 
 #[derive(Clone, Copy)]
@@ -1405,7 +1407,7 @@ pub(super) fn gravity_delta(g: Vec3, dt: f32, mass: Option<(f32, f32)>) -> Vec3 
 fn free_flight(input: Input, body: Option<Body>, g: Vec3, dt: f32) -> (Motion, Vec3, Vec3) {
     let steps = if input.first { 4 } else { 1 };
     let mut ticks = std::iter::repeat_n(dt / steps as f32, steps);
-    flight_steps::<false>(input, body, |_, _| g, None, &mut FlightDrift::default(), FlightRules::default(), |_, _| ticks.next().map(|dt| (dt, 0.0)))
+    flight_steps::<false>(input, body, (|_, _| g, |_, _, _| None), None, &mut FlightDrift::default(), FlightRules::default(), |_, _| ticks.next().map(|dt| (dt, 0.0)))
 }
 
 type M64 = [[f64; 3]; 3];
@@ -1572,12 +1574,16 @@ pub(super) struct FlightRules<'a> {
     pub aero: Option<super::aero::Flight<'a>>,
 }
 
-pub(super) fn flight_steps<const RIGID: bool>(input: Input, body: Option<Body>, mut gravity: impl FnMut(Quat, Vec3) -> Vec3, part: Option<SinglePartFlight>, drift: &mut FlightDrift,
+/// The body's own forces: the acceleration in place of gravity for the step's turn and velocity, and the angular impulse of a
+/// SkateboardPlatform's Steer for the turn, the spin at the start of the step and its length.
+pub(super) fn flight_steps<const RIGID: bool>(input: Input, body: Option<Body>,
+    (mut gravity, mut steer): (impl FnMut(Quat, Vec3) -> Vec3, impl FnMut(Quat, Vec3, f32) -> Option<Vec3>),
+    part: Option<SinglePartFlight>, drift: &mut FlightDrift,
     rules: FlightRules<'_>, mut next: impl FnMut(Vec3, Vec3) -> Option<(f32, f32)>) -> (Motion, Vec3, Vec3) {
     let FlightRules { next_generation, aero } = rules;
-    let Input { mut linear, spin, push, twist, mut blast_twist, .. } = input;
+    let Input { mut linear, spin, push, twist, mut blast_twist, steering, .. } = input;
     // (an aerodynamic body turns under its torque whether or not it started spinning)
-    let wants_spin = spin != Vec3::ZERO || twist != Vec3::ZERO || blast_twist != Vec3::ZERO || aero.is_some();
+    let wants_spin = spin != Vec3::ZERO || twist != Vec3::ZERO || blast_twist != Vec3::ZERO || aero.is_some() || steering;
     let unpushed = linear;
     // NextGen adds a pending impulse through the float32 inverse mass, together with the first step's gravity impulse
     // (Studio 0.749, all four creation residues): gravity/impulse-centre f9, J = 27 m on a 21-mass falling block at
@@ -1703,6 +1709,8 @@ pub(super) fn flight_steps<const RIGID: bool>(input: Input, body: Option<Body>, 
         }
         position += linear * h;
         if turning.is_some() {
+            // (a SkateboardPlatform's Steer torque, from the spin at the start of the step, enters after the damping)
+            let steer = steer(turn, prior_spin, h);
             // Studio 0.749: a fluid-forced body takes no generic spin damping (rod-spin replays exactly without it).
             let factor = if next_generation && aero.is_some() { 1.0 } else if next_generation { physical_spin_damping(h) } else if scalar_spin {
                 // Legacy free-spin-40 measured these three multipliers and the first undamped impulse.
@@ -1713,6 +1721,9 @@ pub(super) fn flight_steps<const RIGID: bool>(input: Input, body: Option<Body>, 
             } else { (-SPIN_DECAY * h).exp() };
             if let Some(t) = trapezoid.as_mut() {
                 t.momentum = t.momentum.map(|c| c * f64::from(factor));
+                if let Some(impulse) = steer {
+                    for (c, i) in t.momentum.iter_mut().zip([impulse.x, impulse.y, impulse.z]) { *c += f64::from(i); }
+                }
                 let torque = [aero_impulse.1.x, aero_impulse.1.y, aero_impulse.1.z].map(f64::from);
                 t.momentum = std::array::from_fn(|i| t.momentum[i] + torque[i]);
                 trapezoid_step(&mut t.rotation, &t.local_inverse, t.momentum, h);
@@ -1722,6 +1733,10 @@ pub(super) fn flight_steps<const RIGID: bool>(input: Input, body: Option<Body>, 
             }
             let omega = if scalar_spin {
                 free_spin = free_spin * factor + std::mem::take(&mut angular_kick);
+                if let Some(impulse) = steer {
+                    let rotation = Mat3::from_quat(turn);
+                    free_spin += rotation * (inverse * (rotation.transpose() * impulse));
+                }
                 if aero_impulse.1 != Vec3::ZERO {
                     let r = Mat3::from_quat(turn);
                     free_spin += r * inverse * r.transpose() * aero_impulse.1;
@@ -1729,6 +1744,7 @@ pub(super) fn flight_steps<const RIGID: bool>(input: Input, body: Option<Body>, 
                 free_spin
             } else {
                 momentum *= factor;
+                if let Some(impulse) = steer { momentum += impulse; }
                 // Studio 0.747 events/explosion-joints: the first impulse enters after damping.
                 if blast_twist != Vec3::ZERO { momentum += std::mem::take(&mut blast_twist); }
                 momentum += aero_impulse.1;
@@ -2113,11 +2129,11 @@ mod impulse_tests {
     use super::*;
 
     fn step(linear: Vec3, push: Vec3, mass: f32, g: Vec3, single: bool) -> Vec3 {
-        let input = Input { linear, spin: Vec3::ZERO, push, twist: Vec3::ZERO, blast_twist: Vec3::ZERO, first: false };
+        let input = Input { linear, spin: Vec3::ZERO, push, twist: Vec3::ZERO, blast_twist: Vec3::ZERO, first: false, steering: false };
         let body = Body { mass, centre: Vec3::ZERO, inertia: Mat3::IDENTITY };
         let part = single.then_some(SinglePartFlight { centre: Vec3::new(0.0, 80.0, 0.0), mass, isotropic: true, centred: true, frame: None });
         let mut once = Some(1.0 / 60.0);
-        flight_steps::<true>(input, Some(body), |_, _| g, part, &mut FlightDrift::default(), FlightRules { next_generation: true, aero: None }, |_, _| once.take().map(|h| (h, 0.0))).0.linear
+        flight_steps::<true>(input, Some(body), (|_, _| g, |_, _, _| None), part, &mut FlightDrift::default(), FlightRules { next_generation: true, aero: None }, |_, _| once.take().map(|h| (h, 0.0))).0.linear
     }
 
     #[test]

@@ -1058,12 +1058,13 @@ impl Physics {
                 }
                 m.gravity_samples = Default::default();
             }
-            let input = if m.refresh {
+            let mut input = if m.refresh {
                 m.refresh = false;
                 motion_input(gravity::take_motion::<true>(state, setup, parts, m.root))
             } else {
                 Input { linear: b.velocity.linear[id], spin: b.velocity.spin[id], first: m.first, ..Input::default() }
             };
+            input.steering = m.board.is_some_and(|board| board.steering());
             m.last_linear = input.linear;
             m.last_spin = input.spin;
             m.start = b.pos[id];
@@ -1076,7 +1077,7 @@ impl Physics {
                     &assembly
                 };
                 Some(gravity::body_for_blast(state, setup, members, &mut self.mass_parts))
-            } else if input.spin != Vec3::ZERO || input.twist != Vec3::ZERO || input.push != Vec3::ZERO || aero_body.is_some() {
+            } else if input.spin != Vec3::ZERO || input.twist != Vec3::ZERO || input.push != Vec3::ZERO || aero_body.is_some() || input.steering {
                 // Script reads use the stored part frames. Recompute the same world inertia for a thrown spinning assembly.
                 if m.visual_parts != 0 {
                     Some(b.world_body(id))
@@ -1087,6 +1088,9 @@ impl Physics {
             } else { None };
             let body_rot = b.rot[id];
             let board = b.meta[id].board.map(|board| (board, b.rot_mat[id], b.meta[id].mass));
+            let mut flight_board = b.meta[id].board;
+            let start_rotation = b.rot_mat[id];
+            let steer = |turn: Quat, spin: Vec3, h: f32| flight_board.as_mut().and_then(|board| board.steer_in_flight(start_rotation, turn, spin, h));
             let m = &mut b.meta[id];
             if next_generation && (m.visual_parts != 0 || parts.len() > 1) && let Some(body) = &mut body {
                 body.mass = m.mass;
@@ -1171,7 +1175,7 @@ impl Physics {
                 let mut previous_end = m.flight_end;
                 let mut previous_width = if next_generation && previous_end != 0 { m.flight_drift.fine_ticks() } else { 0 };
                 let mut started_here = false;
-                let result = gravity::flight_steps::<true>(input, body, sample_gravity, single, &mut m.flight_drift, gravity::FlightRules { next_generation, aero: flight }, |velocity, spin| {
+                let result = gravity::flight_steps::<true>(input, body, (sample_gravity, steer), single, &mut m.flight_drift, gravity::FlightRules { next_generation, aero: flight }, |velocity, spin| {
                     if angular_clock && started_here { m.flight_spin.solved(clock, previous_end - previous_width, previous_width, spin); }
                     let stride = single_cut.map_or(clock.stride, |cut| turned_box_stride(velocity, if next_generation { spin } else { Vec3::ZERO }, cut));
                     let linear_clock = rows::Clock { stride, ..clock };
@@ -1200,8 +1204,9 @@ impl Physics {
                 m.flight_end = 0;
                 let intervals = clock.intervals(first, schedule.count - schedule.slice);
                 let mut ticks = intervals.into_iter().flat_map(|(stride, count)| std::iter::repeat_n(stride as f32 / 240.0, count));
-                gravity::flight_steps::<true>(input, body, sample_gravity, single, &mut gravity::FlightDrift::default(), gravity::FlightRules { next_generation, aero: flight }, |_, _| ticks.next().map(|dt| (dt, 0.0)))
+                gravity::flight_steps::<true>(input, body, (sample_gravity, steer), single, &mut gravity::FlightDrift::default(), gravity::FlightRules { next_generation, aero: flight }, |_, _| ticks.next().map(|dt| (dt, 0.0)))
             };
+            m.board_flight = flight_board;
             (m.predicted, b.velocity.linear[id], b.velocity.spin[id]) = prediction;
             let angular_impulse = input.twist != Vec3::ZERO || input.blast_twist != Vec3::ZERO;
             if input.push != Vec3::ZERO || angular_impulse {
@@ -1645,7 +1650,9 @@ impl Physics {
                                 let elapsed = h * stride as f32;
                                 let gravity = if next_generation { b.meta[id].gravity_samples.integrate(g) } else { g };
                                 b.apply_gravity(id, b.own_gravity(id, gravity), elapsed);
+                                let steer = b.steer(id, elapsed);
                                 b.velocity.spin[id] *= damping(stride);
+                                b.add_steer(id, steer);
                                 b.integrate_pose(id, elapsed);
                             }
                         }
@@ -1656,7 +1663,9 @@ impl Physics {
                     }
                     let gravity = if next_generation { b.meta[id].gravity_samples.integrate(g) } else { g };
                     b.apply_gravity(id, b.own_gravity(id, gravity), dt);
+                    let steer = b.steer(id, dt);
                     b.velocity.spin[id] *= damping(stride);
+                    b.add_steer(id, steer);
                     b.correction.linear[id] = Vec3::ZERO;
                     b.correction.spin[id] = Vec3::ZERO;
                 }
@@ -1772,6 +1781,7 @@ impl Physics {
                 if b.rot[id] != b.meta[id].start_rot { b.orientation(id, b.meta[id].start_rot); }
             }
             let moved = b.meta[id].predicted;
+            if let Some(board) = b.meta[id].board_flight { b.meta[id].board = Some(board); }
             b.pos[id] = moved.single_position.unwrap_or_else(|| b.pos[id] + moved.moved);
             b.rotate(id, moved.turn);
             b.velocity.linear[id] = moved.linear;

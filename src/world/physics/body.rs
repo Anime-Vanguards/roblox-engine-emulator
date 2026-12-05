@@ -74,6 +74,8 @@ pub(super) struct Assembly {
     pub last_spin: Vec3,
     /// A single-part SkateboardPlatform assembly's own force (spec/skateboard.md).
     pub board: Option<super::skateboard::Board>,
+    /// The board's controller after this frame's free-flight prediction, kept if the prediction is published.
+    pub board_flight: Option<super::skateboard::Board>,
 }
 
 impl Assembly {
@@ -372,7 +374,7 @@ impl Bodies {
             root, mass: body.mass, mass_before, joint_pose_scale: if inverse_mass > 0.0 { body.mass.powf(0.7) } else { 1.0 },
             valid, invalid_rotation: false, visual_parts: 0, world, parts: parts.clone(), shapes: shapes.clone(),
             first, anchored, refresh: true, prepared: false, near: false, rate_link: super::rate::RateLink::Free, last_source_width: 0, requested_source_width: 4, source_change: None, gravity_samples: Default::default(), pair_epoch: 0, stride: 1, driven_rate: Default::default(), rate_change, min_edge: f32::INFINITY, through: 0, born, flight_end: 0, contact: false, constrained: false, held: false, humanoid: false, driven_awake: false, reframe: false, changed: false, quiet, recheck, resized_asleep: false, keep_resize_asleep: false, radius: 0.0,
-            last_pose_dt: 0.0, flight_shape: super::FlightShape::Other, flight_drift: Default::default(), flight_spin: Default::default(), early_half_step, start: body.centre, start_rot: Quat::IDENTITY, last_linear: Vec3::ZERO, last_spin: Vec3::ZERO, board: None,
+            last_pose_dt: 0.0, flight_shape: super::FlightShape::Other, flight_drift: Default::default(), flight_spin: Default::default(), early_half_step, start: body.centre, start_rot: Quat::IDENTITY, last_linear: Vec3::ZERO, last_spin: Vec3::ZERO, board: None, board_flight: None,
             predicted: Motion { linear: Vec3::ZERO, omega: Vec3::ZERO, moved: Vec3::ZERO, single_position: None, turn: Quat::IDENTITY, centre: None, rotation: None },
         });
         put(&mut self.pos, id, body.centre);
@@ -557,6 +559,17 @@ impl Bodies {
             Some(board) => board.acceleration(self.rot_mat[id], g, self.velocity.linear[id], self.meta[id].mass),
             None => g,
         }
+    }
+
+    /// Advances a SkateboardPlatform's Steer controller by a solver step of `dt` from the spin at the start of the step.
+    /// The impulse goes in after the step's damping: `add_steer`.
+    pub fn steer(&mut self, id: BodyId, dt: f32) -> Option<Vec3> {
+        let (rotation, spin) = (self.rot_mat[id], self.velocity.spin[id]);
+        self.meta[id].board.as_mut()?.steer(rotation, spin, dt)
+    }
+
+    pub fn add_steer(&mut self, id: BodyId, impulse: Option<Vec3>) {
+        if let Some(impulse) = impulse { self.velocity.spin[id] += self.inv_inertia[id] * impulse; }
     }
 
     pub fn apply_gravity(&mut self, id: BodyId, g: Vec3, dt: f32) {
