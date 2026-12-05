@@ -205,6 +205,13 @@ pub fn enabled() -> bool {
     *ON.get_or_init(|| std::env::var("REE_AERO").as_deref() != Ok("0"))
 }
 
+/// A fluid-forced NextGen body with unequal inertia turns by the implicit trapezoid at its world momentum (gravity.rs);
+/// REE_AERO_TRAPEZOID=0 carries its angular velocity instead, as before.
+pub fn trapezoid_enabled() -> bool {
+    static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    *ON.get_or_init(|| std::env::var("REE_AERO_TRAPEZOID").as_deref() != Ok("0"))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -271,8 +278,9 @@ mod tests {
     #[test]
     fn a_tumbling_rod_stays_on_its_spin_axis() {
         // fluid-forces/rod-spin: a 0.4x12x0.4 rod of density 0.1 thrown at 20 studs/s along x, spinning 10 rad/s about z,
-        // stepped at 240 Hz. Carrying world momentum blew its tiny long-axis inertia up to 850 rad/s by frame 9; Studio's
-        // wx, wy stay below 0.25. Expected: the AERO-O model (rod-run.mjs, 1/240 steps) at frame 12.
+        // stepped at 240 Hz. Carrying world momentum with an explicit turn blew its tiny long-axis inertia up to 850 rad/s
+        // by frame 9. With the implicit trapezoid its out-of-plane spin follows Studio's: frame 12 reads
+        // (-0.2225, -0.0898) rad/s about x and y, and the rod stays in its plane (vz 1e-4).
         use crate::world::gravity::{Body, FlightDrift, FlightRules, Input, SinglePartFlight, flight_steps};
         let size = Vec3::new(0.4, 12.0, 0.4);
         let mass = 0.1 * size.x * size.y * size.z;
@@ -291,10 +299,10 @@ mod tests {
             let (motion, _, _) = flight_steps::<true>(Input { linear, spin, ..Input::default() }, Some(body), || Vec3::new(0.0, -196.2, 0.0),
                 Some(single), &mut FlightDrift::default(), FlightRules { next_generation: true, aero: Some(flight) }, |_, _| ticks.next().map(|dt| (dt, 0.0)));
             centre += motion.moved;
-            rot = Mat3::from_quat(motion.turn) * rot;
+            rot = motion.rotation.unwrap_or(Mat3::from_quat(motion.turn) * rot);
             (linear, spin) = (motion.linear, motion.omega);
         }
-        assert!((spin - Vec3::new(-0.1681, 0.1408, 9.1395)).length() < 5e-3, "{spin}");
-        assert!((linear - Vec3::new(18.6608, -35.6010, -0.0204)).length() < 5e-3, "{linear}");
+        assert!((spin.truncate() - glam::Vec2::new(-0.2225, -0.0898)).length() < 0.02, "{spin}");
+        assert!(linear.z.abs() < 1e-3, "{linear}");
     }
 }

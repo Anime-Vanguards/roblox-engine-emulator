@@ -1587,23 +1587,17 @@ pub(super) fn flight_steps<const RIGID: bool>(input: Input, body: Option<Body>, 
     // axis directly. Its angular velocity and momentum stay parallel.
     let principal = next_generation && twist == Vec3::ZERO && blast_twist == Vec3::ZERO && aero.is_none()
         && spin.cross(momentum) == Vec3::ZERO;
-    // A fluid-forced body carries its angular velocity from step to step and takes the aero torque through the world
-    // inverse inertia, as Studio 0.749 does (rod-spin and ball-spin replay to 1e-6 so). Carrying the world momentum
-    // instead turns any torque along a thin rod into spin about its tiny long-axis inertia: 0.4x12x0.4 rod-spin
-    // reached 850 rad/s by frame 9.
-    let scalar_spin = (aero.is_some() || part.is_some_and(|p| p.isotropic || principal)) && turning.is_some();
-    let mut free_spin = spin;
-    let initial_linear = linear;
-    let mut angular_kick = if scalar_spin && twist != Vec3::ZERO { inverse * twist } else { Vec3::ZERO };
-    let initial_spin = if turning.is_some() && blast_twist != Vec3::ZERO { inverse * (momentum + blast_twist) }
-        else if scalar_spin { spin + angular_kick } else if turning.is_some() { inverse * momentum } else { Vec3::ZERO };
-    let mut prior_spin = initial_spin;
+    let plain_scalar = part.is_some_and(|p| p.isotropic || principal) && turning.is_some();
     // A NextGen free turn with unequal inertia is the implicit trapezoid at its damped world momentum, carried in float64
     // (trapezoid_step): a single part's from its stored frame and body-frame inertia, an assembly's from the identity at
     // its world inertia (Studio 0.749 fuzz-nextgen-r1621 seed-1638, a welded pair spun at (8, 0, -4): within 2e-6 for
     // six frames where the explicit turn ends 7e-4 off).
+    // A fluid-forced body turns the same way, with the aero torque impulse added to its momentum before the turn
+    // (fluid-forces/rod-spin, 0.4x12x0.4 tumbling at 10 rad/s: frame 12 spin (-0.226, -0.081) where Studio reads
+    // (-0.223, -0.090) and vz stays 1e-4; carrying ω instead drifts to wy +0.15 and vz 0.19 by frame 21).
     let mut trapezoid = turning
-        .filter(|_| next_generation && !scalar_spin && twist == Vec3::ZERO && blast_twist == Vec3::ZERO)
+        .filter(|_| next_generation && !plain_scalar && twist == Vec3::ZERO && blast_twist == Vec3::ZERO
+            && (aero.is_none() || super::aero::trapezoid_enabled()))
         .and_then(|body| {
             let (stored, local) = match part { Some(p) => p.frame?, None => (Mat3::IDENTITY, body.inertia) };
             let rotation = rotation64(stored);
@@ -1613,6 +1607,17 @@ pub(super) fn flight_steps<const RIGID: bool>(input: Input, body: Option<Body>, 
             let momentum = mul64(&rotation, mul64(&inertia, mul64(&mt64(&rotation), [spin.x, spin.y, spin.z].map(f64::from))));
             Some(Trapezoid { start: rotation, rotation, local_inverse, momentum, stored: part.is_some() })
         });
+    // Any other fluid-forced body carries its angular velocity from step to step and takes the aero torque through the
+    // world inverse inertia (ball-spin replays to 1e-6 so). Carrying its world momentum with an explicit turn instead
+    // turns any torque along a thin rod into spin about its tiny long-axis inertia: 0.4x12x0.4 rod-spin reached
+    // 850 rad/s by frame 9.
+    let scalar_spin = plain_scalar || (aero.is_some() && trapezoid.is_none() && turning.is_some());
+    let mut free_spin = spin;
+    let initial_linear = linear;
+    let mut angular_kick = if scalar_spin && twist != Vec3::ZERO { inverse * twist } else { Vec3::ZERO };
+    let initial_spin = if turning.is_some() && blast_twist != Vec3::ZERO { inverse * (momentum + blast_twist) }
+        else if scalar_spin { spin + angular_kick } else if turning.is_some() { inverse * momentum } else { Vec3::ZERO };
+    let mut prior_spin = initial_spin;
 
     // The 5.6-mass cube in both world-roots takes distinguishes force * dt * inverse mass
     // from g * dt at gravity 24. At gravity 196.2 the same order retains all seed/spinning-cube velocities.
@@ -1651,6 +1656,8 @@ pub(super) fn flight_steps<const RIGID: bool>(input: Input, body: Option<Body>, 
             // A fluid-forced NextGen body takes no generic spin damping (below).
             let end_spin = if turning.is_none() { Vec3::ZERO } else if scalar_spin {
                 free_spin + angular_kick
+            } else if let Some(t) = &trapezoid {
+                t.spin()
             } else {
                 let factor = if next_generation { 1.0 } else { (-SPIN_DECAY * h).exp() };
                 spin_at(turn, momentum * factor + blast_twist)
@@ -1680,6 +1687,8 @@ pub(super) fn flight_steps<const RIGID: bool>(input: Input, body: Option<Body>, 
             } else { (-SPIN_DECAY * h).exp() };
             if let Some(t) = trapezoid.as_mut() {
                 t.momentum = t.momentum.map(|c| c * f64::from(factor));
+                let torque = [aero_impulse.1.x, aero_impulse.1.y, aero_impulse.1.z].map(f64::from);
+                t.momentum = std::array::from_fn(|i| t.momentum[i] + torque[i]);
                 trapezoid_step(&mut t.rotation, &t.local_inverse, t.momentum, h);
                 turn = t.turn();
                 prior_spin = t.spin();
