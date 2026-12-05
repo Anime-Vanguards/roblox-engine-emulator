@@ -515,7 +515,7 @@ impl Physics {
             let solid = query::solid_with(state, &engine.reflection, &names.shape, member);
             if assembly.len() == 1 {
                 let class = &engine.reflection.class(state.dom.at(member).class).name;
-                flight_shape = FlightShape::from_part(solid.shape, class.as_ref() == "Part");
+                flight_shape = FlightShape::from_part(solid.shape, Mat3::from(solid.frame.matrix3), class.as_ref() == "Part");
             }
             let edge = 2.0 * solid.half_extents().min_element();
             if edge > 0.0 { min_edge = min_edge.min(edge); }
@@ -999,6 +999,7 @@ impl Physics {
                     Some(gravity::body_with_scratch(state, setup, parts, &mut self.mass_parts, |i, _| masses[i]))
                 }
             } else { None };
+            let body_rot = b.rot[id];
             let m = &mut b.meta[id];
             let single = if m.visual_parts == 0 && let [(mass, inertia, _)] = &b.part_mass[m.parts.clone()] {
                 Some(gravity::SinglePartFlight {
@@ -1020,8 +1021,14 @@ impl Physics {
                 // cube of its diameter. The 0.2-stud ball goes to 120 Hz at PH8 and 240 Hz at PH22; the 1-stud ball
                 // at (4, -47.5) stud/s on PH30 (overlap 0.484) but not at (4, -45.9) on PH29 (0.50013).
                 FlightShape::Ball if next_generation && single.is_some() => Some(Vec3::splat(linear_speed_cut(m.min_edge))),
-                // The 0.2-stud wedge and cylinder of drop/wedge-scale-face and cylinder-scale-face take the same bands.
-                FlightShape::Swept { speed_cut } if next_generation && single.is_some() && !turning => Some(speed_cut),
+                // The 0.2-stud wedge and cylinder of drop/wedge-scale-face and cylinder-scale-face take the same bands, from
+                // the box as it lies in the world: quasi-games/casing-bounce's 0.5-stud casing stands upright, thrown at
+                // (-12, 17.6) stud/s, and steps 60 Hz on its birth frame (0.53 kept), not 120 as its unturned box gives (0.43).
+                FlightShape::Swept { half, rot } if next_generation && single.is_some() && !turning => {
+                    let world = Mat3::from_quat(body_rot) * rot;
+                    let extent = world.x_axis.abs() * half.x + world.y_axis.abs() * half.y + world.z_axis.abs() * half.z;
+                    Some((2.0 * extent + Vec3::splat(0.6)) * 30.0)
+                }
                 // Studio 0.749 fluid-forces/glider-welded at every residue: a welded assembly thrown at creation keeps the swept
                 // band of its root-frame box through the flight, not only at launch. The glider promotes to 120 Hz on PH11
                 // (keep 0.464; PH10 0.5001) and to 240 Hz on PH35 (0.238).
@@ -1811,8 +1818,9 @@ fn static_contact_stride(moving: &Collider, wall: &Collider, velocity: Vec3, spi
 }
 
 #[derive(Clone, Copy)]
-/// `Swept` is a wedge, corner wedge or cylinder: everywhere but its NextGen flight band it acts as `Other`.
-enum FlightShape { Other, Ball, Cube { speed_cut: f32 }, Cuboid { speed_cut: Vec3 }, WeldedBoxes { launch_cut: Vec3 }, Swept { speed_cut: Vec3 } }
+/// `Swept` is a wedge, corner wedge or cylinder (its box's half extents, and its part's rotation in the body frame): everywhere
+/// but its NextGen flight band it acts as `Other`.
+enum FlightShape { Other, Ball, Cube { speed_cut: f32 }, Cuboid { speed_cut: Vec3 }, WeldedBoxes { launch_cut: Vec3 }, Swept { half: Vec3, rot: Mat3 } }
 
 fn linear_speed_cut(edge: f32) -> f32 { 30.0 * (edge + 0.6) }
 
@@ -1860,15 +1868,14 @@ fn swept_box_stride(velocity: Vec3, cut: Vec3) -> usize {
 }
 
 impl FlightShape {
-    fn from_part(shape: query::Shape, ordinary_part: bool) -> Self {
+    fn from_part(shape: query::Shape, rot: Mat3, ordinary_part: bool) -> Self {
         match shape {
             query::Shape::Box(half) | query::Shape::Truss(half) if half.x == half.y && half.x == half.z =>
                 Self::Cube { speed_cut: box_speed_cut(half) },
             query::Shape::Box(half) if ordinary_part => Self::Cuboid { speed_cut: (2.0 * half + Vec3::splat(0.6)) * 30.0 },
             query::Shape::Ball(_) => Self::Ball,
-            query::Shape::Wedge(half) | query::Shape::CornerWedge(half) => Self::Swept { speed_cut: (2.0 * half + Vec3::splat(0.6)) * 30.0 },
-            query::Shape::Cylinder(half_length, radius) =>
-                Self::Swept { speed_cut: (2.0 * Vec3::new(half_length, radius, radius) + Vec3::splat(0.6)) * 30.0 },
+            query::Shape::Wedge(half) | query::Shape::CornerWedge(half) => Self::Swept { half, rot },
+            query::Shape::Cylinder(half_length, radius) => Self::Swept { half: Vec3::new(half_length, radius, radius), rot },
             _ => Self::Other,
         }
     }

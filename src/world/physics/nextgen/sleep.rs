@@ -91,8 +91,15 @@ impl SleepChecks {
             if last_start < deadline { continue; }
             // Studio 0.749 material-pairs/sample-slide-a..d (r0): all 24 sliding boxes sleep on the first frame their filters
             // pass, odd or even. finish() runs once per 4-tick frame, so the 2-step period of strides 1 and 2 (at most 4
-            // ticks) already checks every frame; stride 4 goes from every other frame to every frame.
-            let period = if last_stride >= 4 { last_stride } else { 2 * last_stride };
+            // ticks) already checks every frame; stride 4 goes from every other frame to every frame. A body a constraint row
+            // ties to another part, anchored or not (`RateLink::Source`), keeps every other frame:
+            // constraint-props/prismatic-limit-restitution's block on its rail passes the filters on f116 and Studio sleeps it
+            // on f122. A mover's row on the body alone (`IndependentDrive`) doesn't count: mover-props/bodyposition-reached-target's
+            // box sleeps on f124 as in Studio, not f125. Welds and other rigid joints build one assembly and write no rows.
+            // That is one sample per side for constraints: the other constrained sleepers on the board (hinge and prismatic
+            // limit restitution, rope restitution, measure-contact/sleep-joints) freeze on the same frame under either period.
+            let tied = m.rate_link == super::super::rate::RateLink::Source;
+            let period = if last_stride >= 4 && !tied { last_stride } else { 2 * last_stride };
             history.next_check = last_start.saturating_add(period - (last_start - deadline) % period);
             // Studio 0.749: the side-2 cube and diameter-2 ball both sleep at 0.263 rad/s.
             // A cube's stored radius reaches its corner; its measured spin limit scales
@@ -531,23 +538,29 @@ mod tests {
     #[test]
     fn nextgen_sleep_moved_support_holds_only_that_check() {
         // probe-core-o/sleep-map: a platform CFramed before every frame keeps its box awake. Once it stops, the box
-        // sleeps on its next check without starting its age again: frame 31 here, since a 60 Hz body is checked every
-        // frame, right after the held frame-30 check.
-        let mut bodies = Bodies::default();
-        let mut membership = Sleep::default();
-        let mut checks = SleepChecks::default();
-        let part = InstanceId { index: 1, generation: 1 };
-        let body = Body { mass: 8.0, centre: Vec3::ZERO, inertia: Mat3::from_diagonal(Vec3::splat(16.0 / 3.0)) };
-        let id = bodies.add(InstanceId { index: 0, generation: 1 }, &[part], body, false);
-        bodies.meta[id].stride = 4;
-        bodies.meta[id].first = false;
-        membership.reserve(1);
-        for frame in 0..33 {
-            if frame <= 30 { checks.hold_moved_support(id); }
-            bodies.meta[id].contact = true;
-            bodies.meta[id].start = bodies.pos[id];
-            checks.finish(&mut membership, &mut bodies, Schedule { first: frame * 4, count: 4, slice: 0, frame_dt: 1.0 / 60.0 }, 196.2);
-            assert_eq!(membership.sleeping(id), frame >= 31, "frame {frame}");
+        // sleeps on its next check without starting its age again. A free 60 Hz body is checked every frame
+        // (material-pairs/sample-slide), so it sleeps on frame 31, right after the held frame-30 check; so does one a mover
+        // drives alone (mover-props/bodyposition-reached-target). The same box tied to another part by a constraint row is
+        // checked every other frame (constraint-props/prismatic-limit-restitution): frame 32.
+        use super::super::super::rate::RateLink;
+        for (link, name, asleep_from) in [(RateLink::Free, "free", 31), (RateLink::IndependentDrive, "mover", 31), (RateLink::Source, "tied", 32)] {
+            let mut bodies = Bodies::default();
+            let mut membership = Sleep::default();
+            let mut checks = SleepChecks::default();
+            let part = InstanceId { index: 1, generation: 1 };
+            let body = Body { mass: 8.0, centre: Vec3::ZERO, inertia: Mat3::from_diagonal(Vec3::splat(16.0 / 3.0)) };
+            let id = bodies.add(InstanceId { index: 0, generation: 1 }, &[part], body, false);
+            bodies.meta[id].stride = 4;
+            bodies.meta[id].first = false;
+            membership.reserve(1);
+            for frame in 0..33 {
+                if frame <= 30 { checks.hold_moved_support(id); }
+                bodies.meta[id].contact = true;
+                bodies.meta[id].rate_link = link;
+                bodies.meta[id].start = bodies.pos[id];
+                checks.finish(&mut membership, &mut bodies, Schedule { first: frame * 4, count: 4, slice: 0, frame_dt: 1.0 / 60.0 }, 196.2);
+                assert_eq!(membership.sleeping(id), frame >= asleep_from, "{name}, frame {frame}");
+            }
         }
     }
 
