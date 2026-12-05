@@ -87,8 +87,9 @@ const SPLITS: [usize; 6] = [0, 1, 0, 1, 1, 0];
 /// both passes: the second pass reads the opposite face's triangle, so parts behind a face shield it too).
 /// N = min(64, ceil(30·P·A_face/(A_x + A_y + A_z))), P the assembly's fluid-forced parts. Ray k starts at barycentric
 /// RAY_ORIGINS[k]/24 of the triangle's vertices in TRI_VERTS order (the centroids of its 8x8 sub-triangles, in Studio's
-/// order) and points along Halton(2, 3) point 67·g + k, g = 2·NormalId + triangle: cos θ = 1 - RAY_CAP·RI2 from the
-/// face normal, azimuth 2π·(turn + sign·RI3) in the face's (k+1, k+2) axes (RAY_FRAME).
+/// order) and points along Halton(2, 3) point (67·g + k) mod 512, g from RAY_GROUP: cos θ = 1 - RAY_CAP·RI2 from the
+/// face normal, azimuth 2π·(turn + sign·RI3) in the face's (k+1, k+2) axes (RAY_FRAME). Measured on every face of a
+/// 2-stud cube (s50-s52): the JS twin (tools/shieldmodel.mjs) matched all 135,366 scanned occluder positions.
 const RAY_ORIGINS: [[u8; 3]; 64] = [
     [8, 8, 8], [16, 4, 4], [4, 16, 4], [4, 4, 16], [4, 10, 10], [20, 2, 2], [8, 14, 2], [8, 2, 14], [10, 4, 10], [14, 8, 2],
     [2, 20, 2], [2, 8, 14], [10, 10, 4], [14, 2, 8], [2, 14, 8], [2, 2, 20], [10, 7, 7], [14, 5, 5], [2, 17, 5], [2, 5, 17],
@@ -103,7 +104,11 @@ const RAY_ORIGINS: [[u8; 3]; 64] = [
 const TRI_VERTS: [[[usize; 3]; 2]; 6] =
     [[[0, 1, 2], [3, 0, 2]], [[3, 2, 1], [0, 3, 1]], [[0, 1, 2], [3, 0, 2]], [[2, 1, 3], [1, 0, 3]], [[1, 2, 3], [0, 1, 3]], [[1, 0, 2], [0, 3, 2]]];
 /// Azimuth (turn, sign) of the rays per face.
-const RAY_FRAME: [(f32, f32); 6] = [(0.5, -1.0), (0.0, 1.0), (0.5, -1.0), (0.0, 1.0), (0.5, -1.0), (0.0, 1.0)];
+const RAY_FRAME: [(f32, f32); 6] = [(0.5, -1.0), (0.0, 1.0), (0.25, -1.0), (0.25, -1.0), (0.0, -1.0), (0.0, 1.0)];
+/// Halton group g of each triangle: 2·NormalId + triangle, with the two triangles of -y and -z the other way round.
+const RAY_GROUP: [[usize; 2]; 6] = [[0, 1], [6, 7], [2, 3], [9, 8], [4, 5], [11, 10]];
+/// The Halton index wraps at 512 (-y and -z read 67·g mod 512).
+const RAY_WRAP: usize = 512;
 /// 1 - cos 75°: the rays fill a 75° cone around the normal, uniform in solid angle.
 const RAY_CAP: f32 = 0.741_181;
 const RAY_STRIDE: usize = 67;
@@ -169,7 +174,6 @@ impl AeroBody {
                 let (k, sign) = (face / 2, if face % 2 == 0 { 1.0f32 } else { -1.0 });
                 let (i, j) = ((k + 1) % 3, (k + 2) % 3);
                 let rays = ((30.0 * count * areas[k] / total).ceil() as usize).clamp(1, RAY_ORIGINS.len());
-                let normal_id = k + 3 * (face % 2);
                 let (turn, turn_sign) = RAY_FRAME[face];
                 for (t, verts) in TRI_VERTS[face].iter().enumerate() {
                     let mut blocked = 0;
@@ -180,7 +184,7 @@ impl AeroBody {
                             local[i] += f32::from(l) / 24.0 * corners[c][0] * h[i];
                             local[j] += f32::from(l) / 24.0 * corners[c][1] * h[j];
                         }
-                        let index = (RAY_STRIDE * (2 * normal_id + t) + r) as u32;
+                        let index = ((RAY_STRIDE * RAY_GROUP[face][t] + r) % RAY_WRAP) as u32;
                         let cos = 1.0 - RAY_CAP * radical_inverse(index, 2);
                         let sin = (1.0 - cos * cos).max(0.0).sqrt();
                         let azimuth = std::f32::consts::TAU * (turn + turn_sign * radical_inverse(index, 3));
