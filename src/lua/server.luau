@@ -60,11 +60,11 @@ R.OnRequest = function(Function)
 	Handler, Registrar = Function, R.StudioThread()
 end
 
--- What the handler answers Request: nil, or the error it fails with
-local function Answer(Request)
+-- What the handler answers Request: nil, or the error it fails with, or for an HTTP request (Response) a table, its response
+local function Answer(Request, Response)
 	local Ok, Failure if Registrar and not R.StudioThread() then Ok, Failure = R.AnswerIn(Registrar, Handler, Request) else Ok, Failure = xpcall(Handler, debug.traceback, Request) end
-	if Ok and Failure ~= nil and type(Failure) ~= "string" then
-		Ok, Failure = false, `Context.OnRequest: the handler returns nothing, or the error the request fails with (a string), not {typeof(Failure)}`
+	if Ok and Failure ~= nil and type(Failure) ~= "string" and not (Response and type(Failure) == "table") then
+		Ok, Failure = false, `Context.OnRequest: the handler returns nothing, or the error the request fails with (a string){if Response then ", or the response (a table)" else ""}, not {typeof(Failure)}`
 	end
 	if Ok then
 		return Failure
@@ -1542,6 +1542,125 @@ R.SetJoinData = function(Player, Given)
 	end
 	JoinData[Player] = Copy
 end
+
+-- HttpService's requests (GetAsync, PostAsync, RequestAsync): none leaves a run (services/mod.rs), a harness's handler answers
+-- them. With HttpEnabled off a request is refused before it is asked. The handler gets Request (Url, HttpMethod, Headers, Body;
+-- PostAsync's content type as its Content-Type header unless the headers give one) and answers nil (the request fails as with no
+-- handler, as a host that does not resolve), a string (the error the request fails with, after its frame) or the response:
+-- { StatusCode = 200, Body = "", Headers = {}, StatusMessage = the code's reason }. GetAsync and PostAsync return its Body when the
+-- code is 2xx and raise `HTTP <code> (<message>)` otherwise, as Roblox's do; RequestAsync returns { Success, StatusCode,
+-- StatusMessage, Headers, Body }. A response that is not one is the harness's error (the Output), and the request fails as with
+-- no handler.
+
+local REASONS = {
+	[200] = "OK", [201] = "Created", [202] = "Accepted", [204] = "No Content", [301] = "Moved Permanently", [302] = "Found",
+	[304] = "Not Modified", [400] = "Bad Request", [401] = "Unauthorized", [403] = "Forbidden", [404] = "Not Found",
+	[405] = "Method Not Allowed", [409] = "Conflict", [422] = "Unprocessable Entity", [429] = "Too Many Requests",
+	[500] = "Internal Server Error", [502] = "Bad Gateway", [503] = "Service Unavailable", [504] = "Gateway Timeout",
+}
+local CONTENT_TYPES = {
+	ApplicationJson = "application/json", ApplicationXml = "application/xml", ApplicationUrlEncoded = "application/x-www-form-urlencoded",
+	TextPlain = "text/plain", TextXml = "text/xml",
+}
+
+-- Headers a script gave, copied ({} for none)
+local function HeadersOf(Given)
+	local Copy = {}
+	if type(Given) == "table" then
+		for Key, Value in Given do
+			Copy[Key] = Value
+		end
+	end
+	return Copy
+end
+
+-- The response the handler gives Request, checked: an error string, or a table of StatusCode, StatusMessage, Headers and Body
+local function HttpAsked(Self, Request)
+	if R.RawGet(Self, "HttpEnabled") ~= true then
+		error("Http requests are not enabled. Enable via game settings", 0)
+	end
+	local Response
+	if Handler then
+		if not coroutine.isyieldable() then
+			error("thread is not yieldable", 0)
+		end
+		Request.Service = "HttpService"
+		Response = Answer(Request, true)
+		if type(Response) == "table" then
+			local Code = if Response.StatusCode == nil then 200 else Response.StatusCode
+			local Headers = if Response.Headers == nil then {} else Response.Headers
+			local Bad = if type(Code) ~= "number" or Code % 1 ~= 0 or Code < 100 or Code > 599 then "StatusCode, a whole number from 100 to 599"
+				elseif Response.Body ~= nil and type(Response.Body) ~= "string" then "Body, a string"
+				elseif Response.StatusMessage ~= nil and type(Response.StatusMessage) ~= "string" then "StatusMessage, a string"
+				elseif type(Headers) ~= "table" then "Headers, a table of strings"
+				else nil
+			if not Bad then
+				for Key, Value in Headers do
+					if type(Key) ~= "string" or type(Value) ~= "string" then
+						Bad = "Headers, a table of strings"
+						break
+					end
+				end
+			end
+			if Bad then
+				task.spawn(error, `Context.OnRequest: an HTTP response's {Bad}`, 0)
+				Response = nil
+			else
+				Response = {
+					StatusCode = Code,
+					StatusMessage = Response.StatusMessage or REASONS[Code] or "",
+					Headers = HeadersOf(Headers),
+					Body = Response.Body or "",
+				}
+			end
+		end
+	end
+	if Response == nil then
+		error("HttpError: DnsResolve", 0)
+	end
+	task.wait()
+	if type(Response) == "string" then
+		error(Response, 0)
+	end
+	return Response
+end
+
+-- A response's Body, or for a code that is not 2xx the error GetAsync and PostAsync raise
+local function HttpBody(Response)
+	if Response.StatusCode < 200 or Response.StatusCode > 299 then
+		error(`HTTP {Response.StatusCode} ({Response.StatusMessage})`, 0)
+	end
+	return Response.Body
+end
+
+Method("HttpService", "GetAsync", function(Self, Url, _NoCache, Headers)
+	return HttpBody(HttpAsked(Self, { Method = "GetAsync", Url = Url, HttpMethod = "GET", Headers = HeadersOf(Headers) }))
+end)
+
+Method("HttpService", "PostAsync", function(Self, Url, Data, ContentType, _Compress, Headers)
+	local Given = HeadersOf(Headers)
+	local Named = false
+	for Key in Given do
+		Named = Named or (type(Key) == "string" and string.lower(Key) == "content-type")
+	end
+	if not Named then
+		Given["Content-Type"] = CONTENT_TYPES[if typeof(ContentType) == "EnumItem" then ContentType.Name else "ApplicationJson"] or "application/json"
+	end
+	return HttpBody(HttpAsked(Self, { Method = "PostAsync", Url = Url, HttpMethod = "POST", Headers = Given, Body = Data }))
+end)
+
+Method("HttpService", "RequestAsync", function(Self, Options)
+	local Given = if type(Options) == "table" then Options else {}
+	local Response = HttpAsked(Self, {
+		Method = "RequestAsync",
+		Url = Given.Url,
+		HttpMethod = if type(Given.Method) == "string" then string.upper(Given.Method) else "GET",
+		Headers = HeadersOf(Given.Headers),
+		Body = Given.Body,
+	})
+	Response.Success = Response.StatusCode >= 200 and Response.StatusCode <= 299
+	return Response
+end)
 
 -- InsertService:LoadAsset: the asset as the asset worker downloads it, in a Model, or the failure of a server
 -- that cannot reach the web (R.LoadedAsset at the end of this file). Not emulating it returned nil, which no

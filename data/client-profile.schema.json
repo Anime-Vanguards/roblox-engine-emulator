@@ -247,6 +247,18 @@
 				"config": { "description": "The experience's config, key -> value: a server's ConfigService:GetConfigAsync answers a ConfigSnapshot whose GetValue gives these values", "type": "object" }
 			}
 		},
+		"joinData": {
+			"description": "What the player arrived with, as if a teleport brought it: Player:GetJoinData() on its server answers these (a copy at each call; a harness's Context.SetJoinData goes first), and the client's TeleportService:GetLocalPlayerTeleportData() answers a copy of TeleportData. Unset, the player did not arrive by a teleport: GetJoinData answers an empty table and GetLocalPlayerTeleportData nil",
+			"type": "object",
+			"additionalProperties": false,
+			"properties": {
+				"SourcePlaceId": { "description": "The place the player came from (its game.PlaceId)", "type": "integer", "minimum": 0 },
+				"SourceGameId": { "description": "The experience the player came from (its game.GameId)", "type": "integer", "minimum": 0 },
+				"Members": { "description": "The user ids of the players teleported in the same call, the player's own included", "type": "array", "items": { "type": "integer", "minimum": 0 } },
+				"TeleportData": { "description": "The teleport's data (TeleportOptions:SetTeleportData, or the teleportData argument)", "$ref": "#/$defs/storable" },
+				"LaunchData": { "description": "The launch data of a join from a link", "type": "string" }
+			}
+		},
 		"playerScripts": { "description": "Whether the client gets Roblox's default player scripts (PlayerModule, PlayerScriptsLoader, RbxCharacterSounds and a character's Animate code), read from the Roblox Studio install (a loopback run). Unset: a loopback run that boots the place's own scripts gets them, any other run does not", "type": "boolean" }
 	}
 }

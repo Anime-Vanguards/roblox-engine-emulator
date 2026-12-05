@@ -195,6 +195,22 @@ fn the_digest_follows_the_fields() {
     assert_eq!((summary["sources"].clone(), summary["profile"].clone()), (json!(["phone"]), json!({ "device": { "kind": "phone" } })));
 }
 
+/// joinData: what the player arrived with, in Roblox's join data keys, checked; a joining player's own
+#[test]
+fn join_data_is_checked() {
+    let given = json!({ "joinData": { "SourcePlaceId": 1, "SourceGameId": 3, "Members": [5, 7], "TeleportData": { "Stage": "S", "Players": [5, 7] }, "LaunchData": "x" } });
+    let read = profile(given.clone());
+    assert_eq!(read.to_json(), given);
+    assert!(read.read_by_luau(false) && read.read_by_luau(true));
+    assert_eq!(refused(json!({ "joinData": { "Stage": 1 } })), "joinData.Stage is not a client profile field (the fields there: SourcePlaceId, SourceGameId, Members, TeleportData, LaunchData)");
+    assert_eq!(refused(json!({ "joinData": { "Members": "5" } })), "joinData.Members: expected a list of user ids (whole numbers), got \"5\"");
+    assert!(refused(json!({ "joinData": { "Members": [1.5] } })).starts_with("joinData.Members: expected a list of user ids"));
+    assert_eq!(refused(json!({ "joinData": { "TeleportData": { "a": [1, null] } } })), "joinData.TeleportData.a[1]: teleport data holds no null");
+    assert!(refused(json!({ "joinData": { "SourcePlaceId": -1 } })).starts_with("joinData.SourcePlaceId: expected 0 or more"));
+    assert!(refused(json!({ "joinData": { "LaunchData": 1 } })).starts_with("joinData.LaunchData: expected a string"));
+    assert!(player_profile(&json!({ "identity": { "userId": 7 }, "joinData": { "TeleportData": { "Stage": "S" } } })).is_ok());
+}
+
 /// The schema file names every field the reader takes, and no other (data/client-profile.schema.json)
 #[test]
 fn the_schema_lists_every_field() {

@@ -4869,9 +4869,25 @@ fn mount_stepping(engine: &Engine, target: InstanceId, start: WorkspaceStart) {
     if let Some(on) = start.touch_groups { set("TouchesUseCollisionGroups", Value::Bool(on)); }
 }
 
+/// The place's "Allow HTTP Requests" setting, which a place snapshot's HttpService carries (`HttpEnabled`): only the place
+/// sets it (no script can write it), so a place file's value is the run's, as Workspace's settings are ([`mount_stepping`]).
+fn place_http(source: &rbx_dom_weak::Instance) -> Option<bool> {
+    if source.class.as_str() != "HttpService" { return None; }
+    match source.properties.get(&rbx_dom_weak::ustr("HttpEnabled")) {
+        Some(rbx_dom_weak::types::Variant::Bool(on)) => Some(*on),
+        _ => None,
+    }
+}
+
+fn mount_http(engine: &Engine, target: InstanceId, http: Option<bool>) {
+    let (Some(on), Some(name)) = (http, engine.reflection.name_id("HttpEnabled")) else { return };
+    core::raw_set_silent(&mut engine.state.borrow_mut(), &engine.reflection, target, name, Value::Bool(on));
+}
+
 struct SnapshotRoot {
     name: String,
     stepping: WorkspaceStart,
+    http: Option<bool>,
     class: String,
     as_root: ModelPlan,
     as_children: Option<ModelPlan>,
@@ -4895,6 +4911,7 @@ impl SnapshotPlan {
                 SnapshotRoot {
                     name: source.name.clone(),
                     stepping: workspace_stepping(reflection, source),
+                    http: place_http(source),
                     class: source.class.to_string(),
                     as_root,
                     as_children,
@@ -4917,6 +4934,7 @@ impl SnapshotPlan {
             match (existing, &root.as_children) {
                 (Some(existing), Some(children)) => {
                     mount_stepping(engine, existing, root.stepping);
+                    mount_http(engine, existing, root.http);
                     result.extend(children.instantiate(engine, Some(existing)));
                 }
                 _ => result.extend(root.as_root.instantiate(engine, Some(parent))),
@@ -4973,6 +4991,7 @@ pub fn load_snapshot(engine: &Engine, path: &Path, parent: InstanceId) -> Result
             };
             if let Some(existing) = existing {
                 if engine.options.physics { mount_stepping(engine, existing, workspace_stepping(&engine.reflection, source)); }
+                mount_http(engine, existing, place_http(source));
                 result.extend(convert_instances(engine, &dom, source.children(), Some(existing)));
             } else {
                 result.extend(convert_instances(engine, &dom, &[root], Some(parent)));
@@ -4997,6 +5016,7 @@ pub fn load_snapshot(engine: &Engine, path: &Path, parent: InstanceId) -> Result
         };
         if let Some(existing) = existing {
             if engine.options.physics { mount_stepping(engine, existing, workspace_stepping(&engine.reflection, source)); }
+            mount_http(engine, existing, place_http(source));
             result.extend(convert_instances(engine, &dom, source.children(), Some(existing)));
         } else {
             result.extend(convert_instances(engine, &dom, &[root], Some(parent)));

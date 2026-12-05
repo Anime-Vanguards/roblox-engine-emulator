@@ -301,6 +301,10 @@ pub struct ClientProfile {
     /// HumanoidDescription's values) and the experience's config (`config`). Unset, they answer as a client that cannot reach
     /// the web does (measured: the request fails to connect)
     pub web: Option<Arc<Map<String, Json>>>,
+    /// What the player arrived with, as Player:GetJoinData answers it on its server (Roblox's keys: `SourcePlaceId`,
+    /// `SourceGameId`, `Members`, `TeleportData`, `LaunchData`); its `TeleportData` is the client's
+    /// TeleportService:GetLocalPlayerTeleportData. Unset, the player did not arrive by a teleport
+    pub join_data: Option<Arc<Map<String, Json>>>,
     /// Whether the client gets Roblox's default player scripts (player_scripts.rs): unset, a loopback run that boots the
     /// place's own scripts gets them and any other run does not
     pub player_scripts: Option<bool>,
@@ -486,7 +490,7 @@ fn stored(value: &Json, name: &str, most: usize) -> Result<(), String> {
     Ok(())
 }
 
-pub const SECTIONS: [&str; 11] = ["identity", "device", "settings", "localization", "policy", "ownership", "social", "game", "data", "web", "playerScripts"];
+pub const SECTIONS: [&str; 12] = ["identity", "device", "settings", "localization", "policy", "ownership", "social", "game", "data", "web", "joinData", "playerScripts"];
 const IDENTITY: [&str; 8] = ["name", "displayName", "userId", "accountAge", "membershipType", "hasVerifiedBadge", "verified", "followUserId"];
 const DEVICE: [&str; 9] = ["kind", "inputs", "preferredInput", "lastInputType", "tenFootInterface", "viewport", "camera", "topbarInset", "networkPing"];
 const INPUTS: [&str; 7] = ["keyboard", "mouse", "touch", "gamepad", "accelerometer", "gyroscope", "vr"];
@@ -500,6 +504,7 @@ const GAME: [&str; 9] = ["placeId", "gameId", "creatorId", "creatorType", "jobId
 const DATA: [&str; 4] = ["dataStores", "orderedDataStores", "globalDataStore", "memoryStores"];
 const MEMORY: [&str; 3] = ["hashMaps", "sortedMaps", "queues"];
 const WEB: [&str; 3] = ["groups", "avatars", "config"];
+const JOIN_DATA: [&str; 5] = ["SourcePlaceId", "SourceGameId", "Members", "TeleportData", "LaunchData"];
 
 /// Every field of the format, as `section.field` (and `section.field.sub` inside device.inputs, social and data): what the
 /// schema file lists (a test keeps the two the same)
@@ -515,6 +520,7 @@ pub fn fields() -> Vec<String> {
         ("game", &GAME[..]),
         ("data", &DATA[..]),
         ("web", &WEB[..]),
+        ("joinData", &JOIN_DATA[..]),
     ] {
         list.extend(names.iter().map(|name| format!("{section}.{name}")));
     }
@@ -807,6 +813,23 @@ impl ClientProfile {
             }
             profile.web = Some(Arc::new(map.clone()));
         }
+        if let Some(value) = root.get("joinData") {
+            let map = object(value, "joinData")?;
+            known(map, "joinData", &JOIN_DATA)?;
+            non_negative(map, "joinData", "SourcePlaceId", true)?;
+            non_negative(map, "joinData", "SourceGameId", true)?;
+            string(map, "joinData", "LaunchData")?;
+            if let Some(members) = map.get("Members")
+                && !members.as_array().is_some_and(|items| items.iter().all(|item| item.as_f64().is_some_and(|id| id.fract() == 0.0 && id >= 0.0)))
+            {
+                return Err(format!("joinData.Members: expected a list of user ids (whole numbers), got {}", kind_of(members)));
+            }
+            // (teleport data is what a teleport carries: JSON-like, with no holes in its lists)
+            if let Some(data) = map.get("TeleportData") {
+                storable(data, "joinData.TeleportData").map_err(|error| error.replace("a data store holds no null", "teleport data holds no null"))?;
+            }
+            profile.join_data = Some(Arc::new(map.clone()));
+        }
         profile.player_scripts = boolean(root, "", "playerScripts")?;
         Ok(profile)
     }
@@ -910,6 +933,9 @@ impl ClientProfile {
         if let Some(web) = &self.web {
             section("web", (**web).clone());
         }
+        if let Some(join) = &self.join_data {
+            section("joinData", (**join).clone());
+        }
         if let Some(flag) = self.player_scripts {
             root.insert("playerScripts".into(), Json::Bool(flag));
         }
@@ -953,6 +979,7 @@ impl ClientProfile {
             || self.social.is_some()
             || self.data.is_some()
             || self.web.is_some()
+            || self.join_data.is_some()
             || self.identity.verified.is_some()
             || self.identity.has_verified_badge.is_some()
             || self.device.network_ping.is_some()
@@ -1082,15 +1109,15 @@ fn data_null(data: &Json) -> Option<String> {
 }
 
 /// A joining player's profile (Context.Join): who the player is and the answers that are its own (identity, localization.localeId
-/// and countryRegion, policy, ownership, social), checked; else an error naming the first field that is the run's (the device and
+/// and countryRegion, policy, ownership, social, joinData), checked; else an error naming the first field that is the run's (the device and
 /// settings of its client, LocalizationService's locales, the game and the stores' contents).
 pub fn player_profile(value: &Json) -> Result<ClientProfile, String> {
     let refuse = |field: &str| -> Result<ClientProfile, String> {
-        Err(format!("{field} is the run's, not a player's (pass it with --client-profile); a player's profile sets identity, localization.localeId and countryRegion, policy, ownership and social"))
+        Err(format!("{field} is the run's, not a player's (pass it with --client-profile); a player's profile sets identity, localization.localeId and countryRegion, policy, ownership, social and joinData"))
     };
     for (key, value) in object(value, "the profile")? {
         match key.as_str() {
-            "$schema" | "identity" | "policy" | "ownership" | "social" => {}
+            "$schema" | "identity" | "policy" | "ownership" | "social" | "joinData" => {}
             "localization" => {
                 if let Some(field) = value.as_object().and_then(|fields| fields.keys().find(|field| !matches!(field.as_str(), "localeId" | "countryRegion"))) {
                     return refuse(&format!("localization.{field}"));

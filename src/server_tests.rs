@@ -41,6 +41,15 @@ fn run_in(lua: &Lua, engine: &Rc<Engine>, source: &str, until: f64) -> Vec<Strin
 /// [`run_in`] with `globals` set in the script's environment.
 #[inline(never)]
 fn run_with(lua: &Lua, engine: &Rc<Engine>, source: &str, until: f64, globals: &[(&str, LuaValue)]) -> Vec<String> {
+    let lines = run_lines(lua, engine, source, until, globals);
+    let errors: Vec<&String> = lines.iter().filter(|line| line.starts_with("error")).collect();
+    assert!(errors.is_empty(), "{errors:?}");
+    lines
+}
+
+/// [`run_with`], errors in the output allowed.
+#[inline(never)]
+fn run_lines(lua: &Lua, engine: &Rc<Engine>, source: &str, until: f64, globals: &[(&str, LuaValue)]) -> Vec<String> {
     let script = {
         let mut state = engine.state.borrow_mut();
         let class = engine.reflection.class_id("ModuleScript").unwrap();
@@ -63,10 +72,7 @@ fn run_with(lua: &Lua, engine: &Rc<Engine>, source: &str, until: f64, globals: &
     if let Err(message) = call.finish(lua, engine) {
         panic!("test script failed: {message}");
     }
-    let lines: Vec<String> = engine.state.borrow().output.entries.iter().map(|e| format!("{}: {}", e.kind, e.message)).collect();
-    let errors: Vec<&String> = lines.iter().filter(|line| line.starts_with("error")).collect();
-    assert!(errors.is_empty(), "{errors:?}");
-    lines
+    engine.state.borrow().output.entries.iter().map(|e| format!("{}: {}", e.kind, e.message)).collect()
 }
 
 #[inline(never)]
@@ -1826,6 +1832,171 @@ fn http_requests_answer_as_a_server_with_no_network() {
         let printed: Vec<&String> = lines.iter().filter(|line| line.starts_with("print: ")).collect();
         assert_eq!(printed, vec![&format!("print: {expected}"); 3], "HttpEnabled {enabled}");
     }
+}
+
+/// A place file's "Allow HTTP Requests" (HttpService.HttpEnabled, which no script can write) is the run's: a place snapshot
+/// that saved it on lets the requests go on to their answer, one that saved it off (or does not say) leaves them refused
+#[test]
+fn a_place_snapshot_carries_its_http_setting() {
+    let saved = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/data/http-enabled.rbxlx");
+    let (lua, engine) = start(RunContext::Server);
+    // (the service there before the snapshot, as in every run: the snapshot's service merges into it)
+    super::services::get_service(&engine, engine.world().game, "HttpService").expect("HttpService");
+    super::project::load_snapshot(&engine, &saved, engine.world().game).unwrap();
+    let lines = run_in(&lua, &engine, r#"
+        local Http = game:GetService("HttpService")
+        print(select(2, pcall(function() return Http:GetAsync("https://example.com/") end)))
+    "#, 0.1);
+    assert!(lines.iter().any(|line| line == "print: HttpError: DnsResolve"), "{lines:?}");
+    let (lua, engine) = start(RunContext::Server);
+    let lines = run_in(&lua, &engine, r#"print(game:GetService("HttpService").HttpEnabled)"#, 0.1);
+    assert!(lines.iter().any(|line| line == "print: false"), "{lines:?}");
+}
+
+/// A harness's request handler (Context.OnRequest, the one lua::stubs::on_request gives a host) answers HttpService's requests:
+/// a response's Body for a 2xx code, `HTTP <code> (<reason>)` for another, RequestAsync's table; a string fails the request, nil
+/// leaves it unanswered as before; a response that is not one is the harness's error; HttpEnabled off refuses before asking
+#[test]
+fn a_harness_answers_http_requests() {
+    let (lua, engine) = start(RunContext::Server);
+    let http = super::services::get_service(&engine, engine.world().game, "HttpService").expect("HttpService");
+    let name = engine.reflection.name_id("HttpEnabled").unwrap();
+    super::instance::raw_set_silent(&mut engine.state.borrow_mut(), &engine.reflection, http, name, super::value::Value::Bool(true));
+    let on_request = LuaValue::Function(crate::lua::stubs::on_request(&lua).expect("OnRequest"));
+    let lines = run_lines(
+        &lua,
+        &engine,
+        r#"
+        local Http = game:GetService("HttpService")
+        local Seen = {}
+        OnRequest(function(Request)
+            table.insert(Seen, Request)
+            if Request.Url == "https://mm.test/missing" then
+                return { StatusCode = 404 }
+            elseif Request.Url == "https://mm.test/limited" then
+                return { StatusCode = 429, Body = "slow down" }
+            elseif Request.Url == "https://mm.test/down" then
+                return "HttpError: Timedout"
+            elseif Request.Url == "https://mm.test/none" then
+                return nil
+            elseif Request.Url == "https://mm.test/bad" then
+                return { StatusCode = "x" }
+            end
+            return { Body = '{"data":{"status":"queued"}}', Headers = { ["x-test"] = "1" } }
+        end)
+        local Frames = 0
+        game:GetService("RunService").Heartbeat:Connect(function() Frames += 1 end)
+        task.wait()
+        local Before = Frames
+        print("get", Http:GetAsync("https://mm.test/status", false, { Authorization = "test" }), Frames - Before)
+        print("post", Http:PostAsync("https://mm.test/enqueue", "{}", Enum.HttpContentType.ApplicationJson, false, { Authorization = "test" }))
+        print("text", Http:PostAsync("https://mm.test/text", "hi", Enum.HttpContentType.TextPlain))
+        print("missing", pcall(Http.GetAsync, Http, "https://mm.test/missing"))
+        print("limited", pcall(Http.PostAsync, Http, "https://mm.test/limited", "{}"))
+        print("down", pcall(Http.GetAsync, Http, "https://mm.test/down"))
+        print("none", pcall(Http.GetAsync, Http, "https://mm.test/none"))
+        print("bad", pcall(Http.GetAsync, Http, "https://mm.test/bad"))
+        local Missing = Http:RequestAsync({ Url = "https://mm.test/missing", Method = "post", Body = "x" })
+        print("request", Missing.Success, Missing.StatusCode, Missing.StatusMessage, Missing.Body == "", next(Missing.Headers))
+        local Ok = Http:RequestAsync({ Url = "https://mm.test/ok" })
+        print("request ok", Ok.Success, Ok.StatusCode, Ok.StatusMessage, Ok.Body, Ok.Headers["x-test"])
+        local Get, Post, Text, Request = Seen[1], Seen[2], Seen[3], Seen[9]
+        print("seen", #Seen, Get.Service, Get.Method, Get.HttpMethod, Get.Url, Get.Headers.Authorization, Get.Body)
+        print("seen post", Post.Method, Post.HttpMethod, Post.Body, Post.Headers["Content-Type"], Post.Headers.Authorization, Text.Headers["Content-Type"])
+        print("seen request", Request.Method, Request.HttpMethod, Request.Body)
+        "#,
+        1.0,
+        &[("OnRequest", on_request)],
+    );
+    let prints: Vec<&str> = lines.iter().filter_map(|line| line.strip_prefix("print: ")).collect();
+    assert_eq!(
+        prints,
+        [
+            "get {\"data\":{\"status\":\"queued\"}} 1",
+            "post {\"data\":{\"status\":\"queued\"}}",
+            "text {\"data\":{\"status\":\"queued\"}}",
+            "missing false HTTP 404 (Not Found)",
+            "limited false HTTP 429 (Too Many Requests)",
+            "down false HttpError: Timedout",
+            "none false HttpError: DnsResolve",
+            "bad false HttpError: DnsResolve",
+            "request false 404 Not Found true nil",
+            "request ok true 200 OK {\"data\":{\"status\":\"queued\"}} 1",
+            "seen 10 HttpService GetAsync GET https://mm.test/status test nil",
+            "seen post PostAsync POST {} application/json test text/plain",
+            "seen request RequestAsync POST x",
+        ],
+        "{lines:?}"
+    );
+    let errors: Vec<&String> = lines.iter().filter(|line| line.starts_with("error")).collect();
+    assert!(errors.len() == 1 && errors[0].contains("an HTTP response's StatusCode"), "{errors:?}");
+    // (off: refused, the handler not asked)
+    let (lua, engine) = start(RunContext::Server);
+    let on_request = LuaValue::Function(crate::lua::stubs::on_request(&lua).expect("OnRequest"));
+    let lines = run_with(
+        &lua,
+        &engine,
+        r#"
+        local Asked = 0
+        OnRequest(function() Asked += 1 return { Body = "x" } end)
+        local Ok, Message = pcall(function() return game:GetService("HttpService"):GetAsync("https://mm.test/") end)
+        print("off", Ok, Message, Asked)
+        "#,
+        0.1,
+        &[("OnRequest", on_request)],
+    );
+    assert!(has(&lines, "print: off false Http requests are not enabled. Enable via game settings 0"), "{lines:?}");
+}
+
+/// The client profile's joinData is what its player arrived with: its server's Player:GetJoinData (a copy each call, a harness's
+/// SetJoinData first, a joined player's from its own profile) and its client's GetLocalPlayerTeleportData
+#[test]
+fn the_profile_gives_its_player_join_data() {
+    let join = r#"{"identity":{"userId":5},"game":{"placeId":2,"privateServerId":"reserved-server-1"},"joinData":{"SourcePlaceId":1,"Members":[5,7],"TeleportData":{"Stage":"Stage1","Act":2,"Players":[5,7]}}}"#;
+    let profile = crate::client_profile::ClientProfile::parse(join).unwrap();
+    let options = Options { mode: "play".into(), run_context: RunContext::Server, local_player: false, profile: profile.clone(), ..Options::default() };
+    let engine = Engine::new(options).expect("engine");
+    let lua = Lua::new();
+    engine_lua::start(&lua, &engine).expect("start");
+    let set_join_data: LuaValue = lua.named_registry_value(crate::lua::stubs::SET_JOIN_DATA).expect("SetJoinData");
+    let lines = run_with(
+        &lua,
+        &engine,
+        r#"
+        local Me = Context.Join()
+        local Data = Me:GetJoinData()
+        Data.TeleportData.Stage = "Changed"
+        local Again = Me:GetJoinData()
+        print("join", Again.SourcePlaceId, Again.Members[2], Again.TeleportData.Stage, Again.TeleportData.Act, #Again.TeleportData.Players, game.PlaceId, game.PrivateServerId)
+        print("other", next(Context.Join({ identity = { userId = 6 } }):GetJoinData()))
+        print("party", Context.Join({ identity = { userId = 7 }, joinData = { TeleportData = { Stage = "Stage1" } } }):GetJoinData().TeleportData.Stage)
+        SetJoinData(Me, { TeleportData = { Stage = "Given" } })
+        print("given", Me:GetJoinData().TeleportData.Stage)
+        "#,
+        0.1,
+        &[("SetJoinData", set_join_data)],
+    );
+    for wanted in ["print: join 1 7 Stage1 2 2 2 reserved-server-1", "print: other nil", "print: party Stage1", "print: given Given"] {
+        assert!(has(&lines, wanted), "{wanted}: {lines:?}");
+    }
+    let options = Options { mode: "play".into(), profile, ..Options::default() };
+    let engine = Engine::new(options).expect("engine");
+    let lua = Lua::new();
+    engine_lua::start(&lua, &engine).expect("start");
+    let lines = run_in(
+        &lua,
+        &engine,
+        r#"
+        local Teleport = game:GetService("TeleportService")
+        local Data = Teleport:GetLocalPlayerTeleportData()
+        Data.Stage = "Changed"
+        print("client", Teleport:GetLocalPlayerTeleportData().Stage, Data.Act, next(game:GetService("Players").LocalPlayer:GetJoinData()))
+        "#,
+        0.1,
+    );
+    assert!(has(&lines, "print: client Stage1 2 nil"), "{lines:?}");
+    let plain = run(RunContext::Client, r#"print("plain", game:GetService("TeleportService"):GetLocalPlayerTeleportData())"#, 0.0);
+    assert!(has(&plain, "print: plain nil"), "{plain:?}");
 }
 
 /// Changing StarterPlayer.AvatarJointUpgrade_SerializedRollout at runtime immediately flips the joints built

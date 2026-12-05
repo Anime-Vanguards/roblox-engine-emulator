@@ -492,4 +492,20 @@ Wrap("ConfigService", "GetConfigAsync", function(Stub, Self, ...)
 	return ConfigSnapshot(Values)
 end)
 
+-- Join data: what the profile's player arrived with (joinData), as a teleport carries it. Its server's Player:GetJoinData
+-- answers a copy at each call, unless a harness gave the player join data of its own (Context.SetJoinData); its client's
+-- TeleportService:GetLocalPlayerTeleportData a copy of its TeleportData.
+Wrap("Player", "GetJoinData", function(Stub, Self, ...)
+	local Given = Stub(Self, ...)
+	local Join = R.Side == "server" and next(Given) == nil and (ProfileOf(Self) or {}).joinData
+	return if Join then Copied(Join) else Given
+end)
+Wrap("TeleportService", "GetLocalPlayerTeleportData", function(Stub, Self, ...)
+	local Join = R.Side ~= "server" and R.Profile and R.Profile.joinData
+	if Join then
+		return Copied(Join.TeleportData)
+	end
+	return Stub(Self, ...)
+end)
+
 return true
