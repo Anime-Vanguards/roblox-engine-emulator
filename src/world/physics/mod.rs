@@ -513,6 +513,11 @@ impl Physics {
         self.bodies.find(part).is_none() && !self.names.participation.enabled(dom, part)
     }
 
+    /// Whether this side has stepped the assembly at `root` as a free body.
+    pub(crate) fn stepped(&self, root: InstanceId) -> bool {
+        self.bodies.find(root).is_some_and(|id| self.bodies.inv_mass[id] > 0.0 && !self.bodies.meta[id].first)
+    }
+
     pub(crate) fn ownership_changed(&mut self, root: InstanceId) {
         self.pending.add(root);
         self.handed.add(root);

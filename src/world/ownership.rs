@@ -303,8 +303,11 @@ fn assign(engine: &Engine, frame_end: bool) {
         if grants.contains_key(&root) && !state.ownership.corrections.contains(&root) {
             continue;
         }
-        // (a body the server steps goes to its player at the frame's end; one passing between players goes at once)
-        if !frame_end && !grants.contains_key(&root) && !moved.contains(&root) {
+        // (a body the server steps goes to its player at the frame's end; one passing between players goes at once, and
+        // so does one the server has not stepped yet: Studio 0.749 never counts a part or character given away as it
+        // is made in the server's awake parts, awake-count-owners and awake-count-characters)
+        if !frame_end && !grants.contains_key(&root) && !moved.contains(&root)
+            && state.physics.as_ref().is_some_and(|scene| scene.stepped(root)) {
             state.ownership.deferred = true;
             continue;
         }
