@@ -12,7 +12,8 @@
 //! the params' CollisionGroup is skipped ([`Filter::groups_pass`]). A
 //! Blockcast against a ball or cylinder uses its bounding box; a Spherecast against a box meets the box grown by the radius
 //! with rounded edges and corners ([`sweep_sphere_box`]); a cast touching a part only at its start or its end misses it; a
-//! Blockcast's hit Position is where a client puts it ([`box_contact`]). Overlap queries
+//! Blockcast's box with a negative side is flat at that side ([`cast_shape`]), and its hit Position on a box is where a client puts
+//! it (the witness of its GJK cast: box_cast.rs). Overlap queries
 //! test each part's oriented box (a ball's sphere) against the query box or sphere.
 //!
 //! Filters ([`Filter`]): RaycastParams / OverlapParams carry FilterType with
@@ -28,6 +29,7 @@ use lune_roblox::datatypes::types as lune;
 use mlua::prelude::*;
 use rbx_dom_weak::types as dom;
 
+use super::box_cast;
 use super::broadphase::{self, Entry};
 use super::convex;
 use crate::meshes_collision::query::Sweep;
@@ -1071,14 +1073,32 @@ fn sweep_boxes(a: &Oriented, direction: Vec3, b: &Oriented) -> Option<(f32, Vec3
     within(enter).then_some((enter, normal))
 }
 
-/// Where a Blockcast's box (`moving` at its contact, `signed` its half extents as given: a side may be negative) touches `other`
-/// across `normal`, as a playing client reports it (measured, Studio 0.747, client and server: query_edges.luau, 40 boxes on and
-/// beside a part's faces): on the face of `other` that the normal leaves, and along each of that face's axes at the point that
-/// divides the two centres as the boxes' half extents do (`a + ha (b - a) / (ha + hb)`: a 1-stud box 4.8 studs off the centre of
-/// a 10-stud face touches 4.3636 off it), at the face's edge when both boxes' far edges coincide there, and at the box's centre
-/// plus its negative half where a side is negative. None when the normal is no face axis of `other` (an edge or the box's own
-/// face: its centre less its reach is reported then). A box turned against the face it hits is reported as its projected half
-/// extents give it, which a client's differs from by up to a few tenths.
+/// A Blockcast's (or a block Shapecast's) box as a client sweeps it: a negative side makes it flat at its centre plus that side's
+/// half, along that side's axis (measured, Studio 0.747, client and server: query_edges.luau, 14 casts with negative sides: a
+/// (-1, 1, 1) box cast sideways meets a wall 0.5 later than a 1-stud one, a (1, -2, 1) box passing a wall's top edge sideways
+/// misses it from 1 stud below its centre, and one cast down with (1, -2, 1) still meets it as a 2-stud box would).
+fn cast_shape(frame: &Affine3A, size: Vec3) -> Oriented {
+    let mut shape = Oriented::of(&unit_frame(frame), size.max(Vec3::ZERO) * 0.5);
+    for i in 0..3 {
+        if size[i] < 0.0 {
+            shape.center += shape.axes[i] * (size[i] * 0.5);
+        }
+    }
+    shape
+}
+
+impl Oriented {
+    fn cast(&self) -> box_cast::CastBox {
+        box_cast::CastBox { centre: self.center.as_dvec3(), axes: self.axes.map(|axis| axis.as_dvec3()), half: self.half.as_dvec3() }
+    }
+}
+
+/// Where a box (`moving` at its contact, `signed` its half extents as given) touches the rectangular face of `other` across
+/// `normal` when a cast meets a mesh's flat face ([`box_hit_position`]): along each of that face's axes at the point that
+/// divides the two centres as the boxes' half extents do (`a + ha (b - a) / (ha + hb)`), at the face's edge when both boxes' far
+/// edges coincide there, and at the box's centre plus its negative half where a side is negative. For two parts this is what
+/// the GJK witness ([`box_cast::witness`]) gives when the box is aligned with the face (query_edges.luau, Studio 0.747); a
+/// Blockcast against a part uses that witness, which also matches turned boxes. None when the normal is no face axis of `other`.
 fn box_contact(moving: &Oriented, signed: Vec3, normal: Vec3, other: &Oriented) -> Option<Vec3> {
     let face = (0..3).find(|&k| other.axes[k].dot(normal).abs() > 1.0 - 1e-5)?;
     let offset = moving.center - other.center;
@@ -1123,8 +1143,7 @@ pub(crate) fn box_hit_position(moving: &Affine3A, signed: Vec3, normal: Vec3, ta
 /// The closest part of `near` that `sees` lets through a box (`frame`, `size`) swept along `direction` touches, `except` aside:
 /// the parts it touches in the order its walk of the grid gave them, the nearest kept, the first of equals.
 pub fn cast_box(near: &[(InstanceId, Entry)], sees: impl Fn(InstanceId, &Entry) -> bool, frame: &Affine3A, size: Vec3, direction: Vec3, except: Option<InstanceId>) -> Option<Hit> {
-    // (a negative side sweeps as its size: measured, the distance of a cast down with size (1, -2, 1) is a 2-stud box's)
-    let moving = Oriented::of(&unit_frame(frame), (size * 0.5).abs());
+    let moving = cast_shape(frame, size);
     // (a wedge's or corner wedge's own shape is met by separating axes: world/convex.rs)
     let shape = convex::Polytope::of_box(&unit_frame(frame), size * 0.5);
     let mut best: Option<Hit> = None;
@@ -1149,9 +1168,8 @@ pub fn cast_box(near: &[(InstanceId, Entry)], sees: impl Fn(InstanceId, &Entry) 
         if best.is_some_and(|hit| hit.distance <= distance) || !sees(*part, entry) {
             continue;
         }
-        let center = moving.center + direction * t;
-        let at = Oriented { center, ..moving };
-        let position = box_contact(&at, size * 0.5, normal, &other).unwrap_or(center - normal * moving.radius(normal));
+        let position = box_cast::witness(&moving.cast(), direction.as_dvec3(), &other.cast())
+            .map_or(moving.center + direction * t - normal * moving.radius(normal), |at| at.as_vec3());
         best = Some(Hit { part: *part, position, normal, distance });
     }
     best
@@ -1885,7 +1903,7 @@ pub fn install(engine: &Rc<Engine>) {
         // that is not finite)
         let center = frame::translation(&frame);
         let swept = box_extent(&frame, size).map(|extent| (center.min(center + direction) - extent, center.max(center + direction) + extent));
-        let moving = Oriented::of(&unit_frame(&frame), (size * 0.5).abs());
+        let moving = cast_shape(&frame, size);
         let enter = |entry: &Entry, extra: f32| sweep_boxes(&moving, direction, &Oriented::of(&entry.solid.frame, entry.solid.half_extents() + Vec3::splat(extra))).map(|(t, _)| t);
         let (hit, counts) = cast_and_count(engine, world, &filter, direction, enter, swept, Sweep::Block(&unit_frame(&frame), size), |state, near| cast_box(near, |part, entry| filter.sees(state, part, entry), &frame, size, direction, None));
         charge_cast(engine, counts, crate::cost::BLOCK_MET, crate::cost::BLOCK_CROSSED, 0);

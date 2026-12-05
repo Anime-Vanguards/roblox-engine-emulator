@@ -19,6 +19,7 @@
 //! CFrame times its own); their change events fire after the CFrame's.
 
 pub mod aero;
+mod box_cast;
 pub mod broadphase;
 pub mod camera;
 pub(crate) mod character_sounds;

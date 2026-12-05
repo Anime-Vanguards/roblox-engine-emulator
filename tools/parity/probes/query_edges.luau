@@ -153,5 +153,10 @@ do
 	Try("ray along edge", function() return workspace:Raycast(Vector3.new(290, 90.5, 295), Vector3.new(20, 0, 0)) end)
 	Try("ray at corner", function() return workspace:Raycast(Vector3.new(295, 100, 295), Down) end)
 	Try("ray start on edge out", function() return workspace:Raycast(Vector3.new(295, 90.5, 300), Vector3.new(-5, 5, 0)) end)
+	-- a wide negative side: the box lies flat at its centre plus that half (on the wall or beside it)
+	for _, Case in { { 300, -20 }, { 310, -20 }, { 300, -4 }, { 300, -9 }, { 300, -11 }, { 300, -100 }, { 340, -80 } } do
+		Try(`flat x {Case[1]} side {Case[2]}`, function() return workspace:Blockcast(CFrame.new(Case[1], 100, 300), Vector3.new(Case[2], 1, 1), Down) end)
+	end
+	Try("flat side z -20", function() return workspace:Blockcast(CFrame.new(300, 100, 300), Vector3.new(1, 1, -20), Down) end)
 	Root:Destroy()
 end

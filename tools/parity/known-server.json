@@ -475,44 +475,8 @@
 	],
 	"query_edges": [
 		{
-			"line": "block size -1, 1, 1 turned Wall pos 299.5555 90.5000 300.2301 n 0.0000 1.0000 0.0000 d 9.0000",
-			"why": "a turned Blockcast box with a negative side and a positive one in the hit face: a client's Position takes a small part of the positive side too (0.02 studs), which ree does not model"
-		},
-		{
-			"line": "block side neg Wall pos 295.0000 89.5000 299.5000 n -1.0000 0.0000 0.0000 d 5.5000",
-			"why": "a Blockcast with a negative side along a sideways cast: a client reports the box hitting with its far face (Distance 5.5 where ree reads 4.5), and size (1, -2, 1) misses; ree sweeps a negative side as its size, as a client does for a cast down"
-		},
-		{
 			"line": "sphere graze Wall pos 295.0000 90.5000 300.0000 n -0.0003 1.0000 0.0000 d 5.0000",
 			"why": "a Spherecast touching a box's edge: a client's Normal is 3e-4 off the exact one (its iterated contact), ree's is exact; the Distance and Position match"
-		},
-		{
-			"line": "turned box 15 Wall pos 301.6547 90.5000 300.9900 n 0.0000 1.0000 0.0000 d 9.0000",
-			"why": "a Blockcast's box turned against the face it hits: a client's Position is its GJK cast's witness on the simplex it ended on, which ree does not follow; ree divides the centres by the box's projected half extents (up to 0.4 studs apart)"
-		},
-		{
-			"line": "turned box 30 Wall pos 301.1091 90.5000 301.3576 n 0.0000 1.0000 0.0000 d 9.0000",
-			"why": "a Blockcast's box turned against the face it hits: a client's Position is its GJK cast's witness on the simplex it ended on, which ree does not follow; ree divides the centres by the box's projected half extents (up to 0.4 studs apart)"
-		},
-		{
-			"line": "turned box 45 Wall pos 301.9675 90.5000 300.7542 n 0.0000 1.0000 0.0000 d 9.0000",
-			"why": "a Blockcast's box turned against the face it hits: a client's Position is its GJK cast's witness on the simplex it ended on, which ree does not follow; ree divides the centres by the box's projected half extents (up to 0.4 studs apart)"
-		},
-		{
-			"line": "onto turned Turned pos 501.8636 90.5000 300.5000 n 0.0000 1.0000 0.0000 d 9.0000",
-			"why": "a Blockcast's box turned against the face it hits: a client's Position is its GJK cast's witness on the simplex it ended on, which ree does not follow; ree divides the centres by the box's projected half extents (up to 0.4 studs apart)"
-		},
-		{
-			"line": "neg -1, 1, 1 side Wall pos 295.0000 90.1000 300.9091 n -1.0000 0.0000 0.0000 d 5.5000",
-			"why": "a Blockcast with a negative side along a sideways cast: a client reports the box hitting with its far face (Distance 5.5 where ree reads 4.5), and size (1, -2, 1) misses; ree sweeps a negative side as its size, as a client does for a cast down"
-		},
-		{
-			"line": "neg -3, 1, 2 side Wall pos 295.0000 90.1000 300.8333 n -1.0000 0.0000 0.0000 d 6.5000",
-			"why": "a Blockcast with a negative side along a sideways cast: a client reports the box hitting with its far face (Distance 5.5 where ree reads 4.5), and size (1, -2, 1) misses; ree sweeps a negative side as its size, as a client does for a cast down"
-		},
-		{
-			"line": "neg 1, -2, 1 side nil",
-			"why": "a Blockcast with a negative side along a sideways cast: a client reports the box hitting with its far face (Distance 5.5 where ree reads 4.5), and size (1, -2, 1) misses; ree sweeps a negative side as its size, as a client does for a cast down"
 		},
 		{
 			"line": "sphere r1 290, 91, 300 20, 0, 0 Wall pos 295.0000 90.5000 300.0000 n -0.8663 0.4996 0.0000 d 4.1340",
@@ -526,63 +490,63 @@
 	"query_wedges": [
 		{
 			"line": "block W down -0.75 W pos ",
-			"why": "a client's Blockcast or Shapecast Position against a wedge, a corner wedge or a wedge cast is its GJK cast's witness point along the contact edge or face (300.23 where ree's box_contact point is 300.08); the Distance and Normal match"
+			"why": "a client's Blockcast or Shapecast Position against a wedge, a corner wedge or a wedge cast lies elsewhere along the contact edge or face than ree's centre-ratio point (300.23 where ree has 300.08); the Distance and Normal match. Not the GJK cast a box against a box follows (world/box_cast.rs): with any order of tied hull corners it matches at most 70 of the 80 wedge cast positions"
 		},
 		{
 			"line": "block W front 0 W pos ",
-			"why": "a client's Blockcast or Shapecast Position against a wedge, a corner wedge or a wedge cast is its GJK cast's witness point along the contact edge or face (300.23 where ree's box_contact point is 300.08); the Distance and Normal match"
+			"why": "a client's Blockcast or Shapecast Position against a wedge, a corner wedge or a wedge cast lies elsewhere along the contact edge or face than ree's centre-ratio point (300.23 where ree has 300.08); the Distance and Normal match. Not the GJK cast a box against a box follows (world/box_cast.rs): with any order of tied hull corners it matches at most 70 of the 80 wedge cast positions"
 		},
 		{
 			"line": "shapewedge W down -0.75 W pos ",
-			"why": "a client's Blockcast or Shapecast Position against a wedge, a corner wedge or a wedge cast is its GJK cast's witness point along the contact edge or face (300.23 where ree's box_contact point is 300.08); the Distance and Normal match"
+			"why": "a client's Blockcast or Shapecast Position against a wedge, a corner wedge or a wedge cast lies elsewhere along the contact edge or face than ree's centre-ratio point (300.23 where ree has 300.08); the Distance and Normal match. Not the GJK cast a box against a box follows (world/box_cast.rs): with any order of tied hull corners it matches at most 70 of the 80 wedge cast positions"
 		},
 		{
 			"line": "shapewedge W down 0.75 W pos ",
-			"why": "a client's Blockcast or Shapecast Position against a wedge, a corner wedge or a wedge cast is its GJK cast's witness point along the contact edge or face (300.23 where ree's box_contact point is 300.08); the Distance and Normal match"
+			"why": "a client's Blockcast or Shapecast Position against a wedge, a corner wedge or a wedge cast lies elsewhere along the contact edge or face than ree's centre-ratio point (300.23 where ree has 300.08); the Distance and Normal match. Not the GJK cast a box against a box follows (world/box_cast.rs): with any order of tied hull corners it matches at most 70 of the 80 wedge cast positions"
 		},
 		{
 			"line": "shapewedge W side -0.5 W pos ",
-			"why": "a client's Blockcast or Shapecast Position against a wedge, a corner wedge or a wedge cast is its GJK cast's witness point along the contact edge or face (300.23 where ree's box_contact point is 300.08); the Distance and Normal match"
+			"why": "a client's Blockcast or Shapecast Position against a wedge, a corner wedge or a wedge cast lies elsewhere along the contact edge or face than ree's centre-ratio point (300.23 where ree has 300.08); the Distance and Normal match. Not the GJK cast a box against a box follows (world/box_cast.rs): with any order of tied hull corners it matches at most 70 of the 80 wedge cast positions"
 		},
 		{
 			"line": "shapewedge W front 0 W pos ",
-			"why": "a client's Blockcast or Shapecast Position against a wedge, a corner wedge or a wedge cast is its GJK cast's witness point along the contact edge or face (300.23 where ree's box_contact point is 300.08); the Distance and Normal match"
+			"why": "a client's Blockcast or Shapecast Position against a wedge, a corner wedge or a wedge cast lies elsewhere along the contact edge or face than ree's centre-ratio point (300.23 where ree has 300.08); the Distance and Normal match. Not the GJK cast a box against a box follows (world/box_cast.rs): with any order of tied hull corners it matches at most 70 of the 80 wedge cast positions"
 		},
 		{
 			"line": "shapewedge W side 0 W pos ",
-			"why": "a client's Blockcast or Shapecast Position against a wedge, a corner wedge or a wedge cast is its GJK cast's witness point along the contact edge or face (300.23 where ree's box_contact point is 300.08); the Distance and Normal match"
+			"why": "a client's Blockcast or Shapecast Position against a wedge, a corner wedge or a wedge cast lies elsewhere along the contact edge or face than ree's centre-ratio point (300.23 where ree has 300.08); the Distance and Normal match. Not the GJK cast a box against a box follows (world/box_cast.rs): with any order of tied hull corners it matches at most 70 of the 80 wedge cast positions"
 		},
 		{
 			"line": "shapewedge W front 0.5 W pos ",
-			"why": "a client's Blockcast or Shapecast Position against a wedge, a corner wedge or a wedge cast is its GJK cast's witness point along the contact edge or face (300.23 where ree's box_contact point is 300.08); the Distance and Normal match"
+			"why": "a client's Blockcast or Shapecast Position against a wedge, a corner wedge or a wedge cast lies elsewhere along the contact edge or face than ree's centre-ratio point (300.23 where ree has 300.08); the Distance and Normal match. Not the GJK cast a box against a box follows (world/box_cast.rs): with any order of tied hull corners it matches at most 70 of the 80 wedge cast positions"
 		},
 		{
 			"line": "block C down -0.75 C pos ",
-			"why": "a client's Blockcast or Shapecast Position against a wedge, a corner wedge or a wedge cast is its GJK cast's witness point along the contact edge or face (300.23 where ree's box_contact point is 300.08); the Distance and Normal match"
+			"why": "a client's Blockcast or Shapecast Position against a wedge, a corner wedge or a wedge cast lies elsewhere along the contact edge or face than ree's centre-ratio point (300.23 where ree has 300.08); the Distance and Normal match. Not the GJK cast a box against a box follows (world/box_cast.rs): with any order of tied hull corners it matches at most 70 of the 80 wedge cast positions"
 		},
 		{
 			"line": "block C down 0.25 C pos ",
-			"why": "a client's Blockcast or Shapecast Position against a wedge, a corner wedge or a wedge cast is its GJK cast's witness point along the contact edge or face (300.23 where ree's box_contact point is 300.08); the Distance and Normal match"
+			"why": "a client's Blockcast or Shapecast Position against a wedge, a corner wedge or a wedge cast lies elsewhere along the contact edge or face than ree's centre-ratio point (300.23 where ree has 300.08); the Distance and Normal match. Not the GJK cast a box against a box follows (world/box_cast.rs): with any order of tied hull corners it matches at most 70 of the 80 wedge cast positions"
 		},
 		{
 			"line": "block C down 0.75 C pos ",
-			"why": "a client's Blockcast or Shapecast Position against a wedge, a corner wedge or a wedge cast is its GJK cast's witness point along the contact edge or face (300.23 where ree's box_contact point is 300.08); the Distance and Normal match"
+			"why": "a client's Blockcast or Shapecast Position against a wedge, a corner wedge or a wedge cast lies elsewhere along the contact edge or face than ree's centre-ratio point (300.23 where ree has 300.08); the Distance and Normal match. Not the GJK cast a box against a box follows (world/box_cast.rs): with any order of tied hull corners it matches at most 70 of the 80 wedge cast positions"
 		},
 		{
 			"line": "block C front -0.5 C pos ",
-			"why": "a client's Blockcast or Shapecast Position against a wedge, a corner wedge or a wedge cast is its GJK cast's witness point along the contact edge or face (300.23 where ree's box_contact point is 300.08); the Distance and Normal match"
+			"why": "a client's Blockcast or Shapecast Position against a wedge, a corner wedge or a wedge cast lies elsewhere along the contact edge or face than ree's centre-ratio point (300.23 where ree has 300.08); the Distance and Normal match. Not the GJK cast a box against a box follows (world/box_cast.rs): with any order of tied hull corners it matches at most 70 of the 80 wedge cast positions"
 		},
 		{
 			"line": "block C front 0 C pos ",
-			"why": "a client's Blockcast or Shapecast Position against a wedge, a corner wedge or a wedge cast is its GJK cast's witness point along the contact edge or face (300.23 where ree's box_contact point is 300.08); the Distance and Normal match"
+			"why": "a client's Blockcast or Shapecast Position against a wedge, a corner wedge or a wedge cast lies elsewhere along the contact edge or face than ree's centre-ratio point (300.23 where ree has 300.08); the Distance and Normal match. Not the GJK cast a box against a box follows (world/box_cast.rs): with any order of tied hull corners it matches at most 70 of the 80 wedge cast positions"
 		},
 		{
 			"line": "block C side 0.5 C pos ",
-			"why": "a client's Blockcast or Shapecast Position against a wedge, a corner wedge or a wedge cast is its GJK cast's witness point along the contact edge or face (300.23 where ree's box_contact point is 300.08); the Distance and Normal match"
+			"why": "a client's Blockcast or Shapecast Position against a wedge, a corner wedge or a wedge cast lies elsewhere along the contact edge or face than ree's centre-ratio point (300.23 where ree has 300.08); the Distance and Normal match. Not the GJK cast a box against a box follows (world/box_cast.rs): with any order of tied hull corners it matches at most 70 of the 80 wedge cast positions"
 		},
 		{
 			"line": "block C diag C pos ",
-			"why": "a client's Blockcast or Shapecast Position against a wedge, a corner wedge or a wedge cast is its GJK cast's witness point along the contact edge or face (300.23 where ree's box_contact point is 300.08); the Distance and Normal match"
+			"why": "a client's Blockcast or Shapecast Position against a wedge, a corner wedge or a wedge cast lies elsewhere along the contact edge or face than ree's centre-ratio point (300.23 where ree has 300.08); the Distance and Normal match. Not the GJK cast a box against a box follows (world/box_cast.rs): with any order of tied hull corners it matches at most 70 of the 80 wedge cast positions"
 		},
 		{
 			"line": "shapeball C diag C pos ",
@@ -590,47 +554,47 @@
 		},
 		{
 			"line": "shapewedge C down -0.75 C pos ",
-			"why": "a client's Blockcast or Shapecast Position against a wedge, a corner wedge or a wedge cast is its GJK cast's witness point along the contact edge or face (300.23 where ree's box_contact point is 300.08); the Distance and Normal match"
+			"why": "a client's Blockcast or Shapecast Position against a wedge, a corner wedge or a wedge cast lies elsewhere along the contact edge or face than ree's centre-ratio point (300.23 where ree has 300.08); the Distance and Normal match. Not the GJK cast a box against a box follows (world/box_cast.rs): with any order of tied hull corners it matches at most 70 of the 80 wedge cast positions"
 		},
 		{
 			"line": "shapewedge C down 0.25 C pos ",
-			"why": "a client's Blockcast or Shapecast Position against a wedge, a corner wedge or a wedge cast is its GJK cast's witness point along the contact edge or face (300.23 where ree's box_contact point is 300.08); the Distance and Normal match"
+			"why": "a client's Blockcast or Shapecast Position against a wedge, a corner wedge or a wedge cast lies elsewhere along the contact edge or face than ree's centre-ratio point (300.23 where ree has 300.08); the Distance and Normal match. Not the GJK cast a box against a box follows (world/box_cast.rs): with any order of tied hull corners it matches at most 70 of the 80 wedge cast positions"
 		},
 		{
 			"line": "shapewedge C down 0.75 C pos ",
-			"why": "a client's Blockcast or Shapecast Position against a wedge, a corner wedge or a wedge cast is its GJK cast's witness point along the contact edge or face (300.23 where ree's box_contact point is 300.08); the Distance and Normal match"
+			"why": "a client's Blockcast or Shapecast Position against a wedge, a corner wedge or a wedge cast lies elsewhere along the contact edge or face than ree's centre-ratio point (300.23 where ree has 300.08); the Distance and Normal match. Not the GJK cast a box against a box follows (world/box_cast.rs): with any order of tied hull corners it matches at most 70 of the 80 wedge cast positions"
 		},
 		{
 			"line": "shapewedge C front -0.5 C pos ",
-			"why": "a client's Blockcast or Shapecast Position against a wedge, a corner wedge or a wedge cast is its GJK cast's witness point along the contact edge or face (300.23 where ree's box_contact point is 300.08); the Distance and Normal match"
+			"why": "a client's Blockcast or Shapecast Position against a wedge, a corner wedge or a wedge cast lies elsewhere along the contact edge or face than ree's centre-ratio point (300.23 where ree has 300.08); the Distance and Normal match. Not the GJK cast a box against a box follows (world/box_cast.rs): with any order of tied hull corners it matches at most 70 of the 80 wedge cast positions"
 		},
 		{
 			"line": "shapewedge C side -0.5 C pos ",
-			"why": "a client's Blockcast or Shapecast Position against a wedge, a corner wedge or a wedge cast is its GJK cast's witness point along the contact edge or face (300.23 where ree's box_contact point is 300.08); the Distance and Normal match"
+			"why": "a client's Blockcast or Shapecast Position against a wedge, a corner wedge or a wedge cast lies elsewhere along the contact edge or face than ree's centre-ratio point (300.23 where ree has 300.08); the Distance and Normal match. Not the GJK cast a box against a box follows (world/box_cast.rs): with any order of tied hull corners it matches at most 70 of the 80 wedge cast positions"
 		},
 		{
 			"line": "shapewedge C front 0 C pos ",
-			"why": "a client's Blockcast or Shapecast Position against a wedge, a corner wedge or a wedge cast is its GJK cast's witness point along the contact edge or face (300.23 where ree's box_contact point is 300.08); the Distance and Normal match"
+			"why": "a client's Blockcast or Shapecast Position against a wedge, a corner wedge or a wedge cast lies elsewhere along the contact edge or face than ree's centre-ratio point (300.23 where ree has 300.08); the Distance and Normal match. Not the GJK cast a box against a box follows (world/box_cast.rs): with any order of tied hull corners it matches at most 70 of the 80 wedge cast positions"
 		},
 		{
 			"line": "shapewedge C side 0 C pos ",
-			"why": "a client's Blockcast or Shapecast Position against a wedge, a corner wedge or a wedge cast is its GJK cast's witness point along the contact edge or face (300.23 where ree's box_contact point is 300.08); the Distance and Normal match"
+			"why": "a client's Blockcast or Shapecast Position against a wedge, a corner wedge or a wedge cast lies elsewhere along the contact edge or face than ree's centre-ratio point (300.23 where ree has 300.08); the Distance and Normal match. Not the GJK cast a box against a box follows (world/box_cast.rs): with any order of tied hull corners it matches at most 70 of the 80 wedge cast positions"
 		},
 		{
 			"line": "shapewedge C front 0.5 C pos ",
-			"why": "a client's Blockcast or Shapecast Position against a wedge, a corner wedge or a wedge cast is its GJK cast's witness point along the contact edge or face (300.23 where ree's box_contact point is 300.08); the Distance and Normal match"
+			"why": "a client's Blockcast or Shapecast Position against a wedge, a corner wedge or a wedge cast lies elsewhere along the contact edge or face than ree's centre-ratio point (300.23 where ree has 300.08); the Distance and Normal match. Not the GJK cast a box against a box follows (world/box_cast.rs): with any order of tied hull corners it matches at most 70 of the 80 wedge cast positions"
 		},
 		{
 			"line": "shapewedge C side 0.5 C pos ",
-			"why": "a client's Blockcast or Shapecast Position against a wedge, a corner wedge or a wedge cast is its GJK cast's witness point along the contact edge or face (300.23 where ree's box_contact point is 300.08); the Distance and Normal match"
+			"why": "a client's Blockcast or Shapecast Position against a wedge, a corner wedge or a wedge cast lies elsewhere along the contact edge or face than ree's centre-ratio point (300.23 where ree has 300.08); the Distance and Normal match. Not the GJK cast a box against a box follows (world/box_cast.rs): with any order of tied hull corners it matches at most 70 of the 80 wedge cast positions"
 		},
 		{
 			"line": "shapewedge T side -0.5 T pos ",
-			"why": "a client's Blockcast or Shapecast Position against a wedge, a corner wedge or a wedge cast is its GJK cast's witness point along the contact edge or face (300.23 where ree's box_contact point is 300.08); the Distance and Normal match"
+			"why": "a client's Blockcast or Shapecast Position against a wedge, a corner wedge or a wedge cast lies elsewhere along the contact edge or face than ree's centre-ratio point (300.23 where ree has 300.08); the Distance and Normal match. Not the GJK cast a box against a box follows (world/box_cast.rs): with any order of tied hull corners it matches at most 70 of the 80 wedge cast positions"
 		},
 		{
 			"line": "shapewedge T front 0 T pos ",
-			"why": "a client's Blockcast or Shapecast Position against a wedge, a corner wedge or a wedge cast is its GJK cast's witness point along the contact edge or face (300.23 where ree's box_contact point is 300.08); the Distance and Normal match"
+			"why": "a client's Blockcast or Shapecast Position against a wedge, a corner wedge or a wedge cast lies elsewhere along the contact edge or face than ree's centre-ratio point (300.23 where ree has 300.08); the Distance and Normal match. Not the GJK cast a box against a box follows (world/box_cast.rs): with any order of tied hull corners it matches at most 70 of the 80 wedge cast positions"
 		},
 		{
 			"line": "sphere WT diag WT pos ",

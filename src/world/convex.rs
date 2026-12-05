@@ -458,8 +458,8 @@ pub fn sweep(a: &Polytope, direction: Vec3, b: &Polytope) -> Option<(f64, DVec3)
 }
 
 /// Where `a` (at its contact) touches `b` across `normal` (from `b` to `a`): the part of `b`'s touching feature (its corners
-/// furthest along the normal) that `a`'s (its corners furthest against it) covers, a point of it chosen as a client's box contact
-/// is (query.rs box_contact): along each of `b`'s box axes lying in the contact plane, the point dividing the two centres as the
+/// furthest along the normal) that `a`'s (its corners furthest against it) covers, a point of it chosen by the ratio of the
+/// centres: along each of `b`'s box axes lying in the contact plane, the point dividing the two centres as the
 /// shapes' half extents do, kept within the touching part; a corner where either feature is one.
 pub fn contact(a: &Polytope, normal: DVec3, b: &Polytope) -> Vec3 {
     let feature = |shape: &Polytope, sign: f64| -> ([DVec3; 8], usize) {

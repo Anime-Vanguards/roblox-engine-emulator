@@ -1,5 +1,5 @@
 # engine: Roblox Studio 0.747.0.7471481, the server of a headless play session (a Script in ServerScriptService, script identity 2; Workspace.SignalBehavior Deferred)
-# captured: 2026-11-26
+# captured: 2026-12-05
 block size 1, 1, 1 Wall pos 300.0000 90.5000 300.0000 n 0.0000 1.0000 0.0000 d 9.0000
 block size 1, 1, 1 turned Wall pos 300.0000 90.5000 300.0000 n 0.0000 1.0000 0.0000 d 9.0000
 block size 1, 1, 1 offcentre Wall pos 304.3636 90.5000 300.0000 n 0.0000 1.0000 0.0000 d 9.0000
@@ -101,3 +101,11 @@ sphere r0.5 303, 100, 304 0, -20, 0 Wall pos 303.0000 90.5000 304.0000 n 0.0000 
 ray along edge Wall pos 295.0000 90.5000 295.0000 n -1.0000 0.0000 0.0000 d 5.0000
 ray at corner Wall pos 295.0000 90.5000 295.0000 n 0.0000 1.0000 0.0000 d 9.5000
 ray start on edge out nil
+flat x 300 side -20 nil
+flat x 310 side -20 Wall pos 300.0000 90.5000 300.0000 n 0.0000 1.0000 0.0000 d 9.0000
+flat x 300 side -4 Wall pos 298.0000 90.5000 300.0000 n 0.0000 1.0000 0.0000 d 9.0000
+flat x 300 side -9 Wall pos 295.5000 90.5000 300.0000 n 0.0000 1.0000 0.0000 d 9.0000
+flat x 300 side -11 nil
+flat x 300 side -100 nil
+flat x 340 side -80 Wall pos 300.0000 90.5000 300.0000 n 0.0000 1.0000 0.0000 d 9.0000
+flat side z -20 nil

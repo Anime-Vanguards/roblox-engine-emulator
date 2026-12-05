@@ -822,7 +822,10 @@ fn casts_meet_a_parts_edges_as_a_client_does() {
         assert(Block(302, 301, Vector3.new(30, 2, 12)) == "300.5000 90.5000 300.4546", Block(302, 301, Vector3.new(30, 2, 12)))
         assert(Block(300, 300, Vector3.new(10, 1, 10)) == "305.0000 90.5000 305.0000", "coinciding far edges")
         assert(Block(302, 301, Vector3.new(-1, 1, 1)) == "301.5000 90.5000 300.9091", "a negative side's corner")
-        assert(Block(300, 300, Vector3.new(-20, 1, 1)) == "290.0000 90.5000 300.0000", "a negative side across cells")
+        -- (a negative side makes the box flat at its centre plus that side's half: one 20 studs across cells meets the wall
+        -- from x 310 at x 300, and from x 300 lies flat at x 290, beside it)
+        assert(Block(310, 300, Vector3.new(-20, 1, 1)) == "300.0000 90.5000 300.0000", "a negative side across cells")
+        assert(workspace:Blockcast(CFrame.new(300, 100, 300), Vector3.new(-20, 1, 1), Vector3.new(0, -20, 0)) == nil, "a flat side beside the wall")
         assert(workspace:Blockcast(CFrame.new(300, 100, 300), Vector3.new(-600, 1, 1), Vector3.new(0, -20, 0)) == nil, "a negative side past 512")
         local Side = workspace:Blockcast(CFrame.new(290, 90.3, 300), Vector3.one, Vector3.new(10, 0, 0))
         assert(R(Side.Position) == "295.0000 90.1500 300.0000" and R(Side.Normal) == "-1.0000 0.0000 0.0000", R(Side.Position))
