@@ -665,29 +665,39 @@ return solverWitness()`;
 		solverEvidence = { name: solver.name, startup: solver.startup, build: solver.build, flagFile: flags.flagFile, overrides: flags.overrides,
 			solverFlags: flags.solverFlags, simulationFlags: flags.simulationFlags, identity: solver.identity, roles };
 	}
-	// A round is up to 24 wall-clock restarts. A wall-clock frame moves the residue by 4 (1/60 s), so a restart changes it
-	// only when a frame comes out irregular: 236 of about 13,500 calls in 1018 sessions missed after one round. A take
-	// whose first round misses gets a second round in the same session, with the waits growing on,
-	// before it is dropped; each such take is listed in the session's clock evidence (residueRetries).
+	// A round is 24 wall-clock restarts, waiting 25 to 324 ms in each. A wall-clock frame moves the residue by 4 (1/60 s),
+	// so a restart changes it only when a frame comes out irregular, and how often that happens drifts with the host:
+	// from 16 to 66 % of restarts per hour on 2026-12-04/05. At 16 % one round missed about a quarter of its calls, so a
+	// take gets up to 4 rounds in the same session (about 10 s each) before it is dropped. Each take that needed more than
+	// one round is listed in the session's clock evidence (residueRetries) with the share of its restarts that moved the
+	// residue, and the miss message prints that share, so a drift in the clock shows in the capture log.
+	const residueRounds = 4, roundRestarts = 24;
 	async function selectResidue(scene, take) {
 		if (creationResidue == null) return;
 		if (!sharedTicks) throw new Error("A targeted creation residue needs an acknowledged native frame clock.");
-		for (let attempt=0;attempt<48;attempt++) {
-			if (attempt===24) console.error(`${scene} take ${take + 1}: creation residue ${creationResidue} not reached in 24 restarts; one more round in this session.`);
+		let moved = 0, previous;
+		const share = restarts => restarts ? Math.round(100 * moved / restarts) : 0;
+		for (let restart = 0; restart < residueRounds * roundRestarts; restart++) {
 			const dgt=await sim.run(1,'return string.format("%.17g", workspace.DistributedGameTime)',15);
-			activations.push({ dgt, residue:timeResidue(dgt) });
-			if (timeResidue(dgt)===creationResidue) {
-				if (attempt>=24) residueRetries.push({ scene, take, reached:true, restarts:attempt });
+			const residue = timeResidue(dgt);
+			activations.push({ dgt, residue });
+			if (restart && residue !== previous) moved++;
+			previous = residue;
+			if (residue===creationResidue) {
+				if (restart>=roundRestarts) residueRetries.push({ scene, take, reached:true, restarts:restart, movedPercent:share(restart) });
 				return;
 			}
+			if (restart && restart % roundRestarts === 0)
+				console.error(`${scene} take ${take + 1}: creation residue ${creationResidue} not reached in ${restart} restarts (${share(restart)} % moved the residue); round ${restart / roundRestarts + 1} of ${residueRounds} in this session.`);
 			const wall=await sim.run(1,requestScale(1),15);
 			if (!String(wall).startsWith("DONE\t")) throw new Error("Wall-clock restart was not acknowledged.");
-			await new Promise(resolve=>setTimeout(resolve,25+attempt*13));
+			await new Promise(resolve=>setTimeout(resolve,25+(restart%roundRestarts)*13));
 			const fixed=await sim.run(1,requestScale(-1),15);
 			if (!String(fixed).startsWith("DONE\t")) throw new Error("Frame-clock restart was not acknowledged.");
 		}
-		residueRetries.push({ scene, take, reached:false, restarts:48 });
-		throw new Error("The native clock did not reach creation residue "+creationResidue+" in two rounds of 24 restarts. Retry the short control in a fresh shared session.");
+		const restarts = residueRounds * roundRestarts;
+		residueRetries.push({ scene, take, reached:false, restarts, movedPercent:share(restarts - 1) });
+		throw new Error(`The native clock did not reach creation residue ${creationResidue} in ${residueRounds} rounds of ${roundRestarts} restarts (${share(restarts - 1)} % moved the residue). Retry the short control in a fresh shared session.`);
 	}
 	async function record(s, n, clock, initial) {
 		try {
