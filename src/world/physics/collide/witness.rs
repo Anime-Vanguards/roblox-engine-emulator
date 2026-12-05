@@ -255,18 +255,23 @@ impl WitnessPatch {
         // the distance, not its part along n, gives the rounded edge (CONTACT-O). A rim inside the block's core means
         // the cores overlap, which is the deep search's, as for a run that finds no separation.
         let down = (-n + axis * axis.dot(n)).normalize();
-        let (block_rot, inverse) = (block_pose.rot, block_pose.rot.transpose());
+        // The depth is worked in f64 from the float32 poses and cores: the insets are rounded so that a core grown back
+        // is its shape exactly, so a cylinder set exactly on a block reads 0 here, as its rounded contact does, and waits
+        // for overlap like any new contact (CONTACT-O's strict admission); in float32 it read about +1e-7.
+        let (block_at, block_rot, inverse) = (block_pose.pos.as_dvec3(), block_pose.rot.as_dmat3(), block_pose.rot.transpose().as_dmat3());
+        let (core_half, insets) = (half.as_dvec3(), f64::from(ib) + f64::from(ic));
         let mut len = 0;
         let (points, ids) = (self.points, self.ids);
         for (&k, &id) in points.iter().zip(&ids).take(usize::from(self.len)) {
-            let rim = pose.pos + axis * k.axial + down * r;
-            let inside = inverse * (rim - block_pose.pos);
-            if inside.abs().cmple(half).all() { return false; }
-            let local = inside.clamp(-half, half);
-            let face = block_pose.pos + block_rot * local;
-            let depth = ib + ic - rim.distance(face);
+            let rim = pose.pos.as_dvec3() + axis.as_dvec3() * f64::from(k.axial) + down.as_dvec3() * f64::from(r);
+            let inside = inverse * (rim - block_at);
+            if inside.abs().cmple(core_half).all() { return false; }
+            let local = inside.clamp(-core_half, core_half);
+            let face = block_at + block_rot * local;
+            let depth = (insets - rim.distance(face)) as f32;
             if depth < -margin { continue; }
-            out.points[len] = ContactPoint { pos: (rim + face) * 0.5 + n * ((ib - ic) * 0.5) + side * k.across, depth, id: ID | u32::from(id) };
+            let mid = ((rim + face) * 0.5).as_vec3();
+            out.points[len] = ContactPoint { pos: mid + n * ((ib - ic) * 0.5) + side * k.across, depth, id: ID | u32::from(id) };
             self.points[len] = k;
             self.ids[len] = id;
             len += 1;
@@ -319,6 +324,24 @@ mod tests {
         assert!((at.x + 0.0392887).abs() < 2e-6 && (at.z - 1.547279e-3).abs() < 2e-7, "{at}");
         let (at, ..) = first(&wide, &lying(1.5, Vec3::new(-3.0, 0.749, -0.7)));
         assert!((at.x - 0.0174057).abs() < 2e-6 && (at.z - 3.171337e-4).abs() < 2e-7, "{at}");
+    }
+
+    #[test]
+    fn nextgen_lying_cylinder_set_exactly_on_a_block_reads_no_depth() {
+        // shapes/cylinder-on-block's Rest: a 2x2x2 cylinder at (-14, 4, 0) on a 6x6x6 block at (-14, 0, 0). Studio lets
+        // it fall one 240 Hz tick (f1 y 3.99658 = 4 − g/240²) before the contact starts, so its first witness must read
+        // no overlap, as the rounded contact does, and wait for strict admission like any new contact.
+        let block = (Shape::Box { half: Vec3::splat(3.0) }, Pose { pos: Vec3::new(-14.0, 0.0, 0.0), rot: Mat3::IDENTITY });
+        let depth_at = |y: f32| {
+            let cylinder = lying(2.0, Vec3::new(-14.0, y, 0.0));
+            let mut m = Manifold::default();
+            assert!(super::super::collide_rounded(&block.0, &block.1, &cylinder.0, &cylinder.1, 0.01, &mut m));
+            WitnessPatch::default().update(&block.0, &block.1, &cylinder.0, &cylinder.1, 0.01, &mut m);
+            assert_eq!(m.len, 1);
+            m.points[0].depth
+        };
+        assert_eq!(depth_at(4.0), 0.0);
+        assert!((depth_at(3.999) - 1e-3).abs() < 1e-6);
     }
 
     #[test]
