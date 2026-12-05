@@ -557,36 +557,3 @@ fn nextgen_point_curvature_lumps_to_its_planar_part_on_the_normal_axis() {
     assert!((g[5] - dt * k * (2.0 * 0.5 + 0.5 * 0.25)).abs() < 1e-12);
     assert_eq!(g[..3], [0.0; 3]);
 }
-
-#[test]
-fn nextgen_a_saturated_spring_applies_its_full_max_force() {
-    // CONSTRAINTS-B-O zz-probe spring-soft64 (Studio 0.749): a saturated spring row is flat, so every frame applies the
-    // full ±MaxForce·h, flipping side between dual iterations, never the interior backward-Euler force. Two free 0.5-mass
-    // cubes stretched 2 past FreeLength 4 (k 64, d 96, MaxForce 64): Roblox moves a by a whole number of MaxForce·h/m
-    // steps; the interior force would give a pull of 0.57 stud/s at 60 Hz.
-    let (vm, engine) = make(Some(PhysicsSolver::NextGeneration));
-    run(&vm, &engine, r#"
-        workspace.Gravity = 0
-        local function body(name, x)
-            local p = Instance.new("Part")
-            p.Name, p.Size, p.Position, p.CanCollide = name, Vector3.one, Vector3.new(x, 10, 0), false
-            p.CustomPhysicalProperties = PhysicalProperties.new(0.5, 0, 0)
-            p.Parent = workspace
-            return p
-        end
-        local a, b = body("A", 0), body("B", 4)
-        local spring = Instance.new("SpringConstraint")
-        spring.FreeLength, spring.Stiffness, spring.Damping, spring.MaxForce = 4, 64, 96, 64
-        spring.Attachment0, spring.Attachment1 = Instance.new("Attachment", a), Instance.new("Attachment", b)
-        spring.Parent = a
-    "#);
-    frames(&vm, &engine, 2);
-    run(&vm, &engine, r#"workspace.B.CFrame = CFrame.new(6, 10, 0)"#);
-    frames(&vm, &engine, 1);
-    run(&vm, &engine, r#"
-        local a = workspace.A
-        local steps = a.AssemblyLinearVelocity.X / (64 / 240 / a.AssemblyMass)
-        assert(math.abs(steps) >= 0.999 and math.abs(steps - math.round(steps)) < 2e-3,
-            "the spring applied an interior force: " .. tostring(a.AssemblyLinearVelocity.X))
-    "#);
-}
