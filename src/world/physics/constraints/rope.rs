@@ -1,6 +1,14 @@
 use super::{Pair, Rows};
 use super::distance::upper_stop;
 
+/// The Next Generation rope rule of a chain under load (CONSTRAINTS-B-O, Studio 0.749): the position stage targets 0.7 of
+/// the excess at the rope's own PenaltyScaling 20, and the velocity-stage penalty carries no lagged force (`nextgen`).
+/// REE_ROPE_CHAIN=0 restores the earlier fit (the whole excess at PenaltyScaling 2, penalty raised by the lagged force).
+pub fn chain_rule() -> bool {
+    static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    *ON.get_or_init(|| std::env::var("REE_ROPE_CHAIN").as_deref() != Ok("0"))
+}
+
 #[derive(Clone, Copy, PartialEq)]
 pub(super) struct Winch {
     pub(super) goal: f32,
@@ -47,9 +55,21 @@ pub(super) fn emit(pair: &Pair, rows: &mut Rows<'_>, limit: f32, restitution: f3
         // on the first passive velocity iteration, beginning at contact.
         row.penalty_scale = Some(20.0);
         let target = -restitution * pair.velocity(&row).max(0.0);
-        row = upper_stop(row, (length - limit - 0.05).max(0.0), target);
-        // The position iteration removes 2/3 of the excess over the allowance.
-        row.position_penalty_scale = Some(2.0);
+        let excess = (length - limit - 0.05).max(0.0);
+        if chain_rule() {
+            // The position stage targets 0.7 of the excess over the allowance at PenaltyScaling 20 on the m^0.3 weights,
+            // like a spring's travel stop. Studio's solver trace of zero-gravity ropes born stretched 0.1 and 0.2 past
+            // L + 0.05 (probe-rope-pos, residue 2) logs a position-stage feasibility of 0.07 and 0.14, and one pass
+            // moves a lone 0.216 cube 0.0666666 (0.7·20/21, the 2/3 measured before), an anchored equal-mass pair
+            // 0.119087 (0.1191 from the 2x2 solve) and a 1000:1 pair 0.0748687 (0.07484), leaving 0.0119087 and 0.0334787
+            // on the worst row (0.0119, 0.03349). In nextgen-mech/cable-12-load-1000 the first position step logs
+            // feasibility 0.0029675 against an excess of 0.0042393.
+            row = upper_stop(row, 0.7 * excess, target);
+        } else {
+            row = upper_stop(row, excess, target);
+            // The position iteration removes 2/3 of the excess over the allowance.
+            row.position_penalty_scale = Some(2.0);
+        }
         // Studio 0.749 rope-length-during-fall recovers 4.24685 studs
         // across four fine solves after the bound changes from 30 to 8.
         row.position_cap = Some(f32::INFINITY);
