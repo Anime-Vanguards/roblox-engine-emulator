@@ -562,6 +562,8 @@ impl Bodies {
         let diagonal = Mat3::from_diagonal(Vec3::new(local.x_axis.x, local.y_axis.y, local.z_axis.z));
         frame * (diagonal * (frame.transpose() * delta_world_spin))
     }
+    /// The body-frame inertia (its principal moments for a single part).
+    pub fn local_inertia(&self, id: BodyId) -> Mat3 { self.local_inertia[id] }
 
     pub fn world_body(&self, id: BodyId) -> Body {
         let r = Mat3::from_quat(self.rot[id]);

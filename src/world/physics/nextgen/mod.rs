@@ -15,6 +15,7 @@
 //!
 //! The Newton systems are solved per body (one body), as a coupled pair (two) or by preconditioned conjugate residuals
 //! over the whole island (three or more), as the trace names them.
+mod float32;
 mod linear;
 mod sleep;
 pub(super) use sleep::SleepChecks;
@@ -427,6 +428,10 @@ pub(super) struct NextGen {
     diag: Vec<f64>,
     pcr: linear::Pcr,
     blocks: Blocks,
+    /// The float32 path's row forces for the contact cache (`float32`, measurement switch).
+    forces32: Vec<f32>,
+    /// The float32 path's rows per solved body (`float32::split`).
+    rows32: Vec<Vec<usize>>,
     pub frame: u64,
     /// The world's creation phase (REE_PHYSICS_WORLD_PHASE), recorded in the trace.
     pub world_phase: u8,
@@ -1195,9 +1200,32 @@ impl NextGen {
             let rows_listed = trace.take_rows();
             trace::Step::new(self.frame, self.world_phase, index as usize, dt, n, eqs, &local.m, iterations, cap, rows_listed)
         });
+        // An island with no body-body row (Direct_BlockDiagonal) solves each body alone; when every body is on contacts
+        // only or on none, each takes Studio's float32 order (`float32`; a body with no row keeps ṽ), unless a row may
+        // leave at the slack exit (SLACK_EXIT_ITERATE), which that order does not model.
+        let scope = float32::scope();
+        let in_float32 = (scope == float32::Scope::Islands || scope == float32::Scope::Single && n == 1)
+            && !eqs.iter().any(|eq| eq.exits)
+            && float32::split(eqs, n, &mut self.rows32)
+            && self.rows32.iter().zip(&local.id).all(|(rows, &id)| rows.is_empty() || float32::qualifies(eqs, rows, bodies.local_inertia(id)));
+        if in_float32 {
+            self.forces32.clear();
+            self.forces32.resize(eqs.len(), 0.0);
+            for (l, &id) in local.id.iter().enumerate() {
+                if self.rows32[l].is_empty() {
+                    local.v[l] = local.vt[l];
+                    continue;
+                }
+                let body = float32::Body32 { m: 1.0 / bodies.inv_mass[id], inv_m: bodies.inv_mass[id], inertia: bodies.world_body(id).inertia,
+                    principal: float32::principal(bodies.local_inertia(id)), rot: Mat3::from_quat(bodies.rot[id]),
+                    vt: local.vt[l].map(|x| x as f32), v0: local.v0[l].map(|x| x as f32), g: gravity.length(),
+                    cold: !cold_sum };
+                local.v[l] = float32::solve(eqs, &self.rows32[l], &body, stride, &mut self.forces32).map(f64::from);
+            }
+        }
         for distance in &self.distances { distance.update(local, eqs, dt); }
         let exits = eqs.iter().any(|eq| eq.exits);
-        for iteration in 0..iterations {
+        for iteration in 0..if in_float32 { 0 } else { iterations } {
             if exits && iteration == SLACK_EXIT_ITERATE {
                 for eq in eqs.iter_mut().filter(|eq| eq.exits) {
                     eq.left = eq.mu - eq.k * (Self::jv(local, eq, &local.v) - eq.target + eq.alpha * eq.mu) <= 0.0;
@@ -1267,6 +1295,11 @@ impl NextGen {
                 Write::Point { pair, point, t1, t2 } => {
                     let cache = &mut contacts.current[pair as usize].1;
                     let impulse = &mut cache.points[point as usize];
+                    if in_float32 {
+                        impulse.normal = self.forces32[e];
+                        impulse.tangent = t1 * self.forces32[e + 1] + t2 * self.forces32[e + 2];
+                        continue;
+                    }
                     impulse.normal = (eqs[e].mu / dt) as f32;
                     let (a, b) = (eqs.get(e + 1).map_or(0.0, |t| t.mu), eqs.get(e + 2).map_or(0.0, |t| t.mu));
                     impulse.tangent = (t1 * a as f32 + t2 * b as f32) / dt32;
