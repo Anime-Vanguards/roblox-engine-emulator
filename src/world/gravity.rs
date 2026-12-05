@@ -1703,6 +1703,21 @@ fn exact_turn(omega: Vec3, angle: f32) -> M64 {
     exp64(w.map(|c| c / length * f64::from(angle)))
 }
 
+/// Kill switch: `REE_ASSEMBLY_WORLD_STEP=0` steps a NextGen assembly's flight from 0 and adds the sum once, as before
+/// ([`FlightRules::centre`]).
+pub(in crate::world) fn assembly_world_step_on() -> bool {
+    #[cfg(test)]
+    if let Some(on) = ASSEMBLY_WORLD_STEP_TEST.with(std::cell::Cell::get) { return on; }
+    static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    *ON.get_or_init(|| std::env::var_os("REE_ASSEMBLY_WORLD_STEP").is_none_or(|v| v != "0"))
+}
+
+#[cfg(test)]
+thread_local! {
+    /// A test's own setting of [`assembly_world_step_on`], on its thread.
+    pub(in crate::world) static ASSEMBLY_WORLD_STEP_TEST: std::cell::Cell<Option<bool>> = const { std::cell::Cell::new(None) };
+}
+
 /// Kill switch: `REE_SPIN_RESTART=0` keeps a NextGen restart's scalar spin as it was, without the round trip through
 /// momentum ([`flight_steps`]).
 pub(in crate::world) fn spin_restart_on() -> bool {
@@ -1758,6 +1773,9 @@ impl Trapezoid {
 pub(super) struct FlightRules<'a> {
     pub next_generation: bool,
     pub aero: Option<super::aero::Flight<'a>>,
+    /// A NextGen assembly's world centre of mass at the start of the frame: its flight steps that centre at world size
+    /// ([`flight_steps`]).
+    pub centre: Option<Vec3>,
 }
 
 /// The body's own forces: the acceleration in place of gravity for the step's turn and velocity, and the angular impulse of a
@@ -1766,7 +1784,8 @@ pub(super) fn flight_steps<const RIGID: bool>(input: Input, body: Option<Body>,
     (mut gravity, mut steer): (impl FnMut(Quat, Vec3) -> Vec3, impl FnMut(Quat, Vec3, f32) -> Option<Vec3>),
     part: Option<SinglePartFlight>, drift: &mut FlightDrift,
     rules: FlightRules<'_>, mut next: impl FnMut(Vec3, Vec3) -> Option<(f32, f32)>) -> (Motion, Vec3, Vec3) {
-    let FlightRules { next_generation, aero } = rules;
+    let FlightRules { next_generation, aero,
+        centre: assembly_centre } = rules;
     let Input { mut linear, spin, push, twist, mut blast_twist, steering, .. } = input;
     // (an aerodynamic body turns under its torque whether or not it started spinning)
     let wants_spin = spin != Vec3::ZERO || twist != Vec3::ZERO || blast_twist != Vec3::ZERO || aero.is_some() || steering;
@@ -1862,6 +1881,14 @@ pub(super) fn flight_steps<const RIGID: bool>(input: Input, body: Option<Body>,
     let mass = part.map(|p| p.mass).or(assembly.map(|b| b.mass)).map(|m| (m, m.recip()));
     let mut position = origin;
     let mut turn = Quat::IDENTITY;
+    // A NextGen assembly steps its world centre too (FlightRules::centre): Studio 0.749 rounds the centre to float32 at
+    // world size each physical step and moves the parts by the difference. A welded pair falling from y = 65
+    // (assemblies/anchor-moving-tip) ends its first 60 Hz frame at 64.9659424, where the fall summed from 0 and added once
+    // gives 64.9659348 (the same 1 ulp on release-anchored-tip, weld-off-centre, weld-massless, break-weld-in-flight and
+    // pivot-falling-model).
+    let world_centre = assembly_centre.filter(|_| part.is_none() && next_generation && assembly_world_step_on());
+    let origin = world_centre.unwrap_or(origin);
+    position = world_centre.unwrap_or(position);
     // A NextGen free single part on the scalar turn steps its stored frame per physics step ([`stored_frame_step`]), a
     // decision per part and per frame: only when every step of the frame turns by the map's series or small branch (at
     // most 0.3 rad) and none is an interpolated overlap. Otherwise the whole frame keeps the quaternion turn below, which
@@ -2024,7 +2051,7 @@ pub(super) fn flight_steps<const RIGID: bool>(input: Input, body: Option<Body>,
     }
     let omega = if scalar_spin { free_spin + angular_kick } else if let Some(t) = &trapezoid { t.spin() } else if turning.is_some() { spin_at(turn, momentum) } else { Vec3::ZERO };
     let centre = turning.map(|body| body.centre);
-    let moved = if part.is_some() { position - origin } else { position };
+    let moved = position - origin;
     let single_position = part.filter(|p| p.centred && !wants_spin && position.is_finite()).map(|_| position);
     let composed_frame = composed_frame.filter(|&(_, turned)| turned).map(|(composed, _)| (super::physics::orthonormal_step64(composed), true));
     let rotation = trapezoid.as_ref().filter(|t| t.stored).map(|t| (super::physics::orthonormal_step64(t.rotation), false))
@@ -2408,7 +2435,8 @@ mod trapezoid_tests {
             let mut starts = Vec::new();
             let mut ticks = std::iter::repeat_n(h, 2);
             let steer = |_: Quat, spin: Vec3, step: f32| { assert_eq!(step, h); starts.push(spin); steered.then(|| torque(spin)) };
-            let (motion, ..) = flight_steps::<true>(input, Some(body), (|_, _| Vec3::ZERO, steer), Some(part), &mut FlightDrift::default(), FlightRules { next_generation: true, aero: None }, |_, _| ticks.next().map(|dt| (dt, 0.0)));
+            let (motion, ..) = flight_steps::<true>(input, Some(body), (|_, _| Vec3::ZERO, steer), Some(part), &mut FlightDrift::default(), FlightRules { next_generation: true, aero: None,
+            centre: None }, |_, _| ticks.next().map(|dt| (dt, 0.0)));
             (motion.omega, starts)
         };
         // the model: float64 world momentum, damped, plus τ·h from the step's start spin, then the trapezoid (the first start is
@@ -2454,7 +2482,8 @@ mod impulse_tests {
         let body = Body { mass, centre: Vec3::ZERO, inertia: Mat3::IDENTITY };
         let part = single.then_some(SinglePartFlight { centre: Vec3::new(0.0, 80.0, 0.0), mass, isotropic: true, centred: true, frame: None });
         let mut once = Some(1.0 / 60.0);
-        flight_steps::<true>(input, Some(body), (|_, _| g, |_, _, _| None), part, &mut FlightDrift::default(), FlightRules { next_generation: true, aero: None }, |_, _| once.take().map(|h| (h, 0.0))).0.linear
+        flight_steps::<true>(input, Some(body), (|_, _| g, |_, _, _| None), part, &mut FlightDrift::default(), FlightRules { next_generation: true, aero: None,
+            centre: None }, |_, _| once.take().map(|h| (h, 0.0))).0.linear
     }
 
     #[test]
@@ -2489,7 +2518,8 @@ mod flight_twist_tests {
             let input = Input { linear: Vec3::ZERO, spin, push: Vec3::ZERO, twist, blast_twist: Vec3::ZERO, first: false, steering: false,
                 restart: None };
             let mut once = Some(1.0 / 60.0);
-            flight_steps::<true>(input, Some(body), (|_, _| Vec3::ZERO, |_, _, _| None), Some(part), &mut FlightDrift::default(), FlightRules { next_generation: true, aero: None },
+            flight_steps::<true>(input, Some(body), (|_, _| Vec3::ZERO, |_, _, _| None), Some(part), &mut FlightDrift::default(), FlightRules { next_generation: true, aero: None,
+            centre: None },
                 |_, _| once.take().map(|h| (h, 0.0))).0.omega
         };
         let first = step(Vec3::ZERO, Vec3::X.cross(Vec3::Y * mass));
@@ -2517,7 +2547,8 @@ mod frame_step_tests {
         let mut steps = steps.iter().copied();
         FRAME_STEP_TEST.with(|c| c.set(Some(true)));
         let motion = flight_steps::<true>(input, Some(body), (|_, _| Vec3::ZERO, |_, _, _| None), Some(part), &mut FlightDrift::default(),
-            FlightRules { next_generation: true, aero: None }, |_, _| steps.next().map(|h| (h, 0.0))).0;
+            FlightRules { next_generation: true, aero: None,
+            centre: None }, |_, _| steps.next().map(|h| (h, 0.0))).0;
         FRAME_STEP_TEST.with(|c| c.set(None));
         motion
     }
@@ -2580,7 +2611,8 @@ mod frame_step_tests {
         let mut steps = steps.iter().copied();
         SPIN_RESTART_TEST.with(|c| c.set(Some(on)));
         let motion = flight_steps::<true>(input, Some(body), (|_, _| Vec3::ZERO, |_, _, _| None), Some(part), &mut FlightDrift::default(),
-            FlightRules { next_generation: true, aero: None }, |_, _| steps.next()).0;
+            FlightRules { next_generation: true, aero: None,
+            centre: None }, |_, _| steps.next()).0;
         SPIN_RESTART_TEST.with(|c| c.set(None));
         motion.omega.x
     }
@@ -2606,5 +2638,27 @@ mod frame_step_tests {
         // cofactor inverse gives Studio's 20.982058, where glam's inverse would give 20.982054.
         let long_rod = Vec3::new(0.699_999_9, 12.949_999, 12.949_999);
         assert_eq!(restarted(long_rod, 21.0, &fine, Some(true), true), 20.982_058);
+    }
+
+    /// A NextGen assembly falling from `centre` over four 1/240 steps at gravity 196.2; its height after them.
+    fn assembly_fall(centre: f32, next_generation: bool, on: bool) -> f32 {
+        let mut steps = std::iter::repeat_n((1.0f32 / 240.0, 0.0f32), 4);
+        let input = Input::default();
+        ASSEMBLY_WORLD_STEP_TEST.with(|c| c.set(Some(on)));
+        let motion = flight_steps::<true>(input, None, (|_, _| Vec3::new(0.0, -196.2, 0.0), |_, _, _| None), None, &mut FlightDrift::default(),
+            FlightRules { next_generation, aero: None,
+                centre: Some(Vec3::new(0.0, centre, 0.0)) }, |_, _| steps.next()).0;
+        ASSEMBLY_WORLD_STEP_TEST.with(|c| c.set(None));
+        centre + motion.moved.y
+    }
+
+    #[test]
+    fn an_assembly_steps_its_world_centre() {
+        // Studio 0.749 assemblies/anchor-moving-tip and weld-off-centre: a welded pair falling from 65 and from 80.
+        assert_eq!(assembly_fall(65.0, true, true), 64.965_942);
+        assert_eq!(assembly_fall(80.0, true, true), 79.965_942);
+        // Summed from 0 and added once: an ulp low.
+        assert_eq!(assembly_fall(65.0, true, false), 64.965_935);
+        assert_eq!(assembly_fall(65.0, false, true), 64.965_935);
     }
 }
