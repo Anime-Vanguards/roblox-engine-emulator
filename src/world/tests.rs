@@ -6347,13 +6347,14 @@ fn link_changes_among_several_anchored_parts_walk_none_of_their_assembly() {
 }
 
 /// An AssemblyMass read whose kept walk was made while a leaf's weld was disabled walks nothing after the weld is enabled again,
-/// though the leaf joins the middle of the walk's order: on a free hub welded to 10,000 parts (the hub the root), each try
+/// though the leaf joins the middle of the walk's order: on a free hub welded to 10,000 parts (the hub the root), the test
 /// disables all 320 target leaves, drops the kept walk once (a weld closing a cycle enabled and disabled), and reads the hub's
-/// mass (making its kept walk once with those leaves out); then each of the 300 timed rounds enables another leaf's weld and
-/// times the hub's mass read alone (taking about the host time the same reads take on 320 four-part hubs, a big and a small
-/// hub's round in turn, up to three tries). The read after the enable walked the whole assembly again (about 0.6 ms at 10,000);
-/// it adds the kept masses up again from the leaf on, to the bit (30 to 35 us at 10,001 parts, 0.2 to 0.3 ms with the caches
-/// cold on a loaded host).
+/// mass (making its kept walk once with those leaves out); then each of the 300 counted rounds enables another leaf's weld and
+/// counts the hub's mass read alone (joints::steps: the joints' walks and the parts whose own mass is worked out), fewer steps
+/// over all 300 reads than one walk of the big hub more than the same reads take on 320 four-part hubs. The read after the
+/// enable walked the whole assembly again (about 0.6 ms at 10,000); it adds the kept masses up again from the leaf on, to the
+/// bit, working out the joined leaf's own mass alone. Host time only suggested it: 30 to 35 us a read at 10,001 parts idle,
+/// and a loaded host stretched the 300 big reads to 0.106 s against 0.014 s for the small ones.
 #[test]
 fn a_mass_read_after_a_leaf_rejoins_its_walks_middle_walks_nothing() {
     let (lua, engine) = start_play();
@@ -6415,37 +6416,33 @@ fn a_mass_read_after_a_leaf_rejoins_its_walks_middle_walks_nothing() {
     let reset_try = compile(&lua, &engine, "shared.ResetTry()");
     let prepare = compile(&lua, &engine, "local Name, Round = ...; shared.Prepare(Name, Round)");
     let read_mass = compile(&lua, &engine, "local _ = shared.Hub.AssemblyMass");
-    // (each round's big read and small read in turn, so whatever else the host does weighs on both alike; up to three tries)
-    let time = |name: &str, round: usize| {
+    let steps = |name: &str, round: usize| {
         call(&lua, &engine, &prepare, (name, round));
-        let start = std::time::Instant::now();
+        let before = super::joints::steps();
         call(&lua, &engine, &read_mass, ());
-        start.elapsed().as_secs_f64()
+        super::joints::steps() - before
     };
-    let (mut large, mut small) = (0.0, 0.0);
-    for _ in 0..3 {
-        call(&lua, &engine, &reset_try, ());
-        (large, small) = (0.0, 0.0);
-        for round in 1..=320 {
-            let (big, little) = (time("Big", round), time("Small", round));
-            if round > 20 {
-                large += big;
-                small += little;
-            }
-        }
-        if large < 2.0 * small + 0.05 {
-            break;
+    call(&lua, &engine, &reset_try, ());
+    let (mut large, mut small) = (0, 0);
+    for round in 1..=320 {
+        let (big, little) = (steps("Big", round), steps("Small", round));
+        if round > 20 {
+            large += big;
+            small += little;
         }
     }
-    assert!(large < 2.0 * small + 0.05, "300 mass reads after a leaf joined the middle of their walks took {large:.3} s of host time with 10,001 parts, {small:.3} s with 5");
+    // (one walk of the big hub takes up its 10,001 parts)
+    assert!(large < small + 10_001, "300 mass reads after a leaf joined the middle of their walks took {large} steps through the joints' walks and parts' masses with 10,001 parts, {small} with 5");
     super::joints::check_index(&mut engine.state.borrow_mut(), &engine.reflection).expect("the joint index");
 }
 
 /// AssemblyMass reads after link changes add up nothing again: 500 rounds of a leaf's weld disabled and enabled (each a different
 /// leaf, all over the hub's list), each change followed by the hub's and another leaf's AssemblyMass, on an anchored hub welded to
-/// 5,000 parts take about the host time they take on a hub welded to 2, as a playing client's mass read after a link change of an
-/// anchored assembly costs the same at any size (0.3 to 1.1 us at 1,000 to 10,000 parts), each hub's fastest of 9 rounds, taken in
-/// turn. Each read after a change worked the mass out from every part (0.6 ms at 10,000).
+/// 5,000 parts take fewer steps (joints::steps: the joints' walks and the parts whose own mass is worked out) than one walk of
+/// the hub's assembly more than they take on a hub welded to 2, as a playing client's mass read after a link change of an
+/// anchored assembly costs the same at any size (0.3 to 1.1 us at 1,000 to 10,000 parts). Each read after a change worked the
+/// mass out from every part (0.6 ms at 10,000). Host time only suggested it: the big hub's fastest of 9 rounds took 9.8 ms
+/// against 2.8 idle, and 236.4 ms against 36.3 with four or five builds beside it.
 #[test]
 fn mass_reads_after_link_changes_add_up_nothing_again() {
     let (lua, engine) = start_play();
@@ -6487,24 +6484,16 @@ fn mass_reads_after_link_changes_add_up_nothing_again() {
         "#,
     );
     let changes = compile(&lua, &engine, "local Name, Rounds = ...; shared.Changes(Name, Rounds)");
-    let time = |name: &str, rounds: usize| {
-        let start = std::time::Instant::now();
+    let steps = |name: &str, rounds: usize| {
+        let before = super::joints::steps();
         call(&lua, &engine, &changes, (name, rounds));
-        start.elapsed().as_secs_f64()
+        super::joints::steps() - before
     };
     call(&lua, &engine, &changes, ("Big", 20usize));
     call(&lua, &engine, &changes, ("Small", 20usize));
-    // (the two hubs' rounds in turn, each hub's fastest kept: a busy machine stretches rounds of either hub, and three builds beside
-    // it stretched one big round to 0.172 s where the small one took 0.059; a mass worked out from every part costs every round, the
-    // fastest too)
-    let (mut large, mut small) = (f64::INFINITY, f64::INFINITY);
-    for _ in 0..9 {
-        large = large.min(time("Big", 500));
-        small = small.min(time("Small", 500));
-    }
-    // (the big hub's own extra work is about 3.4 times the small one's even in its fastest round: 9.8 ms against 2.8; masses
-    // worked out from every part took 6,390 ms)
-    assert!(large < 4.0 * small + 0.02, "500 rounds of link changes and mass reads took {:.1} ms of host time (the fastest of 9 rounds) with 5,001 parts, {:.1} ms with 3", large * 1000.0, small * 1000.0);
+    // (one walk of the big hub takes up its 5,001 parts; masses worked out from every part took 5,001 steps a read)
+    let (large, small) = (steps("Big", 500), steps("Small", 500));
+    assert!(large < small + 5001, "500 rounds of link changes and mass reads took {large} steps through the joints' walks and parts' masses with 5,001 parts, {small} with 3");
     super::joints::check_index(&mut engine.state.borrow_mut(), &engine.reflection).expect("the joint index");
 }
 

@@ -1018,7 +1018,10 @@ impl Body {
         for index in self.sums.len()..self.order.len() {
             if !self.gone[index] {
                 let part = self.order[index];
-                sum += *self.own[index].get_or_insert_with(|| own_of(part));
+                sum += *self.own[index].get_or_insert_with(|| {
+                    step();
+                    own_of(part)
+                });
             }
             self.sums.push(sum);
         }
@@ -3194,10 +3197,11 @@ thread_local! {
 }
 
 /// One step: a part a walk takes up or a link it follows, a node an assembly's tree or settling goes through, an instance a
-/// listed folder's walk reads, or a place a part's list of joints fills or gives up (and the joint that moves into a freed
-/// place). Tests count them on their thread ([`steps`]) to check that a change in a large assembly goes through none of it and
-/// that a joint leaves a long list for what it leaves a short one, which host time can only suggest (a loaded host's caches
-/// stretch a large assembly's rounds far more than a small one's); elsewhere a step is nothing.
+/// listed folder's walk reads, a place a part's list of joints fills or gives up (and the joint that moves into a freed place),
+/// or a part whose own mass an assembly's mass or centre is worked out from (kept masses added up again are not). Tests count
+/// them on their thread ([`steps`]) to check that a change in a large assembly, and a mass read after it, goes through none of
+/// it and that a joint leaves a long list for what it leaves a short one, which host time can only suggest (a loaded host's
+/// caches stretch a large assembly's rounds far more than a small one's); elsewhere a step is nothing.
 #[inline(always)]
 fn step() {
     #[cfg(test)]
@@ -3608,6 +3612,7 @@ fn kept_body(
     let rooted = joined_centre(state, reflection, setup, found, &order, |at, mass| points.push((at, mass)));
     let (total, at, offset) = rooted.unwrap_or_else(|| {
         points.extend(order.iter().map(|&other| {
+            step();
             let point = point(state, other);
             (point.0, counted(point, other == root))
         }));
@@ -3741,6 +3746,7 @@ fn centre_from_joint_frames(
     let mut compound = state.joints.compound.borrow_mut();
     compound.clear();
     for (index, node) in assembly.nodes.iter().enumerate() {
+        step();
         let own = super::gravity::part_local_point(state, node.part);
         let mass = counted(own, index == 0);
         compound.push(node.parent_frame(state, setup), own.0, mass, sibling_order(state, setup, node.part));
