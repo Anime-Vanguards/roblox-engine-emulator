@@ -501,6 +501,23 @@ pub(super) fn nextgen_linear_stride(bodies: &super::Bodies, id: super::body::Bod
     super::box_stride(speed, super::linear_speed_cut(extent))
 }
 
+/// A constraint island's rate after one of its steps: its speed band and, with `REE_NEXTGEN_ISLAND_SPIN` not `0`, the turn
+/// its spin makes per step. Studio 0.749 measure-constraints/small-sphere-spring f2: the 0.2-stud `weak` ball, pulled at
+/// an offset by a spring saturated at MaxForce 1, starts the frame at 120 Hz on its spin (58 rad/s) while moving at
+/// 6 stud/s. After that step its spin has swung by hundreds of rad/s, and it takes 240 Hz from the next tick beside the
+/// other two spring balls (one 240 Hz solve of three bodies on ticks 1-3). The 1-stud `large` ball spins at under
+/// 12 rad/s and keeps 60 Hz.
+pub(super) fn nextgen_island_stride(bodies: &super::Bodies, id: super::body::BodyId) -> usize {
+    let linear = nextgen_linear_stride(bodies, id);
+    if !island_spin_enabled() { return linear; }
+    linear.min(nextgen_angular_stride(bodies.velocity.spin[id]))
+}
+
+fn island_spin_enabled() -> bool {
+    static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    *ON.get_or_init(|| std::env::var_os("REE_NEXTGEN_ISLAND_SPIN").is_none_or(|v| v != "0"))
+}
+
 fn nextgen_angular_stride(spin: glam::Vec3) -> usize {
     let speed = f64::from(spin.length());
     if speed * 4.0 / 240.0 <= ROTATION_STEP { 4 } else if speed * 2.0 / 240.0 <= ROTATION_STEP { 2 } else { 1 }

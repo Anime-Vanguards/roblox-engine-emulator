@@ -1781,7 +1781,7 @@ impl Physics {
                         let m = &b.meta[id];
                         if !m.near || m.rate_link != rate::RateLink::Source || m.pair_epoch == b.pair_epoch { continue; }
                         let Some((stride, _)) = tick.duration(m.clock()) else { continue };
-                        let next = rate::nextgen_linear_stride(b, id);
+                        let next = rate::nextgen_island_stride(b, id);
                         if next >= stride { continue; }
                         let root = self.islands.root(id);
                         match island_next.iter_mut().find(|entry| entry.0 == root) {
