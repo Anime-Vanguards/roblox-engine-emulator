@@ -1358,7 +1358,8 @@ pub(super) struct Motion {
     pub turn: Quat,
     pub centre: Option<Vec3>,
     /// The single part's stored rotation after the step, exactly as its turn left it, in place of `turn` (a NextGen
-    /// anisotropic part's float64 trapezoid, rounded once).
+    /// anisotropic part's float64 trapezoid, rounded once; a NextGen scalar turn's frame stepped per physics step,
+    /// [`stored_frame_step`]).
     pub rotation: Option<Mat3>,
 }
 
@@ -1638,6 +1639,44 @@ pub(in crate::world) fn settled_turn(frame: Mat3, local_inertia: Mat3, spin: Vec
     turn.is_finite().then_some(turn)
 }
 
+/// Kill switch: `REE_NEARMISS_FRAME_STEP=0` stores a NextGen free single part's scalar turn as before: the frame's steps
+/// composed as one float32 quaternion and applied to the stored frame once per frame (read once).
+pub(in crate::world) fn frame_step_on() -> bool {
+    #[cfg(test)]
+    if let Some(on) = FRAME_STEP_TEST.with(std::cell::Cell::get) { return on; }
+    static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    *ON.get_or_init(|| std::env::var_os("REE_NEARMISS_FRAME_STEP").is_none_or(|v| v != "0"))
+}
+
+#[cfg(test)]
+thread_local! {
+    /// A test's own setting of [`frame_step_on`], on its thread.
+    pub(in crate::world) static FRAME_STEP_TEST: std::cell::Cell<Option<bool>> = const { std::cell::Cell::new(None) };
+}
+
+/// Studio 0.749's stored frame after one free step of a single part turning about `omega` by the mapped `angle`:
+/// f32(polar(exp(n·angle) · R)), the exact turn applied in float64 to the stored float32 frame, made orthonormal and
+/// rounded to float32 after every physics step, the 1/240 birth steps included.
+/// - seed/spinning-cube (0.025 rad birth steps, then 0.1 rad at 60 Hz), all four creation residues: Studio's
+///   quaternion on 40 of 48 frames to the printed digit, where composing the frame's steps as one float32 quaternion
+///   applied once per frame (ree before) matched none and ran 6-17e-9 rad ahead every frame. The other 8 are single
+///   1-ulp sine offsets carried on. nextgen-edge2/recover-angular-infinity (0.0167 rad): 12 of 12, before 0.
+/// - Rejected on spinning-cube (of 44): an f32 matrix per step 4, an f64 quaternion or angle per frame 8, the f64 product
+///   rounded once per frame 25, per step without orthonormalising 3, the series matrix at the unrounded mapped angle
+///   31-33. Gram-Schmidt in place of the polar factor ties (single-axis turns).
+/// - The anisotropic trapezoid (Trapezoid::stored) rounds the same way after birth, where a frame is one step, but
+///   carries float64 across the birth frame's four 1/240 substeps, and on purpose: it reads ω' = R'I⁻¹R'ᵀL off its frame,
+///   so rounding the frame there enters ω times the inertia ratio (~5,000 on a 200-stud rod). FLOAT-O's arm rounding
+///   between those substeps (board b10 against b9) improved 12 anisotropic rows but took l20-s2 1.07e-5 → 3.97e-5,
+///   l200-s05 1.19e-4 → 3.54e-4, l200-s12, r1093-noprism and resize-during-spin up. This path carries ω, so a rounded
+///   frame moves only the pose.
+pub(super) fn stored_frame_step(stored: Mat3, omega: Vec3, angle: f32) -> Mat3 {
+    let w = [omega.x, omega.y, omega.z].map(f64::from);
+    let length = (w[0] * w[0] + w[1] * w[1] + w[2] * w[2]).sqrt();
+    let turn = exp64(w.map(|c| c / length * f64::from(angle)));
+    super::physics::orthonormal_step64(mm64(&turn, &rotation64(stored)))
+}
+
 /// State of a NextGen free turn with unequal inertia: its rotation at the flight's start and now (float64, orthonormal),
 /// its inverse inertia in that start frame, its world angular momentum, and whether the rotation is the part's stored
 /// frame (a single part) or the turn from the identity (an assembly).
@@ -1748,12 +1787,21 @@ pub(super) fn flight_steps<const RIGID: bool>(input: Input, body: Option<Body>,
     let mass = part.map(|p| (p.mass, p.mass.recip()));
     let mut position = origin;
     let mut turn = Quat::IDENTITY;
+    // A NextGen free single part on the scalar turn steps its stored frame per physics step ([`stored_frame_step`]), a
+    // decision per part and per frame: only when every step of the frame turns by the map's series or small branch (at
+    // most 0.3 rad) and none is an interpolated overlap. Otherwise the whole frame keeps the quaternion turn below, which
+    // runs alongside, so the two never mix in one frame (spin-band-below's 0.77 rad steps fit worse per step). That
+    // quaternion turn is not dead code under the rule: it is this frame's fallback the moment a step passes 0.3 rad or
+    // an overlap appears, and it still places an offset-centre part's origin (publish_motion's `turned`).
+    let mut stepped_frame = part.filter(|_| next_generation && scalar_spin && frame_step_on())
+        .and_then(|p| p.frame).map(|(stored, _)| (stored, false));
     let spin_at = |turn: Quat, momentum: Vec3| {
         let rotation = Mat3::from_quat(turn);
         rotation * (inverse * (rotation.transpose() * momentum))
     };
     while let Some((h, overlap)) = next(linear, prior_spin) {
         if overlap > 0.0 {
+            stepped_frame = None;
             // Studio interpolates between the two rounded physical poses. The
             // earlier gravity and damping impulses still span the whole old step.
             let fraction = 1.0 - overlap / drift.dt;
@@ -1855,7 +1903,9 @@ pub(super) fn flight_steps<const RIGID: bool>(input: Input, body: Option<Body>,
             prior_spin = omega;
             let angle = omega.length() * h;
             if angle > 0.0 {
-                let angle = if next_generation && turn_map_on() { turn_map(f64::from(angle)).map_or(angle, |a| a as f32) } else { angle };
+                let mapped = turn_map(f64::from(angle));
+                let angle = if next_generation && turn_map_on() { mapped.map_or(angle, |a| a as f32) } else { angle };
+                stepped_frame = stepped_frame.filter(|_| mapped.is_some()).map(|(stored, _)| (stored_frame_step(stored, omega, angle), true));
                 turn = (Quat::from_axis_angle(omega / omega.length(), angle) * turn).normalize();
             }
         }
@@ -1869,7 +1919,8 @@ pub(super) fn flight_steps<const RIGID: bool>(input: Input, body: Option<Body>,
     let centre = turning.map(|body| body.centre);
     let moved = if part.is_some() { position - origin } else { position };
     let single_position = part.filter(|p| p.centred && !wants_spin && position.is_finite()).map(|_| position);
-    let rotation = trapezoid.as_ref().filter(|t| t.stored).map(|t| super::physics::orthonormal_step64(t.rotation));
+    let rotation = trapezoid.as_ref().filter(|t| t.stored).map(|t| super::physics::orthonormal_step64(t.rotation))
+        .or(stepped_frame.filter(|&(_, stepped)| stepped).map(|(stored, _)| stored));
     (Motion { linear, omega, moved, single_position, turn, centre, rotation }, initial_linear, initial_spin)
 }
 
@@ -2338,5 +2389,49 @@ mod flight_twist_tests {
         let damped = first.z * physical_spin_damping(1.0 / 60.0);
         assert!((second.z / damped - 1.0).abs() < 1e-6, "{} vs {damped}", second.z);
         assert!((first.z / damped - 1.0).abs() > 5e-4);
+    }
+}
+
+#[cfg(test)]
+#[allow(clippy::excessive_precision)] // (the numbers as Studio prints them)
+mod frame_step_tests {
+    use super::*;
+
+    fn flight(spin: Vec3, steps: &[f32]) -> Motion {
+        let inertia = Mat3::from_diagonal(Vec3::splat(5.6 * 8.0 / 12.0));
+        let body = Body { mass: 5.6, centre: Vec3::ZERO, inertia };
+        let part = SinglePartFlight { centre: Vec3::new(0.0, 60.0, 0.0), mass: 5.6, isotropic: true, centred: true,
+            frame: Some((Mat3::IDENTITY, inertia)) };
+        let input = Input { linear: Vec3::ZERO, spin, push: Vec3::ZERO, twist: Vec3::ZERO, blast_twist: Vec3::ZERO, first: false };
+        let mut steps = steps.iter().copied();
+        FRAME_STEP_TEST.with(|c| c.set(Some(true)));
+        let motion = flight_steps::<true>(input, Some(body), || Vec3::ZERO, Some(part), &mut FlightDrift::default(),
+            FlightRules { next_generation: true, aero: None }, |_, _| steps.next().map(|h| (h, 0.0))).0;
+        FRAME_STEP_TEST.with(|c| c.set(None));
+        motion
+    }
+
+    #[test]
+    fn a_free_cubes_stored_frame_steps_per_physics_step_like_studio() {
+        // Studio 0.749 seed/spinning-cube, creation residue 0, frame 1: four 1/240 birth steps of a cube spun at 6 rad/s
+        // about Y (ree's damped spins and mapped angles). Studio prints qy 0.0499524993 there, which its Luau quaternion
+        // reads off a sine element of 0.0997802764; the old per-frame float32 quaternion stored 0.0997802839.
+        let steps = [(5.998718, 0.024994658), (5.997436, 0.024989318), (5.9961543, 0.024983978), (5.994873, 0.02497864)];
+        let mut frame = Mat3::IDENTITY;
+        for (w, angle) in steps { frame = stored_frame_step(frame, Vec3::new(0.0, w, 0.0), angle); }
+        assert_eq!(frame.z_axis.x, 0.099_780_276_4);
+        assert_eq!(frame.x_axis.z, -0.099_780_276_4);
+        // The same frame through flight_steps, which damps and maps the four steps itself.
+        let motion = flight(Vec3::new(0.0, 6.0, 0.0), &[1.0 / 240.0; 4]);
+        assert_eq!(motion.rotation, Some(frame));
+    }
+
+    #[test]
+    fn a_frame_with_a_step_past_the_series_keeps_the_quaternion_turn() {
+        // spin-band-below (46.4 rad/s, 0.77 rad steps at 60 Hz) fits worse per step: such a frame keeps the per-frame
+        // quaternion turn whole, and so does a frame that mixes a 0.19 rad birth step with a 0.77 rad one.
+        assert_eq!(flight(Vec3::new(46.4, 0.0, 0.0), &[1.0 / 60.0]).rotation, None);
+        assert_eq!(flight(Vec3::new(46.4, 0.0, 0.0), &[1.0 / 240.0, 1.0 / 60.0]).rotation, None);
+        assert!(flight(Vec3::new(46.4, 0.0, 0.0), &[1.0 / 240.0, 1.0 / 240.0]).rotation.is_some());
     }
 }

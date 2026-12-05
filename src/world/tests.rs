@@ -15002,3 +15002,67 @@ fn only_mass_contributors_can_supply_a_partial_mesh_record() {
         assert_eq!(body.mass.is_nan(), contributes);
     }
 }
+
+/// Runs a NextGen server scene with the stored-frame step on or off and returns its global `result`.
+fn nextgen_result_with_frame_step(on: bool, source: &str) -> String {
+    super::gravity::FRAME_STEP_TEST.with(|c| c.set(Some(on)));
+    let options = Options { physics: true, physics_solver: Some(crate::PhysicsSolver::NextGeneration),
+        mode: "play".into(), run_context: crate::RunContext::Server, ..Options::default() };
+    let engine = Engine::new(options).expect("engine");
+    let lua = Lua::new();
+    engine_lua::start(&lua, &engine).expect("start");
+    super::physics::set_test_clock(&engine, Some(0), None);
+    let script = {
+        let mut state = engine.state.borrow_mut();
+        let class = engine.reflection.class_id("ModuleScript").unwrap();
+        crate::instance::create_named(&mut state, &engine.reflection, class, "Test")
+    };
+    let env = engine_lua::modules::environment(&lua, &engine, script).expect("environment");
+    let function = lua.load(source).set_name("=Test").set_environment(env.clone()).into_function().expect("compile");
+    let call = engine_lua::globals::call(&lua, &engine, function, LuaMultiValue::new()).expect("call");
+    crate::scheduler::run_until(&lua, &engine, 1.0).expect("run");
+    super::gravity::FRAME_STEP_TEST.with(|c| c.set(None));
+    match call.outcome().unwrap() {
+        CallOutcome::Failed(message, trace) => panic!("test script failed: {message}\n{}", trace.unwrap_or_default()),
+        CallOutcome::Pending => panic!("test script did not finish"),
+        CallOutcome::Finished(_) => {}
+    }
+    env.get::<String>("result").expect("result")
+}
+
+#[test]
+fn the_stored_frame_step_leaves_a_jointed_link_bit_identical() {
+    // REE_NEARMISS_FRAME_STEP touches only a free single part's scalar turn: a hinged pair (solver bodies, settled
+    // turn) keeps every frame to the bit, while a free cube's frame moves by its 1-ulp rounding.
+    let source = r#"
+        workspace.Gravity = 0
+        local function part(name, x)
+            local p = Instance.new("Part")
+            p.Name, p.Size, p.Position, p.CanCollide = name, Vector3.new(2, 2, 2), Vector3.new(x, 40, 0), false
+            p.Parent = workspace
+            return p
+        end
+        local free, a, b = part("Free", 0), part("A", 10), part("B", 12)
+        local a0, a1 = Instance.new("Attachment"), Instance.new("Attachment")
+        a0.Position, a0.Parent = Vector3.new(1, 0, 0), a
+        a1.Position, a1.Parent = Vector3.new(-1, 0, 0), b
+        local hinge = Instance.new("HingeConstraint")
+        hinge.Attachment0, hinge.Attachment1, hinge.Parent = a0, a1, a
+        free.AssemblyAngularVelocity = Vector3.new(0, 6, 0)
+        a.AssemblyAngularVelocity = Vector3.new(0, 3, 0)
+        local step = game:GetService("RunService").PostSimulation
+        for _ = 1, 12 do step:Wait() end
+        local function components(p)
+            local out = {}
+            for i, v in { p.CFrame:GetComponents() } do out[i] = string.format("%.9g", v) end
+            return table.concat(out, ",")
+        end
+        result = components(free) .. "|" .. components(a) .. "|" .. components(b)
+    "#;
+    let off = nextgen_result_with_frame_step(false, source);
+    let on = nextgen_result_with_frame_step(true, source);
+    let (off_free, off_links) = off.split_once('|').unwrap();
+    let (on_free, on_links) = on.split_once('|').unwrap();
+    assert_eq!(on_links, off_links);
+    assert_ne!(on_free, off_free);
+}
