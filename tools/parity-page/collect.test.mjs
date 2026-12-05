@@ -4,7 +4,7 @@
 // probe out.
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
-import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -292,6 +292,55 @@ test('CI keeps the published Next Generation category, and the corpus workflow p
 		assert.equal(collectCli('--nextgen', join(records, 'corpus.json'), '--published', join(records, 'old.json'), '--out', corpus).status, 0);
 		assert.deepEqual(JSON.parse(readFileSync(corpus, 'utf8')).categories.map((c) => [c.id, c.name]), [['scripts', 'Script API'], ['networking', net0.name], ['physics-nextgen', 'Physics'], ['physics', 'Physics, old solver']]);
 	} finally {
+		rmSync(records, { recursive: true, force: true });
+	}
+});
+
+// The corpus workflow's page job checks out only the paths in its sparse-checkout list (non-cone patterns), so
+// collect.mjs --nextgen must run in a copy that holds those tracked files and nothing else
+test('the corpus workflow checks out everything collect.mjs --nextgen reads', () => {
+	const root = join(dirname(fileURLToPath(import.meta.url)), '..', '..');
+	const workflow = readFileSync(join(root, '.github/workflows/physics-corpus.yml'), 'utf8').replaceAll('\r\n', '\n');
+	const job = workflow.slice(workflow.indexOf('\n  build:'));
+	assert.match(job, /sparse-checkout-cone-mode: false/);
+	const list = /sparse-checkout: \|\n((?: {12}\S+\n)+)/.exec(job);
+	assert.ok(list, 'the build job lists its sparse-checkout paths');
+	const patterns = list[1].trim().split(/\s+/).map((pattern) => {
+		const body = pattern.replace(/^\//, '').replace(/\/$/, '').replace(/[.+?^${}()|[\]\\]/g, '\\$&').replaceAll('*', '[^/]*');
+		return new RegExp(`^${body}${pattern.endsWith('/') ? '/' : '$'}`);
+	});
+	const tracked = spawnSync('git', ['ls-files', '-z'], { cwd: root, encoding: 'utf8', maxBuffer: 1 << 28 });
+	assert.equal(tracked.status, 0, tracked.stderr);
+	const sparse = mkdtempSync(join(tmpdir(), 'ree-parity-sparse-'));
+	const net = networkingRows();
+	const records = layout({
+		'probes-client.json': [probe('arg_checks', ['x'], []), ...net.client],
+		'probes-server.json': [probe('animation_clips', ['a'], []), ...net.server],
+		'probes-loopback.json': [probe('character_placement', ['a'], []), ...net.loopback],
+		'physics/scoreboard.json': board('legacy', '0.747.0.1'),
+		'corpus.json': { solver: 'nextgen', studio: '0.749.0.1', rows: [row('drop/cube', 'exact'), row('chaos/pile', 'diverged')] },
+	});
+	try {
+		let copied = 0;
+		for (const rel of tracked.stdout.split('\0').filter((rel) => patterns.some((re) => re.test(rel)))) {
+			mkdirSync(join(sparse, rel, '..'), { recursive: true });
+			copyFileSync(join(root, rel), join(sparse, rel));
+			copied++;
+		}
+		assert.ok(copied > 0);
+		const page = (...args) => spawnSync(process.execPath, args, { encoding: 'utf8' });
+		const published = join(records, 'published.json');
+		const made = page(fileURLToPath(new URL('./collect.mjs', import.meta.url)), '--records', records, '--out', published, '--repo', 'o/r', '--commit', 'c');
+		assert.equal(made.status, 0, made.stderr);
+		const out = join(records, 'parity.json');
+		const run = page(join(sparse, 'tools/parity-page/collect.mjs'), '--nextgen', join(records, 'corpus.json'), '--published', published, '--out', out);
+		assert.equal(run.status, 0, run.stderr);
+		const nextgen = JSON.parse(readFileSync(out, 'utf8')).categories.find((c) => c.id === 'physics-nextgen');
+		assert.ok(nextgen.coverage?.cells?.length > 0, 'the corpus category carries its coverage matrix');
+		const built = page(join(sparse, 'tools/parity-page/build.mjs'), '--data', out, '--out', join(records, 'site'));
+		assert.equal(built.status, 0, built.stderr);
+	} finally {
+		rmSync(sparse, { recursive: true, force: true });
 		rmSync(records, { recursive: true, force: true });
 	}
 });
