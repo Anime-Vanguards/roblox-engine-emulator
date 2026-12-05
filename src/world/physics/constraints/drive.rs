@@ -139,6 +139,10 @@ impl Coordinate {
             }
             Drive::Servo { goal, effort, speed: maximum, response } => {
                 let mut error = match limits {
+                    // Studio 0.749 NextGen: a servo aims at its goal even past a limit. A prismatic servo with goal 12
+                    // above its upper limit holds 25.000 stud/s into the stop (fuzz-nextgen-cuts/servo-limit-start-*),
+                    // and a hinge servo to 135° between ±60° starts at 14.5977 rad/s (seed-2083), not 60/135 of it.
+                    Some(bounds) if pair.next_generation => goal - bounds.value(self),
                     Some(bounds) => goal.clamp(bounds.lower, bounds.upper) - bounds.value(self),
                     None if self.angular => wrapped(goal - self.value),
                     None => goal - self.value,
