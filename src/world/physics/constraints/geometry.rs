@@ -480,6 +480,16 @@ pub(super) fn cross_axis(a: Vec3, b: Vec3, min_sine: f32, fallback: impl FnOnce(
     (axis, sine.atan2(a.dot(b)))
 }
 
+/// How far two axes are from perpendicular, the angle between them less π/2, as atan2(−dot, sine) rounded once to
+/// float32. atan2(sine, dot) − π/2 in float32 loses the miss under half an ULP of π/2 (5.96e-8): two axes turned
+/// 90° apart by a float32 angle keep cos(90°) = −4.371139e-8, which this reads in full. Studio 0.749
+/// zz-probe/universal-perp (CONSTRAINTS-A-O): the first position solve's angular u of both free ends matches bit for
+/// bit at that float32 miss and stays within a few ULP up to 0.05 rad; −dot alone (the sine of the miss) is 100-3500
+/// ULP off from 0.01 rad.
+pub(super) fn perpendicular_miss(a: Vec3, b: Vec3) -> f32 {
+    (-f64::from(a.dot(b))).atan2(f64::from(a.cross(b).length())) as f32
+}
+
 // In both 0.747 driven-joints takes, projection of Y1 into A0's YZ plane
 // tracked CurrentAngle within 0.00002 degrees even while the joint was disabled.
 pub(super) fn angle(reference: Mat3, other: Mat3) -> f32 {
@@ -529,6 +539,21 @@ mod tests {
         pair.align_axis(Mat3::IDENTITY, &mut rows);
         assert_eq!(output.len(), 5);
         assert!(output.iter().all(|row| row.block == 0 && row.error.is_none() && row.position_target.is_some()));
+    }
+
+    #[test]
+    fn perpendicular_miss_keeps_float32s_cos_of_a_quarter_turn() {
+        // Studio 0.749 pivot-mature-rate: each free end of a universal turned 90° by CFrame.Angles turns 1.09278e-8
+        // in qz, a quarter of the float32 miss; the old read gave 0.
+        let quarter = Mat3::from_rotation_z(std::f32::consts::FRAC_PI_2).y_axis;
+        assert_eq!(perpendicular_miss(Vec3::Y, quarter), 4.371139e-8);
+        let (_, separation) = cross_axis(Vec3::Y, quarter, 1e-4, || Vec3::Z);
+        assert_eq!(separation - std::f32::consts::FRAC_PI_2, 0.0);
+        for angle in [0.3_f32, 1.0, 2.0, 3.0] {
+            let other = Mat3::from_rotation_z(angle).y_axis;
+            let (_, separation) = cross_axis(Vec3::Y, other, 1e-4, || Vec3::Z);
+            assert!((perpendicular_miss(Vec3::Y, other) - (separation - std::f32::consts::FRAC_PI_2)).abs() < 3e-7);
+        }
     }
 
     #[test]

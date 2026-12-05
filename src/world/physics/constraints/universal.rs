@@ -1,9 +1,17 @@
 use glam::Vec3;
 use super::{Inputs, Pair, Rows, cross_axis};
+use super::geometry::perpendicular_miss;
 
 #[derive(Clone, Copy, PartialEq)]
 pub(super) struct Universal {
     cone: Option<(f32, f32)>,
+}
+
+/// REE_UNIVERSAL_PERP=0: a NextGen universal reads its miss from perpendicular as atan2(sine, dot) − π/2 in float32,
+/// which rounds float32's cos(90°) = −4.371139e-8 to 0, as before.
+fn rounded_perpendicular() -> bool {
+    static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    *ON.get_or_init(|| std::env::var("REE_UNIVERSAL_PERP").as_deref() == Ok("0"))
 }
 
 impl Universal {
@@ -28,7 +36,11 @@ impl Universal {
                 else { secondary.cross(Vec3::X) };
             normal.try_normalize().unwrap_or(-a.z_axis)
         });
-        pair.lock_universal_angle(axis, separation - std::f32::consts::FRAC_PI_2, rows);
+        // Studio 0.749, zz-probe/universal-perp: a NextGen universal turns its ends by the secondaries' angle less 90°
+        // read before it rounds (`perpendicular_miss`), so float32's cos(90°) is a miss Studio turns out.
+        let miss = if pair.next_generation && !rounded_perpendicular() { perpendicular_miss(secondary, b.y_axis) }
+            else { separation - std::f32::consts::FRAC_PI_2 };
+        pair.lock_universal_angle(axis, miss, rows);
         if let Some((angle, bounce)) = self.cone {
             pair.cone(angle, bounce, rows);
         }
