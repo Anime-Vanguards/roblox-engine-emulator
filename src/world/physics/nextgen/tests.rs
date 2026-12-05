@@ -686,6 +686,44 @@ fn nextgen_only_a_contact_normal_shares_its_penalty_with_its_tangents() {
 }
 
 #[test]
+fn nextgen_a_cold_contact_starts_from_its_closing_weight_or_its_impact() {
+    use super::{Eq, Kind, NextGen, FIXED};
+    // A 2-mass body's contact normal, pushing the body along `push` (and a second body along `other`, if any).
+    let contact = |lagged: f64, push: [f64; 3], other: Option<[f64; 3]>| {
+        let row = |v: [f64; 3]| [v[0], v[1], v[2], 0.0, 0.0, 0.0];
+        let second = other.map_or(FIXED, |_| 1);
+        Eq { body: [0, second], local: [0, second], j: [row(push), row(other.unwrap_or([0.0; 3]))], mass: 2.0, lagged,
+            ..equation(Kind::Normal, false, 0.0) }
+    };
+    let (g, gravity, effective) = (196.2, [0.0, -196.2, 0.0], 1.5);
+    let floor = contact(0.0, [0.0, 1.0, 0.0], None);
+    let wall = contact(0.0, [1.0, 0.0, 0.0], None);
+    let ceiling = contact(0.0, [0.0, -1.0, 0.0], None);
+    let tilted = contact(0.0, [0.6, 0.8, 0.0], None);
+    // A box resting on another free box: the lower one is pushed down, the upper one up; both fall alike.
+    let stacked = contact(0.0, [0.0, -1.0, 0.0], Some([0.0, 1.0, 0.0]));
+    let closing = |eq: &Eq| NextGen::closing_gravity(eq, gravity);
+    assert_eq!([&floor, &wall, &ceiling, &stacked].map(closing), [g, 0.0, -g, 0.0]);
+    assert!((closing(&tilted) - 0.8 * g).abs() < 1e-12);
+    // Cold, slow: the weight m·g wins. Cold, fast: the point's own impact m_eff·(g_c + v/dt) wins.
+    assert_eq!(NextGen::start_force(&floor, effective, 30.0, g, Some(closing(&floor))), 2.0 * g);
+    assert_eq!(NextGen::start_force(&floor, effective, 2400.0, g, Some(closing(&floor))), effective * (g + 2400.0));
+    // A wall impact gets no share of gravity; under a ceiling gravity takes its share off the approach; two free
+    // bodies fall alike.
+    assert_eq!(NextGen::start_force(&wall, effective, 2400.0, g, Some(closing(&wall))), effective * 2400.0);
+    assert_eq!(NextGen::start_force(&ceiling, effective, 2400.0, g, Some(closing(&ceiling))), effective * (2400.0 - g));
+    assert_eq!(NextGen::start_force(&stacked, effective, 2400.0, g, Some(closing(&stacked))), effective * 2400.0);
+    // A slow approach under a ceiling (v/dt < g) keeps the weight floor, never a negative force.
+    assert_eq!(NextGen::start_force(&ceiling, effective, 120.0, g, Some(closing(&ceiling))), 2.0 * g);
+    // REE_COLD_CONTACT=0 (no closing gravity) keeps the older sum.
+    assert_eq!(NextGen::start_force(&floor, effective, 2400.0, g, None), 2.0 * g + effective * 2400.0);
+    // A warm contact keeps max(m·g, its lagged force) either way.
+    let warm = contact(500.0, [1.0, 0.0, 0.0], None);
+    assert_eq!(NextGen::start_force(&warm, effective, 2400.0, g, Some(closing(&warm))), 500.0);
+    assert_eq!(NextGen::start_force(&warm, effective, 2400.0, g, None), 500.0);
+}
+
+#[test]
 fn nextgen_offset_socket_matches_the_point_velocity_and_impulse_of_both_ends() {
     use super::point::AngularPoint;
     use glam::{DQuat, DVec3};

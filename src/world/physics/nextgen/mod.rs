@@ -375,6 +375,9 @@ pub(super) struct NextGen {
     pub world_phase: u8,
     solves: u64,
     trace: Option<trace::Trace>,
+    /// REE_COLD_CONTACT=0 (kill switch): a cold contact's start force keeps the older sum m·g + m_eff·v/dt instead of
+    /// Studio's cold-contact law. False by default, so a default solver runs the law.
+    cold_sum: bool,
 }
 
 fn mat(m: Mat3) -> [f64; 9] {
@@ -398,7 +401,7 @@ fn dot6(a: &[f64; 6], b: &[f64; 6]) -> f64 { a.iter().zip(b).map(|(x, y)| x * y)
 
 impl NextGen {
     pub fn new() -> Self {
-        Self { trace: trace::Trace::from_environment(), ..Self::default() }
+        Self { trace: trace::Trace::from_environment(), cold_sum: std::env::var("REE_COLD_CONTACT").as_deref() == Ok("0"), ..Self::default() }
     }
 
     fn stepping(bodies: &Bodies, id: BodyId, tick: Substep) -> bool {
@@ -780,6 +783,7 @@ impl NextGen {
         let dt = stride as f64 / FINE;
         let dt32 = stride as f32 / 240.0;
         let g = f64::from(gravity.length());
+        let gravity64 = [gravity.x, gravity.y, gravity.z].map(f64::from);
         let n = (b1 - b0) as usize;
         let local = &mut self.local;
         local.clear();
@@ -840,6 +844,7 @@ impl NextGen {
             e = end;
         }
         // Start penalty and compliance per row (fixed for the step).
+        let cold_sum = self.cold_sum;
         for eq in eqs.iter_mut().filter(|eq| !matches!(eq.kind, Kind::Force | Kind::Prescribed)) {
             let w = Self::inverse_mass(local, eq);
             let effective = if w > 0.0 { 1.0 / w } else { 0.0 };
@@ -851,13 +856,14 @@ impl NextGen {
                 eq.alpha = eq.joint_compliance(eq.mass, w);
             } else {
                 // A contact carries max(m·g, its lagged force); a new one the force that stops its start velocity error
-                // within the step, plus its weight (bounces of 2 to 87 stud/s at 60 and 120 Hz fit to 1e-6). Only an
-                // approach counts: a normal already separating carries its weight alone (EVENTS rebound-speed-spin, a
-                // cube leaving the floor at 4.872 stud/s keeps 1.83571 after the slack 60 Hz step: Mg gives 1.8358,
-                // its separation speed added 2.0654).
+                // within the step (bounces of 2 to 87 stud/s at 60 and 120 Hz fit to 1e-6). Only an approach counts: a
+                // normal already separating carries its weight alone (EVENTS rebound-speed-spin, a cube leaving the floor
+                // at 4.872 stud/s keeps 1.83571 after the slack 60 Hz step: Mg gives 1.8358, its separation speed added
+                // 2.0654).
                 let c0 = Self::jv(local, eq, &local.v0) - eq.target;
                 let speed = if eq.kind == Kind::Normal { (-c0).max(0.0) } else { c0.abs() };
-                let force = if eq.lagged > 0.0 { (eq.mass * g).max(eq.lagged) } else { eq.mass * g + effective * speed / dt };
+                let closing = (!cold_sum && eq.kind == Kind::Normal).then(|| Self::closing_gravity(eq, gravity64));
+                let force = Self::start_force(eq, effective, speed / dt, g, closing);
                 eq.rho = (PENALTY * force / (FINE * FINE)).max(effective).max(1e-12);
                 eq.alpha = CONTACT_COMPLIANCE * (w + eq.boundary);
             }
@@ -951,6 +957,28 @@ impl NextGen {
             }
         }
         if let Some(log) = log && let Some(trace) = &mut self.trace { trace.write(log.finish(local, &position, dt), self.solves + solve as u64); }
+    }
+
+    /// The force a contact row's start penalty is sized by: max(m·g, F), F its lagged force once it has one. A cold
+    /// contact (no lagged force yet) takes F = m_eff·(g_c + v/dt): the force that stops its approach v within the step
+    /// after gravity's share g_c along its normal (`closing`, see closing_gravity), m_eff the point's effective mass.
+    /// `closing` None keeps the older cold sum m·g + m_eff·v/dt (REE_COLD_CONTACT=0, or a tangent row).
+    fn start_force(eq: &Eq, effective: f64, approach: f64, g: f64, closing: Option<f64>) -> f64 {
+        if eq.lagged > 0.0 { return (eq.mass * g).max(eq.lagged); }
+        match closing {
+            Some(g_c) => (eq.mass * g).max(effective * (g_c + approach)),
+            None => eq.mass * g + effective * approach,
+        }
+    }
+
+    /// How fast gravity closes a contact along its normal: the sum of −g·n̂ over its solved ends, n̂ the direction its
+    /// normal pushes that end. g on a floor, 0 on a wall or between two free bodies, −g under a ceiling.
+    fn closing_gravity(eq: &Eq, gravity: [f64; 3]) -> f64 {
+        (0..2).filter(|&side| eq.local[side] != FIXED).map(|side| {
+            let j = &eq.j[side];
+            let length = (j[0] * j[0] + j[1] * j[1] + j[2] * j[2]).sqrt();
+            if length > 0.0 { -(gravity[0] * j[0] + gravity[1] * j[1] + gravity[2] * j[2]) / length } else { 0.0 }
+        }).sum()
     }
 
     /// A contact point's two tangent rows take its normal's penalty so the friction disc stays isotropic. Only a contact
