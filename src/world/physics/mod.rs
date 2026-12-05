@@ -541,6 +541,13 @@ impl Physics {
         self.bodies.find(root).is_some_and(|id| self.bodies.inv_mass[id] > 0.0 && !self.bodies.meta[id].first)
     }
 
+    /// The assemblies in `world`: each root and its centre of mass, anchored ones and the ones another side steps (installed
+    /// fixed) included (automatic ownership by distance, world/ownership.rs).
+    pub(crate) fn assembly_roots(&self, world: InstanceId) -> impl Iterator<Item = (InstanceId, Vec3)> + '_ {
+        let bodies = &self.bodies;
+        bodies.meta.iter().enumerate().filter(move |&(_, m)| m.valid && m.world == world).map(|(id, m)| (m.root, bodies.pos[id]))
+    }
+
     pub(crate) fn ownership_changed(&mut self, root: InstanceId) {
         self.pending.add(root);
         self.handed.add(root);

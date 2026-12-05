@@ -1286,6 +1286,64 @@ return {
     assert_eq!(seen(&["--receive-buffer"]), (11, 15));
 }
 
+/// Automatic ownership by distance: a new part near a player's character goes to the player some frames after it is made, one
+/// far away stays the server's, and a server write of the near part's velocity takes it back for a while.
+#[test]
+fn a_part_near_a_character_goes_to_its_player() {
+    let lines = lines(&run_pair(
+        "auto-owner-distance",
+        r##"
+local Players = game:GetService("Players")
+local RunService = game:GetService("RunService")
+-- (PreSimulation steps until `check` holds: the phase the physics scenes note in)
+local function frames(check)
+    local count = 0
+    while not check() do
+        RunService.PreSimulation:Wait()
+        count += 1
+    end
+    return count
+end
+return {
+    Server = function()
+        local player = Players:GetPlayers()[1] or Players.PlayerAdded:Wait()
+        Players.CharacterAutoLoads = false
+        local floor = Instance.new("Part")
+        floor.Anchored = true
+        floor.Size = Vector3.new(256, 1, 256)
+        floor.Position = Vector3.new(0, -.5, 0)
+        floor.Parent = workspace
+        player:LoadCharacter()
+        local root = player.Character.HumanoidRootPart
+        -- (the character spawns high above the floor: the parts go next to it once it stands)
+        repeat RunService.Heartbeat:Wait() until root.Position.Y < 4
+        task.wait(.2)
+        RunService.PreSimulation:Wait()
+        local function part(name, x)
+            local made = Instance.new("Part")
+            made.Name = name
+            made.Size = Vector3.new(2, 1, 2)
+            made.Position = Vector3.new(root.Position.X + x, .5, root.Position.Z)
+            made.Parent = workspace
+            return made
+        end
+        local near, far = part("Near", 8), part("Far", 60)
+        local given = frames(function() return near:GetNetworkOwner() == player end)
+        print("near went to the player after " .. given .. ", far stays the server's: " .. tostring(far:GetNetworkOwner() == nil))
+        near.AssemblyLinearVelocity = Vector3.new(0, 5, 0)
+        local taken = near:GetNetworkOwner() == nil
+        local back = frames(function() return near:GetNetworkOwner() == player end)
+        print("a velocity write took it back: " .. tostring(taken) .. ", the player's again after " .. back)
+    end,
+    Client = function() end,
+}
+"##,
+        None, &["--physics", "on", "--seconds", "8"],
+    ));
+    assert!(has(&lines, "server print: near went to the player after 8, far stays the server's: true"), "{lines:?}");
+    assert!(has(&lines, "server print: a velocity write took it back: true, the player's again after 181"), "{lines:?}");
+}
+
 /// A local character can send motion upstream. The other client's write to the same copy must stay local.
 #[test]
 fn the_characters_owner_drives_its_server_and_observer_copies() {

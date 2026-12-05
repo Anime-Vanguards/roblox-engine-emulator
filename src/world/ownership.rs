@@ -7,6 +7,11 @@
 //! body the server takes back through the frame the revocation reaches it. Taking a body applies at once on both sides.
 //! SetNetworkOwnershipAuto keeps the body's owner until the frame's end, where automatic ownership takes over.
 //!
+//! Automatic ownership gives each player its character, and any other free assembly to the player whose character is
+//! nearest, within a radius that grows while the player stays ([`AUTO_RADIUS`]). A server script's write of such a body's
+//! motion takes it back for three seconds ([`SERVER_WRITE_HOLD`]). REE_AUTO_OWNER_DISTANCE=0 keeps every such body the
+//! server's.
+//!
 //! A new owner goes on from its own view of the body, and a former one keeps its own last state until the new owner's
 //! poses reach it (Studio 0.749 loopback-ownership/remote-view-lag, 6 takes): a grant carries no motion, and a client
 //! takes neither the server's stepped pose nor its velocity writes for a body it simulates ([`keeps_own_motion`]). A body
@@ -43,6 +48,22 @@ const SERVER_TRANSIT: u64 = 5;
 /// Frames a side keeps showing its own last state of a body it gave away (Studio: a client 12 frames, the server 15-18)
 const CLIENT_HOLD: u64 = 11;
 const SERVER_HOLD: u64 = 17;
+/// Automatic ownership by distance (Studio 0.749, loopback-ownership/auto-owner-distance): the server gives a free assembly
+/// to the player whose character root is nearest while it lies within that player's simulation radius, and takes it back
+/// once it does not. The radius grows while the player stays, AUTO_GROWTH studs a frame (about 4.3 a second) up to
+/// AUTO_RADIUS_MAX: Studio's takes cross 18, 22 and 26 studs at PH9, 70 and 129, and a session's first take starts it at
+/// 12 to 17 studs (later takes about 20 studs further on each).
+const AUTO_RADIUS: f32 = 15.0;
+const AUTO_GROWTH: f32 = 0.0712;
+const AUTO_RADIUS_MAX: f32 = 1000.0;
+/// Frames a new assembly waits, from the frame the server's scene first lists it (the one after it was made), before a
+/// player can get it at that frame's end (Studio: parts made at PH50 and 150 are the player's at PH58 and 158 in every
+/// take; ree reads them at the same frames; one made with the scene at PH0 at PH9, Studio PH8)
+const AUTO_DELAY: u64 = 6;
+/// Frames the server keeps an automatic body a player had once a server script writes its motion; the player gets it back at
+/// the end of the last one (Studio: a velocity or a CFrame written at PH30 takes it back at once, and it is the player's
+/// again at PH211; a Color write leaves it alone)
+const SERVER_WRITE_HOLD: u64 = 180;
 
 #[derive(Default)]
 pub struct Ownership {
@@ -74,6 +95,12 @@ pub struct Ownership {
     buffered: FxHashMap<InstanceId, Buffered>,
     /// Client, `--receive-buffer`: the bodies another player owns (the server's ids), whose motion the server relays late
     relayed: FxHashSet<InstanceId>,
+    /// Server: the frame each connected player joined; its simulation radius grows from then ([`AUTO_RADIUS`])
+    joined: FxHashMap<InstanceId, u64>,
+    /// Server: the frame each free assembly root was first seen; a player can get it [`AUTO_DELAY`] frames on
+    seen: FxHashMap<InstanceId, u64>,
+    /// Server: automatic bodies a server script's motion write took back, with the frame they may go to a player again
+    taken: FxHashMap<InstanceId, u64>,
 }
 
 /// `--receive-buffer`: a remote body's motion waiting to show ([`show_buffered`])
@@ -112,8 +139,11 @@ pub enum Packet {
 
 impl Ownership {
     // (automatic ownership reads the grant: a body the server still steps reads the server until the frame's end)
+    // (a body a server write took back reads the server at once; its grant goes at the frame's end)
     pub(super) fn owner(&self, root: InstanceId) -> Option<InstanceId> {
-        self.manual.get(&root).or_else(|| self.held.get(&root)).copied().unwrap_or_else(|| self.grants.get(&root).map(|grant| grant.player))
+        self.manual.get(&root).or_else(|| self.held.get(&root)).copied().unwrap_or_else(|| {
+            if self.taken.contains_key(&root) { None } else { self.grants.get(&root).map(|grant| grant.player) }
+        })
     }
 
     pub(super) fn automatic(&self, root: InstanceId) -> bool {
@@ -139,6 +169,9 @@ impl Ownership {
         self.local.remove(&id);
         self.corrections.remove(&id);
         self.buffered.remove(&id);
+        self.joined.remove(&id);
+        self.seen.remove(&id);
+        self.taken.remove(&id);
     }
 
     // A client write to another owner's assembly reads back inline. Restore the last authoritative
@@ -154,11 +187,21 @@ impl Ownership {
 
     pub(crate) fn server_write(state: &mut State, reflection: &crate::Reflection, id: InstanceId, name: crate::NameId) {
         if state.ownership.grants.is_empty() || state.quiet_write || state.ownership.from_player.is_some() { return; }
-        // (a velocity the server writes never reaches the owner: only a teleport is corrected)
-        if reflection.name(name) == "CFrame" {
-            let root = joints::grid_root(state, reflection, id);
-            if state.ownership.grants.contains_key(&root) { state.ownership.corrections.insert(root); }
+        let property = reflection.name(name);
+        if !matches!(property, "CFrame" | "Velocity" | "RotVelocity" | "AssemblyLinearVelocity" | "AssemblyAngularVelocity") {
+            return;
         }
+        let root = joints::grid_root(state, reflection, id);
+        if !state.ownership.grants.contains_key(&root) { return; }
+        // (an automatic body goes back to the server for SERVER_WRITE_HOLD frames; a character stays its player's)
+        if !state.ownership.manual.contains_key(&root) && !state.ownership.characters.contains_key(&root) {
+            let until = state.sched.heartbeat_count + SERVER_WRITE_HOLD;
+            state.ownership.taken.insert(root, until);
+            state.ownership.deferred = true;
+            return;
+        }
+        // (a velocity the server writes never reaches the owner: only a teleport is corrected)
+        if property == "CFrame" { state.ownership.corrections.insert(root); }
     }
 }
 
@@ -382,6 +425,52 @@ fn apply_pose(engine: &Engine, state: &mut State, player: InstanceId, root: Inst
     }
 }
 
+/// Server: automatic ownership by distance ([`AUTO_RADIUS`]). A free assembly in the Workspace that is no character, was
+/// first seen [`AUTO_DELAY`] frames ago or more and is not one a server write took back goes to the player whose character
+/// root is nearest, if it lies within that player's radius (`players`: each connected player's join frame).
+fn by_distance(engine: &Engine, state: &mut State, players: &FxHashMap<InstanceId, u64>, wanted: &mut FxHashMap<InstanceId, InstanceId>) {
+    static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    if !*ON.get_or_init(|| std::env::var("REE_AUTO_OWNER_DISTANCE").as_deref() != Ok("0")) {
+        return;
+    }
+    let now = state.sched.heartbeat_count;
+    let cframe = engine.reflection.name_id("CFrame");
+    let centres: Vec<(InstanceId, Vec3, f32)> = state
+        .ownership
+        .characters
+        .iter()
+        .map(|(&root, &player)| {
+            let at = Vec3::from(frame::affine_of(cframe.and_then(|name| state.dom.get(root)?.stored(name))).translation);
+            let since = players.get(&player).copied().unwrap_or(now);
+            (player, at, (AUTO_RADIUS + AUTO_GROWTH * now.saturating_sub(since) as f32).min(AUTO_RADIUS_MAX))
+        })
+        .collect();
+    state.ownership.taken.retain(|_, until| *until > now);
+    let before = std::mem::take(&mut state.ownership.seen);
+    let mut seen = FxHashMap::with_capacity_and_hasher(before.len(), Default::default());
+    if let Some(scene) = state.physics.as_ref() {
+        // (a body a player has stays in the list: the server installs it fixed, but it is no anchored one)
+        for (root, at) in scene.assembly_roots(engine.world().workspace) {
+            if joints::is_anchored(state, root) {
+                continue;
+            }
+            let first = *seen.entry(root).or_insert_with(|| before.get(&root).copied().unwrap_or(now));
+            if now < first + AUTO_DELAY || state.ownership.characters.contains_key(&root) || state.ownership.taken.contains_key(&root) {
+                continue;
+            }
+            let nearest = centres
+                .iter()
+                .map(|&(player, centre, radius)| (player, centre.distance(at), radius))
+                .filter(|&(_, distance, radius)| distance <= radius)
+                .min_by(|a, b| a.1.total_cmp(&b.1));
+            if let Some((player, _, _)) = nearest {
+                wanted.insert(root, player);
+            }
+        }
+    }
+    state.ownership.seen = seen;
+}
+
 fn assign(engine: &Engine, frame_end: bool) {
     let Some(endpoint) = engine.loopback() else { return };
     let mut state = engine.state.borrow_mut();
@@ -418,15 +507,20 @@ fn assign(engine: &Engine, frame_end: bool) {
         return;
     }
     let links = endpoint.links.borrow();
+    let now = state.sched.heartbeat_count;
     state.ownership.characters.clear();
+    let mut players = FxHashMap::default();
     for player in links.iter().filter_map(|b| connected_player(b)) {
+        players.insert(player, *state.ownership.joined.entry(player).or_insert(now));
         if let Some((_, root)) = character_body(&mut state, engine, player)
             && !joints::is_anchored(&state, root) {
             state.ownership.characters.insert(root, player);
         }
     }
+    state.ownership.joined.retain(|player, _| players.contains_key(player));
     let mut wanted = std::mem::take(&mut state.ownership.desired);
     wanted.clear();
+    by_distance(engine, &mut state, &players, &mut wanted);
     wanted.extend(&state.ownership.characters);
     for (&root, &owner) in state.ownership.manual.iter().chain(&state.ownership.held) {
         if let Some(player) = owner {
