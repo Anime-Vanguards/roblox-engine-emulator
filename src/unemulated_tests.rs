@@ -99,7 +99,6 @@ fn an_unemulated_method_answers_a_value_of_its_type() {
 	end
 	local Humanoid, Analyzer, Terrain = Instance.new("Humanoid"), Instance.new("AudioAnalyzer"), workspace.Terrain
 	Is("boolean false", Humanoid:HasStatus(Enum.Status.Poison))
-	Is("number 0", workspace:GetNumAwakeParts())
 	Is("string ", game:GetService("ModerationService"):CreateReviewableContentKey("x"))
 	Is("table 0", Analyzer:GetSpectrum())
 	Is("table 0", Instance.new("Part"):GetTouchingParts())
@@ -140,7 +139,7 @@ end
     assert!(other_lines(&summary).is_empty(), "{summary}");
     let counts: std::collections::HashMap<&str, u64> =
         summary["unemulated"].as_array().unwrap().iter().map(|entry| (entry["member"].as_str().unwrap(), entry["count"].as_u64().unwrap())).collect();
-    assert_eq!(counts.len(), 20, "{summary}");
+    assert_eq!(counts.len(), 19, "{summary}");
     assert_eq!((counts["AudioAnalyzer.GetSpectrum"], counts["DragDetector.AddConstraintFunction"], counts["Terrain.CopyRegion"]), (3, 2, 2));
     assert_eq!(counts["AssetService.CreateTextureAsync"], 1);
 }
@@ -270,6 +269,34 @@ end
             "Humanoid.MoveTo (the walk) is not emulated @ ReplicatedStorage.RURFixtures.Physics:27",
         ]
     );
+}
+
+/// Workspace:GetNumAwakeParts is the count physics keeps: without physics it answers 0 and reports itself in the words of the
+/// Humanoid states physics decides; with physics it counts the falling part and reports nothing (a playing client's and its
+/// server's views: loopback_session_tests.rs)
+#[test]
+fn the_awake_count_reports_itself_without_physics() {
+    let harness = r#"return function(Context)
+	local Part = Instance.new("Part")
+	Part.Position = Vector3.new(0, 50, 0)
+	Part.Parent = workspace
+	task.wait() task.wait()
+	print(workspace:GetNumAwakeParts())
+	print(workspace:GetNumAwakeParts())
+end
+"#;
+    let summary = run_harness("AwakeCount", harness, &[]);
+    assert_eq!(summary["status"], "ok", "{summary}");
+    assert_eq!(other_lines(&summary), ["print: 0", "print: 0"], "{summary}");
+    assert_eq!(missing_lines(&summary), ["Workspace.GetNumAwakeParts (the count physics keeps) is not emulated @ ReplicatedStorage.RURFixtures.AwakeCount:6"]);
+    assert_eq!(
+        summary["unemulated"],
+        json!([{ "member": "Workspace.GetNumAwakeParts (the count physics keeps)", "count": 2, "first": "ReplicatedStorage.RURFixtures.AwakeCount:6" }])
+    );
+    let summary = run_harness("AwakeCountPhysics", harness, &["--physics", "on"]);
+    assert_eq!(summary["status"], "ok", "{summary}");
+    assert_eq!(other_lines(&summary), ["print: 1", "print: 1"], "{summary}");
+    assert!(missing_lines(&summary).is_empty() && summary.get("unemulated").is_none(), "{summary}");
 }
 
 /// A run that uses nothing unemulated has no `missing` line and no `unemulated` key: its summary is as it was

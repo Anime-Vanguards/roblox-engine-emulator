@@ -164,6 +164,8 @@ pub(crate) struct Physics {
     rate_writes: Parts,
     rate_members: Vec<body::BodyId>,
     prepared: usize,
+    /// Parts of assemblies that went to another owner this frame: they still count in GetNumAwakeParts until the next step.
+    handed_over: usize,
     driven_bodies: Vec<body::BodyId>,
     awake_parts: usize,
     /// NextGen bodies that froze last frame and still count in GetNumAwakeParts until this frame starts.
@@ -227,7 +229,7 @@ pub(super) fn install(engine: &Rc<Engine>) {
         bodies: Bodies::default(), aero: Vec::new(), broad: Broad::default(), sleep: Sleep::default(), sleep_changed: true,
         islands: Islands::default(), contacts: Contacts::default(), events: events::Events::new(r), solver: Solver::default(),
         nextgen: nextgen::NextGen::new(), nextgen_sleep: nextgen::SleepChecks::default(), solver_override: engine.options.physics_solver.map(|s| s == crate::PhysicsSolver::NextGeneration), place_solver: 0, sources: rows::Sources::default(), foci: Vec::new(), spheres: Vec::new(),
-        fallen: fallen::FallenParts::new(r),
+        fallen: fallen::FallenParts::new(r), handed_over: 0,
         mass_parts: Vec::new(), timings: std::env::var_os("REE_PHYSICS_TIMING").filter(|v| v == "1").map(|_| Vec::with_capacity(1024)),
     }));
 
@@ -370,6 +372,18 @@ pub(super) fn install(engine: &Rc<Engine>) {
         }));
     }
     constraints::install(engine);
+}
+
+/// Without physics nothing keeps the awake count: Workspace:GetNumAwakeParts answers 0 and reports itself, like the
+/// Humanoid states physics decides (world/humanoid.rs).
+pub(super) fn install_count_without_physics(engine: &Rc<Engine>) {
+    let r = &engine.reflection;
+    if let (Some(workspace), Some(count)) = (r.class_id("Workspace"), r.name_id("GetNumAwakeParts")) {
+        engine.behaviors.borrow_mut().add_method(workspace, count, crate::services::method(|lua, engine, _, _| {
+            engine.missing(Some(lua), "Workspace", "GetNumAwakeParts (the count physics keeps)");
+            Ok(crate::lua::values([mlua::Value::Number(0.0)]))
+        }));
+    }
 }
 
 /// Emit each convex piece with its pose relative to the part and its own local bounds centre and half extents.
@@ -818,7 +832,14 @@ impl Physics {
             self.broad.remove(shapes);
             let reuse = self.reserved[id];
             if !reuse { self.bodies.notice(id, rows::BodyChangeKind::Removed); }
+            // Studio 0.749 loopback-ownership/awake-count-owners (2 takes): an assembly handed to another owner still counts
+            // on the frame of the handover (the server's handler frame, the frame the handover reaches the client).
+            let m = &self.bodies.meta[id];
+            let handed = if m.published_awake != 0 && state.dom.get(m.root).is_some()
+                && state.dom.is_descendant_of(m.root, engine.world().workspace) && super::ownership::remote(engine, state, m.root) { m.published_awake } else { 0 };
             self.bodies.meta[id].publish_awake(&mut self.awake_parts, 0);
+            self.awake_parts += handed;
+            self.handed_over += handed;
             self.bodies.retire(id, reuse);
             self.reserved[id] = false;
         }
@@ -1965,6 +1986,8 @@ fn simulate(engine: &Engine, delta: f64) -> (bool, bool) {
     let Some(scene) = &state.physics else { return (true, false) };
     let fixed = scene.clock.first_slots.is_none() && scene.clock.measured_birth.is_some() && scene.fixed(&state, engine.world().workspace);
     let scene = state.physics.as_mut().expect("installed physics state");
+    // (before the early return: the handover leaves the count even when nothing is left awake)
+    scene.awake_parts -= std::mem::take(&mut scene.handed_over);
     let schedule = scene.clock.increment(delta, fixed);
     let topology = scene.dirty || !scene.candidates.items.is_empty() || !scene.reanchored.items.is_empty() || links || rewelded;
     if !topology && !scene.has_work() { return (true, false); }

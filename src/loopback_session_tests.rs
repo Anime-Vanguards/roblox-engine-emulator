@@ -1313,3 +1313,88 @@ return {
         assert!(has(&lines, marker), "{lines:?}");
     }
 }
+
+/// Workspace:GetNumAwakeParts counts what each side simulates (Studio 0.749, tools/physics/scenarios/loopback-ownership): the
+/// server its own assemblies, a client those it owns and its local parts, never another owner's. An assembly handed to another
+/// owner still counts on the frame of the handover, on the server and on the client it reaches, and drops at the next; one taken
+/// over counts at once.
+#[test]
+fn each_side_counts_the_awake_parts_it_simulates() {
+    let summary = run_pair(
+        "awake-owners",
+        r##"
+local Players = game:GetService("Players")
+local RunService = game:GetService("RunService")
+-- `count` 1-stud cubes welded in a row at lane z, drifting at 3 stud/s (awake), owned by `owner`
+local function group(count, z, owner)
+    local root
+    for i = 1, count do
+        local Part = Instance.new("Part")
+        Part.Size, Part.Position, Part.Parent = Vector3.one, Vector3.new(i * 1.5, 20, z), workspace
+        if root then
+            local Weld = Instance.new("WeldConstraint")
+            Weld.Part0, Weld.Part1, Weld.Parent = root, Part, root
+        else
+            root = Part
+        end
+    end
+    root.AssemblyLinearVelocity = Vector3.new(3, 0, 0)
+    root:SetNetworkOwner(owner)
+    return root
+end
+local function step(n)
+    while workspace:GetAttribute("Step") ~= n do RunService.Heartbeat:Wait() end
+end
+return {
+    Server = function()
+        workspace.Gravity = 0
+        Players.CharacterAutoLoads = false
+        while not (Players:GetPlayerByUserId(41) and Players:GetPlayerByUserId(93)) do RunService.Heartbeat:Wait() end
+        local First, Second = Players:GetPlayerByUserId(41), Players:GetPlayerByUserId(93)
+        local Mine = group(1, 0, nil)
+        group(2, 20, First)
+        group(4, 40, Second)
+        task.wait(.25)
+        assert(workspace:GetNumAwakeParts() == 1, "the server counts only its own assembly")
+        workspace:SetAttribute("Step", 1)
+        task.wait(.25)
+        RunService.Heartbeat:Wait()
+        Mine:SetNetworkOwner(First)
+        workspace:SetAttribute("Step", 2)
+        RunService.Heartbeat:Wait()
+        assert(workspace:GetNumAwakeParts() == 1, "a handed-over assembly still counts on the frame of the handover")
+        RunService.Heartbeat:Wait()
+        assert(workspace:GetNumAwakeParts() == 0, "a handed-over assembly counts until the next frame only")
+        task.wait(.25)
+        RunService.Heartbeat:Wait()
+        Mine:SetNetworkOwner(nil)
+        workspace:SetAttribute("Step", 3)
+        RunService.Heartbeat:Wait()
+        assert(workspace:GetNumAwakeParts() == 1, "an assembly taken back counts at once")
+        print("verified server")
+    end,
+    Client = function()
+        local First = Players.LocalPlayer.UserId == 41
+        local Local = Instance.new("Part")
+        Local.Position, Local.Parent = Vector3.new(0, 20, 60), workspace
+        Local.AssemblyLinearVelocity = Vector3.new(3, 0, 0)
+        step(1)
+        assert(workspace:GetNumAwakeParts() == (if First then 3 else 5), `{workspace:GetNumAwakeParts()}: owned and local parts only`)
+        step(2)
+        assert(workspace:GetNumAwakeParts() == (if First then 4 else 5), "a handover counts on the frame it arrives")
+        step(3)
+        assert(workspace:GetNumAwakeParts() == (if First then 4 else 5), "a handed-over assembly still counts on the frame the handover arrives")
+        RunService.Heartbeat:Wait()
+        assert(workspace:GetNumAwakeParts() == (if First then 3 else 5), "a handed-over assembly counts until the next frame only")
+        print("verified client")
+    end,
+}
+"##,
+        None,
+        &["--physics", "on", "--seconds", "2", "--client-profile", r#"[{"identity":{"userId":41}},{"identity":{"userId":93}}]"#],
+    );
+    let lines = lines(&summary);
+    for marker in ["server print: verified server", "client[41] print: verified client", "client[93] print: verified client"] {
+        assert!(has(&lines, marker), "{lines:?}");
+    }
+}

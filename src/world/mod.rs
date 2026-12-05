@@ -800,6 +800,8 @@ pub fn install(engine: &Rc<Engine>) {
         let before = engine.hooks.borrow().named_property_hook_count();
         physics::install(engine);
         engine.hooks.borrow_mut().mark_physics_present_hooks_from(before);
+    } else if !engine.options.physics {
+        physics::install_count_without_physics(engine);
     }
     parts::install(engine);
     let before_humanoid = engine.hooks.borrow().named_property_hook_count();
