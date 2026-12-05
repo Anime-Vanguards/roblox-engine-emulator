@@ -54,6 +54,8 @@ impl Parts {
     fn clear(&mut self) {
         for id in self.items.drain(..) { self.seen[id.index as usize] = None; }
     }
+
+    fn contains(&self, part: InstanceId) -> bool { self.seen.get(part.index as usize) == Some(&Some(part)) }
 }
 
 #[derive(Clone, Copy)]
@@ -152,6 +154,8 @@ pub(crate) struct Physics {
     written_groups: u32,
     exclusions_changed: bool,
     pending: Parts,
+    /// Roots whose network owner changed since the last topology pass (they are in `pending` too).
+    handed: Parts,
     candidates: Parts,
     conveyors: Parts,
     reanchored: Parts,
@@ -227,7 +231,7 @@ pub(super) fn install(engine: &Rc<Engine>) {
     engine.state.borrow_mut().physics = Some(Box::new(Physics {
         names: Names { shape, world_root, part, terrain, participation, group, gravity, fixed, fluid: aero_names::Fluid::resolve(r), spring: r.class_id("SpringConstraint"), hinge: r.class_id("HingeConstraint"), torsion: r.class_id("TorsionSpringConstraint"), humanoid: r.class_id("Humanoid"),
             align_position: r.class_id("AlignPosition").zip(r.name_id("Responsiveness")), skateboard: skateboard::Names::resolve(r) }, dirty: true, masks_changed: false, written_groups: 0, exclusions_changed: true,
-        pending: Parts::default(), candidates: Parts::default(), conveyors: Parts::default(), reanchored: Parts::default(), roots: Parts::default(), retiring: Vec::new(), departing: Vec::new(), reserved: Vec::new(), next: Vec::new(), pieces: body::Pieces::default(), members: Vec::new(),
+        pending: Parts::default(), handed: Parts::default(), candidates: Parts::default(), conveyors: Parts::default(), reanchored: Parts::default(), roots: Parts::default(), retiring: Vec::new(), departing: Vec::new(), reserved: Vec::new(), next: Vec::new(), pieces: body::Pieces::default(), members: Vec::new(),
         hierarchy_scratch: Vec::new(), reframed: Vec::new(), rate_writes: Parts::default(), rate_members: Vec::new(), driven_bodies: Vec::new(), prepared: 0, awake_parts: 0, awake_lag: Vec::new(), gravity: 196.2, clock,
         bodies: Bodies::default(), aero: Vec::new(), broad: Broad::default(), sleep: Sleep::default(), sleep_changed: true,
         islands: Islands::default(), contacts: Contacts::default(), events: events::Events::new(r), solver: Solver::default(),
@@ -509,7 +513,10 @@ impl Physics {
         self.bodies.find(part).is_none() && !self.names.participation.enabled(dom, part)
     }
 
-    pub(crate) fn ownership_changed(&mut self, root: InstanceId) { self.pending.add(root); }
+    pub(crate) fn ownership_changed(&mut self, root: InstanceId) {
+        self.pending.add(root);
+        self.handed.add(root);
+    }
 
     pub(crate) fn motion_changed(&mut self, part: InstanceId) {
         self.bodies.endpoints.mark(part);
@@ -619,8 +626,12 @@ impl Physics {
         b.visual_count(id, assembly.len() - parts.len());
         if !anchored && mass.mass.is_nan() { self.fallen.invalid_mass.add(root); }
         let readmitted = self.next_generation() && self.fallen.departed.contains(&self.bodies.meta[id].root);
+        // A body that changes hands was in the world all along: the side that takes it over steps it on the ordinary
+        // grid from its first frame, with no newborn's fine start (Studio 0.749 ownership-handoff-auto at world phase 1:
+        // the client's first owned frame is one frame of travel, the server's next frame holds that pose).
+        let handed = reuse.is_some() && assembly.iter().any(|&part| self.handed.contains(part));
         let b = &mut self.bodies;
-        if !anchored && b.meta[id].first && b.meta[id].rate_change.is_none() && !readmitted {
+        if !anchored && b.meta[id].first && b.meta[id].rate_change.is_none() && !readmitted && !handed {
             let start = self.clock.frame_first;
             let prefix = rows::FineClock::birth_prefix(state.sched.game_time, start);
             b.meta[id].rate_change = Some(rows::RateChange { tick: start + prefix, before: 1 });
@@ -880,6 +891,7 @@ impl Physics {
             if self.bodies.find(part).is_none_or(|id| self.bodies.inv_mass[id] == 0.0) { state.gravity.left_flight(part); }
         }
         self.pending.clear();
+        self.handed.clear();
         self.roots.clear();
         self.contacts.finish_edits();
         self.sleep.reserve(self.bodies.meta.len());
