@@ -399,6 +399,28 @@ fn row6(linear: Vec3, angular: Vec3) -> [f64; 6] {
 #[inline]
 fn dot6(a: &[f64; 6], b: &[f64; 6]) -> f64 { a.iter().zip(b).map(|(x, y)| x * y).sum() }
 
+/// Whether a solve starts without the frame's script impulses: its v0, and the start velocity that sizes the slide
+/// allowance, the approach and the restitution target, leave out what ApplyImpulse or ApplyAngularImpulse added. That
+/// is Studio's start (FRICTION-O t12-t16 on resting bodies; t27: the first solve of two blocks unanchored and kicked
+/// apart in one frame logs 1/2 m |v~|^2 = 3066.57 for both, so v0 = 0). Off by default because ree's solve does not yet
+/// release such a pair: Studio's dual rounds leave every row inactive by the third, ree's keep the normal rows pushing
+/// with zero multipliers, and the friction between the blocks turns half of each launch into spin
+/// (far-origin/cutscene-props-50k, Debris4 at f10: vx 14.6 and 7.2 rad/s, Studio 30.0 and none). `Assembly::unkicked`
+/// is recorded either way, because the damp-then-add of an angular impulse reads its written spin.
+/// REE_UNKICKED_START=1 turns the rule on.
+fn unkicked_start() -> bool {
+    #[cfg(test)]
+    if let Some(on) = UNKICKED_START.with(std::cell::Cell::get) { return on; }
+    static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    *ON.get_or_init(|| std::env::var("REE_UNKICKED_START").as_deref() == Ok("1"))
+}
+
+#[cfg(test)]
+thread_local! {
+    /// A test's choice of [`unkicked_start`] on its thread, over the environment.
+    static UNKICKED_START: std::cell::Cell<Option<bool>> = const { std::cell::Cell::new(None) };
+}
+
 impl NextGen {
     pub fn new() -> Self {
         Self { trace: trace::Trace::from_environment(), cold_sum: std::env::var("REE_COLD_CONTACT").as_deref() == Ok("0"), ..Self::default() }
@@ -424,11 +446,12 @@ impl NextGen {
         f64::from(bodies.inv_mass[id] + r.dot(bodies.inv_inertia[id] * r))
     }
 
-    /// The velocity at the start of the step, before gravity and this frame's script impulses, of a point on a solved body.
+    /// The velocity at the start of the step, before gravity, of a point on a solved body. Under [`unkicked_start`] it
+    /// also leaves out this frame's script impulses.
     fn start_velocity(bodies: &Bodies, id: BodyId, offset: Vec3, gravity: Vec3, dt: f32) -> Vec3 {
         let near = bodies.meta[id].near;
         let usual = if near { bodies.before_contact_forces.linear[id] } else { bodies.velocity.linear[id] - gravity * dt };
-        let (linear, spin) = if let Some((linear, spin)) = bodies.meta[id].unkicked {
+        let (linear, spin) = if let Some((linear, spin)) = bodies.meta[id].unkicked.filter(|_| unkicked_start()) {
             (linear.unwrap_or(usual), spin.unwrap_or(bodies.before_contact_forces.spin[id]))
         } else if near {
             (usual, bodies.before_contact_forces.spin[id])
@@ -803,17 +826,18 @@ impl NextGen {
             let undamped = if near { bodies.before_contact_forces.spin[id] } else { spin / (-0.051295 * dt32).exp() };
             let usual = if near { bodies.before_contact_forces.linear[id] } else { linear - gravity * dt32 };
             let (start, spin0) = match bodies.meta[id].unkicked {
-                // The solve starts without the frame's script impulses, which only its unconstrained velocity carries.
+                // Under unkicked_start the solve starts without the frame's script impulses, which only its unconstrained
+                // velocity then carries.
                 Some((start, Some(written))) => {
                     // Studio damps the written spin and then adds the angular impulse I⁻¹L; ree damped both. CONTACT-O
                     // measure-contact/impulse-start take 1: solve 229 (240 Hz, ω 3, I⁻¹L 3) logs 17.992313 against
                     // 17.99231 damp-then-add and 17.98462 add-then-damp; solve 233 (120 Hz, ω −4, I⁻¹L 9) 198.428126
                     // against 198.42808 and 198.2666.
                     spin += (undamped - written) * (1.0 - (-0.051295 * dt32).exp());
-                    (start.unwrap_or(usual), written)
+                    if unkicked_start() { (start.unwrap_or(usual), written) } else { (usual, undamped) }
                 }
-                Some((start, None)) => (start.unwrap_or(usual), undamped),
-                None => (usual, undamped),
+                Some((start, None)) if unkicked_start() => (start.unwrap_or(usual), undamped),
+                _ => (usual, undamped),
             };
             local.vt.push(row6(linear, spin));
             local.v0.push(row6(start, spin0));

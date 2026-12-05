@@ -492,6 +492,8 @@ fn nextgen_an_impulse_slides_a_box_from_the_next_solve_on() {
     // solver-probes/slide-target v30-mu0 (FRICTION-O t12): ApplyImpulse enters the unconstrained velocity, not the start
     // of the solve, so the impulse step still sees a resting box: it creeps 5.45e-5 down at its 0.05 allowance, and its
     // fast-slide allowance lifts it 5.3e-4 only on the next step.
+    // The rule is off by default (unkicked_start).
+    super::UNKICKED_START.with(|on| on.set(Some(true)));
     let (vm, engine) = make(Some(PhysicsSolver::NextGeneration));
     run(&vm, &engine, r#"
         workspace.Gravity = 196.2
@@ -525,6 +527,8 @@ fn nextgen_a_resting_cube_absorbs_an_angular_impulse() {
     // nextgen-edge/impulse-angular-resting (FRICTION-O t14): ApplyAngularImpulse(0, 0, 8) gives a resting 2-stud cube
     // 2.14 rad/s in its unconstrained velocity only, so its floor contacts start the solve at rest and absorb it: Roblox
     // keeps ωz 0.0014. Started with the spin, the cube pivots on its lower edge at about 0.54 rad/s.
+    // The rule is off by default (unkicked_start).
+    super::UNKICKED_START.with(|on| on.set(Some(true)));
     let (vm, engine) = make(Some(PhysicsSolver::NextGeneration));
     run(&vm, &engine, r#"
         workspace.Gravity = 196.2
@@ -539,6 +543,42 @@ fn nextgen_a_resting_cube_absorbs_an_angular_impulse() {
     run(&vm, &engine, r#"
         local w = workspace.Cube.AssemblyAngularVelocity
         assert(w.Magnitude < 0.01, "the cube kept its angular impulse: " .. tostring(w))
+    "#);
+}
+
+#[test]
+fn nextgen_blocks_kicked_apart_as_they_are_unanchored_keep_their_launch() {
+    // far-origin/cutscene-props-50k: four overlapping anchored blocks are unanchored and kicked apart by ApplyImpulse in
+    // one frame. Studio launches Debris4 at vx 30.0007 with no spin. Started from rest (unkicked_start), ree's solve does
+    // not release the pair as Studio's does, and the friction between the blocks turns half of the launch into spin.
+    let (vm, engine) = make(Some(PhysicsSolver::NextGeneration));
+    run(&vm, &engine, r#"
+        workspace.Gravity = 196.2
+        local floor = Instance.new("Part")
+        floor.Anchored, floor.Size, floor.Position, floor.Parent = true, Vector3.new(80, 2, 80), Vector3.new(0, -1, 0), workspace
+        for k = 1, 4 do
+            local angle = k * math.pi / 2
+            local block = Instance.new("Part")
+            block.Name, block.Size, block.Anchored = "Debris" .. k, Vector3.new(1.2, 0.8, 1.6), true
+            block.CFrame = CFrame.new(math.cos(angle), 1.5, math.sin(angle)) * CFrame.Angles(0, angle, 0.3)
+            block.Parent = workspace
+        end
+    "#);
+    frames(&vm, &engine, 2);
+    run(&vm, &engine, r#"
+        for k = 1, 4 do
+            local angle = k * math.pi / 2
+            local block = workspace["Debris" .. k]
+            block.Anchored = false
+            block:ApplyImpulse(Vector3.new(math.cos(angle) * 30, 45, math.sin(angle) * 30) * block.AssemblyMass)
+        end
+    "#);
+    frames(&vm, &engine, 1);
+    run(&vm, &engine, r#"
+        local block = workspace.Debris4
+        local v, w = block.AssemblyLinearVelocity, block.AssemblyAngularVelocity
+        assert(math.abs(v.X - 30) < 0.5, "launch lost along x: " .. tostring(v))
+        assert(w.Magnitude < 0.5, "launch turned into spin: " .. tostring(w))
     "#);
 }
 
