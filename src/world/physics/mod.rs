@@ -200,6 +200,10 @@ pub(crate) struct Physics {
     foci: Vec<gravity::Focus>,
     spheres: Vec<(Vec3, f32)>,
     mass_parts: gravity::MassParts,
+    /// Whether a legacy assembly also integrates with the welded mass a script reads as AssemblyMass (`joints::solver_mass`), as a
+    /// NextGen one does. Studio 0.747 measure-humanoid/dead-passive-feet: a jointed rig held up by a VectorForce of
+    /// Gravity * AssemblyMass keeps a vertical velocity of exactly 0. Kill switch: REE_LEGACY_WELDED_MASS=0.
+    legacy_welded_mass: bool,
     timings: Option<Vec<StepTiming>>,
 }
 
@@ -238,6 +242,7 @@ pub(super) fn install(engine: &Rc<Engine>) {
         nextgen: nextgen::NextGen::new(), nextgen_sleep: nextgen::SleepChecks::default(), solver_override: engine.options.physics_solver.map(|s| s == crate::PhysicsSolver::NextGeneration), place_solver: 0, mechanical_links: None, sources: rows::Sources::default(), foci: Vec::new(), spheres: Vec::new(),
         fallen: fallen::FallenParts::new(r),
         mass_parts: Vec::new(), timings: std::env::var_os("REE_PHYSICS_TIMING").filter(|v| v == "1").map(|_| Vec::with_capacity(1024)),
+        legacy_welded_mass: std::env::var_os("REE_LEGACY_WELDED_MASS").is_none_or(|v| v != "0"),
     }));
 
     engine.state.borrow_mut().joints.physics_links = Some(Vec::new());
@@ -560,6 +565,7 @@ impl Physics {
         world: InstanceId, parts: &[InstanceId], reuse: Option<body::BodyId>) -> body::BodyId {
         let root = parts[0];
         let next_generation = self.next_generation();
+        let welded_mass = next_generation || self.legacy_welded_mass;
         let flags = self.names.participation;
         let anchored = state.dom.boolean(root, flags.anchored) == Some(true);
         self.members.clear();
@@ -576,7 +582,7 @@ impl Physics {
         } else {
             gravity::body_with_scratch(state, setup, parts, &mut self.mass_parts, |i, _| p.masses[i])
         };
-        if next_generation && !anchored && assembly.len() > 1
+        if welded_mass && !anchored && assembly.len() > 1
             && let Some(grouped) = joints::solver_mass(state, &engine.reflection, root, setup) {
             mass.mass = grouped;
         }
@@ -969,6 +975,7 @@ impl Physics {
         }
         self.broad.wake.clear();
         let next_generation = self.next_generation();
+        let welded_mass = next_generation || self.legacy_welded_mass;
         let b = &mut self.bodies;
         for &id in &self.reframed {
             b.endpoints.mark_root(b.meta[id].root);
@@ -989,7 +996,7 @@ impl Physics {
             } else {
                 gravity::body_with_scratch(state, setup, parts, &mut self.mass_parts, |i, _| masses[i])
             };
-            if next_generation && !b.meta[id].anchored && (b.meta[id].visual_parts != 0 || parts.len() > 1)
+            if welded_mass && !b.meta[id].anchored && (b.meta[id].visual_parts != 0 || parts.len() > 1)
                 && let Some(grouped) = joints::solver_mass(state, &engine.reflection, b.meta[id].root, setup) {
                 body.mass = grouped;
             }
@@ -1051,6 +1058,7 @@ impl Physics {
         let Frame { workspace, gravity: g, stream, fixed, schedule, air, .. } = frame;
         let next_generation = self.next_generation();
         let skateboards = self.names.skateboard;
+        let welded_mass = next_generation || self.legacy_welded_mass;
         let b = &mut self.bodies;
         for &id in &b.awake[self.prepared..] {
             let m = &mut b.meta[id];
@@ -1120,7 +1128,7 @@ impl Physics {
             let start_rotation = b.rot_mat[id];
             let steer = |turn: Quat, spin: Vec3, h: f32| flight_board.as_mut().and_then(|board| board.steer_in_flight(start_rotation, turn, spin, h));
             let m = &mut b.meta[id];
-            if next_generation && (m.visual_parts != 0 || parts.len() > 1) && let Some(body) = &mut body {
+            if welded_mass && (m.visual_parts != 0 || parts.len() > 1) && let Some(body) = &mut body {
                 body.mass = m.mass;
             }
             let flight = aero_body.as_deref().zip(air).zip(body).map(|((surface, air), body)| crate::world::aero::Flight {
