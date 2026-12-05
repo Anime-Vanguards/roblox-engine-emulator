@@ -579,9 +579,9 @@ pub struct Row {
     /// Next Generation solver: for a distance row (a rod), the world span from end 0's attachment point to end 1's, with
     /// `position_arm` set too: the position stage adds the distance's curvature. `None` for a point block.
     pub position_span: Option<Vec3>,
-    /// Next Generation solver: the row's multiplier starts at `impulse` instead of zero. A ControllerManager carries its
-    /// rows' force over from the previous step (CONTROLLER-O c09turn: Studio's turn row starts the first unsaturated
-    /// frame at its bound).
+    /// Next Generation solver: the row's multiplier starts at `impulse` (already rescaled to this step's width by its
+    /// emitter) instead of zero. A pivot's point rows carry it over (Studio 0.749's hundred-link chain), and so does a
+    /// ControllerManager (CONTROLLER-O c09turn: Studio's turn row starts the first unsaturated frame at its bound).
     pub warm: bool,
     /// Next Generation solver: the row has no joint compliance (DebugSimPrimalVel/PosStageMinComplianceE7) in either stage;
     /// the legacy solver's `compliance` is not read there. A ControllerManager's rows are rigid (CONTROLLER-O: Studio holds

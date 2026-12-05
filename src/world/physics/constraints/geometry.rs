@@ -200,6 +200,9 @@ impl Pair {
             }
             for (mut row, distance) in Row::pivot(self.bodies, midpoint).into_iter().zip(error.to_array()) {
                 row.position_cap = Some(cap);
+                // The point rows start from the multiplier they carried: Studio 0.749's hundred-link chain matches its PCR
+                // counts on starts 2–4 only with the previous force (NEXTGEN-MEASURE, CONSTRAINTS-A).
+                row.warm = true;
                 rows.lock_error(row, POINT, distance);
             }
             return;

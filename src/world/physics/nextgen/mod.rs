@@ -145,6 +145,18 @@ impl Eq {
     fn joint_compliance(&self, mass: f64, w: f64) -> f64 {
         if self.rigid { 0.0 } else if mass > 0.0 { JOINT_COMPLIANCE / mass } else { JOINT_COMPLIANCE * w }
     }
+
+    /// A joint row's starting multiplier, the one warm rule: zero unless its row carries its last force over. A
+    /// `Row::warm` row (a pivot's point rows, a ControllerManager's rows) starts at the impulse its emitter rescaled to the
+    /// step, signed as solved and inside its bounds; a `Row::warm_start_normal` row solved as a normal (a taut rope, a
+    /// torsion spring's stop) at its lagged force over the step `h`, at most its bound. Seed a joint row through these
+    /// flags, never by writing `mu` anywhere else.
+    fn warm_start(&self, row: &Row, h: f64) -> f64 {
+        if matches!(self.kind, Kind::Force | Kind::Prescribed) { 0.0 }
+        else if row.warm { (self.sign * f64::from(row.impulse)).clamp(self.lo, self.hi) }
+        else if row.warm_start_normal && self.kind == Kind::Normal && self.sign > 0.0 { (self.lagged * h).min(self.hi) }
+        else { 0.0 }
+    }
 }
 
 #[derive(Clone, Copy)]
@@ -515,15 +527,8 @@ impl NextGen {
         }
         contacts.retained.retain(|entry| !entry.used);
         debug_assert!(distances.windows(2).all(|pair| pair[0].0 < pair[1].0));
-        let mut pivot = 0u8;
         let mut distance_index = 0;
         for (index, row) in rows.iter_mut().enumerate() {
-            // A pivot's three world-axis point rows (Row::pivot) start from the multiplier they carried: Studio 0.749's
-            // hundred-link chain matches its PCR counts on starts 2–4 only with the previous force (NEXTGEN-MEASURE,
-            // CONSTRAINTS-A); the emitter rescales the impulse when the step's width changes.
-            if row.pivot_start { pivot = 3; }
-            let in_pivot = pivot > 0;
-            pivot = pivot.saturating_sub(1);
             let write = if distances.get(distance_index).is_some_and(|(slot, _)| *slot == index) {
                 let geometry = distance_index;
                 distance_index += 1;
@@ -587,7 +592,6 @@ impl NextGen {
                 // A one-sided row (a limit, a taut rope) behaves as a contact's normal: slack, it keeps its penalty in
                 // the matrix and applies no force.
                 eq.kind = Kind::Normal;
-                if row.warm_start_normal { eq.mu = (eq.lagged * h).min(eq.hi); }
             } else if row.min_impulse == f32::NEG_INFINITY && row.max_impulse == 0.0 {
                 // The same row authored from the other side: solve it flipped.
                 eq.kind = Kind::Normal;
@@ -612,7 +616,7 @@ impl NextGen {
                 eq.target = -eq.target;
                 for x in eq.j.iter_mut().flatten() { *x = -*x; }
             }
-            if in_pivot && row.error.is_some() && eq.kind == Kind::Bounded { eq.mu = f64::from(row.impulse); }
+            eq.mu = eq.warm_start(row, h);
             if solved[0] && solved[1] { islands.join(a, b); }
             self.eqs.push(eq);
         }
@@ -815,12 +819,10 @@ impl NextGen {
             let effective = if w > 0.0 { 1.0 / w } else { 0.0 };
             if eq.joint {
                 // ρ = max(PenaltyScaling·μ̄, Penalty·|λ_prev|/240²) (NEXTGEN-MEASURE: hanging chains of 2 to 8 bodies, mass
-                // ratios 0.01 to 100, 240 and 60 Hz). The multiplier starts at zero except on a pivot's point rows.
+                // ratios 0.01 to 100, 240 and 60 Hz). The multiplier keeps its start from `Eq::warm_start`.
                 let _ = effective;
                 eq.rho = (eq.scale * eq.mass).max(PENALTY * eq.lagged / (FINE * FINE)).max(1e-12);
                 eq.alpha = eq.joint_compliance(eq.mass, w);
-                // A pivot's point rows keep the multiplier their emitter started them from.
-                if let Write::Row(i) = eq.write { if rows[i as usize].warm { eq.mu = (eq.sign * f64::from(rows[i as usize].impulse)).clamp(eq.lo, eq.hi); } }
             } else {
                 // A contact carries max(m·g, its lagged force); a new one the force that stops its start velocity error
                 // within the step, plus its weight (bounces of 2 to 87 stud/s at 60 and 120 Hz fit to 1e-6). Only an
