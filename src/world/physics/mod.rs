@@ -205,6 +205,8 @@ pub(crate) struct Physics {
     /// Gravity * AssemblyMass keeps a vertical velocity of exactly 0. Kill switch: REE_LEGACY_WELDED_MASS=0.
     legacy_welded_mass: bool,
     timings: Option<Vec<StepTiming>>,
+    /// NextGen free flight holds a band promotion for 60 ticks (`REE_PHYSICS_BAND_HOLD=0` turns it off).
+    band_hold: bool,
 }
 
 
@@ -243,6 +245,7 @@ pub(super) fn install(engine: &Rc<Engine>) {
         fallen: fallen::FallenParts::new(r),
         mass_parts: Vec::new(), timings: std::env::var_os("REE_PHYSICS_TIMING").filter(|v| v == "1").map(|_| Vec::with_capacity(1024)),
         legacy_welded_mass: std::env::var_os("REE_LEGACY_WELDED_MASS").is_none_or(|v| v != "0"),
+        band_hold: std::env::var_os("REE_PHYSICS_BAND_HOLD").is_none_or(|v| v != "0"),
     }));
 
     engine.state.borrow_mut().joints.physics_links = Some(Vec::new());
@@ -1059,6 +1062,7 @@ impl Physics {
         let next_generation = self.next_generation();
         let skateboards = self.names.skateboard;
         let welded_mass = next_generation || self.legacy_welded_mass;
+        let band_hold = next_generation && self.band_hold;
         let b = &mut self.bodies;
         for &id in &b.awake[self.prepared..] {
             let m = &mut b.meta[id];
@@ -1072,6 +1076,10 @@ impl Physics {
             m.driven_rate.ceiling = None;
             m.through = schedule.slice;
             if m.first { m.born = schedule.first + schedule.slice; }
+            // A band promotion holds only when its frame ended without contact (see the flight closure below).
+            if let Some((tick, width)) = m.band_hold.take() && !m.contact {
+                m.rate_change = Some(rows::RateChange::hold(tick, m.rate_change, width));
+            }
             m.contact = false;
             m.constrained = false;
             m.humanoid = false;
@@ -1225,6 +1233,16 @@ impl Physics {
                             None if next_generation && at == previous_end && previous_width > 0 && previous_width < clock.stride => previous_width,
                             None => continue,
                         };
+                        // Studio 0.749 measure-movers/skateboard-landing (Part lanes, all four residues): a free part whose
+                        // band narrows below the width it was stepping at keeps the finer width for 60 ticks from that start,
+                        // through a bounce and its apex, then rejoins its grid (solver-probes/bounce e0.5-h20 too: 120 Hz from
+                        // PH25, impact PH27, held to PH34). The hold starts with the next frame, and only if this frame ends
+                        // without contact: a ball whose band narrows in its impact frame steps 60 Hz after the bounce
+                        // (bounce/weights-body-dominant residue 0, PH24). A newborn's birth band does not hold (CORE-O
+                        // zz-probe/unanchor-write-clock), and a spin promotion holds through `FlightSpin`.
+                        if band_hold && !m.first && previous_width > 0 && stride < previous_width && width == stride && m.band_hold.is_none() {
+                            m.band_hold = Some((at, width));
+                        }
                         // Studio 0.749 gravity-off-midflight PH25: the last published
                         // coarse pose stays in place. Only rewind a span begun in this callback.
                         let overlap = if next_generation && !started_here { 0 } else { previous_end.saturating_sub(at) };
