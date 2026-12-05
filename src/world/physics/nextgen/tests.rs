@@ -1680,3 +1680,31 @@ fn nextgen_a_saturated_spring_applies_its_full_max_force() {
             "the spring applied an interior force: " .. tostring(a.AssemblyLinearVelocity.X))
     "#);
 }
+
+#[test]
+fn nextgen_friction_basis_crosses_z_only_when_the_normal_leads_along_x() {
+    // Studio's tangents: t1 = normalize(n × Z) when |n.x| is the largest component, normalize(n × X) otherwise.
+    use glam::Vec3;
+    let basis = |n: Vec3| super::NextGen::friction_basis(n, false);
+    // A float32 floor normal 0.99999994 long still gets tangents exactly square to it.
+    let floor = Vec3::new(0.0, 0.99999994, 0.0);
+    assert_eq!(basis(floor), (Vec3::new(0.0, 0.0, -1.0), Vec3::new(-1.0, 0.0, 0.0)));
+    for n in [Vec3::new(0.8, 0.6, 0.0), Vec3::new(-0.70710677, 0.5, 0.5), Vec3::new(0.3, 0.1, 0.95), Vec3::new(0.6, 0.64, -0.48)] {
+        let (t1, t2) = basis(n);
+        let d = n.normalize();
+        let a = d.abs();
+        let expected = if a.x > a.y && a.x > a.z { d.cross(Vec3::Z) } else { d.cross(Vec3::X) }.normalize();
+        assert_eq!(t1, expected, "{n}");
+        assert!(t1.dot(d).abs() < 1e-7 && t2.dot(d).abs() < 1e-7 && t1.dot(t2).abs() < 1e-7, "{n}");
+        assert!((t1.length() - 1.0).abs() < 1e-6 && (t2.length() - 1.0).abs() < 1e-6, "{n}");
+    }
+    // x largest: n × Z lies in the xy plane; z largest with |x| > |y| still takes n × X, which has no x.
+    assert_eq!(basis(Vec3::new(0.8, 0.6, 0.0)).0.z, 0.0);
+    assert_eq!(basis(Vec3::new(0.3, 0.1, 0.95).normalize()).0.x, 0.0);
+    // The kill switch keeps main's basis: glam's on the unit normal, square to the short floor normal too.
+    for n in [Vec3::new(0.8, 0.6, 0.0), floor] {
+        let d = n.normalize();
+        let t1 = d.any_orthonormal_vector();
+        assert_eq!(super::NextGen::friction_basis(n, true), (t1, d.cross(t1)), "{n}");
+    }
+}

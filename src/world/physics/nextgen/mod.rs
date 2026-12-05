@@ -443,6 +443,9 @@ pub(super) struct NextGen {
     /// REE_ROLL_ALLOWANCE=0 (kill switch): a rolling contact keeps the plain overlap allowance instead of shrinking it by
     /// its spin. False by default.
     roll_plain: bool,
+    /// REE_NEXTGEN_FRICTION_BASIS=0 (kill switch): a contact's friction tangents take glam's basis on its unit normal, as
+    /// before, instead of Studio's (`friction_basis`). False by default.
+    glam_basis: bool,
 }
 
 fn mat(m: Mat3) -> [f64; 9] {
@@ -537,7 +540,30 @@ thread_local! {
 impl NextGen {
     pub fn new() -> Self {
         Self { trace: trace::Trace::from_environment(), cold_sum: std::env::var("REE_COLD_CONTACT").as_deref() == Ok("0"),
+            glam_basis: std::env::var("REE_NEXTGEN_FRICTION_BASIS").as_deref() == Ok("0"),
             roll_plain: std::env::var("REE_ROLL_ALLOWANCE").as_deref() == Ok("0"), ..Self::default() }
+    }
+
+    /// A contact's two friction tangents. Studio 0.749 takes t1 = normalize(n × Z) when |n.x| is the normal's largest
+    /// component and normalize(n × X) otherwise, then t2 = n × t1. FRICTION-O's wall captures (16 lanes, two
+    /// bit-identical takes each, a box started sliding on a tilted wall), replayed per basis: every x-largest lane fits
+    /// n × Z, 26 to 70 times closer at ψ45 (|n.x| 0.60 to 0.985) and 4.1 to 4.3 times at ψ60; the y-largest lanes fit
+    /// n × X by 4.7 to 5.1 times; the +Z controls (z largest, |x| > |y|) fit n × X (pz-t20 5.2e-4 against n × Z 7.3e-3
+    /// and n × Y 2.4e-3), so the switch is not |n.x| > |n.y|. Ties are not measured and take n × X. The tangents are
+    /// built on the unit direction, so they stay square to a float32 face normal 0.99999994 long (a ball resting on a
+    /// floor keeps qx exactly 0, measure-contact/supported-restitution; a basis built on the shorter normal tilts t1 by
+    /// 1.19e-7 into it, and the resting creep then turns the ball by 2.3e-12 at frame 4). `glam` keeps the previous
+    /// basis, glam's on the same unit direction (REE_NEXTGEN_FRICTION_BASIS=0).
+    fn friction_basis(normal: Vec3, glam: bool) -> (Vec3, Vec3) {
+        let direction = normal.normalize();
+        if glam {
+            let t1 = direction.any_orthonormal_vector();
+            return (t1, direction.cross(t1));
+        }
+        let a = direction.abs();
+        let axis = if a.x > a.y && a.x > a.z { Vec3::Z } else { Vec3::X };
+        let t1 = direction.cross(axis).normalize();
+        (t1, direction.cross(t1))
     }
 
     fn stepping(bodies: &Bodies, id: BodyId, tick: Substep) -> bool {
@@ -630,13 +656,7 @@ impl NextGen {
             let solved = ends.map(|id| Self::stepping(bodies, id, tick));
             if !solved[0] && !solved[1] { continue; }
             let normal = manifold.normal;
-            // The tangents come from the unit direction, so they stay square to a float32 face normal of length
-            // 0.99999994. Studio's ball resting on a floor keeps qx exactly 0 (measure-contact/supported-restitution,
-            // sphere-resting-*), where a basis built on the shorter normal tilts t1 by 1.19e-7 into it, and the
-            // resting creep then turns the ball by 2.3e-12 at frame 4.
-            let direction = normal.normalize();
-            let t1 = direction.any_orthonormal_vector();
-            let t2 = direction.cross(t1);
+            let (t1, t2) = Self::friction_basis(normal, self.glam_basis);
             let mass = Self::reference_mass(bodies, ends, solved);
             for (point, p) in manifold.points[..cache.len].iter().enumerate() {
                 let offsets = [p.pos - centres[0], p.pos - centres[1]];
