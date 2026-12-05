@@ -1,5 +1,6 @@
 //! The Next Generation solver's touch test for a face of a flat-faced solid (FRICTION-O, Studio 0.749).
 use super::poly::{Frame, Placed};
+use glam::Vec3;
 use super::{Manifold, Pose, Shape};
 
 /// A face counts as the contact's face when its normal is this close to the contact normal.
@@ -20,6 +21,19 @@ const ALIGNED: f64 = 1.0 - 1e-6;
 /// bodies show a face is not measured. A point stays only when every such face keeps it, which fits the cases above.
 pub fn round_to_faces(a: &Shape, pa: &Pose, b: &Shape, pb: &Pose, out: &mut Manifold) {
     if matches!(a, Shape::Ball { .. }) || matches!(b, Shape::Ball { .. }) { return; }
+    if let (Shape::Box { half: ha }, Shape::Box { half: hb }) = (a, b) {
+        // Box on box (FLOAT-O C7): the other box's corners placed in the world in float32, then read in each face box's
+        // frame in float32. The overlap clears when either face reads none: TRIAGE-O floor3's co-falling cubes are
+        // exactly on the face in the upper box's frame and 2^-21 into it in the lower's, and Studio admits them a tick
+        // later (`c7_tests`). Which pairs then wait is nextgen/mod.rs `box_admission`.
+        let outward = out.normal;
+        let (da, db) = (framed_box_depth(*ha, pa, *hb, pb, outward), framed_box_depth(*hb, pb, *ha, pa, -outward));
+        let apart = |d: Option<f32>| d.is_some_and(|d| d <= 0.0);
+        if apart(da) || apart(db) {
+            // (only a positive depth clears: a touching point keeps the narrowphase's own zero, -0.0 included)
+            for p in &mut out.points[..usize::from(out.len)] { if p.depth > 0.0 { p.depth = 0.0; } }
+        }
+    }
     let n = out.normal.as_dvec3();
     let mut offsets = [None; 2];
     for (offset, (shape, pose, outward)) in offsets.iter_mut().zip([(a, pa, n), (b, pb, -n)]) {
@@ -39,6 +53,26 @@ pub fn round_to_faces(a: &Shape, pa: &Pose, b: &Shape, pb: &Pose, out: &mut Mani
             p.depth = 0.0;
         }
     }
+}
+
+/// The deepest float32 overlap of box Y's corners past box X's face whose outward normal is `outward`: each corner is
+/// placed in the world in float32 (`pos + rot·corner`), then read in X's frame (`rotᵀ·(w − pos)`) against X's half
+/// extent. `None` when no face of X lies along `outward`.
+fn framed_box_depth(half_x: Vec3, px: &Pose, half_y: Vec3, py: &Pose, outward: Vec3) -> Option<f32> {
+    let local = px.rot.transpose() * outward;
+    let k = if local.x.abs() >= local.y.abs() && local.x.abs() >= local.z.abs() { 0 } else if local.y.abs() >= local.z.abs() { 1 } else { 2 };
+    if f64::from(local[k].abs()) < ALIGNED * f64::from(local.length()) { return None; }
+    let sign = local[k].signum();
+    let h = half_x[k];
+    let mut deepest = f32::NEG_INFINITY;
+    for corner in 0..8u32 {
+        let v = Vec3::new(if corner & 1 != 0 { half_y.x } else { -half_y.x }, if corner & 2 != 0 { half_y.y } else { -half_y.y },
+            if corner & 4 != 0 { half_y.z } else { -half_y.z });
+        let w = py.pos + py.rot * v;
+        let s = sign * (px.rot.transpose() * (w - px.pos))[k];
+        deepest = deepest.max(h - s);
+    }
+    Some(deepest)
 }
 
 #[cfg(test)]
@@ -90,5 +124,27 @@ mod tests {
         assert!(deepest(&m) > 1.0e-7);
         round_to_faces(&wedge, &floor, &cube, &sunk, &mut m);
         assert!(deepest(&m) > 1.0e-7);
+    }
+}
+
+#[cfg(test)]
+mod c7_tests {
+    use super::*;
+    use glam::Mat3;
+
+    /// TRIAGE-O floor3: 2-stud cubes created at y = 8 and 10 fall one 240 Hz tick together. In float32 the upper one's
+    /// bottom corners are exactly on the lower one's top face in the upper box's frame, and 2^-21 into it in the lower box's.
+    #[test]
+    fn co_falling_cubes_read_their_gap_in_either_frame() {
+        let m = 8.0 * 0.7f32;
+        let dt = 1.0f32 / 240.0;
+        let v = ((-196.2f32 * m) * dt) * (1.0 / m);
+        let (lower, upper) = (8.0 + v * dt, 10.0 + v * dt);
+        let half = Vec3::ONE;
+        let pose = |y: f32| Pose { pos: Vec3::new(0.0, y, 0.0), rot: Mat3::IDENTITY };
+        assert_eq!(f64::from(lower) + 1.0 - (f64::from(upper) - 1.0), 2f64.powi(-21), "float64 overlap");
+        assert_eq!(framed_box_depth(half, &pose(lower), half, &pose(upper), Vec3::Y), Some(2f32.powi(-21)));
+        assert_eq!(framed_box_depth(half, &pose(upper), half, &pose(lower), Vec3::NEG_Y), Some(0.0));
+        assert_eq!(framed_box_depth(half, &pose(upper), half, &pose(lower), Vec3::X), Some(2.0), "side faces");
     }
 }
