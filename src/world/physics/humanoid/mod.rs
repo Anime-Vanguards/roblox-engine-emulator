@@ -666,7 +666,24 @@ impl rows::Source for Motors {
                     }
                     r.relative.y + change
                 } else { target };
-                rows.push(floor_row(step, body, s, Vec3::Y, target, limits));
+                // NextGen (HUMANOID-O, Studio 0.749): Studio's support row on a free floor is asymmetric. It measures the
+                // rider's velocity against the full floor velocity and puts a tenth of the impulse on the floor.
+                // measure-humanoid/free-floor-reaction: a 4x1x4 block on a k 4000 spring sagged 0.0613 under a 12.6-mass R6
+                // (its full weight would be 0.618). machines/passenger-elevator: the rider kept pace with an 8 stud/s servo
+                // deck. ree's rows are symmetric, so this is a stand-in. The floor end is scaled by 0.1, and for a floor
+                // outside the rig's own model the target adds the other 0.9 of the start-of-tick floor speed. That is exact
+                // for a floor driven from outside. A floor in the rig's own model keeps the plain target, which approximates
+                // the self-supported case. drive-rebuild-probe limbscol: a rig on its own freed, socketed legs rose at
+                // root/leg vy +18.22/+18.03 at f31, and following the leg's own speed gained about 110 stud/s a frame. Known
+                // miss: a foreign body jointed under the rider counts as outside. Off with REE_HUMANOID_O_FREE_FLOOR=0.
+                let free_floor = step.next_generation && motion::free_floor_support_enabled() && step.inverse_mass(s.body) != 0.0;
+                let carried = free_floor && !step.state.dom.is_descendant_of(s.part, r.holder);
+                let mut row = floor_row(step, body, s, Vec3::Y, if carried { target + 0.9 * r.floor_velocity.y } else { target }, limits);
+                if free_floor {
+                    row.jacobian[0].linear *= 0.1;
+                    row.jacobian[0].angular *= 0.1;
+                }
+                rows.push(row);
                 self.supports.push((body, s.body));
             } else { r.support_speed = None; }
             if r.launch_pending {

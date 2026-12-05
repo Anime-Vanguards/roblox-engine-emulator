@@ -185,6 +185,12 @@ pub(super) fn launch_force_enabled() -> bool {
     *ON.get_or_init(|| std::env::var("REE_HUMANOID_O_LAUNCH").as_deref() != Ok("0"))
 }
 
+/// `REE_HUMANOID_O_FREE_FLOOR=0` gives a free floor the NextGen Humanoid support's full reaction again (read once).
+pub(super) fn free_floor_support_enabled() -> bool {
+    static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    *ON.get_or_init(|| std::env::var("REE_HUMANOID_O_FREE_FLOOR").as_deref() != Ok("0"))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
