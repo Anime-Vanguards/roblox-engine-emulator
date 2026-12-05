@@ -191,6 +191,24 @@ pub(super) fn free_floor_support_enabled() -> bool {
     *ON.get_or_init(|| std::env::var("REE_HUMANOID_O_FREE_FLOOR").as_deref() != Ok("0"))
 }
 
+/// `REE_HUMANOID_O_CADENCE=0` lets every Humanoid step enter Climbing and keeps the sampler's upright gate (read once).
+pub(super) fn climb_cadence_enabled() -> bool {
+    static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    *ON.get_or_init(|| std::env::var("REE_HUMANOID_O_CADENCE").as_deref() != Ok("0"))
+}
+
+/// `REE_HUMANOID_O_CADENCE_RESET=0` counts the cadence from the controller taking the rig only (read once).
+pub(super) fn climb_cadence_reset_enabled() -> bool {
+    static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    *ON.get_or_init(|| std::env::var("REE_HUMANOID_O_CADENCE_RESET").as_deref() != Ok("0"))
+}
+
+/// `REE_HUMANOID_O_CADENCE_FIRST=0` makes a new rig wait for the cadence too (read once).
+pub(super) fn climb_first_step_enabled() -> bool {
+    static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    *ON.get_or_init(|| std::env::var("REE_HUMANOID_O_CADENCE_FIRST").as_deref() != Ok("0"))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -285,22 +303,4 @@ mod tests {
         }
         assert!((y - 38.19865).abs() < 0.00001 && (v - 31.916824).abs() < 0.0001);
     }
-}
-
-/// `REE_HUMANOID_O_CADENCE=0` lets every Humanoid step enter Climbing and keeps the sampler's upright gate (read once).
-pub(super) fn climb_cadence_enabled() -> bool {
-    static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
-    *ON.get_or_init(|| std::env::var("REE_HUMANOID_O_CADENCE").as_deref() != Ok("0"))
-}
-
-/// `REE_HUMANOID_O_CADENCE_RESET=0` counts the cadence from the controller taking the rig only (read once).
-pub(super) fn climb_cadence_reset_enabled() -> bool {
-    static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
-    *ON.get_or_init(|| std::env::var("REE_HUMANOID_O_CADENCE_RESET").as_deref() != Ok("0"))
-}
-
-/// `REE_HUMANOID_O_CADENCE_FIRST=0` makes a new rig wait for the cadence too (read once).
-pub(super) fn climb_first_step_enabled() -> bool {
-    static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
-    *ON.get_or_init(|| std::env::var("REE_HUMANOID_O_CADENCE_FIRST").as_deref() != Ok("0"))
 }
