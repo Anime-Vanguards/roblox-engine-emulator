@@ -1463,6 +1463,14 @@ Each of the original 24 probes also runs on the playing client from `measure-con
 | [Concentrated mass 72](measure-humanoid/pose-rate-72-ballast.luau) | Compare a heavier root at the same mass and center of mass as the uniform 72 rig. |
 | [Climbing through a thin slit](measure-humanoid/climbing-slit-sweep.luau) | Move an open, flush or overlapping partition in hundredth-stud increments at fixed exterior bounds with four rig geometries. |
 | [Climbing into a thin slit while pushing](measure-humanoid/climbing-slit-contact.luau) | Walk free rigs into a wall whose 0.05-stud opening steps from 2.50 to 5.00 studs above the floor, to find which openings start a climb in contact. |
+| [Climb sampler window](measure-humanoid/climbing-slit-window.luau) | Station-centred openings on walls starting 0.5 to 2.5 studs above the floor, to find how many stations the climb sampler reads above the first covered one. |
+| [Climb sampler near the root top](measure-humanoid/climbing-slit-band.luau) | 0.01-stud openings stepped by 0.01 around the root top, on walls starting 2.0 and 0.5 above the floor. |
+| [Climbing ledges by rig shape](measure-humanoid/climbing-slit-ledge.luau) | A lower block whose top steps by 0.01 past the root top, on standard, tall-torso and raised-hip rigs, and with nothing above it. |
+| [Climbing single blocks](measure-humanoid/climbing-slit-lip.luau) | A single block by bottom and top, to find which open stations below and above it start a climb. |
+| [Climbing a slit, held clear](measure-humanoid/climbing-slit-probe-held55.luau) | Rigs held rigid 0.55 stud from the slit wall, facing it. |
+| [Climbing a slit, held pressed](measure-humanoid/climbing-slit-probe-held49.luau) | Rigs held rigid 0.01 stud into the slit wall. |
+| [Climbing a slit without collisions](measure-humanoid/climbing-slit-probe-ghost.luau) | Non-colliding rigs walk through the slit wall, to time the climb without contact. |
+| [Climbing a slit, walking straight](measure-humanoid/climbing-slit-probe-facing.luau) | Colliding rigs walk straight into the slit wall from rest. |
 | [Climbing at torso and head seams](measure-humanoid/climbing-seams.luau) | Flush and separated blocks, a single slab, fixed and live R6 rigs, and a truss on the same approach. |
 | [Freefall on a wide floor](measure-humanoid/freefall-contact.luau) | Uncommanded floor-contact motion across rig shape, yaw, state evaluation, support offset and detached-body controls. |
 | [Locomotion speed events](measure-humanoid/speed-events.luau) | Running and Climbing signal thresholds and phase across speed changes, braking, climb release and conveyor motion. |
