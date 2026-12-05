@@ -1288,6 +1288,7 @@
 | `nextgen-triage/stack-touching-three` | Studio: the bottom cube sinks 0.0035 at f1; at residues 0 and 1 the stack holds, at residues 2 and 3 the zero-gap contacts give no support on their first tick and the top cube drops up to 0.19 by f2. | `contact`, `stack` |
 | `nextgen-triage/stack-touching-two` | Studio: the bottom cube sinks 0.0035 into the floor at f1; at birth residues 0 and 1 the top cube stays on it, at residues 2 and 3 the zero-gap contact gives no support on its first tick and the top cube drops up to 0.07 into the bottom one. | `contact`, `stack` |
 | `nextgen-triage/touch-watch-newborn-host` | Studio: at birth residue 0, a CanCollide=false ball with a TouchEnded connection moves 3 of 4 substeps in the frame a free part is made around it (0.375 instead of 0.5 studs); without the connection, or with only GetTouchingParts or GetPartsInPart calls, it moves all 4. | `triage`, `birth`, `touch` |
+| `nextgen-triage/lift-rest-stacked-loads` | Studio: a platform resting on its prismatic LowerLimit 0 holds y 1.00000 with no load and under one lying cylinder; with a second cylinder stacked on the first at zero gap it dips at most 0.00023 below the limit, and the first cylinder stays on it (the second rolls off and is not traced). | `triage`, `mechanisms`, `lift` |
 
 ## Minimized fuzz regressions
 
