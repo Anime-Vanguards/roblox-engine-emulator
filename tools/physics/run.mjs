@@ -10,7 +10,7 @@ import { runBatch } from "../parity/run.mjs";
 import { compareNativeBranches, nativeBranchEvidence, matchesWarm } from "./branch-scoring.mjs";
 import { here, scenarios, scenariosAsync, scenariosDirect, reeRun, studio, solver, digest, useSolver, oneClientCount } from "./scenario.mjs";
 import { attestedSession, throughQueue } from "./capture.mjs";
-import { useExpected, atomic, budget, bytes, bytesAsync, cacheDirectory, cachedResidueTakes, publishCaptures, compactCorpus, decode, keepAcceptedTakes, prefetchTruths, protectFixture, readPrefetchedTimingTruth, readPrefetchedTruth, readTimingTruth, readTruth, recordedTimings, referenceLocation, restoreCapture, restoreStoredCapture, resumeTakes, storeMeasuredClocks, saveCaptures, timingTakes } from "./truth.mjs";
+import { useExpected, atomic, budget, bytes, bytesAsync, cacheDirectory, cachedResidueSessions, publishCaptures, compactCorpus, decode, keepAcceptedTakes, prefetchTruths, protectFixture, readPrefetchedTimingTruth, readPrefetchedTruth, readTimingTruth, readTruth, recordedTimings, referenceLocation, restoreCapture, restoreStoredCapture, resumeTakes, storeMeasuredClocks, saveCaptures, timingTakes } from "./truth.mjs";
 import { partialMotionSummary } from "./partial-motion.mjs";
 import { pairedBoards } from "./solver-boards.mjs";
 import { explainedRegressions, regressionLines, regressions, regressionThresholds } from "./regressions.mjs";
@@ -59,7 +59,7 @@ export function options(argv) {
 	let leading = 0;
 	while (["--solver", "--solver-setting", "--streaming", "--stepping", "--touches-use-collision-groups", "--fluid-forces"].includes(argv[leading]) && argv[leading + 1] && !argv[leading + 1].startsWith("--")) leading += 2;
 	if (leading) argv = [...argv.slice(leading), ...argv.slice(0, leading)];
-	const opts = { names: [], takes: 2, workers: 4 };
+	const opts = { names: [], takes: 2, sessions: 1, workers: 4 };
 	const verb = argv[0];
 	if (["capture", "run", "score", "explain", "perf", "clock", "compact", "restore", "bodies", "help"].includes(verb)) {
 		argv = argv.slice(1);
@@ -76,10 +76,10 @@ export function options(argv) {
 		if (key === "sweep-env" && argv[i + 1] && !argv[i + 1].startsWith("--")) { (opts.sweepEnv ??= []).push(argv[++i]); continue; }
 		if (key === "scenes" && argv[i + 1] && !argv[i + 1].startsWith("--")) { opts.names.push(...sceneList(argv[++i])); continue; }
 		if (["perf", "capture", "ci", "pending", "help", "decimal", "ree-only", "birth-witness", "no-birth-witness", "independent-clock", "fg", "canary"].includes(key)) opts[key] = true;
-		else if (["takes", "workers", "ree", "json", "explain", "out", "previous", "explained", "body", "resume", "import-timing", "birth-ticks", "creation-residue", "solver", "solver-setting", "streaming", "stepping", "touches-use-collision-groups", "fluid-forces", "solver-trace"].includes(key) && argv[i + 1] && !argv[i + 1].startsWith("--")) opts[key] = argv[++i];
+		else if (["takes", "sessions", "workers", "ree", "json", "explain", "out", "previous", "explained", "body", "resume", "import-timing", "birth-ticks", "creation-residue", "solver", "solver-setting", "streaming", "stepping", "touches-use-collision-groups", "fluid-forces", "solver-trace"].includes(key) && argv[i + 1] && !argv[i + 1].startsWith("--")) opts[key] = argv[++i];
 		else throw new Error(`Invalid or incomplete option ${arg}. Run ${command} help for the accepted options.`);
 	}
-	for (const [key, min, max] of [["takes", 2, 100], ["workers", 1, 4]]) {
+	for (const [key, min, max] of [["takes", 2, 100], ["sessions", 1, 8], ["workers", 1, 4]]) {
 		opts[key] = Number(opts[key]);
 		if (!Number.isSafeInteger(opts[key]) || opts[key] < min || opts[key] > max) throw new Error(`--${key} must be ${min} through ${max}`);
 	}
@@ -108,9 +108,12 @@ export function options(argv) {
 		if (!opts["birth-witness"] || !/^[0-3](,[0-3])*$/.test(opts["creation-residue"]) || !opts.names.length || opts.pending || opts.resume)
 			throw new Error("Use capture group/name --birth-witness --creation-residue 0..3 (or a list such as 0,1,2,3) for a fresh native phase control.");
 		const residues = [...new Set(opts["creation-residue"].split(",").map(Number))];
-		if (residues.length > 1) opts.creationResidues = residues;
+		// More than one session per residue goes through the residue path even for one residue: it combines sessions.
+		if (residues.length > 1 || opts.sessions > 1) opts.creationResidues = residues;
 		else opts.creationResidue = residues[0];
 	}
+	if (opts.sessions > 1 && (!opts.creationResidues || opts["solver-trace"] != null))
+		throw new Error("--sessions N keeps N cold sessions per creation residue: use capture group/name --creation-residue 0,1,2,3 --sessions 2.");
 	if (opts["solver-trace"] != null) {
 		opts.solver ??= "nextgen";
 		if (!opts.capture || opts.perf || opts.resume || opts.pending || !opts.names.length || opts.solver !== "nextgen" || opts.creationResidues || opts["no-birth-witness"])
@@ -532,36 +535,46 @@ function traceCapture(items, opts, scratch) {
 // then one fixture per scene holding every recorded residue's takes. The scorer groups takes by residue and
 // replays ree once per group, so a mechanism whose result depends on the creation phase is checked at each.
 // A rerun after an interruption captures only what the cache still lacks.
+// --sessions N keeps N take sets per residue, each from its own fresh session (so each has a cold first take): a
+// round captures one more session for every scene still short of N.
 function captureResidues(items, opts, scratch) {
 	const cache = cacheDirectory();
 	if (!cache) throw new Error("Set REE_PHYSICS_TRUTH_CACHE to a writable directory to combine creation residues");
 	if (items.some(s => s.context !== items[0].context || s.context === "loopback"))
 		throw new Error("Select one playing role for a targeted creation residue.");
-	const witness = opts["birth-witness"], problems = [];
+	const witness = opts["birth-witness"], sessions = opts.sessions, problems = [];
+	const recorded = (s, r) => cachedResidueSessions(s, opts.takes, cache, r, witness, sessions);
 	for (const residue of opts.creationResidues) {
-		const missing = items.filter(s => !cachedResidueTakes(s, opts.takes, cache, residue, witness));
-		console.log(`Residue ${residue}: ${items.length - missing.length} of ${items.length} scenarios already recorded.`);
-		if (!missing.length) continue;
-		const folder = path.join(scratch, "residue-" + residue);
-		fs.mkdirSync(folder, { recursive: true });
-		try { capture(missing, { ...opts, creationResidue: residue }, folder); }
-		catch (error) {
-			problems.push(`residue ${residue}: ${error.message}`);
-			console.error(`Residue ${residue} incomplete: ${error.message}`);
+		for (let round = 0; round < sessions; round++) {
+			const missing = items.filter(s => recorded(s, residue).length < sessions);
+			console.log(`Residue ${residue}: ${items.length - missing.length} of ${items.length} scenarios already recorded` +
+				(sessions > 1 ? ` in ${sessions} sessions.` : "."));
+			if (!missing.length) break;
+			const folder = path.join(scratch, `residue-${residue}${round ? "-" + round : ""}`);
+			fs.mkdirSync(folder, { recursive: true });
+			try { capture(missing, { ...opts, creationResidue: residue }, folder); }
+			catch (error) {
+				problems.push(`residue ${residue}: ${error.message}`);
+				console.error(`Residue ${residue} incomplete: ${error.message}`);
+				break;
+			}
 		}
 	}
-	const partial = [];
+	const partial = [], short = [];
 	let published = 0;
 	for (const s of items) {
-		const sets = opts.creationResidues.map(r => [r, cachedResidueTakes(s, opts.takes, cache, r, witness)]).filter(([, raws]) => raws);
+		const sets = opts.creationResidues.map(r => [r, recorded(s, r)]).filter(([, found]) => found.length);
 		if (!sets.length) continue;
-		publishCaptures(s, sets.flatMap(([, raws]) => raws));
+		publishCaptures(s, sets.flatMap(([, found]) => found.flat()));
 		published++;
 		if (sets.length < opts.creationResidues.length) partial.push(`${s.name} (${sets.map(([r]) => r).join(",")})`);
+		const few = sets.filter(([, found]) => found.length < sessions);
+		if (few.length) short.push(`${s.name} (${few.map(([r, found]) => `residue ${r}: ${found.length}`).join(", ")})`);
 	}
-	console.log(`${published} scenarios published with ${opts.takes} takes per residue, ${bytes()} bytes of truth.`);
+	console.log(`${published} scenarios published with ${opts.takes} takes per residue${sessions > 1 ? ` from up to ${sessions} sessions each` : ""}, ${bytes()} bytes of truth.`);
 	if (partial.length) problems.push("published without every residue: " + partial.join(", "));
-	if (published < items.length) problems.push("no residue recorded: " + items.filter(s => !opts.creationResidues.some(r => cachedResidueTakes(s, opts.takes, cache, r, witness))).map(s => s.name).join(", "));
+	if (short.length) problems.push(`published with fewer than ${sessions} sessions: ` + short.join(", "));
+	if (published < items.length) problems.push("no residue recorded: " + items.filter(s => !opts.creationResidues.some(r => recorded(s, r).length)).map(s => s.name).join(", "));
 	if (problems.length) throw new Error(problems.join("\n"));
 }
 

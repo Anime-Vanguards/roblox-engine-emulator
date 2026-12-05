@@ -1561,6 +1561,13 @@ test("a motion capture records the birth witness unless told not to, and the sco
 	assert.equal(options(["capture", "seed/ball-drop", "--independent-clock"])["birth-witness"], "independent");
 	assert.equal(options(["capture", "seed/ball-drop", "--no-birth-witness"])["birth-witness"], undefined);
 	assert.equal(options(["capture", "seed/ball-drop", "--creation-residue", "0,1,2,3"]).creationResidues.length, 4);
+	assert.equal(options(["capture", "seed/ball-drop", "--creation-residue", "0,1,2,3"]).sessions, 1);
+	// --sessions N keeps N cold sessions per residue; one residue then takes the combining residue path too.
+	assert.deepEqual(options(["capture", "seed/ball-drop", "--creation-residue", "2", "--sessions", "2"]).creationResidues, [2]);
+	assert.equal(options(["capture", "seed/ball-drop", "--creation-residue", "0,1,2,3", "--sessions", "3"]).sessions, 3);
+	assert.throws(() => options(["capture", "seed/ball-drop", "--sessions", "2"]), /per creation residue/);
+	assert.throws(() => options(["capture", "seed/ball-drop", "--creation-residue", "0", "--sessions", "9"]), /--sessions must be 1 through 8/);
+	assert.throws(() => options(["capture", "seed/ball-drop", "--solver", "nextgen", "--solver-trace", "x", "--creation-residue", "0", "--sessions", "2"]), /per creation residue/);
 	assert.equal(options(["perf", "perf/pile-10"])["birth-witness"], undefined);
 	// --pending keeps existing fixtures without a witness unless the witness is asked for by name.
 	assert.equal(options(["capture"]).requestedBirthWitness, false);

@@ -940,29 +940,41 @@ const witnessedTakes = (truth, requireBirth) => truth.takes.every(t => Object.va
 	v.birth.witness.sampleFormat===2 && v.creation && v.stepClock && v.bodyHistory && Boolean(v.birth.witness.independentClock)===(requireBirth==="independent")));
 
 // The newest complete witnessed take set in the raw cache whose scene was created at this residue on every role.
-const residueTakes = new Map();
 export function cachedResidueTakes(s, count, cache, residue, requireBirth = true) {
-	const key = [s.name, s.hash, studio, count, residue, requireBirth].join("|");
-	if (residueTakes.has(key)) return residueTakes.get(key);
+	return cachedResidueSessions(s, count, cache, residue, requireBirth, 1)[0] ?? null;
+}
+
+// Up to `sessions` such take sets, newest first, each from another native session. With two or more cold sessions
+// per residue the scorer can settle a scene whose takes split (cold-exact or cold-spread instead of "branch
+// unconfirmed"); one set per residue is the default.
+const residueSessions = new Map();
+export function cachedResidueSessions(s, count, cache, residue, requireBirth = true, sessions = 1) {
+	const key = [s.name, s.hash, studio, count, residue, requireBirth, sessions].join("|");
+	if (residueSessions.has(key)) return residueSessions.get(key);
 	const parent = path.join(cache, studio, s.hash, preludeHash);
-	if (!fs.existsSync(parent)) return null;
+	if (!fs.existsSync(parent)) return [];
 	const sides = s.context === "loopback" ? ["server", "client"] : [s.context];
 	const folders = fs.readdirSync(parent, { withFileTypes: true }).filter(d => d.isDirectory() && d.name !== "pending")
 		.map(d => ({ folder: path.join(parent, d.name), marker: path.join(parent, d.name, "complete.json") }))
 		.filter(f => fs.existsSync(f.marker)).map(f => ({ ...f, time: fs.statSync(f.marker).mtimeMs })).sort((a, b) => b.time - a.time);
+	const sets = [], seen = new Set();
 	for (const { folder, marker } of folders) {
 		const info = read(marker);
 		if (info.count < count || info.mode !== "trace") continue;
 		const raws = Array.from({ length: count }, (_, i) => read(path.join(folder, i + ".json")));
 		if (!raws.every(raw => raw.nativeSession && sides.every(side => timeResidue(raw.birth?.[side]?.sceneDgt) === residue))) continue;
+		if (raws.some(raw => seen.has(raw.nativeSession))) continue;
 		// A scene that uses a member gated for game scripts keeps only takes from a session at the capture's identity.
 		if (solver.flagFile && gatedMembers(s.text).length && !raws.every(raw => raw.solver?.identity === solver.identity)) continue;
 		try { if (!witnessedTakes(fixture(s, raws), requireBirth)) continue; }
 		catch { continue; }
-		residueTakes.set(key, raws);
-		return raws;
+		sets.push(raws);
+		for (const raw of raws) seen.add(raw.nativeSession);
+		if (sets.length === sessions) break;
 	}
-	return null;
+	// Only a full answer is kept: a capture still adding sessions asks again.
+	if (sets.length === sessions) residueSessions.set(key, sets);
+	return sets;
 }
 
 // One fixture from take sets recorded in different sessions, such as one pair per creation residue.
