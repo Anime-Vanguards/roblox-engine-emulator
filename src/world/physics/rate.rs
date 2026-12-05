@@ -204,6 +204,7 @@ impl super::Physics {
 /// lands (r0 1,1,2|4; r1 1,2,2,2|4).
 pub(super) fn birth_bands(bodies: &mut super::Bodies, islands: &mut super::Islands, members: &[super::body::BodyId],
     next: usize, end: usize) -> bool {
+    let held = newborn_hold(bodies, islands, members, next);
     let due = |m: &super::body::Assembly| {
         let Some(change) = m.rate_change else { return false };
         let half_grid = change.before == 2 && change.tick == next + 2
@@ -216,7 +217,7 @@ pub(super) fn birth_bands(bodies: &mut super::Bodies, islands: &mut super::Islan
         let m = &bodies.meta[id];
         if m.first && due(m) { roots.push((islands.root(id), 4)); }
     }
-    if roots.is_empty() { return false; }
+    if roots.is_empty() { return held; }
     roots.sort_unstable();
     roots.dedup();
     // Only islands made of such newborn bodies in contact, with no other rate request.
@@ -251,6 +252,45 @@ pub(super) fn birth_bands(bodies: &mut super::Bodies, islands: &mut super::Islan
             m.stride = band;
             changed = true;
         }
+    }
+    changed || held
+}
+
+/// Studio 0.749 zz-probe/newborn-neighbor (CORE-O, residues 0 and 3): a part unanchored onto a free box resting on the
+/// floor, whose contact with the box solves on the part's fine birth ticks, promotes the box, and their island keeps
+/// 240 Hz until the first coarse start at least 60 ticks after the part's birth boundary. A cube unanchored 0.05 deep in
+/// the box on frame 14 stays fine through frame 29 at r0 and through frame 29's first tick at r3 (ree took 60 Hz from
+/// frame 15 and crept 4 times faster, 1.9e-3 stud by frame 29); a cube or ball touching the box holds the same way at r0,
+/// where its contact comes inside the fine frame, and not at r3, where it comes on a coarse step. A newborn on an
+/// anchored floor alone takes its coarse rate on the boundary (unanchor-write-clock Launch). REE_NEXTGEN_NEWBORN_HOLD=0
+/// turns it off.
+fn newborn_hold(bodies: &mut super::Bodies, islands: &mut super::Islands, members: &[super::body::BodyId], next: usize)
+    -> bool {
+    static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    if !*ON.get_or_init(|| std::env::var_os("REE_NEXTGEN_NEWBORN_HOLD").is_none_or(|v| v != "0")) { return false; }
+    let boundary = |m: &super::body::Assembly| matches!(m.rate_change, Some(c) if c.tick == next && c.before == 1);
+    let mut roots: Vec<super::body::BodyId> = Vec::new();
+    for &id in members {
+        let m = &bodies.meta[id];
+        if m.first && m.contact && boundary(m) { roots.push(islands.root(id)); }
+    }
+    if roots.is_empty() { return false; }
+    roots.sort_unstable();
+    roots.dedup();
+    let mut mature = vec![false; roots.len()];
+    for &id in members {
+        let m = &bodies.meta[id];
+        if m.first || !m.prepared || bodies.inv_mass[id] == 0.0 { continue; }
+        if let Ok(i) = roots.binary_search(&islands.root(id)) { mature[i] = true; }
+    }
+    let mut changed = false;
+    for &id in members {
+        let Ok(i) = roots.binary_search(&islands.root(id)) else { continue };
+        let m = &mut bodies.meta[id];
+        if !mature[i] || !boundary(m) { continue; }
+        m.rate_change = Some(RateChange::hold(next, m.rate_change, 1));
+        m.source_change = None;
+        changed = true;
     }
     changed
 }
@@ -1621,6 +1661,48 @@ mod tests {
                     let clock = scene.bodies.meta[scene.bodies.find(part).unwrap()].clock();
                     let starts: Vec<_> = (scene.clock.frame_first..scene.clock.next).filter_map(|t| clock.starting(t)).collect();
                     assert_eq!(starts, want, "{name} at residue {residue}, frame {frame} after the write");
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn nextgen_part_unanchored_into_a_resting_box_holds_their_island_fine_for_60_ticks() {
+        // Studio 0.749 zz-probe/newborn-neighbor (CORE-O, residues 0 and 3): a 1.5-stud cube anchored 0.05 deep in the top
+        // of a free 3x1x3 box resting on the floor is unanchored. Their contact solves on the cube's fine birth ticks, and
+        // the island stays at 240 Hz until the first coarse start at least 60 ticks after the birth boundary: 16 fine
+        // frames at r0, 15 and one fine tick at r3.
+        let expected: [(u8, usize, &[usize]); 2] = [(0, 16, &[4]), (3, 15, &[1, 4])];
+        for (residue, fine_frames, last) in expected {
+            let engine = Engine::new(Options { physics: true, physics_solver: Some(PhysicsSolver::NextGeneration),
+                mode: "play".into(), run_context: RunContext::Server, local_player: false, ..Options::default() }).unwrap();
+            let vm = mlua::Lua::new();
+            crate::lua::start(&vm, &engine).unwrap();
+            super::super::set_test_clock(&engine, Some(residue), None);
+            run(&vm, &engine, r#"
+                workspace.Gravity = 196.2
+                local function part(name, anchored, size, y, density)
+                    local p = Instance.new("Part")
+                    p.Name, p.Anchored, p.Size, p.Position = name, anchored, size, Vector3.new(0, y, 0)
+                    p.CustomPhysicalProperties = PhysicalProperties.new(density, 0.4, 0.5, 1, 1)
+                    p.Parent = workspace
+                end
+                part("Floor", true, Vector3.new(400, 1, 400), -0.5, 1)
+                part("Box", false, Vector3.new(3, 1, 3), 0.5, 2)
+                part("Cube", true, Vector3.one * 1.5, 1.7, 1.25)
+            "#);
+            for _ in 0..9 { crate::scheduler::step(&vm, &engine, Some(1.0 / 60.0)).unwrap(); }
+            run(&vm, &engine, "workspace.Cube.Anchored = false");
+            for frame in 0..=fine_frames {
+                crate::scheduler::step(&vm, &engine, Some(1.0 / 60.0)).unwrap();
+                let state = engine.state.borrow();
+                let scene = state.physics.as_ref().unwrap();
+                for name in ["Cube", "Box"] {
+                    let part = state.dom.find_child(engine.world().workspace, name.as_bytes()).unwrap();
+                    let clock = scene.bodies.meta[scene.bodies.find(part).unwrap()].clock();
+                    let starts: Vec<_> = (scene.clock.frame_first..scene.clock.next).filter_map(|t| clock.starting(t)).collect();
+                    let want: &[usize] = if frame < fine_frames { &[1, 1, 1, 1] } else { last };
+                    assert_eq!(starts, want, "{name} at residue {residue}, frame {frame} after the unanchor");
                 }
             }
         }
