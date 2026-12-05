@@ -48,7 +48,6 @@
 
 // (the flags under which the collector marks the roots and references the heap walk follows: lgc.cpp)
 LUAU_FASTFLAG(LuauGcTraceUdata)
-LUAU_FASTFLAG(LuauCoroutineFinally)
 
 thread_local lua_ProfileState* luaP_state = NULL;
 thread_local uint8_t luaP_allockind = 0;
@@ -3661,7 +3660,7 @@ void walkthread(HeapWalk* w, lua_State* th)
     // (traversestack marks these too)
     if (th->namecall)
         walkedge(w, obj2gco(th), obj2gco(th->namecall), "namecall");
-    if (FFlag::LuauCoroutineFinally && th->finalizers)
+    if (th->finalizers)
         walkedge(w, obj2gco(th), obj2gco(th->finalizers), "finalizers");
     for (UpVal* uv = th->openupval; uv; uv = uv->u.open.threadnext)
         walkedge(w, obj2gco(th), obj2gco(uv), "open upvalue");

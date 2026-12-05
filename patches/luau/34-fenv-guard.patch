@@ -12,6 +12,7 @@
 #
 # Why upstream lacks it: upstream has no host that runs code of different trust in one VM's environments.
 diff --git a/luau/VM/include/lua.h b/luau/VM/include/lua.h
+index df5142c..51edb20 100644
 --- a/luau/VM/include/lua.h
 +++ b/luau/VM/include/lua.h
 @@ -401,6 +401,16 @@ LUA_API const lua_WorkCounters* lua_workcounters(lua_State* L);
@@ -32,9 +33,10 @@ diff --git a/luau/VM/include/lua.h b/luau/VM/include/lua.h
  // the instructions that called it already count more than Studio spent on the whole operation)
  LUA_API void lua_workhostnanos(lua_State* L, int nanos);
 diff --git a/luau/VM/src/lapi.cpp b/luau/VM/src/lapi.cpp
+index e846698..ad89065 100644
 --- a/luau/VM/src/lapi.cpp
 +++ b/luau/VM/src/lapi.cpp
-@@ -1628,6 +1628,12 @@ void lua_setworkexempt(lua_State* L, int idx)
+@@ -1621,6 +1621,12 @@ void lua_setworkexempt(lua_State* L, int idx)
      setworkexempt(L, clvalue(o)->l.p);
  }
  
@@ -48,6 +50,7 @@ diff --git a/luau/VM/src/lapi.cpp b/luau/VM/src/lapi.cpp
  {
      if (L->global->workoff)
 diff --git a/luau/VM/src/lbaselib.cpp b/luau/VM/src/lbaselib.cpp
+index d8b746f..a211e5b 100644
 --- a/luau/VM/src/lbaselib.cpp
 +++ b/luau/VM/src/lbaselib.cpp
 @@ -10,6 +10,7 @@

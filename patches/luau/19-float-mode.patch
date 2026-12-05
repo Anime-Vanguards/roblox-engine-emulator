@@ -219,7 +219,7 @@ index 48f5576..3f89a6c 100644
  // function a frame's script work touches first finds it out of the CPU's caches. On, the VM marks each table, Luau closure and
  // function its instructions touch, in the object's header (a bit no other use has; nothing a script reads changes), and counts the
 diff --git a/luau/VM/src/lapi.cpp b/luau/VM/src/lapi.cpp
-index 00a5956..553d611 100644
+index 23cd222..60eab5c 100644
 --- a/luau/VM/src/lapi.cpp
 +++ b/luau/VM/src/lapi.cpp
 @@ -2,6 +2,8 @@
@@ -231,7 +231,7 @@ index 00a5956..553d611 100644
  #include <atomic>
  #include <mutex>
  #include <type_traits>
-@@ -1553,6 +1555,13 @@ void lua_setgcclock(lua_State* L, double (*clock)(void* ud), void* ud)
+@@ -1546,6 +1548,13 @@ void lua_setgcclock(lua_State* L, double (*clock)(void* ud), void* ud)
      L->global->gcclockud = ud;
  }
  
@@ -411,10 +411,10 @@ index e7fc01e..89a9938 100644
  // clang-format on
  
 diff --git a/luau/VM/src/lvmexecute.cpp b/luau/VM/src/lvmexecute.cpp
-index 7eb2693..aebf536 100644
+index cae0125..b4dccbb 100644
 --- a/luau/VM/src/lvmexecute.cpp
 +++ b/luau/VM/src/lvmexecute.cpp
-@@ -4138,6 +4138,7 @@ void luaP_executeprofiled(lua_State* L)
+@@ -4139,6 +4139,7 @@ void luaP_executeprofiled(lua_State* L)
  #else
  void luau_execute(lua_State* L)
  {
@@ -423,7 +423,7 @@ index 7eb2693..aebf536 100644
      // (luaP_Execute). Under a profile the entry picks one of three copies: the stepping one for a thread the profile
      // steps, the call-sampling one (compiled apart: lvmexecute_profiled.cpp) while a call hook is set, else the plain one
 diff --git a/luau/VM/src/lvmutils.cpp b/luau/VM/src/lvmutils.cpp
-index 512ec2c..6b1948b 100644
+index 02f6129..7806d8c 100644
 --- a/luau/VM/src/lvmutils.cpp
 +++ b/luau/VM/src/lvmutils.cpp
 @@ -99,6 +99,8 @@ static LUAU_FORCEINLINE void callTMluau(lua_State* L, StkId top, Closure* ccl, i

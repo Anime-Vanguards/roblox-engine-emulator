@@ -12,6 +12,7 @@
 # even when only a few kilobytes of native stubs are ever emitted (for example, each extra
 # loopback client VM).
 diff --git a/luau/CodeGen/src/CodeAllocator.cpp b/luau/CodeGen/src/CodeAllocator.cpp
+index db892c0..570b423 100644
 --- a/luau/CodeGen/src/CodeAllocator.cpp
 +++ b/luau/CodeGen/src/CodeAllocator.cpp
 @@ -37,7 +37,15 @@ static uint8_t* allocatePagesImpl(size_t size)
@@ -80,21 +81,11 @@ diff --git a/luau/CodeGen/src/CodeAllocator.cpp b/luau/CodeGen/src/CodeAllocator
  
          unwindInfos.push_back(unwindInfo);
      }
-diff --git a/luau/CodeGen/src/CodeGenContext.h b/luau/CodeGen/src/CodeGenContext.h
---- a/luau/CodeGen/src/CodeGenContext.h
-+++ b/luau/CodeGen/src/CodeGenContext.h
-@@ -140,6 +140,7 @@ private:
-     SharedCodeAllocator sharedAllocator;
- 
-     VmCodeGenData vmData;
-+    bool headerInitFailed = false;
- };
- 
- class SharedCodeGenContext final : public BaseCodeGenContext
 diff --git a/luau/CodeGen/src/CodeGenContext.cpp b/luau/CodeGen/src/CodeGenContext.cpp
+index f3460c3..6cb31c5 100644
 --- a/luau/CodeGen/src/CodeGenContext.cpp
 +++ b/luau/CodeGen/src/CodeGenContext.cpp
-@@ -248,6 +248,15 @@
+@@ -249,6 +249,15 @@ StandaloneCodeGenContext::StandaloneCodeGenContext(
      size_t codeSize
  )
  {
@@ -110,7 +101,7 @@ diff --git a/luau/CodeGen/src/CodeGenContext.cpp b/luau/CodeGen/src/CodeGenConte
      NativeModuleRef moduleRef = sharedAllocator.insertAnonymousNativeModule(std::move(nativeProtos), data, dataSize, code, codeSize);
  
      // If we did not get a NativeModule back, allocation failed:
-@@ -1096,9 +1105,6 @@ void create(lua_State* L, size_t blockSize, size_t maxTotalSize, AllocationCallb
+@@ -1105,9 +1114,6 @@ void create(lua_State* L, size_t blockSize, size_t maxTotalSize, AllocationCallb
      std::unique_ptr<StandaloneCodeGenContext> codeGenContext =
          std::make_unique<StandaloneCodeGenContext>(blockSize, maxTotalSize, allocationCallback, allocationCallbackContext);
  
@@ -120,3 +111,15 @@ diff --git a/luau/CodeGen/src/CodeGenContext.cpp b/luau/CodeGen/src/CodeGenConte
      if (FFlag::LuauCodegenRuntimeFeedback)
      {
          // Reserve VM data
+diff --git a/luau/CodeGen/src/CodeGenContext.h b/luau/CodeGen/src/CodeGenContext.h
+index f066e64..1279f1b 100644
+--- a/luau/CodeGen/src/CodeGenContext.h
++++ b/luau/CodeGen/src/CodeGenContext.h
+@@ -141,6 +141,7 @@ private:
+     SharedCodeAllocator sharedAllocator;
+ 
+     VmCodeGenData vmData;
++    bool headerInitFailed = false;
+ };
+ 
+ class SharedCodeGenContext final : public BaseCodeGenContext

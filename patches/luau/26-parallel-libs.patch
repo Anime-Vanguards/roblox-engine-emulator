@@ -9,7 +9,7 @@
 # after another, leaving cores idle at nine inter-library tail-latency barriers
 # (and on small 1-3 file libraries) during clean and uncached builds.
 diff --git a/src/lib.rs b/src/lib.rs
-index 92c578c..c42394a 100644
+index 92c578c..3385d02 100644
 --- a/src/lib.rs
 +++ b/src/lib.rs
 @@ -173,134 +173,155 @@ impl Build {
@@ -266,7 +266,7 @@ index 92c578c..c42394a 100644
  
          let mut artifacts = Artifacts {
              lib_dir: build_dir,
-@@ -395,8 +416,13 @@ impl AddFilesByExt for cc::Build {
+@@ -403,8 +424,13 @@ impl AddFilesByExt for cc::Build {
              .map(|e| e.path())
              .collect();
  

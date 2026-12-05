@@ -13816,6 +13816,102 @@ fn an_unrolled_loop_starts_at_its_start_as_written() {
     assert_eq!(output, expected);
 }
 
+/// A value that a loop the compiler unrolls, or a call it inlines, gives a local is the value the code computes, a table included.
+/// The engine compiles at -O2 (a client at -O1, which neither unrolls nor inlines), and there the compiler read
+/// `Result = if i == 2 then {} else nil` in a two-step loop as nil after the loop, and an inlined call's table argument as nil,
+/// until Luau 0.749's FFlagLuauCompileConstantRecordFix (a live 0.749 client serves it on, data/luau-flags.json) kept table values
+/// out of its constant records and undid each fold's own changes only (tools/parity/probes/luau_749.luau: `table table nil table`
+/// on a 0.749 client and server, `nil number nil nil` on the 0.748 engine).
+#[test]
+fn a_table_set_in_an_unrolled_loop_or_an_inlined_call_is_kept() {
+    let (lua, engine) = start();
+    let output = run(
+        &lua,
+        &engine,
+        r#"
+        local Result
+        for i = 1, 2 do Result = if i == 2 then {} else nil end
+        local Second
+        for i = 1, 2 do Second = if i == 1 then 123 else {} end
+        local function Identity(Value) return Value end
+        local function Kind(On) return type(Identity(if On then { Flag = true } else nil)) end
+        print(type(Result), type(Second), Kind(false), Kind(true))
+        "#,
+    );
+    assert_eq!(output, ["print: table table nil table"]);
+}
+
+/// `table.create` and `table.clear` are builtins a script calls as fast calls, as a live 0.749 client does (it serves
+/// FFlagLuauCompileTableBuiltinsCreateClear on, data/luau-flags.json), and the work clock counts what the fast call does as it
+/// counts the library's C function: the elements table.create makes room for (createitems) and the slots table.clear clears
+/// (the moved slot). After getfenv both are C calls, and both ways count the same.
+#[test]
+fn table_create_and_clear_count_their_work_as_fast_calls() {
+    let (lua, engine) = start();
+    engine_lua::modules::interpret_all(&lua, &engine);
+    crate::scheduler::step(&lua, &engine, Some(1.0 / 60.0)).expect("step");
+    let source = |prefix: &str| {
+        format!("{prefix}return function(N) local s = 0 for i = 1, N do local t = table.create(8, i) s += #t table.clear(t) s += #t end return s end\n")
+    };
+    run(
+        &lua,
+        &engine,
+        &format!(
+            r#"
+            local Folder = Instance.new("Folder")
+            local Safe, Unsafe = Instance.new("ModuleScript"), Instance.new("ModuleScript")
+            Safe.Parent, Unsafe.Parent = Folder, Folder
+            __setSource(Safe, {safe:?})
+            __setSource(Unsafe, {unsafe:?})
+            _G.Safe, _G.Unsafe = require(Safe), require(Unsafe)
+            "#,
+            safe = source(""),
+            unsafe = source("local _ = getfenv()\n")
+        ),
+    );
+    let sample = |module: &str| {
+        let before = vm_counts(&engine);
+        let output = run(&lua, &engine, &format!("print(_G.{module}(1000))"));
+        let after = vm_counts(&engine);
+        let moved = after.hostops[crate::cost::MOVED_SLOT] - before.hostops[crate::cost::MOVED_SLOT];
+        (output, after.ccalls - before.ccalls, after.createitems - before.createitems, moved, after.stored - before.stored)
+    };
+    // (a fast call declines while a collector step is owed and the C function runs instead, which counts the same)
+    let (output, ccalls, created, moved, stored) = sample("Safe");
+    assert!(output.contains(&"print: 8000".to_string()), "{output:?}");
+    assert!(ccalls < 500, "a safe environment: {ccalls} C calls for 2,000 table calls");
+    let (output, unsafe_ccalls, unsafe_created, unsafe_moved, unsafe_stored) = sample("Unsafe");
+    assert!(output.contains(&"print: 8000".to_string()), "{output:?}");
+    assert!(unsafe_ccalls >= 2000, "after getfenv: {unsafe_ccalls} C calls");
+    assert_eq!((created, unsafe_created), (8000, 8000), "elements table.create made room for");
+    assert!(moved >= 8000 && moved == unsafe_moved, "slots table.clear cleared: {moved} as fast calls, {unsafe_moved} as C calls");
+    // (the room is priced as made elements both ways, not again as the instructions' own table storage in the fast call)
+    assert_eq!(stored, unsafe_stored, "table storage booked to the instructions: {stored} bytes as fast calls, {unsafe_stored} as C calls");
+}
+
+/// string.gsub searches for a pattern without special characters directly (DFFlagLuauOptimizeStringGsub, which the client serves
+/// on since its Luau 0.749 flags): its searches count the bytes they read as scanned, the rest of the string after the last match
+/// too when the search for the next one finds nothing, as a plain string.find that finds nothing counts its whole read.
+#[test]
+fn a_literal_gsub_counts_every_byte_its_searches_read() {
+    let (lua, engine) = start();
+    engine_lua::modules::interpret_all(&lua, &engine);
+    crate::scheduler::step(&lua, &engine, Some(1.0 / 60.0)).expect("step");
+    run(&lua, &engine, r#"_G.Text = "ab" .. string.rep("x", 9998)"#);
+    let scanned = |code: &str| {
+        let before = vm_counts(&engine);
+        let output = run(&lua, &engine, code);
+        let after = vm_counts(&engine);
+        (output, after.hostops[crate::cost::STRSCANNED_SLOT] - before.hostops[crate::cost::STRSCANNED_SLOT])
+    };
+    let (output, read) = scanned(r#"print(select(2, string.gsub(_G.Text, "ab", "")))"#);
+    assert!(output.contains(&"print: 1".to_string()), "{output:?}");
+    assert!(read >= 10_000, "a gsub whose last search found nothing read all 10,000 bytes: {read} counted");
+    let (output, limited) = scanned(r#"print(select(2, string.gsub(_G.Text, "ab", "", 1)))"#);
+    assert!(output.contains(&"print: 1".to_string()), "{output:?}");
+    assert!(limited < 100, "a gsub its limit stopped after the first match read 2 bytes: {limited} counted");
+}
+
 /// A `--!native` module's instructions are priced as a client's machine code takes them (cost.rs NATIVE_OPS: a keyed table read or
 /// write 0.42 ns, an addition or loop step 0.43; interpreted 2.45 and 0.48), whether or not this VM compiles the module: the parity
 /// bench's native rows run 0.8-7.8x faster than the same loops interpreted.

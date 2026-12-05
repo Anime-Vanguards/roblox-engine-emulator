@@ -1,0 +1,66 @@
+# engine: Roblox Studio 0.749.0.7491426, the server of a headless play session (a Script in ServerScriptService, script identity 2; Workspace.SignalBehavior Deferred)
+# captured: 2026-12-05
+while-local 2 1 0
+while-local-number number 0
+while-local-number number 1
+while-local-zero 2
+while-local-false false
+while-local-inner inner
+while-local-outer outer
+while-local-captures a b c
+while-local-continue a c
+while-local-break 2
+create-fill 3 {1=x,2=x,3=x}
+create-empty 0 {}
+create-zero 0 {}
+create-run-time 2 {1=true,2=true}
+create-fraction ok 2 {1=1,2=1}
+create-string ok 3 {1=0,2=0,3=0}
+create-negative error @96: invalid argument #1 to 'create' (size out of range)
+create-huge error @99: invalid argument #1 to 'create' (size out of range)
+create-nil error @102: invalid argument #1 to 'create' (number expected, got nil)
+create-nan error @105: invalid argument #1 to 'create' (size out of range)
+create-pcall error invalid argument #1 to 'create' (size out of range)
+clear 0 {}
+clear-reuse 1 {1=again}
+clear-frozen error attempt to modify a readonly table
+clear-results ok 
+clear-string error @120: invalid argument #1 to 'clear' (table expected, got string)
+clear-none error @123: missing argument #1 to 'clear' (table expected)
+gsub plain ok bye world bye 2
+gsub plain-max ok bbaa 2
+gsub plain-max-zero ok aaaa 0
+gsub plain-max-negative ok aaaa 0
+gsub whole-match ok aXXbXXc 2
+gsub percent ok a.% 1
+gsub bad-escape error invalid capture index
+gsub bad-escape-no-match ok ab 0
+gsub number ok 515 2
+gsub function ok ABAB 2
+gsub function-false ok abab 2
+gsub function-number ok a7a7 2
+gsub function-table error invalid replacement value (a table)
+gsub function-error error boom
+gsub table ok A-b 1
+gsub table-miss ok a-b 1
+gsub adjacent ok Xa 1
+gsub overlap ok Xbab 1
+gsub empty-replacement ok abc 2
+gsub not-found ok abc 0
+gsub longer-than-source ok ab 0
+gsub whole-source ok y 1
+gsub anchored ok ba 1
+gsub dot ok xxx 3
+gsub escaped-dot ok axb 1
+gsub close-paren error invalid pattern capture
+gsub bracket ok axb 1
+gsub zero-byte ok a-b-c 2
+gsub replacement-type error invalid argument #3 to 'gsub' (string/function/table expected, got boolean)
+gsub empty-pattern ok -a-b- 3
+gsub number-pattern ok a-b-- 3
+unrolled-table table
+unrolled-table-second table
+inlined-table nil table
+unrolled-trip-count 16 7
+buffer-too-big error memory allocation error: block too big
+buffer-size-wraps error invalid argument #1 to 'create' (size)

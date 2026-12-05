@@ -107,7 +107,8 @@ def run_ree(args):
         env["REE_WORK_COUNTERS"] = "1"  # each row also gets the VM's counts of one round (fit.py)
         if args.device:
             env["REE_DEVICE"] = args.device
-        command = [str(ree), "run", "--harness", str(harness), "--roots", str(empty), "--seconds", "3600"]
+        # (the job writes its ModuleScripts' Source, which a game script is refused: identity 4, as the engine side's job runs)
+        command = [str(ree), "run", "--harness", str(harness), "--roots", str(empty), "--seconds", "3600", "--identity", "4"]
         started = time.time()
         done = subprocess.run(command, capture_output=True, text=True, encoding="utf-8", env=env)
     try:

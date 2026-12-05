@@ -14,10 +14,10 @@
 # Why upstream lacks it: the stepping work profiler (12-profiling) and its scalar counters
 # are emulator-specific patches.
 diff --git a/luau/VM/src/lapi.cpp b/luau/VM/src/lapi.cpp
-index 2a25af6..b57bfad 100644
+index a942982..1fbfa97 100644
 --- a/luau/VM/src/lapi.cpp
 +++ b/luau/VM/src/lapi.cpp
-@@ -1589,7 +1589,10 @@ void lua_workhostcalls(lua_State* L, int calls)
+@@ -1582,7 +1582,10 @@ void lua_workhostcalls(lua_State* L, int calls)
      if (L->global->workoff)
          return;
      if (luaE_scriptwork(L))
@@ -28,7 +28,7 @@ index 2a25af6..b57bfad 100644
  }
  
  void lua_workhostnanos(lua_State* L, int nanos)
-@@ -1598,16 +1601,25 @@ void lua_workhostnanos(lua_State* L, int nanos)
+@@ -1591,16 +1594,25 @@ void lua_workhostnanos(lua_State* L, int nanos)
          return;
      // (also for a constructor the engine's wrapper calls for a script: the host's work for a script)
      if (L->global->work.muted == 0 && luaE_workframe(L, L->ci) != 0)
@@ -55,7 +55,7 @@ index 2a25af6..b57bfad 100644
  
  void lua_setworkcounting(lua_State* L, int on)
 diff --git a/luau/VM/src/lbuiltins.cpp b/luau/VM/src/lbuiltins.cpp
-index 35c2285..e0d1b15 100644
+index af047db..173e21c 100644
 --- a/luau/VM/src/lbuiltins.cpp
 +++ b/luau/VM/src/lbuiltins.cpp
 @@ -1335,7 +1335,10 @@ static int luauF_tostring(lua_State* L, StkId res, TValue* arg0, int nresults, S
@@ -69,11 +69,22 @@ index 35c2285..e0d1b15 100644
              return 1;
          }
          case LUA_TSTRING:
+@@ -1945,7 +1948,10 @@ static int luauF_tablecreate(lua_State* L, StkId res, TValue* arg0, int nresults
+         if (luaE_scriptinsn(L))
+             L->global->work.stored -= uint64_t(size) * sizeof(TValue);
+         if (luaE_scriptwork(L))
++        {
+             L->global->work.createitems += unsigned(size);
++            luaE_workmarkbit(L->global, LUA_WBIT_CREATEITEMS);
++        }
+ 
+         if (nparams >= 2)
+         {
 diff --git a/luau/VM/src/lgc.cpp b/luau/VM/src/lgc.cpp
-index b9fe003..d7198f8 100644
+index 40d7a96..d9afc28 100644
 --- a/luau/VM/src/lgc.cpp
 +++ b/luau/VM/src/lgc.cpp
-@@ -1822,7 +1822,10 @@ static void coldrecent(global_State* g, GCObject* o, bool charge = true)
+@@ -1767,7 +1767,10 @@ static void coldrecent(global_State* g, GCObject* o, bool charge = true)
          return;
      uint32_t& last = (*c->protolast)[o];
      if (charge && (last == 0 || last + 1 < c->frame))
@@ -84,7 +95,7 @@ index b9fe003..d7198f8 100644
      last = c->frame;
  }
  
-@@ -1895,6 +1898,7 @@ void luaC_coldinstruction(lua_State* L, Closure* cl, const Instruction* pc)
+@@ -1840,6 +1843,7 @@ void luaC_coldinstruction(lua_State* L, Closure* cl, const Instruction* pc)
          if (first)
              coldrecent(L->global, obj2gco(p), false);
          L->global->work.coldcode++;
@@ -92,7 +103,7 @@ index b9fe003..d7198f8 100644
          if (luaP_state)
              luaP_coldcode(L, p, at);
      }
-@@ -1918,6 +1922,7 @@ void luaC_coldtouch(lua_State* L, GCObject* o)
+@@ -1863,6 +1867,7 @@ void luaC_coldtouch(lua_State* L, GCObject* o)
      {
      case LUA_TTABLE:
          g->work.coldtables++;
@@ -100,7 +111,7 @@ index b9fe003..d7198f8 100644
          if (luaP_state)
          {
              luaP_coldtouch(L, o);
-@@ -1926,9 +1931,11 @@ void luaC_coldtouch(lua_State* L, GCObject* o)
+@@ -1871,9 +1876,11 @@ void luaC_coldtouch(lua_State* L, GCObject* o)
          break;
      case LUA_TFUNCTION:
          g->work.coldclosures++;
@@ -112,7 +123,7 @@ index b9fe003..d7198f8 100644
          coldrecent(g, o);
          luaC_coldprepare(L, gco2p(o));
          break;
-@@ -1973,6 +1980,7 @@ void luaC_coldcall(lua_State* L, Closure* cl, int host, const TValue* self, cons
+@@ -1918,6 +1925,7 @@ void luaC_coldcall(lua_State* L, Closure* cl, int host, const TValue* self, cons
      bool served = !host && cl->isC && luaE_cfunctionkind(cl) == LUAE_SERVEDCFUNCTION;
      int slot = host || served ? LUA_WORK_COLDHOSTFUNCS : LUA_WORK_COLDCFUNCS;
      g->work.hostops[slot]++;
@@ -121,10 +132,10 @@ index b9fe003..d7198f8 100644
          luaP_cold(L, obj2gco(cl), host ? LUA_COLD_HOSTFUNCTION : LUA_COLD_CFUNCTION, int(offsetof(lua_WorkCounters, hostops) / sizeof(uint64_t)) + slot);
  }
 diff --git a/luau/VM/src/lmem.cpp b/luau/VM/src/lmem.cpp
-index f3d93c0..a6e82e2 100644
+index 54f2d1e..157b82c 100644
 --- a/luau/VM/src/lmem.cpp
 +++ b/luau/VM/src/lmem.cpp
-@@ -659,14 +659,19 @@ static LUAU_FORCEINLINE void freegcoblock(lua_State* L, int sizeClass, void* blo
+@@ -647,14 +647,19 @@ static LUAU_FORCEINLINE void freegcoblock(lua_State* L, int sizeClass, void* blo
  // count with its call
  static void countallocated(lua_State* L, size_t nsize, int tt)
  {
@@ -144,7 +155,7 @@ index f3d93c0..a6e82e2 100644
      else
          return;
      // (every object's bytes, whoever of the script's work made it, and the object again for the collector, which sweeps each)
-@@ -674,7 +679,11 @@ static void countallocated(lua_State* L, size_t nsize, int tt)
+@@ -662,7 +667,11 @@ static void countallocated(lua_State* L, size_t nsize, int tt)
      L->global->work.hostops[LUA_WORK_GCOBJECTS]++;
      // (and an object no size class holds: a page of its own from the host's allocator)
      if (nsize > kMaxSmallSizeUsed)
@@ -157,7 +168,7 @@ index f3d93c0..a6e82e2 100644
  
  void* luaM_new_(lua_State* L, size_t nsize, uint8_t memcat)
 diff --git a/luau/VM/src/lprofile.cpp b/luau/VM/src/lprofile.cpp
-index 4a09e0f..eda1009 100644
+index 777f258..984d916 100644
 --- a/luau/VM/src/lprofile.cpp
 +++ b/luau/VM/src/lprofile.cpp
 @@ -37,6 +37,9 @@
@@ -170,7 +181,7 @@ index 4a09e0f..eda1009 100644
  #include <string.h>
  #include <string>
  #include <unordered_map>
-@@ -103,6 +106,8 @@ struct ProfFunction
+@@ -102,6 +105,8 @@ struct ProfFunction
      std::vector<std::vector<double>> phasework;
      std::vector<std::vector<double>> phasecold;
      int lastphaseline = -1;
@@ -179,7 +190,7 @@ index 4a09e0f..eda1009 100644
      // a helper chunk of the host's binding (mlua's "=__mlua..."): its instructions are a script's but its work is booked to the
      // script instruction that called it, as an engine call's is
      bool binding = false;
-@@ -289,6 +294,104 @@ const int kRehashedSlot = int(offsetof(lua_WorkCounters, rehashed) / sizeof(uint
+@@ -288,6 +293,104 @@ const int kRehashedSlot = int(offsetof(lua_WorkCounters, rehashed) / sizeof(uint
  const int kNewStringsSlot = int(offsetof(lua_WorkCounters, newstrings) / sizeof(uint64_t));
  const int kNumToStrSlot = int(offsetof(lua_WorkCounters, numtostr) / sizeof(uint64_t));
  
@@ -284,7 +295,7 @@ index 4a09e0f..eda1009 100644
  // What a builtin's fast path takes (lbuiltins.cpp, the conditions before each `return -1`), to tell why it declined a call:
  // the argument count, the results the call asks for, the arguments' types (the first ones, then `rest` for every one after),
  // and whether it declines while a collector step is owed (before checking the arguments' types, or after)
-@@ -481,6 +584,13 @@ struct lua_ProfileState
+@@ -480,6 +583,13 @@ struct lua_ProfileState
      bool pricing = false;
      std::vector<double> prices;
      std::vector<int> scalars;
@@ -298,7 +309,7 @@ index 4a09e0f..eda1009 100644
      const double* hostwork = NULL;
      const double* hostdrained = NULL;
      double lasthost = 0;
-@@ -577,6 +687,9 @@ struct lua_ProfileState
+@@ -576,6 +686,9 @@ struct lua_ProfileState
      int coldcodeslot = -1;
      // the frame's cold charges for objects (luaP_cold), their totals over the profile, and the instruction that made each table
      std::unordered_map<GCObject*, ColdRecord> coldframe;
@@ -308,7 +319,7 @@ index 4a09e0f..eda1009 100644
      std::unordered_map<uint64_t, ColdTotal> coldtotals;
      std::unordered_map<const void*, uint64_t> tablesites;
      // the host's hook around the calls it samples (lua_setprofilecalls), and each function's sampling, by function id
-@@ -1055,21 +1168,32 @@ static void addmask(double* kinds, signed char mask, double moved)
+@@ -1054,21 +1167,32 @@ static void addmask(double* kinds, signed char mask, double moved)
  }
  
  // the arrays of `f` for the profile's current phase (lines per phase)
@@ -344,7 +355,7 @@ index 4a09e0f..eda1009 100644
  // a cold charge that is the function's own (its code's first run, its closure's and prototype's first touch): cutting the function saves
  // it, whatever else ran in the frame
  static void addexclusive(lua_ProfileState* s, int function, int pc, int node, double cost)
-@@ -1092,18 +1216,33 @@ static void addkinds(lua_ProfileState* s, int function, int pc, int node, const
+@@ -1091,18 +1215,33 @@ static void addkinds(lua_ProfileState* s, int function, int pc, int node, const
  {
      if (!kinds)
          return;
@@ -383,7 +394,7 @@ index 4a09e0f..eda1009 100644
  }
  
  static void add(lua_ProfileState* s, double delta, const double* kinds = NULL)
-@@ -1157,18 +1296,47 @@ static bool isFastPathCounter(int slot)
+@@ -1156,18 +1295,47 @@ static bool isFastPathCounter(int slot)
             hostop == LUA_WORK_HASHREHASHED || hostop == LUA_WORK_STRBYTES;
  }
  
@@ -436,7 +447,7 @@ index 4a09e0f..eda1009 100644
          s->lasthost = host;
      }
      if (s->splitting && s->hostkinds)
-@@ -1179,8 +1347,6 @@ static void book(lua_ProfileState* s, lua_State* L)
+@@ -1178,8 +1346,6 @@ static void book(lua_ProfileState* s, lua_State* L)
              s->lasthostkinds[kind] = s->hostkinds[kind];
          }
      }
@@ -445,7 +456,7 @@ index 4a09e0f..eda1009 100644
      if (s->nativeseen && (L != s->lastL || L->ci != s->lastci))
      {
          for (int i = 0; i < LOP__COUNT; ++i)
-@@ -1215,17 +1381,40 @@ static void book(lua_ProfileState* s, lua_State* L)
+@@ -1214,17 +1380,40 @@ static void book(lua_ProfileState* s, lua_State* L)
      // inside the library include the fast path's object and byte prices too.
      double fastwork = double(s->callstored) * s->prices[kStoredSlot];
      s->callstored = 0;
@@ -495,7 +506,7 @@ index 4a09e0f..eda1009 100644
          }
      }
      if ((dispatch + rest != 0 || fastwork != 0) && s->target >= 0 && s->targetpc >= 0)
-@@ -1277,12 +1466,115 @@ static void book(lua_ProfileState* s, lua_State* L)
+@@ -1276,12 +1465,115 @@ static void book(lua_ProfileState* s, lua_State* L)
      s->owntouch = 0;
  }
  
@@ -614,7 +625,7 @@ index 4a09e0f..eda1009 100644
      const uint64_t* now = reinterpret_cast<const uint64_t*>(&s->g->work);
      uint64_t* last = reinterpret_cast<uint64_t*>(&s->last);
      double delta = 0;
-@@ -1304,6 +1596,16 @@ static void bookcallee(lua_ProfileState* s)
+@@ -1303,6 +1595,16 @@ static void bookcallee(lua_ProfileState* s)
      }
  }
  
@@ -631,7 +642,7 @@ index 4a09e0f..eda1009 100644
  static bool slothit(LuaNode* n, const TValue* kv)
  {
      return ttisstring(gkey(n)) && tsvalue(gkey(n)) == tsvalue(kv) && !ttisnil(gval(n));
-@@ -1945,6 +2247,25 @@ static void markfresh(lua_ProfileState* s, lua_State* L)
+@@ -1944,6 +2246,25 @@ static void markfresh(lua_ProfileState* s, lua_State* L)
          frames->back().returning = true;
  }
  
@@ -657,7 +668,7 @@ index 4a09e0f..eda1009 100644
  void luaP_step(lua_State* L, Closure* cl, const Instruction* pc)
  {
      lua_ProfileState* s = luaP_state;
-@@ -2124,12 +2445,18 @@ void luaP_step(lua_State* L, Closure* cl, const Instruction* pc)
+@@ -2123,12 +2444,18 @@ void luaP_step(lua_State* L, Closure* cl, const Instruction* pc)
          }
          if (touched)
          {
@@ -681,7 +692,7 @@ index 4a09e0f..eda1009 100644
              }
          }
      }
-@@ -2367,11 +2694,23 @@ void luaP_cold(lua_State* L, GCObject* o, int kind, int slot)
+@@ -2366,11 +2693,23 @@ void luaP_cold(lua_State* L, GCObject* o, int kind, int slot)
      else
          record.sitefunction = functionof(s, gco2cl(o)->l.p);
      s->coldframe[o] = record;
@@ -705,7 +716,7 @@ index 4a09e0f..eda1009 100644
      for (auto& entry : s->coldframe)
      {
          const ColdRecord& r = entry.second;
-@@ -2388,6 +2727,12 @@ static void coldsettle(lua_ProfileState* s)
+@@ -2387,6 +2726,12 @@ static void coldsettle(lua_ProfileState* s)
              addexclusive(s, r.payer, r.pc, r.node, r.cost);
      }
      s->coldframe.clear();
@@ -718,7 +729,7 @@ index 4a09e0f..eda1009 100644
  }
  
  void luaP_coldframe(lua_State* L)
-@@ -2425,6 +2770,7 @@ void lua_profilesplit(lua_State* L, const signed char* kinds, int nkinds, const
+@@ -2424,6 +2769,7 @@ void lua_profilesplit(lua_State* L, const signed char* kinds, int nkinds, const
          if (slot != s->coldcodeslot && std::find(s->calleeslots.begin(), s->calleeslots.end(), slot) == s->calleeslots.end())
              scalars.push_back(slot);
      s->scalars = scalars;
@@ -726,7 +737,7 @@ index 4a09e0f..eda1009 100644
  }
  
  int lua_profilecoldobjects(lua_State* L, void (*each)(void* ud, const lua_ProfileColdObject* o), void* ud)
-@@ -2541,8 +2887,10 @@ int lua_profilestart(lua_State* L, int stepping, const double* prices, int npric
+@@ -2540,8 +2886,10 @@ int lua_profilestart(lua_State* L, int stepping, const double* prices, int npric
          s->hostwork = hostwork;
          s->hostdrained = hostdrained;
          s->lasthost = hostwork && hostdrained ? *hostwork + *hostdrained : 0;
@@ -857,7 +868,7 @@ index c3902a3..d8c88ee 100644
  // a new buffer's bytes (lua.h LUA_WORK_BUFBYTES), and those past Luau's own pages again (LUA_WORK_BUFFRESH)
  #define luaE_workbufnew(L, n) \
 diff --git a/luau/VM/src/lstring.cpp b/luau/VM/src/lstring.cpp
-index 31bc484..a537b1f 100644
+index 0cbdf98..7316cf9 100644
 --- a/luau/VM/src/lstring.cpp
 +++ b/luau/VM/src/lstring.cpp
 @@ -206,7 +206,10 @@ TString* luaS_buffinish(lua_State* L, TString* ts)
@@ -894,10 +905,10 @@ index 31bc484..a537b1f 100644
      }
  }
 diff --git a/luau/VM/src/lstrlib.cpp b/luau/VM/src/lstrlib.cpp
-index d2f8932..bc7d934 100644
+index 2fe4da7..4f6ef53 100644
 --- a/luau/VM/src/lstrlib.cpp
 +++ b/luau/VM/src/lstrlib.cpp
-@@ -1194,6 +1194,7 @@ static int str_format(lua_State* L)
+@@ -1198,6 +1198,7 @@ static int str_format(lua_State* L)
      {
          L->global->work.formats++;
          L->global->work.formatspecs += arg - 1;
@@ -905,7 +916,7 @@ index d2f8932..bc7d934 100644
      }
      luaL_pushresult(&b);
      return 1;
-@@ -1228,7 +1229,10 @@ static int str_split(lua_State* L)
+@@ -1232,7 +1233,10 @@ static int str_split(lua_State* L)
              }
  
              if (luaE_scriptwork(L))
@@ -916,7 +927,7 @@ index d2f8932..bc7d934 100644
              return 1;
          }
          else if (needleLen == 1)
-@@ -1283,7 +1287,10 @@ static int str_split(lua_State* L)
+@@ -1287,7 +1291,10 @@ static int str_split(lua_State* L)
          lua_rawseti(L, -2, ++numMatches);
  
          if (luaE_scriptwork(L))
@@ -927,7 +938,7 @@ index d2f8932..bc7d934 100644
      }
      else
      {
-@@ -1326,7 +1333,10 @@ static int str_split(lua_State* L)
+@@ -1330,7 +1337,10 @@ static int str_split(lua_State* L)
          }
  
          if (luaE_scriptwork(L))
@@ -1055,10 +1066,10 @@ index aca10c3..f57fbcd 100644
  
      TValue v;
 diff --git a/luau/VM/src/lvmexecute.cpp b/luau/VM/src/lvmexecute.cpp
-index 8d62809..3601b89 100644
+index 3b75fe4..98a27bc 100644
 --- a/luau/VM/src/lvmexecute.cpp
 +++ b/luau/VM/src/lvmexecute.cpp
-@@ -317,6 +317,7 @@ static bool luau_execute(lua_State* L)
+@@ -316,6 +316,7 @@ static bool luau_execute(lua_State* L)
          !luaE_enginecallframe(L, L->ci - 1))
      {
          L->global->work.hostcalls++;
@@ -1066,7 +1077,7 @@ index 8d62809..3601b89 100644
          luaC_coldcall(L, clvalue(L->ci->func), 1, NULL, isLua(L->ci - 1) ? clvalue((L->ci - 1)->func)->l.p : NULL);
      }
  
-@@ -561,7 +562,10 @@ reentry:
+@@ -562,7 +563,10 @@ reentry:
  
                      // (a host's work counters: the lookup a resolved import saves)
                      if (CountWork && !(cl->l.p->flags & LUAU_PROTO_WORK_EXEMPT))
@@ -1077,7 +1088,7 @@ index 8d62809..3601b89 100644
                      VM_PROTECT(luaV_getimport(L, cl->env, k, ra, aux, /* propagatenil= */ false));
                      VM_NEXT();
                  }
-@@ -1043,7 +1047,10 @@ reentry:
+@@ -1044,7 +1048,10 @@ reentry:
                      const TValue* tmi = 0;
  
                      if (ttisvector(rb) && luaE_interpretedinsn(L))
@@ -1088,7 +1099,7 @@ index 8d62809..3601b89 100644
  
                      // fast-path: metatable with __namecall
                      if (const TValue* fn = fasttm(L, mt, TM_NAMECALL))
-@@ -1189,6 +1196,7 @@ reentry:
+@@ -1190,6 +1197,7 @@ reentry:
                          if ((ccl->l.p->flags & LUAU_PROTO_WORK_EXEMPT) && !(cl->l.p->flags & LUAU_PROTO_WORK_EXEMPT))
                          {
                              L->global->work.hostcalls++;
@@ -1096,7 +1107,7 @@ index 8d62809..3601b89 100644
                              luaC_coldcall(L, ccl, 1, NULL, cl->l.p);
                          }
                          workops = luaE_workops(L, ccl);
-@@ -1325,6 +1333,7 @@ reentry:
+@@ -1326,6 +1334,7 @@ reentry:
                          if ((ccl->l.p->flags & LUAU_PROTO_WORK_EXEMPT) && !(cl->l.p->flags & LUAU_PROTO_WORK_EXEMPT))
                          {
                              L->global->work.hostcalls++;
@@ -1104,7 +1115,7 @@ index 8d62809..3601b89 100644
                              luaC_coldcall(L, ccl, 1, NULL, cl->l.p);
                          }
                          workops = luaE_workops(L, ccl);
-@@ -3913,7 +3922,10 @@ reentry:
+@@ -3914,7 +3923,10 @@ reentry:
                  // (the call of pcall / xpcall the skipped fallback makes, counted as the C call it is: a client's fast protected
                  // call costs what that call did, 18 ns a pcall in a 0.747 client against 17.9 in a 0.744 one that made the call)
                  if (CountWork && (cl->l.p->flags & LUAU_PROTO_WORK_EXEMPT) == 0)
@@ -1115,7 +1126,7 @@ index 8d62809..3601b89 100644
  
                  L->ci->savedpc = pc + skip + 1; // return skips the fallback path
  
-@@ -3942,6 +3954,7 @@ reentry:
+@@ -3943,6 +3955,7 @@ reentry:
                          if ((fcl->l.p->flags & LUAU_PROTO_WORK_EXEMPT) && !(cl->l.p->flags & LUAU_PROTO_WORK_EXEMPT))
                          {
                              L->global->work.hostcalls++;
@@ -1124,7 +1135,7 @@ index 8d62809..3601b89 100644
                          }
                          workops = luaE_workops(L, fcl);
 diff --git a/luau/VM/src/lvmutils.cpp b/luau/VM/src/lvmutils.cpp
-index 3f45b80..e4d0536 100644
+index 8268cfb..5bbce6b 100644
 --- a/luau/VM/src/lvmutils.cpp
 +++ b/luau/VM/src/lvmutils.cpp
 @@ -48,7 +48,10 @@ int luaV_tostring(lua_State* L, StkId obj)

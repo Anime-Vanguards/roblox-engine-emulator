@@ -8,7 +8,7 @@
 # Why upstream lacks it: upstream luau_codegen_compile compiles an entire chunk tree up front,
 # which spends hundreds of milliseconds compiling cold test-framework modules on startup.
 diff --git a/luau/CodeGen/include/Luau/CodeGen.h b/luau/CodeGen/include/Luau/CodeGen.h
-index b45e217..8088d2b 100644
+index b45e217..402f69f 100644
 --- a/luau/CodeGen/include/Luau/CodeGen.h
 +++ b/luau/CodeGen/include/Luau/CodeGen.h
 @@ -127,6 +127,8 @@ void create(lua_State* L, SharedCodeGenContext* codeGenContext);
@@ -21,7 +21,7 @@ index b45e217..8088d2b 100644
  // Given a name, this function must return the index of the type which matches the type array used all CompilationOptions and AssemblyOptions
  // If the type is unknown, 0xff has to be returned
 diff --git a/luau/CodeGen/include/luacodegen.h b/luau/CodeGen/include/luacodegen.h
-index 9de15e6..e81b6e1 100644
+index 9de15e6..069d398 100644
 --- a/luau/CodeGen/include/luacodegen.h
 +++ b/luau/CodeGen/include/luacodegen.h
 @@ -16,3 +16,9 @@ LUACODEGEN_API void luau_codegen_create(lua_State* L);
@@ -35,7 +35,7 @@ index 9de15e6..e81b6e1 100644
 +// control whether newly loaded protos arm for tiered compilation (keeps already-armed protos active)
 +LUACODEGEN_API void luau_codegen_set_tiered_load(lua_State* L, int enabled);
 diff --git a/luau/CodeGen/src/CodeGenContext.cpp b/luau/CodeGen/src/CodeGenContext.cpp
-index 6695021..f679ef2 100644
+index b7cfa1d..f3460c3 100644
 --- a/luau/CodeGen/src/CodeGenContext.cpp
 +++ b/luau/CodeGen/src/CodeGenContext.cpp
 @@ -7,6 +7,7 @@
@@ -46,7 +46,7 @@ index 6695021..f679ef2 100644
  #include "Luau/UnwindBuilder.h"
  #include "Luau/UnwindBuilderDwarf2.h"
  #include "Luau/UnwindBuilderWin.h"
-@@ -1443,6 +1444,40 @@ void setNativeExecutionEnabled(lua_State* L, bool enabled)
+@@ -1452,6 +1453,40 @@ void setNativeExecutionEnabled(lua_State* L, bool enabled)
          L->global->ecb.enter = enabled ? onEnter : onEnterDisabled;
  }
  
@@ -88,7 +88,7 @@ index 6695021..f679ef2 100644
  {
      if (BaseCodeGenContext* codegenCtx = getCodeGenContext(L))
 diff --git a/luau/CodeGen/src/lcodegen.cpp b/luau/CodeGen/src/lcodegen.cpp
-index 3d5a3d5..826b705 100644
+index 3d5a3d5..7ce0ec9 100644
 --- a/luau/CodeGen/src/lcodegen.cpp
 +++ b/luau/CodeGen/src/lcodegen.cpp
 @@ -25,3 +25,13 @@ void luau_codegen_compile(lua_State* L, int idx)
@@ -106,7 +106,7 @@ index 3d5a3d5..826b705 100644
 +    Luau::CodeGen::setTieredLoad(L, enabled != 0);
 +}
 diff --git a/luau/VM/src/lstate.cpp b/luau/VM/src/lstate.cpp
-index 77eed9b..5a37c0c 100644
+index 77eed9b..8f15d74 100644
 --- a/luau/VM/src/lstate.cpp
 +++ b/luau/VM/src/lstate.cpp
 @@ -255,6 +255,9 @@ lua_State* lua_newstate(lua_Alloc allocator, void* ud)
@@ -120,7 +120,7 @@ index 77eed9b..5a37c0c 100644
      g->lastprotoid = 1;
      g->lastclassid = 1;
 diff --git a/luau/VM/src/lstate.h b/luau/VM/src/lstate.h
-index 5764ef1..c2c203a 100644
+index 5764ef1..91df81b 100644
 --- a/luau/VM/src/lstate.h
 +++ b/luau/VM/src/lstate.h
 @@ -318,6 +318,10 @@ typedef struct global_State
@@ -135,10 +135,10 @@ index 5764ef1..c2c203a 100644
  // clang-format on
  
 diff --git a/luau/VM/src/lvmexecute.cpp b/luau/VM/src/lvmexecute.cpp
-index a5af7bc..cd76883 100644
+index 7c17383..3b75fe4 100644
 --- a/luau/VM/src/lvmexecute.cpp
 +++ b/luau/VM/src/lvmexecute.cpp
-@@ -2995,18 +2995,46 @@ reentry:
+@@ -2996,18 +2996,46 @@ reentry:
              {
                  Proto* p = L->ci->p;
  
@@ -193,7 +193,7 @@ index a5af7bc..cd76883 100644
                  }
  
                  LUAU_ASSERT(p->execdata);
-@@ -4267,6 +4295,17 @@ int luau_precall(lua_State* L, StkId func, int nresults)
+@@ -4284,6 +4312,17 @@ int luau_precall(lua_State* L, StkId func, int nresults)
  #if VM_HAS_NATIVE
          if (p->exectarget != 0 && p->execdata)
              ci->flags = LUA_CALLINFO_NATIVE;
@@ -212,10 +212,10 @@ index a5af7bc..cd76883 100644
  
          // a host's profile samples calls here (lprofile.cpp luaP_callenter)
 diff --git a/luau/VM/src/lvmload.cpp b/luau/VM/src/lvmload.cpp
-index cf619eb..344a06f 100644
+index e352ba3..cde7081 100644
 --- a/luau/VM/src/lvmload.cpp
 +++ b/luau/VM/src/lvmload.cpp
-@@ -589,7 +589,7 @@ static void loadProto(
+@@ -588,7 +588,7 @@ static void loadProto(
      for (int j = 0; j < p->sizecode; ++j)
          p->code[j] = read<uint32_t>(data, size, offset);
  

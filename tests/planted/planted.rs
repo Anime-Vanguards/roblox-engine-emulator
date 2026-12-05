@@ -192,9 +192,11 @@ function M.Step()
 end
 return M"#;
     let fixed_source = source.replace("table.sort(M.Build())", "");
-    // The refit changes the sort's comparison price and Build's table.create/growth charges.
+    // The refit changes the sort's comparison price and Build's table.create/growth charges. Since Luau 749 table.create is a
+    // fast call (FFlagLuauCompileTableBuiltinsCreateClear), which pays neither the frame's first call of a C function nor the
+    // C call (cost.rs LUAU_COLD_CFUNC): Build costs 2.5 us a frame less than it did.
     let expected_subtotal_ms = 0.177079670000;
-    let expected_saving_ms = 0.244118384668;
+    let expected_saving_ms = 0.241651159998;
 
     let temp = Temp::new("planted-sort-arguments");
     let handler = harness("Probe", "sink=M.Step()");

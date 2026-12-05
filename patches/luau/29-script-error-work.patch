@@ -10,6 +10,7 @@
 # (src/cost.rs SCRIPT_ERROR); a live Luau VM runs on the real clock and needs no counter.
 
 diff --git a/luau/VM/include/lua.h b/luau/VM/include/lua.h
+index 3e2312e..9233889 100644
 --- a/luau/VM/include/lua.h
 +++ b/luau/VM/include/lua.h
 @@ -458,8 +458,9 @@ LUA_API void lua_coldframe(lua_State* L);
@@ -24,6 +25,7 @@ diff --git a/luau/VM/include/lua.h b/luau/VM/include/lua.h
  // operation the host prices itself, so the library counts above (LUA_WORK_LIBOBJECTS, ALLOCBYTES, GCOBJECTS) leave it out
  LUA_API void lua_sethostcfunction(lua_CFunction f);
 diff --git a/luau/VM/src/ldo.cpp b/luau/VM/src/ldo.cpp
+index 4c147b4..c759ac1 100644
 --- a/luau/VM/src/ldo.cpp
 +++ b/luau/VM/src/ldo.cpp
 @@ -97,6 +97,7 @@ int luaD_rawrunprotected(lua_State* L, Pfunc f, void* ud)
@@ -43,6 +45,7 @@ diff --git a/luau/VM/src/ldo.cpp b/luau/VM/src/ldo.cpp
      {
          jb->status = errcode;
 diff --git a/luau/VM/src/lstate.h b/luau/VM/src/lstate.h
+index 241c835..6c12fcb 100644
 --- a/luau/VM/src/lstate.h
 +++ b/luau/VM/src/lstate.h
 @@ -562,6 +562,18 @@ static_assert(LUA_WBIT_COUNT <= 64, "workdirty bitmask must fit in uint64_t");

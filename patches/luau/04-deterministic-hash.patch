@@ -8,10 +8,10 @@
 # Why upstream lacks it: hashing by address is cheaper, and a game never depends on the order being reproducible.
 
 diff --git a/luau/VM/src/lgc.cpp b/luau/VM/src/lgc.cpp
-index 0471cac..cf94090 100644
+index 36e69b2..5fd1fa7 100644
 --- a/luau/VM/src/lgc.cpp
 +++ b/luau/VM/src/lgc.cpp
-@@ -787,6 +787,8 @@ static size_t cleartable(lua_State* L, GCObject* l)
+@@ -782,6 +782,8 @@ static size_t cleartable(lua_State* L, GCObject* l)
  
  static void freeobj(lua_State* L, GCObject* o, lua_Page* page)
  {
@@ -20,7 +20,7 @@ index 0471cac..cf94090 100644
      switch (o->gch.tt)
      {
      case LUA_TPROTO:
-@@ -834,6 +836,8 @@ static void freeobjtagged(lua_State* L, GCObject* o, lua_Page* page);
+@@ -829,6 +831,8 @@ static void freeobjtagged(lua_State* L, GCObject* o, lua_Page* page);
  template<>
  void freeobjtagged<LUA_TBUFFER>(lua_State* L, GCObject* o, lua_Page* page)
  {
@@ -30,7 +30,7 @@ index 0471cac..cf94090 100644
  }
  
 diff --git a/luau/VM/src/lgc.h b/luau/VM/src/lgc.h
-index 9b60859..4699f47 100644
+index fc8966b..e941b21 100644
 --- a/luau/VM/src/lgc.h
 +++ b/luau/VM/src/lgc.h
 @@ -57,6 +57,8 @@
@@ -41,7 +41,7 @@ index 9b60859..4699f47 100644
 +#define HASHIDBIT 4
  #define WHITEBITS bit2mask(WHITE0BIT, WHITE1BIT)
  
- #define iswhite(x) test2bits((x)->gch.marked, WHITE0BIT, WHITE1BIT)
+ #define maskmarks cast_byte(~(bitmask(BLACKBIT) | WHITEBITS))
 diff --git a/luau/VM/src/ltable.cpp b/luau/VM/src/ltable.cpp
 index 2ad7474..bbb6674 100644
 --- a/luau/VM/src/ltable.cpp

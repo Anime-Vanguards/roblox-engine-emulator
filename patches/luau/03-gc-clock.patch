@@ -25,10 +25,10 @@ index e552193..fd05437 100644
  ** all allocated bytes are attributed to the memory category of the running thread (0..LUA_MEMORY_CATEGORIES-1)
  */
 diff --git a/luau/VM/src/lapi.cpp b/luau/VM/src/lapi.cpp
-index d20822c..28a7a44 100644
+index 70d3868..c554b3d 100644
 --- a/luau/VM/src/lapi.cpp
 +++ b/luau/VM/src/lapi.cpp
-@@ -1442,6 +1442,12 @@ void lua_workmute(lua_State* L, int on)
+@@ -1435,6 +1435,12 @@ void lua_workmute(lua_State* L, int on)
          --muted;
  }
  
@@ -42,10 +42,10 @@ index d20822c..28a7a44 100644
  {
      int res = 0;
 diff --git a/luau/VM/src/lgc.cpp b/luau/VM/src/lgc.cpp
-index 50c95a9..0471cac 100644
+index 651db2f..36e69b2 100644
 --- a/luau/VM/src/lgc.cpp
 +++ b/luau/VM/src/lgc.cpp
-@@ -1216,6 +1216,12 @@ static size_t sweeppageset(lua_State* L, lua_Page*& pageset, size_t cost, size_t
+@@ -1204,6 +1204,12 @@ static size_t sweeppageset(lua_State* L, lua_Page*& pageset, size_t cost, size_t
      return cost;
  }
  
@@ -58,7 +58,7 @@ index 50c95a9..0471cac 100644
  static size_t gcstep(lua_State* L, size_t limit)
  {
      size_t cost = 0;
-@@ -1274,7 +1280,7 @@ static size_t gcstep(lua_State* L, size_t limit)
+@@ -1262,7 +1268,7 @@ static size_t gcstep(lua_State* L, size_t limit)
          g->gcmetrics.currcycle.atomicstarttotalsizebytes = g->totalbytes;
  #endif
  
@@ -67,7 +67,7 @@ index 50c95a9..0471cac 100644
          g->gcstats.atomicstarttotalsizebytes = g->totalbytes;
  
          cost = atomic(L); // finish mark phase
-@@ -1441,7 +1447,7 @@ size_t luaC_step(lua_State* L, bool assist)
+@@ -1389,7 +1395,7 @@ size_t luaC_step(lua_State* L, bool assist)
  
      // at the start of the new cycle
      if (g->gcstate == GCSpause)
@@ -76,7 +76,7 @@ index 50c95a9..0471cac 100644
  
  #ifdef LUAI_GCMETRICS
      if (g->gcstate == GCSpause)
-@@ -1479,7 +1485,7 @@ size_t luaC_step(lua_State* L, bool assist)
+@@ -1427,7 +1433,7 @@ size_t luaC_step(lua_State* L, bool assist)
          g->GCthreshold = heaptrigger;
  
          g->gcstats.heapgoalsizebytes = heapgoal;
@@ -85,7 +85,7 @@ index 50c95a9..0471cac 100644
          g->gcstats.endtotalsizebytes = g->totalbytes;
  
  #ifdef LUAI_GCMETRICS
-@@ -1576,7 +1582,7 @@ void luaC_fullgc(lua_State* L)
+@@ -1521,7 +1527,7 @@ void luaC_fullgc(lua_State* L)
      if (DFFlag::LuauGcHeapShrinkFix)
      {
          // full collection ends a cycle, so the heap growth is measured from this point
@@ -94,7 +94,7 @@ index 50c95a9..0471cac 100644
          g->gcstats.endtotalsizebytes = g->totalbytes;
      }
  
-@@ -1659,7 +1665,7 @@ int64_t luaC_allocationrate(lua_State* L)
+@@ -1604,7 +1610,7 @@ int64_t luaC_allocationrate(lua_State* L)
  
      if (g->gcstate <= GCSatomic)
      {

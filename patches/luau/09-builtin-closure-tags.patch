@@ -6,10 +6,10 @@
 # Why upstream lacks it: in a safe environment the compiler's FASTCALL already covers these calls.
 
 diff --git a/luau/CodeGen/src/CodeGenUtils.cpp b/luau/CodeGen/src/CodeGenUtils.cpp
-index a8cb5dd..23fb00e 100644
+index 8b5f0b5..096b717 100644
 --- a/luau/CodeGen/src/CodeGenUtils.cpp
 +++ b/luau/CodeGen/src/CodeGenUtils.cpp
-@@ -211,6 +211,20 @@ Closure* callProlog(lua_State* L, TValue* ra, StkId argtop, int nresults)
+@@ -213,6 +213,20 @@ Closure* callProlog(lua_State* L, TValue* ra, StkId argtop, int nresults)
  
      Closure* ccl = clvalue(ra);
  
@@ -31,7 +31,7 @@ index a8cb5dd..23fb00e 100644
      ci->p = getproto(ccl);
  
 diff --git a/luau/CodeGen/src/CodeGenUtils.h b/luau/CodeGen/src/CodeGenUtils.h
-index d5c14ea..0612e82 100644
+index e2693e9..fe59fe0 100644
 --- a/luau/CodeGen/src/CodeGenUtils.h
 +++ b/luau/CodeGen/src/CodeGenUtils.h
 @@ -15,6 +15,7 @@ bool forgLoopNonTableFallback_DEPRECATED(lua_State* L, int insnA, int aux);
@@ -117,7 +117,7 @@ index aa9b00e..6b0d414 100644
      lua_setfield(L, -2, "pi");
      lua_pushnumber(L, HUGE_VAL);
 diff --git a/luau/VM/src/lobject.h b/luau/VM/src/lobject.h
-index 4e4e9f1..6890f7e 100644
+index 199932f..a5fa9c3 100644
 --- a/luau/VM/src/lobject.h
 +++ b/luau/VM/src/lobject.h
 @@ -513,6 +513,7 @@ typedef struct Closure

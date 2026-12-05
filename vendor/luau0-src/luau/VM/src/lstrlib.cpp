@@ -965,6 +965,10 @@ static int str_gsub(lua_State* L)
 
             src = e + lp;
         }
+
+        // (the search that found no more read the rest of the string: patches/luau/15-input-size-work.patch)
+        if (n < max_s)
+            luaE_worklib(L, LUA_WORK_STRSCANNED, size_t(ms.src_end - src));
     }
     else
     {

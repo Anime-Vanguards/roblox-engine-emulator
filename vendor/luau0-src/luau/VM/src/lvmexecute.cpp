@@ -7,7 +7,6 @@
 #include "ltable.h"
 #include "lfunc.h"
 #include "lstring.h"
-#include "lvector.h"
 #include "lgc.h"
 #include "lmem.h"
 #include "ldebug.h"
@@ -322,6 +321,7 @@ static bool luau_execute(lua_State* L)
     }
 
 #if VM_HAS_NATIVE
+#if !(defined(_MSC_VER) && _MSC_VER < 1930)
     // (native code runs natively while a profile steps the rest)
     if ((L->ci->flags & LUA_CALLINFO_NATIVE) && (!SingleStep || luaP_native(L)))
     {
@@ -333,6 +333,7 @@ static bool luau_execute(lua_State* L)
         if (L->global->ecb.enter(L, p) == 0)
             return false;
     }
+#endif
 
 reentry:
 #endif
@@ -4222,14 +4223,30 @@ void luau_execute(lua_State* L)
         while (luau_execute<true, true, true>(L))
         {
         }
-    else if (L->global->workoff)
-        while (luau_execute<false, false, false>(L))
-        {
-        }
     else
-        while (luau_execute<false, false, true>(L))
+    {
+#if VM_HAS_NATIVE
+#if defined(_MSC_VER) && _MSC_VER < 1930
+        // Work-around for MSVC 2019 unwind data miscompilation
+        if (L->ci->flags & LUA_CALLINFO_NATIVE)
         {
+            Proto* p = L->ci->p;
+            LUAU_ASSERT(p->execdata);
+
+            if (L->global->ecb.enter(L, p) == 0)
+                return;
         }
+#endif
+#endif
+        if (L->global->workoff)
+            while (luau_execute<false, false, false>(L))
+            {
+            }
+        else
+            while (luau_execute<false, false, true>(L))
+            {
+            }
+    }
 }
 
 void luau_finishop(lua_State* L)

@@ -27,10 +27,10 @@ index fd05437..6024f78 100644
  ** all allocated bytes are attributed to the memory category of the running thread (0..LUA_MEMORY_CATEGORIES-1)
  */
 diff --git a/luau/VM/src/lapi.cpp b/luau/VM/src/lapi.cpp
-index 28a7a44..b521aad 100644
+index c554b3d..084928e 100644
 --- a/luau/VM/src/lapi.cpp
 +++ b/luau/VM/src/lapi.cpp
-@@ -1448,6 +1448,14 @@ void lua_setgcclock(lua_State* L, double (*clock)(void* ud), void* ud)
+@@ -1441,6 +1441,14 @@ void lua_setgcclock(lua_State* L, double (*clock)(void* ud), void* ud)
      L->global->gcclockud = ud;
  }
  
@@ -46,7 +46,7 @@ index 28a7a44..b521aad 100644
  {
      int res = 0;
 diff --git a/luau/VM/src/lbuiltins.cpp b/luau/VM/src/lbuiltins.cpp
-index 9f37260..2f70681 100644
+index 4e6885d..5c0eca5 100644
 --- a/luau/VM/src/lbuiltins.cpp
 +++ b/luau/VM/src/lbuiltins.cpp
 @@ -888,6 +888,23 @@ static int luauF_typeof(lua_State* L, StkId res, TValue* arg0, int nresults, Stk
@@ -74,10 +74,10 @@ index 9f37260..2f70681 100644
  
          setsvalue(L, res, ttname);
 diff --git a/luau/VM/src/lgc.cpp b/luau/VM/src/lgc.cpp
-index cf94090..dcf97b6 100644
+index 5fd1fa7..cca8a27 100644
 --- a/luau/VM/src/lgc.cpp
 +++ b/luau/VM/src/lgc.cpp
-@@ -979,6 +979,11 @@ static void markroot(lua_State* L)
+@@ -974,6 +974,11 @@ static void markroot(lua_State* L)
  
      marktaggetmt(g);
  

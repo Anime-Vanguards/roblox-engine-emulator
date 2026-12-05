@@ -25,10 +25,10 @@ index 0a320a8..2f54f66 100644
  // set the next cycle's trigger): the wall clock (lua_clock) by default, so where it steps depends on how fast the host ran; a host
  // that must collect at the same points in every run gives it a clock of the work done instead. NULL restores the wall clock.
 diff --git a/luau/VM/src/lapi.cpp b/luau/VM/src/lapi.cpp
-index fefea22..792d836 100644
+index 8aaab37..0aef7be 100644
 --- a/luau/VM/src/lapi.cpp
 +++ b/luau/VM/src/lapi.cpp
-@@ -1052,6 +1052,8 @@ int lua_setmetatable(lua_State* L, int objindex)
+@@ -1051,6 +1051,8 @@ int lua_setmetatable(lua_State* L, int objindex)
      {
          if (hvalue(obj)->readonly)
              luaG_readonlyerror(L);
@@ -37,7 +37,7 @@ index fefea22..792d836 100644
          hvalue(obj)->metatable = mt;
          if (mt)
              luaC_objbarrier(L, hvalue(obj), mt);
-@@ -1586,6 +1588,32 @@ void lua_setworkcounting(lua_State* L, int on)
+@@ -1579,6 +1581,32 @@ void lua_setworkcounting(lua_State* L, int on)
      L->global->workoff = on ? 0 : 1;
  }
  
@@ -174,7 +174,7 @@ index 9b2904f..9034104 100644
  }
  
 diff --git a/luau/VM/src/lobject.h b/luau/VM/src/lobject.h
-index 7c8cb13..8e995d0 100644
+index b73088f..2d9b9f8 100644
 --- a/luau/VM/src/lobject.h
 +++ b/luau/VM/src/lobject.h
 @@ -377,6 +377,8 @@ enum ProtoExecFlag

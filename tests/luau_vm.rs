@@ -59,6 +59,35 @@ fn release_747_library_and_type_tags_follow_the_client() -> Result<()> {
     Ok(())
 }
 
+/// Luau 0.749 as a live 0.749 client runs it (its flag values, data/luau-flags.json): an allocation past a limit raises
+/// `memory allocation error: block too big`, as the client does, where the 0.749 tag names what was too big and the limit
+/// (patches/luau/35-client-allocation-error.patch), and `while local` parses, its binding taking the condition's value each
+/// iteration until the first falsy one (the client serves FFlagLuauExperimentalWhileLocalSyntax on). The client's own capture:
+/// tools/parity/expected/luau_749.txt. Interpreted, and in native code when the CPU supports it.
+#[test]
+fn release_749_errors_and_while_local_follow_the_client() -> Result<()> {
+    for jit in [false, true] {
+        let lua = Lua::new();
+        lua.enable_jit(jit && codegen_supported());
+        let report: String = lua
+            .load(
+                r#"
+                local Ok, Message = pcall(buffer.create, 2 ^ 30 + 1)
+                local Seen, Index, Items = {}, 0, { "a", "b", false, "c" }
+                while local Item = Items[Index + 1] do
+                    Index += 1
+                    table.insert(Seen, Item)
+                end
+                return tostring(Ok) .. " " .. Message .. " | " .. table.concat(Seen, " ")
+            "#,
+            )
+            .set_name("release_749")
+            .eval()?;
+        assert_eq!(report, "false memory allocation error: block too big | a b");
+    }
+    Ok(())
+}
+
 /// Lune's `Luau.load` with `environment` and `injectGlobals = false`: a fresh environment table
 /// carrying the custom environment's metatable and raw fields. JIT is off because the environment
 /// changed (as in Lune).

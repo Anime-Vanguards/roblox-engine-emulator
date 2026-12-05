@@ -7,9 +7,9 @@
 #include "ltable.h"
 #include "lgc.h"
 #include "lnumutils.h"
+#include "lmem.h"
 #include "ldo.h"
 #include "lbuffer.h"
-#include "lvector.h"
 
 #include <math.h>
 #include <string.h>
@@ -1943,6 +1943,15 @@ static int luauF_tablecreate(lua_State* L, StkId res, TValue* arg0, int nresults
             return -1;
 
         LuaTable* t = luaH_new(L, size, 0);
+        // (createitems prices the room it made, as for the library's C function, not its array again as an instruction's storage:
+        // luaH_new counted it as one, the innermost frame being the script's)
+        if (luaE_scriptinsn(L))
+            L->global->work.stored -= uint64_t(size) * sizeof(TValue);
+        if (luaE_scriptwork(L))
+        {
+            L->global->work.createitems += unsigned(size);
+            luaE_workmarkbit(L->global, LUA_WBIT_CREATEITEMS);
+        }
 
         if (nparams >= 2)
         {
@@ -1967,6 +1976,7 @@ static int luauF_tableclear(lua_State* L, StkId res, TValue* arg0, int nresults,
         if (t->readonly)
             return -1;
 
+        luaE_worklib(L, LUA_WORK_MOVED, t->sizearray + (t->node == &luaH_dummynode ? 0 : sizenode(t)));
         luaH_clear(t);
         return 0;
     }

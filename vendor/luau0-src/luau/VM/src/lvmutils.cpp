@@ -8,7 +8,7 @@
 #include "lstate.h"
 #include "lstring.h"
 #include "ltable.h"
-#include "lvector.h"
+#include "lmem.h"
 #include "lgc.h"
 #include "ldo.h"
 #include "lnumutils.h"
