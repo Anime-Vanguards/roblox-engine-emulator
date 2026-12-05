@@ -1080,7 +1080,7 @@ impl Physics {
         let welded_mass = next_generation || self.legacy_welded_mass;
         let band_hold = next_generation && self.band_hold;
         let b = &mut self.bodies;
-        let trim = &mut self.cell_trim;
+        let (trim, trim_gravity) = self.cell_trim.split();
         let log_cells = next_generation && !fixed && cell_trim::enabled();
         for &id in &b.awake[self.prepared..] {
             let m = &mut b.meta[id];
@@ -1264,8 +1264,23 @@ impl Physics {
                     None => g,
                 }
             };
-            if log_cells { trim.begin(); }
-            let prediction = if !fixed && (single_cut.is_some() || launch || angular_clock) {
+            let clocked = !fixed && (single_cut.is_some() || launch || angular_clock);
+            // A SkateboardPlatform's Steer keeps state from step to step, which a trimmed replay can't rebuild: a board
+            // stays out of the cell test.
+            let log_cells = log_cells && board.is_none();
+            if log_cells {
+                let drift = if clocked { m.flight_drift } else { gravity::FlightDrift::default() };
+                let fluid = aero_body.clone().zip(flight).map(|(surface, f)| (surface, f.air, f.start_rot, f.start_centre, f.mass, f.shield));
+                trim.begin(cell_trim::Replay { input, body, single, drift, aero: fluid,
+                    centre: assembly_centre }, trim_gravity.len());
+            }
+            let mut sample_gravity = sample_gravity;
+            let sample_gravity = |turn: Quat, linear: Vec3| {
+                let g = sample_gravity(turn, linear);
+                if log_cells { trim_gravity.push(g); }
+                g
+            };
+            let prediction = if clocked {
                 let mut tick = first;
                 let end = schedule.first + schedule.count;
                 let mut previous_end = m.flight_end;
@@ -1302,7 +1317,7 @@ impl Physics {
                         previous_end = at + width;
                         previous_width = width;
                         started_here = true;
-                        if log_cells { trim.step(at, width, overlap, velocity, spin); }
+                        if log_cells { trim.step(at, width, overlap, velocity); }
                         return Some((width as f32 / 240.0, overlap as f32 / 240.0));
                     }
                     None
@@ -1315,9 +1330,9 @@ impl Physics {
                 let mut ticks = intervals.into_iter().flat_map(|(stride, count)| std::iter::repeat_n(stride, count));
                 let mut at = first;
                 gravity::flight_steps::<true>(input, body, (sample_gravity, steer), single, &mut gravity::FlightDrift::default(), gravity::FlightRules { next_generation, aero: flight,
-                    centre: assembly_centre }, |velocity, spin| {
+                    centre: assembly_centre }, |velocity, _| {
                     let width = ticks.next()?;
-                    if log_cells { trim.step(at, width, 0, velocity, spin); }
+                    if log_cells { trim.step(at, width, 0, velocity); }
                     at += width;
                     Some((width as f32 / 240.0, 0.0))
                 })
@@ -1341,7 +1356,7 @@ impl Physics {
             m.unkicked = (next_generation && (pushed || angular_impulse))
                 .then(|| (pushed.then_some(input.linear), angular_impulse.then_some(input.spin)));
             m.unkicked_fresh = m.unkicked.is_some();
-            if log_cells { trim.finish(id, broad::body_bounds(b, id), &b.meta[id].predicted); }
+            if log_cells { trim.finish(b, id, trim_gravity.len()); }
         }
         self.prepared = b.awake.len();
     }

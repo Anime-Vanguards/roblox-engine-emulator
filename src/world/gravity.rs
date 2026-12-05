@@ -1409,7 +1409,7 @@ pub(super) fn stored_rotation(state: &State, setup: &Setup, part: InstanceId) ->
 }
 
 /// Last physical translation, retained if a faster step starts before its end.
-#[derive(Default)]
+#[derive(Clone, Copy, Default)]
 pub(super) struct FlightDrift {
     start: Vec3,
     dt: f32,

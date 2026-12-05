@@ -49,12 +49,6 @@ impl Bounds {
     }
 }
 
-/// A body's collision bounds at its shapes' current poses (its collidable shapes only).
-pub(super) fn body_bounds(bodies: &Bodies, id: BodyId) -> Option<(Vec3, Vec3)> {
-    bodies.meta[id].shapes.clone().filter(|&i| bodies.shapes[i].collidable).map(|i| Bounds::of(&bodies.shapes[i]))
-        .reduce(Bounds::join).map(|bounds| (bounds.lo, bounds.hi))
-}
-
 /// The lowest and highest eight-stud contact cells that bounds touch, as the broadphase pads them.
 pub(super) fn contact_cells(lo: Vec3, hi: Vec3) -> (Vec3, Vec3) { Bounds { lo, hi }.contact_cells() }
 
@@ -380,7 +374,8 @@ impl Broad {
         if let Some(&(stamp, bounds)) = moving.bodies.get(owner) && stamp != 0 && stamp == moving.epoch {
             return Some((bounds.lo, bounds.hi));
         }
-        body_bounds(bodies, owner)
+        bodies.meta[owner].shapes.clone().filter(|&i| bodies.shapes[i].collidable).map(|i| Bounds::of(&bodies.shapes[i]))
+            .reduce(Bounds::join).map(|bounds| (bounds.lo, bounds.hi))
     }
 
     pub fn collider_bounds(piece: &Collider) -> (Vec3, Vec3) {
