@@ -208,6 +208,8 @@ pub struct Gravity {
     /// Unanchored parts that entered the Workspace, in order (checked each step)
     loose: Vec<InstanceId>,
     listed: FxHashSet<InstanceId>,
+    /// Parts that carry an attachment of an enabled mechanical constraint, so a Massless one's mass counts ([`set_carrier`])
+    carriers: FxHashSet<InstanceId>,
     /// Each falling part's assembly linear velocity and world spin. Presence marks its first step complete.
     flight: PartMap<(Vec3, Vec3)>,
     /// Falling parts something else moved too (a script's CFrame write, a joint carrying them)
@@ -702,7 +704,19 @@ pub(super) fn physical_spin_damping(dt: f32) -> f32 { (-0.051295 * dt).exp() }
 /// Whether a part is Massless: it weighs nothing in its assembly unless it is the root (its own, alone), and outside every world it
 /// weighs what it would ([`own_mass`]).
 fn massless(state: &State, setup: &Setup, part: InstanceId) -> bool {
+    flagged_massless(state, setup, part) && !state.gravity.carriers.contains(&part)
+}
+
+fn flagged_massless(state: &State, setup: &Setup, part: InstanceId) -> bool {
     setup.massless.is_some_and(|name| state.dom.boolean(part, name) == Some(true))
+}
+
+/// Mark whether a part carries an attachment of an enabled mechanical constraint (world/physics/constraints/articulated.rs). A
+/// Massless carrier's mass counts: its GetMass, its assembly's AssemblyMass and AssemblyCenterOfMass, its torque and blast bodies
+/// and the solver body all read it. Returns whether that changed what the part weighs (it is Massless and its mark changed).
+pub(crate) fn set_carrier(state: &mut State, part: InstanceId, carries: bool) -> bool {
+    let changed = if carries { state.gravity.carriers.insert(part) } else { state.gravity.carriers.remove(&part) };
+    changed && state.gravity.setup.as_deref().is_some_and(|setup| flagged_massless(state, setup, part))
 }
 
 /// A part's own mass centre, mass and Massless flag before any joint or world transform.

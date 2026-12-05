@@ -263,6 +263,7 @@ impl Registry {
                 if list.is_empty() {
                     self.part_users.remove(&end.part);
                     rows::release_endpoint(state, end.part);
+                    carry(state, end.part, false);
                 }
             }
         }
@@ -284,7 +285,10 @@ impl Registry {
         joint.edit_pivot(state, true);
         for end in joint.ends {
             let users = self.part_users.entry(end.part).or_default();
-            if users.is_empty() { rows::retain_endpoint(state, end.part); }
+            if users.is_empty() {
+                rows::retain_endpoint(state, end.part);
+                carry(state, end.part, true);
+            }
             users.push(joint.id);
         }
         self.mark(joint.id);
@@ -505,6 +509,9 @@ pub(in crate::world::physics) struct MechanicalLinks {
 impl MechanicalLinks {
     pub fn solver_changed(&self, state: &mut State) {
         if let Some(engine) = self.engine.upgrade() { self.registry.borrow_mut().update_all(state, &engine); }
+        // (a carrier's mass counts only under the Next Generation solver: `carry` reads the solver again)
+        let parts: Vec<InstanceId> = self.registry.borrow().part_users.keys().copied().collect();
+        for part in parts { carry(state, part, true); }
     }
 
     pub fn has_winches(&self) -> bool { !self.registry.borrow().winches.is_empty() }
@@ -681,6 +688,24 @@ impl Source for Articulations {
                 }
             } else { warm.solved(rows); }
         }
+    }
+}
+
+/// REE_MASSLESS_CARRIER=0: a Massless part stays massless while it carries a constraint's attachment, as before.
+fn massless_carriers() -> bool {
+    static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    *ON.get_or_init(|| std::env::var("REE_MASSLESS_CARRIER").as_deref() != Ok("0"))
+}
+
+/// Mark a part that starts or stops carrying a connection's attachment, and work its mass out again if that changed what it
+/// weighs. Studio 0.749's Next Generation solver counts a Massless part's mass while an enabled connection of the ten `CLASSES`
+/// attaches to it (zz-probe/massless-kinds: GetMass 0 -> 0.7, its assembly's AssemblyMass and AssemblyCenterOfMass follow).
+/// Movers, LineForce, NoCollisionConstraint and a rope with one attachment leave it massless. The legacy solver was not measured.
+fn carry(state: &mut State, part: InstanceId, carries: bool) {
+    let carries = carries && massless_carriers() && state.physics.as_ref().is_some_and(|scene| scene.next_generation());
+    if world::gravity::set_carrier(state, part, carries) {
+        joints::mass_changed(state, part);
+        if let Some(scene) = &mut state.physics && scene.bodies.find(part).is_some() { scene.pending.add(part); }
     }
 }
 
