@@ -617,7 +617,7 @@ mod tests {
         // FUZZ 2006: a cube carried by a moving floor shrinks 40x in mass at frame 70. Its old-weight flight reaches
         // the floor; the solver, which steps it, finds no contact, and the prediction used to be published (y -1.21).
         let engine = Engine::new(Options { physics: true, physics_solver: Some(PhysicsSolver::NextGeneration),
-            mode: "play".into(), run_context: RunContext::Server, ..Options::default() }).unwrap();
+            mode: "play".into(), run_context: RunContext::Server, local_player: false, ..Options::default() }).unwrap();
         let vm = mlua::Lua::new();
         crate::lua::start(&vm, &engine).unwrap();
         super::super::set_test_clock(&engine, Some(0), None);
