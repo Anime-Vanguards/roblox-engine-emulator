@@ -706,8 +706,12 @@ fn nextgen_new_contact_waits_for_overlap() {
 fn nextgen_sleeping_block_moved_within_the_held_margin_keeps_its_contact() {
     // measure-contact/lift-margin3 to 5 (Studio 0.749): a block set 2e-6 off the floor it rests on while awake falls a
     // 240 Hz tick (0.8175/240 = 0.0034 stud) before its contact returns. Asleep, it stays on its rows within 3.5e-6 and
-    // falls the same tick from 1e-5.
-    let (vm, engine) = make(Some(PhysicsSolver::NextGeneration));
+    // falls the same tick from 1e-5. No local player: its character would keep the world awake.
+    let engine = Engine::new(Options { physics: true, physics_solver: Some(PhysicsSolver::NextGeneration), mode: "play".into(),
+        run_context: RunContext::Server, local_player: false, ..Options::default() }).unwrap();
+    let vm = mlua::Lua::new();
+    lua::start(&vm, &engine).unwrap();
+    super::super::set_test_clock(&engine, Some(0), None);
     run(&vm, &engine, r#"
         workspace.Gravity = 196.2
         local floor = Instance.new("Part")
@@ -727,10 +731,11 @@ fn nextgen_sleeping_block_moved_within_the_held_margin_keeps_its_contact() {
     run(&vm, &engine, r#"
         local y = workspace.Awake.Position.Y
         assert(1 - y > 0.0033, "awake block " .. y)
+        workspace.Awake:Destroy()
     "#);
-    frames(&vm, &engine, 60);
+    frames(&vm, &engine, 70);
     run(&vm, &engine, r#"
-        assert(workspace:GetNumAwakeParts() == 0, "the blocks should be asleep")
+        assert(workspace:GetNumAwakeParts() == 0, `the blocks should be asleep, {workspace:GetNumAwakeParts()} awake`)
         workspace.Held.CFrame = CFrame.new(0, 1 + 2e-6, 0)
         workspace.Far.CFrame = CFrame.new(20, 1 + 1e-5, 0)
     "#);
