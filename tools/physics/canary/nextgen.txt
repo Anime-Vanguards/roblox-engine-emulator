@@ -100,3 +100,7 @@ mesh-shapes/cube-fidelity-lanes
 # pre-push canary catches the same break. Newest last, at most 40 here: the oldest go first. Edit freely.
 # 2026-12-05 20261205-165058-50204f29
 constraint-props/spring-stop-limits-off
+# 2026-12-05 20261205-194624-03248b50
+measure-humanoid/client/speed-events
+measure-humanoid/climbing
+measure-humanoid/speed-events

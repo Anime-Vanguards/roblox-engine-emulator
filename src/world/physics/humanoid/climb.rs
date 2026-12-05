@@ -25,7 +25,7 @@ pub(super) struct Ladder {
 //   starting 1.0, 1.5, 2.0 and 2.5 above the floor climbed at every top inside those limits; walls starting at the floor
 //   or 0.5 above it, whose first covered station is the lowest, never did.
 // Off with REE_HUMANOID_O_CLIMB=0 (read once).
-pub(super) fn wide_samples_enabled() -> bool {
+fn wide_samples_enabled() -> bool {
     static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
     *ON.get_or_init(|| std::env::var("REE_HUMANOID_O_CLIMB").as_deref() != Ok("0"))
 }
