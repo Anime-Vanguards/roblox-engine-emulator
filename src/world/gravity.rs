@@ -1359,8 +1359,9 @@ pub(super) struct Motion {
     pub centre: Option<Vec3>,
     /// The single part's stored rotation after the step, exactly as its turn left it, in place of `turn` (a NextGen
     /// anisotropic part's float64 trapezoid, rounded once; a NextGen scalar turn's frame stepped per physics step,
-    /// [`stored_frame_step`]). The flag marks a stepped frame, which also places the part's origin: the centre of mass
-    /// less the stepped frame times the part's centre offset, so its pose is one rotation.
+    /// [`stored_frame_step`], or past the series its frame's float64 turns composed and rounded once). The flag marks a
+    /// stepped or composed frame, which also places the part's origin: the centre of mass less that frame times the part's
+    /// centre offset, so its pose is one rotation.
     pub rotation: Option<(Mat3, bool)>,
 }
 
@@ -1679,10 +1680,29 @@ thread_local! {
 ///   l200-s05 1.19e-4 → 3.54e-4, l200-s12, r1093-noprism and resize-during-spin up. This path carries ω, so a rounded
 ///   frame moves only the pose.
 pub(super) fn stored_frame_step(stored: Mat3, omega: Vec3, angle: f32) -> Mat3 {
+    super::physics::orthonormal_step64(mm64(&exact_turn(omega, angle), &rotation64(stored)))
+}
+
+/// The exact turn about `omega` by `angle`, in float64 (Rodrigues).
+fn exact_turn(omega: Vec3, angle: f32) -> M64 {
     let w = [omega.x, omega.y, omega.z].map(f64::from);
     let length = (w[0] * w[0] + w[1] * w[1] + w[2] * w[2]).sqrt();
-    let turn = exp64(w.map(|c| c / length * f64::from(angle)));
-    super::physics::orthonormal_step64(mm64(&turn, &rotation64(stored)))
+    exp64(w.map(|c| c / length * f64::from(angle)))
+}
+
+/// Kill switch: `REE_FRAME_COMPOSE=0` keeps a NextGen free single part that spins past the series at 60 Hz on the
+/// per-frame float32 quaternion turn, as before.
+pub(in crate::world) fn frame_compose_on() -> bool {
+    #[cfg(test)]
+    if let Some(on) = FRAME_COMPOSE_TEST.with(std::cell::Cell::get) { return on; }
+    static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    *ON.get_or_init(|| std::env::var_os("REE_FRAME_COMPOSE").is_none_or(|v| v != "0"))
+}
+
+#[cfg(test)]
+thread_local! {
+    /// A test's own setting of [`frame_compose_on`], on its thread.
+    pub(in crate::world) static FRAME_COMPOSE_TEST: std::cell::Cell<Option<bool>> = const { std::cell::Cell::new(None) };
 }
 
 /// State of a NextGen free turn with unequal inertia: its rotation at the flight's start and now (float64, orthonormal),
@@ -1805,12 +1825,24 @@ pub(super) fn flight_steps<const RIGID: bool>(input: Input, body: Option<Body>,
     // runs alongside, so the two never mix in one frame (spin-band-below's 0.77 rad steps fit worse per step). That
     // quaternion turn is not dead code under the rule: it is this frame's fallback the moment a step passes 0.3 rad or
     // an overlap appears, and it still places an offset-centre part's origin (publish_motion's `turned`).
-    // The part's own 60 Hz step must lie in the series too: a spin past 18 rad/s (spin-band-below, 46.4 rad/s) stays on
-    // the quaternion turn in every frame, its 1/240 birth frames included, so its frames never alternate between the
-    // two (a stepped 0.19 rad birth frame is exact there, but the 0.77 rad frames after it drift further from it).
+    // The part's own 60 Hz step must lie in the series too: a spin past 18 rad/s (spin-band-below, 46.4 rad/s) never
+    // steps per step, its 1/240 birth frames included, so its frames never alternate between the two (a stepped 0.19 rad
+    // birth frame is exact there, but the 0.77 rad frames after it drift further from it).
     let mut stepped_frame = part.filter(|_| next_generation && scalar_spin && frame_step_on()
             && f64::from(initial_spin.length()) / 60.0 <= SERIES_TURN)
         .and_then(|p| p.frame).map(|(stored, _)| (stored, false));
+    // Past the series, the frame instead composes its steps' exact turns ([`exact_turn`] at the mapped float32 angle, an
+    // overlap rewind as one more turn) in float64 on the stored frame, and rounds it to float32 once at the frame's end:
+    // one decision per frame, no state carried across frames. Studio 0.749 spin-band-above and -double-above at all four
+    // world phases and -below and -double-below at phase 0 (0.77-1.55 rad a frame): of their 200 spinning frames, the
+    // rotation matches Studio's to the bit on 4 with the quaternion turn and 84 composed (rms 2-8e-7 -> 2-5e-8 rad,
+    // Studio's own per-frame roundoff); stepping and rounding per physics step gives 58, carrying the float64 pose
+    // across frames 90 (no evidence that Studio keeps an unrounded pose). -below and -double-below at phases 1-3 enter
+    // 1 ulp of |w| low in their first spinning frame (a separate start miss), so there the exact composition shows
+    // that drift.
+    let mut composed_frame = part.filter(|_| next_generation && scalar_spin && frame_step_on() && frame_compose_on()
+            && f64::from(initial_spin.length()) / 60.0 > SERIES_TURN)
+        .and_then(|p| p.frame).map(|(stored, _)| (rotation64(stored), false));
     let spin_at = |turn: Quat, momentum: Vec3| {
         let rotation = Mat3::from_quat(turn);
         rotation * (inverse * (rotation.transpose() * momentum))
@@ -1819,6 +1851,9 @@ pub(super) fn flight_steps<const RIGID: bool>(input: Input, body: Option<Body>,
         let step_linear = linear;
         if overlap > 0.0 {
             stepped_frame = None;
+            if let Some((composed, _)) = composed_frame.as_mut().filter(|_| prior_spin != Vec3::ZERO) {
+                *composed = mm64(&exact_turn(-prior_spin, prior_spin.length() * overlap), composed);
+            }
             // Studio interpolates between the two rounded physical poses. The
             // earlier gravity and damping impulses still span the whole old step.
             let fraction = 1.0 - overlap / drift.dt;
@@ -1933,6 +1968,7 @@ pub(super) fn flight_steps<const RIGID: bool>(input: Input, body: Option<Body>,
                 let mapped = turn_map(f64::from(angle));
                 let angle = if next_generation && turn_map_on() { mapped.map_or(angle, |a| a as f32) } else { angle };
                 stepped_frame = stepped_frame.filter(|_| mapped.is_some()).map(|(stored, _)| (stored_frame_step(stored, omega, angle), true));
+                composed_frame = composed_frame.map(|(composed, _)| (mm64(&exact_turn(omega, angle), &composed), true));
                 turn = (Quat::from_axis_angle(omega / omega.length(), angle) * turn).normalize();
             }
         }
@@ -1946,8 +1982,9 @@ pub(super) fn flight_steps<const RIGID: bool>(input: Input, body: Option<Body>,
     let centre = turning.map(|body| body.centre);
     let moved = if part.is_some() { position - origin } else { position };
     let single_position = part.filter(|p| p.centred && !wants_spin && position.is_finite()).map(|_| position);
+    let composed_frame = composed_frame.filter(|&(_, turned)| turned).map(|(composed, _)| (super::physics::orthonormal_step64(composed), true));
     let rotation = trapezoid.as_ref().filter(|t| t.stored).map(|t| (super::physics::orthonormal_step64(t.rotation), false))
-        .or(stepped_frame.filter(|&(_, stepped)| stepped));
+        .or(stepped_frame.filter(|&(_, stepped)| stepped)).or(composed_frame);
     (Motion { linear, omega, moved, single_position, turn, centre, rotation }, initial_linear, initial_spin)
 }
 
@@ -2453,12 +2490,31 @@ mod frame_step_tests {
         assert_eq!(motion.rotation, Some((frame, true)), "a stepped frame, which places the origin too");
     }
 
+    fn composed(spin: Vec3, steps: &[f32], on: bool) -> Motion {
+        FRAME_COMPOSE_TEST.with(|c| c.set(Some(on)));
+        let motion = flight(spin, steps);
+        FRAME_COMPOSE_TEST.with(|c| c.set(None));
+        motion
+    }
+
     #[test]
-    fn a_frame_with_a_step_past_the_series_keeps_the_quaternion_turn() {
-        // spin-band-below (46.4 rad/s, 0.77 rad steps at 60 Hz) fits worse per step: its frames keep the per-frame
-        // quaternion turn whole, its 0.19 rad birth frames included, so they never alternate between the two.
-        assert_eq!(flight(Vec3::new(46.4, 0.0, 0.0), &[1.0 / 60.0]).rotation, None);
-        assert_eq!(flight(Vec3::new(46.4, 0.0, 0.0), &[1.0 / 240.0; 4]).rotation, None);
+    fn a_frame_past_the_series_composes_its_turns_and_rounds_once() {
+        // spin-band-below (46.4 rad/s, 0.77 rad at 60 Hz) fits worse per step: past the series the frame composes its
+        // steps' exact turns in float64 and rounds once, its 0.19 rad birth frames included.
+        let spin = Vec3::new(46.4, 0.0, 0.0);
+        let one = composed(spin, &[1.0 / 60.0], true);
+        assert!(one.rotation.is_some_and(|(_, stepped)| stepped), "a composed frame places the origin too");
+        let birth = composed(spin, &[1.0 / 240.0; 4], true);
+        let mut exact = rotation64(Mat3::IDENTITY);
+        let mut w = spin;
+        for h in [1.0 / 240.0; 4] {
+            w *= physical_spin_damping(h);
+            exact = mm64(&exact_turn(w, turn_map(f64::from(w.length() * h)).map_or(w.length() * h, |a| a as f32)), &exact);
+        }
+        assert_eq!(birth.rotation, Some((super::super::physics::orthonormal_step64(exact), true)));
+        // REE_FRAME_COMPOSE=0 keeps the per-frame quaternion turn whole.
+        assert_eq!(composed(spin, &[1.0 / 60.0], false).rotation, None);
+        assert_eq!(composed(spin, &[1.0 / 240.0; 4], false).rotation, None);
         // A slower spin steps its frame, and a frame with one step past the series keeps the quaternion turn.
         let slow = flight(Vec3::new(12.0, 0.0, 0.0), &[1.0 / 240.0, 1.0 / 60.0]);
         assert!(slow.rotation.is_some_and(|(_, stepped)| stepped));
