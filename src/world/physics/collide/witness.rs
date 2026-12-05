@@ -64,6 +64,10 @@ pub struct WitnessPatch {
     len: u8,
     /// The next point's id. It survives a reset, so a new point never takes a dropped one's id and its warm start.
     next: u16,
+    /// The pair overlapped as its rounded contact on the last step. A patch starts only on a pair that has not, so a
+    /// part pushed up out of a floor keeps its contact as it clears (solver-probes/position-shapes: a 4x2x2 cylinder
+    /// set 0.3 into a floor rises smoothly in Studio; a fresh one-point patch 0.1 deep tipped it over).
+    touched: bool,
 }
 
 #[derive(Clone, Copy, Default)]
@@ -240,7 +244,10 @@ impl WitnessPatch {
         if !*ON.get_or_init(|| std::env::var("REE_NEXTGEN_CYL_WITNESS").as_deref() != Ok("0")) {
             return;
         }
-        if !self.keep(a, pa, b, pb, margin, out) { self.restart(Vec3::ZERO); }
+        if !self.keep(a, pa, b, pb, margin, out) {
+            self.restart(Vec3::ZERO);
+            self.touched = out.points[..usize::from(out.len)].iter().any(|p| p.depth > 0.0);
+        }
     }
 
     fn restart(&mut self, normal: Vec3) {
@@ -253,6 +260,7 @@ impl WitnessPatch {
             (Shape::Cylinder { .. }, Shape::Box { .. }) => (true, b, pb, a, pa),
             _ => return false,
         };
+        if self.len == 0 && self.touched { return false; }
         let &Shape::Cylinder { r: radius, half_len: length } = cylinder else { return false };
         let &Shape::Box { half: outer } = block else { return false };
         let (Some((Shape::Box { half }, ib)), Some((Shape::Cylinder { r, half_len }, ic))) = (core(block), core(cylinder)) else { return false };
@@ -471,8 +479,9 @@ mod tests {
             patch.update(&block.0, &block.1, &cylinder, &pose, 0.0, &mut m);
             (rounded, m)
         };
-        // Cores 0.1 into each other: the GJK finds no separation, so the pair keeps its rounded contact, and the next
-        // clear step starts over under a new id, so no warm start is inherited.
+        // Cores 0.1 into each other: the GJK finds no separation, so the pair keeps its rounded contact. It keeps it
+        // while it still overlaps, cores clear or not, and once it stops overlapping a patch starts over under a new
+        // id, so no warm start is inherited.
         let wide = floor(Vec3::new(240.0, 1.0, 240.0), 0.0);
         let mut patch = WitnessPatch::default();
         let (_, born) = step(&mut patch, &wide, 0.0, 0.999);
@@ -480,6 +489,11 @@ mod tests {
         let (rounded, deep) = step(&mut patch, &wide, 0.0, 0.8);
         assert_eq!(patch.len, 0);
         assert_eq!((deep.len, deep.points[0].id, deep.points[0].depth), (rounded.len, rounded.points[0].id, rounded.points[0].depth));
+        let (rounded, risen) = step(&mut patch, &wide, 0.0, 0.999);
+        assert_eq!(patch.len, 0);
+        assert_eq!((risen.len, risen.points[0].id), (rounded.len, rounded.points[0].id));
+        // The rounded contact stops overlapping.
+        patch.touched = false;
         let (_, clear) = step(&mut patch, &wide, 0.0, 0.999);
         assert_eq!((clear.len, clear.points[0].id), (1, ID | 1));
         // A point kept at the centre of a cylinder moved across a 4x1x4 block's edge stands 0.5 past it: the edge's
