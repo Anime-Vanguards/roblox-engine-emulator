@@ -1715,9 +1715,11 @@ fn nextgen_lying_cylinder_rolls_and_rocks_from_its_first_witness() {
     // early-stopped GJK witness. At the origin it sits 1.727e-3 across the axis and Studio rolls the cylinder about
     // its axis at 0.2256 rad/s² (ω_x −9.420e-3 after frame 2, −2.071e-2 after frame 5, vz = ω_x·r). At (5, 1, −1.5)
     // under gravity 96 it sits 0.0393 along the axis and the cylinder rocks about the vertical (ω_z −0.0397 a frame)
-    // until the far end's point comes, then stops (Studio: ω_z −0.0597 after frame 1, +1.0e-3 after frame 2).
+    // until the far end's point comes, then stops (Studio: ω_z −0.0597 after frame 1, +1.0e-3 after frame 2). The far
+    // end comes once the rock has turned the cylinder 1e-3, which on the cuts' world phase 2 is after frame 1.
     for (gravity, at) in [(196.2, "Vector3.new(0, 1, 0)"), (96.0, "Vector3.new(5, 1, -1.5)")] {
         let (vm, engine) = make(Some(PhysicsSolver::NextGeneration));
+        super::super::set_test_clock(&engine, Some(2), None);
         run(&vm, &engine, &format!(r#"
             workspace.Gravity = {gravity}
             local floor = Instance.new("Part")

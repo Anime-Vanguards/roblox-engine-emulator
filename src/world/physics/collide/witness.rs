@@ -11,13 +11,16 @@
 //!   0.0397, 0.0639, 0.1278 and 0.0114 rad/s per frame, Studio 0.0397, 0.0644, 0.1287 and 0.0114.
 //!
 //! Studio runs the witness again only once the cylinder has turned against the block by more than 10⁻³ over its
-//! largest half size since the last run (t23, per-tick patches of 2043, 2063, 2068, 2074, 2109, 2153 and 2170: the
-//! patch changes at turns × size of 1.04e-3 to 1.48e-3, never at 4.3e-4 to 9.0e-4). The run starts from the last run's
-//! v, so on an untilted cylinder the new point mirrors the old across the axis (2170: +4.9e-3, then −4.9e-3, +5.9e-3,
-//! −5.2e-3) and on a tilted one it lands on the low end (2043: −0.0393, then +0.95 joins it, centroid 0.4554). The new
-//! point replaces a kept point within 0.1 of it along the axis and is added otherwise, and the patch takes its normal.
+//! largest half size since the last run (t23, per-tick patches of 2043, 2063, 2068, 2074, 2109, 2150, 2153 and 2170: the
+//! patch changes at turns × size of 1.04e-3 to 1.48e-3, never at 4.3e-4 to 9.0e-4). On a tilted cylinder the run lands
+//! on the low end, which joins the kept point (2043: −0.0393, then +0.95, centroid 0.4554). A run that lands within 0.1
+//! of a kept point along the axis leaves it as it is. Studio's own run starts from its last v, and on an untilted
+//! cylinder on a small block its float32 v mirrors the point across the axis (2170: +4.9e-3, −4.9e-3, +5.9e-3), while
+//! on a 240-stud floor its v's across part is rounding and the point stays (cyl-rest-origin rolls on). This f64 search
+//! would mirror both, so it starts from +Y each time, which keeps the point on both.
 //! Between runs a point keeps its axial coordinate and its offset across the axis from the centre (t6, t9), only its
-//! depth is refreshed, and a point that lifts clear drops out (t9: 3 points and 2 in turn).
+//! depth is refreshed, a point that lifts clear drops out (t9: 3 points and 2 in turn), and the patch keeps the first
+//! witness's normal (t9).
 //!
 //! A block resting on a lying cylinder is not this patch (t23 ot1/ot2, 2049, 2109: Studio's points there spread along
 //! the whole axis from the second tick), so it keeps the rounded contact.
@@ -54,8 +57,6 @@ struct Kept {
 pub struct WitnessPatch {
     /// From the block to the cylinder.
     normal: Vec3,
-    /// The last run's v, the block's core minus the cylinder's: the next run starts from −v.
-    v: Vec3,
     /// The cylinder's rotation in the block's frame at the last run.
     turn: Quat,
     points: [Kept; POINTS],
@@ -167,13 +168,12 @@ impl Cores {
         Vertex { p: a - b, a, b }
     }
 
-    /// Studio's early-stopped witness, starting from the support along `start`: the midpoint of the cores' witnesses
-    /// and v, the block's core minus the cylinder's. None once the cores touch or overlap, where Studio's deep search
-    /// takes over: the search stops only with the whole difference beyond the plane v·x = v·w > 0, which overlapping
-    /// cores never give (CONTACT-O).
-    fn witness(&self, start: DVec3) -> Option<(DVec3, DVec3)> {
+    /// Studio's early-stopped witness: the midpoint of the cores' witnesses and v, the block's core minus the
+    /// cylinder's. None once the cores touch or overlap, where Studio's deep search takes over: the search stops only
+    /// with the whole difference beyond the plane v·x = v·w > 0, which overlapping cores never give (CONTACT-O).
+    fn witness(&self) -> Option<(DVec3, DVec3)> {
         let mut s = [Vertex::default(); 4];
-        s[0] = self.support(start);
+        s[0] = self.support(DVec3::Y);
         let mut len = 1;
         let mut v = s[0].p;
         let mut w8 = [1.0, 0.0, 0.0];
@@ -228,18 +228,15 @@ impl WitnessPatch {
                 block: block_pose.pos.as_dvec3(), block_rot: block_pose.rot.as_dmat3(), half: half.as_dvec3(),
                 cylinder: pose.pos.as_dvec3(), cylinder_rot: pose.rot.as_dmat3(), r: f64::from(r), h: f64::from(half_len),
             };
-            let start = if self.len == 0 { DVec3::Y } else { -self.v.as_dvec3() };
-            let Some((mid, v)) = cores.witness(start) else { return false };
+            let Some((mid, v)) = cores.witness() else { return false };
             let fresh = (-v).normalize().as_vec3();
             if !fresh.is_finite() || fresh.y <= 0.0 || axis.dot(fresh).abs() >= LYING { return false; }
-            if self.len == 0 || self.normal.dot(fresh) < KEEP_NORMAL { self.restart(fresh); } else { self.normal = fresh; }
-            (self.v, self.turn) = (v.as_vec3(), turn);
+            if self.len == 0 || self.normal.dot(fresh) < KEEP_NORMAL { self.restart(fresh); }
+            self.turn = turn;
             let rel = (mid - cores.cylinder).as_vec3();
-            let new = Kept { axial: axis.dot(rel), across: axis.cross(fresh).normalize().dot(rel) };
+            let new = Kept { axial: axis.dot(rel), across: axis.cross(self.normal).normalize().dot(rel) };
             let count = usize::from(self.len);
-            if let Some(k) = self.points[..count].iter_mut().find(|k| (k.axial - new.axial).abs() <= SAME) {
-                *k = new;
-            } else if count < POINTS {
+            if count < POINTS && self.points[..count].iter().all(|k| (k.axial - new.axial).abs() > SAME) {
                 self.points[count] = new;
                 self.ids[count] = self.next;
                 self.len += 1;
@@ -334,17 +331,12 @@ mod tests {
         let rest = Pose { pos: Vec3::new(5.0, 0.998, -1.5), rot: Mat3::IDENTITY };
         let one = step(rest);
         assert_eq!(one.len(), 1);
-        // Rolled 5e-4 rad about its axis and moved on, under the turn that runs the witness again: the point keeps its
-        // place under the centre.
-        let rolled = Pose { pos: Vec3::new(5.0, 0.998, -1.5005), rot: Mat3::from_quat(Quat::from_rotation_x(-5e-4)) };
-        let again = step(rolled);
-        assert!(again.len() == 1 && again[0].2 == one[0].2 && (again[0].0 - one[0].0).length() < 1e-5, "{again:?} against {one:?}");
-        // Rolled 0.05 rad: the witness runs again from its last v, and its point replaces the kept one at the same axial
-        // coordinate, mirrored across the axis (Studio 2170 and 2109).
-        let rolled = Pose { pos: Vec3::new(5.0, 0.998, -1.55), rot: Mat3::from_quat(Quat::from_rotation_x(-0.05)) };
-        let mirrored = step(rolled);
-        assert!(mirrored.len() == 1 && mirrored[0].2 == one[0].2, "{mirrored:?} against {one:?}");
-        assert!((mirrored[0].0.x - one[0].0.x).abs() < 1e-5 && mirrored[0].0.z * one[0].0.z < 0.0, "{mirrored:?} against {one:?}");
+        // Rolled 5e-4 rad about its axis and moved on, under the turn that runs the witness again, then 0.05 rad, where
+        // the run lands on the same point: either way the point keeps its place under the centre.
+        for (roll, z) in [(-5e-4, -1.5005), (-0.05, -1.55)] {
+            let again = step(Pose { pos: Vec3::new(5.0, 0.998, z), rot: Mat3::from_quat(Quat::from_rotation_x(roll)) });
+            assert!(again.len() == 1 && again[0].2 == one[0].2 && (again[0].0 - one[0].0).length() < 1e-5, "{again:?} against {one:?}");
+        }
         // Tipped 2° about z, its +x end lifts clear and only points at the −x end stay.
         let tipped = Pose { pos: Vec3::new(5.0, 1.028, -1.5), rot: Mat3::from_quat(Quat::from_rotation_z(2f32.to_radians())) };
         let left = step(tipped);
