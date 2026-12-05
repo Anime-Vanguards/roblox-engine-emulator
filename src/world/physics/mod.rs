@@ -1843,6 +1843,9 @@ impl Physics {
                         escaped = self.broad.escaped(b, id, pose_dt, g);
                     }
                 }
+                if next_generation && !fixed && rate::constraint_birth_bands(b, &mut self.islands, &self.rate_members, tick.index + 1) {
+                    self.sources.world_clock.reset(false);
+                }
                 if next_generation && self.sources.correction_rates.release(b, &mut self.islands, tick) {
                     self.sources.world_clock.reset(false);
                 }

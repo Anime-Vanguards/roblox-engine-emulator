@@ -501,6 +501,43 @@ pub(super) fn nextgen_linear_stride(bodies: &super::Bodies, id: super::body::Bod
     super::box_stride(speed, super::linear_speed_cut(extent))
 }
 
+/// Studio 0.749 measure-constraints/small-sphere-spring at residues 1-3 (NEXTGEN-CORE's solver traces): spring balls born
+/// off the four-tick grid take single ticks to it, and on the grid each constraint island takes the rate its own speed
+/// and spin ask for then, not the one its creation velocity gave at the frame start. At r2 the spinning `small` and `weak`
+/// balls keep 240 Hz on the grid tick while `centre` (pulled back to about its creation speed) and `large` take 60, and
+/// `centre` returns to 240 on the next tick by its speed; at r1 all three small balls keep 240. ree stepped all five at
+/// 60 Hz there, and a ball saturated at MaxForce 64 on 0.0038 mass ran away. The flight and contact bands have their own
+/// rules; this one is for newborns on the single-tick birth hold that a constraint links (`RateLink::Source`).
+/// REE_NEXTGEN_CONSTRAINT_BIRTH_BAND=0 turns it off.
+pub(super) fn constraint_birth_bands(bodies: &mut super::Bodies, islands: &mut super::Islands,
+    members: &[super::body::BodyId], next: usize) -> bool {
+    static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    if !*ON.get_or_init(|| std::env::var_os("REE_NEXTGEN_CONSTRAINT_BIRTH_BAND").is_none_or(|v| v != "0")) { return false; }
+    let due = |m: &super::body::Assembly| m.first && m.rate_link == RateLink::Source
+        && matches!(m.rate_change, Some(change) if change.tick == next && change.before == 1);
+    let mut roots: Vec<(super::body::BodyId, usize)> = Vec::new();
+    for &id in members {
+        if !bodies.live(id) || !due(&bodies.meta[id]) { continue; }
+        let root = islands.root(id);
+        let band = nextgen_stride(bodies, id);
+        match roots.iter_mut().find(|entry| entry.0 == root) {
+            Some(entry) => entry.1 = entry.1.min(band),
+            None => roots.push((root, band)),
+        }
+    }
+    let mut changed = false;
+    for &id in members {
+        let root = islands.root(id);
+        let Some(&(_, band)) = roots.iter().find(|entry| entry.0 == root) else { continue };
+        let m = &mut bodies.meta[id];
+        if band < m.stride {
+            m.stride = band;
+            changed = true;
+        }
+    }
+    changed
+}
+
 /// A constraint island's rate after one of its steps: its speed band and, with `REE_NEXTGEN_ISLAND_SPIN` not `0`, the turn
 /// its spin makes per step. Studio 0.749 measure-constraints/small-sphere-spring f2: the 0.2-stud `weak` ball, pulled at
 /// an offset by a spring saturated at MaxForce 1, starts the frame at 120 Hz on its spin (58 rad/s) while moving at
