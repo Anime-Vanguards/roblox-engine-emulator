@@ -65,7 +65,9 @@ impl Footprint {
         Self { centre: pose.pos, right: Vec3::Y.cross(back), back, half: size * 0.5, reach, front }
     }
 
-    pub fn sense(&self, step: &Step<'_>, owner: BodyId, sensor: Sensor, facing: Vec3, can_step: bool, sample_walk: bool) -> Observation {
+    /// `held`: parts that are still the rider's own at this frame's Humanoid step, though no longer in its body.
+    #[allow(clippy::too_many_arguments)]
+    pub fn sense(&self, step: &Step<'_>, owner: BodyId, sensor: Sensor, held: &[InstanceId], facing: Vec3, can_step: bool, sample_walk: bool) -> Observation {
         let mut extent = self.right.abs() * self.half.x + self.back.abs() * self.half.z;
         if sample_walk { extent = extent.max(self.walk_span().abs()); }
         let leading = facing * (facing.dot(self.right).abs() * self.half.x + facing.dot(self.back).abs() * self.half.z);
@@ -91,7 +93,7 @@ impl Footprint {
                 let (lo, hi) = step.collider_bounds(piece);
                 clear = !(lo.cmple(body_hi).all() && hi.cmpge(body_lo).all());
             }
-            if !sensor.allows(piece) { return; }
+            if !sensor.allows(piece) || held.contains(&piece.part) { return; }
             let Some((pose, surface)) = FloorRay::for_piece(step, piece) else { return };
             let level = tie_level(step, piece);
             if sample_walk && (!matches!(surface, FloorRay::Primitive(Shape::Box { .. })) || pose.rot.y_axis.y.abs() != 1.0) {
@@ -165,7 +167,7 @@ impl Footprint {
             tread.filter(|s| s.part != base.part && s.height > base.height).unwrap_or(base)
         });
         let walk_plane = if possible_slope && floor.is_some() {
-            self.walk_plane(step, owner, sensor, min_depth)
+            self.walk_plane(step, owner, sensor, held, min_depth)
         } else { None };
         // A toe can already be over a riser while the root still faces its wall.
         let wall_floor = centre.filter(|s| possible_ladder && s.normal == Vec3::Y && step.inverse_mass(s.body) == 0.0
@@ -175,13 +177,13 @@ impl Footprint {
 
     fn walk_span(&self) -> Vec3 { self.back * (1.6 * self.half.z) }
 
-    fn walk_plane(&self, step: &Step<'_>, owner: BodyId, sensor: Sensor, min_depth: f32) -> Option<WalkPlane> {
+    fn walk_plane(&self, step: &Step<'_>, owner: BodyId, sensor: Sensor, held: &[InstanceId], min_depth: f32) -> Option<WalkPlane> {
         let span = self.walk_span();
         let radius = span.abs();
         let direction = Vec3::NEG_Y * self.reach;
         let mut hits: [Option<(f32, Vec3, BodyId)>; WALK_OFFSETS.len()] = [None; WALK_OFFSETS.len()];
         step.visit_floor_geometry(owner, self.centre - radius + direction, self.centre + radius, |piece| {
-            if !sensor.allows(piece) { return; }
+            if !sensor.allows(piece) || held.contains(&piece.part) { return; }
             let Some((pose, surface)) = FloorRay::for_piece(step, piece) else { return };
             let inverse = pose.rot.transpose();
             let centre = inverse * (self.centre - pose.pos);

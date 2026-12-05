@@ -166,6 +166,10 @@ struct Rig {
     reported_speed: f32,
     binding: activity::Binding,
     first_observation: Option<(floor::Observation, Option<climb::Ladder>)>,
+    /// The parts of the rider's body at its latest emission, and those of the frame before (`held_parts`).
+    own_parts: Vec<InstanceId>,
+    held_parts: Vec<InstanceId>,
+    parts_frame: Option<u64>,
 }
 
 impl Rig {
@@ -185,6 +189,26 @@ impl Rig {
         lift
     }
 
+    /// NextGen (HUMANOID-O, Studio 0.749): Studio senses the floor at the Humanoid step, before PreSimulation, and the
+    /// support keeps that floor for the frame. A limb freed from the root's assembly in PreSimulation becomes a floor
+    /// only from the next frame. drive-rebuild-probe limbscol: the rig on its freed, socketed legs rose +0.161 at
+    /// f30, the frame of the rebuild, and +18.2 at f31. socket-ragdoll: no kick at all at f22, where PlatformStand,
+    /// written with the rebuild, stops the support before the legs can carry it. Off with
+    /// REE_HUMANOID_O_SENSE_FRAME=0.
+    fn hold_parts(&mut self, step: &Step<'_>, body: BodyId) {
+        let frame = step.state.sched.frame;
+        if self.parts_frame != Some(frame) {
+            let previous = self.parts_frame == Some(frame.wrapping_sub(1));
+            std::mem::swap(&mut self.held_parts, &mut self.own_parts);
+            if !previous || !(step.next_generation && motion::sense_frame_enabled()) { self.held_parts.clear(); }
+            self.parts_frame = Some(frame);
+        }
+        let parts = step.parts(body);
+        self.own_parts.clear();
+        self.own_parts.extend_from_slice(parts);
+        self.held_parts.retain(|p| !parts.contains(p));
+    }
+
     fn observe(&self, step: &Step<'_>, body: BodyId, pose: Pose) -> (floor::Observation, Option<climb::Ladder>) {
         let drive = self.drive;
         // All 784 inside/outside preparations in climb-attach-range agreed.
@@ -202,7 +226,7 @@ impl Rig {
             let can_step = drive.state == RUNNING && self.support_speed.is_some();
             let direction = drive.walk.scaled();
             let sample_walk = drive.state == RUNNING && direction != Vec3::ZERO && self.material_frame != Some(step.state.sched.frame);
-            footprint.sense(step, body, self.sensor, direction.normalize_or_zero(), can_step, sample_walk)
+            footprint.sense(step, body, self.sensor, &self.held_parts, direction.normalize_or_zero(), can_step, sample_walk)
         } else { floor::Observation::default() };
         let ladder = if observation.possible_ladder || drive.state == CLIMBING || !senses && climbs {
             // The slit sweeps held the upright root at its standing clearance.
@@ -364,6 +388,7 @@ impl Controllers {
                     in_range: false, floor_part: None, sensed_floor: None, floor_offset: Vec3::ZERO, floor_velocity: Vec3::ZERO, latched_floor: None, floor_lag: Vec3::ZERO, planar_floor_velocity: Vec3::ZERO,
                     relative: Vec3::ZERO, changed: false, reported_speed: 0.0,
                     binding: activity::Binding::default(), first_observation: None,
+                    own_parts: Vec::new(), held_parts: Vec::new(), parts_frame: None,
                     support_speed: None, impulse_lift: None, lowering: None, onset: false, pair_speed: None, turning: motion::Turning::default(),
                     settings_dirty: false, input_frame: state.sched.frame });
                 self.translation.added(self.rigs.len());
@@ -407,6 +432,7 @@ impl rows::Source for Motors {
             let Some(body) = r.binding.body.filter(|&b| step.awake(b)) else { continue };
             if !r.drive.driven() { continue; }
             let Some(pose) = step.part_pose(r.drive.root) else { continue };
+            r.hold_parts(step, body);
             let (observation, ladder) = r.observe(step, body, pose);
             r.first_observation = Some((observation, ladder));
             let floor = observation.floor.filter(|s| {
@@ -462,6 +488,7 @@ impl rows::Source for Motors {
             let incoming = step.incoming_impulse(body);
             let (drive_v, drive_spin) = if incoming.is_some() { step.drive_velocities(body) } else { (v, spin) };
             let reach = drive.material_reach(true).max(drive.clearance);
+            r.hold_parts(step, body);
             let (observation, ladder) = r.first_observation.take().unwrap_or_else(|| r.observe(step, body, pose));
             let (support_y, walk_pairs) = if translation.enabled && let Some(track) = translation.rider(index) {
                 track.sample(step, body, r, trial.then_some(observation), pose, v)
@@ -978,7 +1005,7 @@ pub(in crate::world) fn observe_replica(engine: &Engine, state: &mut State, id: 
     let sensor = Sensor { pair_margin: false, group: super::group_index(state, root, names.group).map_or(0, |g| 1 << g),
         material_name: names.material, truss: names.truss };
     let footprint = Footprint::from_pose(pose, root_size, reach, 0.0);
-    let floor = footprint.sense(&step, body, sensor, Vec3::ZERO, false, false).floor;
+    let floor = footprint.sense(&step, body, sensor, &[], Vec3::ZERO, false, false).floor;
     let machine = state_machine::state_now(state, &engine.reflection, id);
     let material = floor.filter(|_| machine != Some(DEAD)).and_then(|s| s.material).unwrap_or(names.air);
     let seat = floor.filter(|s| pose.pos.y - s.height <= clearance + 0.00001

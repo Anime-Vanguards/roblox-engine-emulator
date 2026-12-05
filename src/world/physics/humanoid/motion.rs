@@ -191,6 +191,12 @@ pub(super) fn free_floor_support_enabled() -> bool {
     *ON.get_or_init(|| std::env::var("REE_HUMANOID_O_FREE_FLOOR").as_deref() != Ok("0"))
 }
 
+/// `REE_HUMANOID_O_SENSE_FRAME=0` lets a limb freed in PreSimulation be a NextGen Humanoid's floor in that same frame (read once).
+pub(super) fn sense_frame_enabled() -> bool {
+    static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    *ON.get_or_init(|| std::env::var("REE_HUMANOID_O_SENSE_FRAME").as_deref() != Ok("0"))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
