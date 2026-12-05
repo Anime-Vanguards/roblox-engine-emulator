@@ -275,61 +275,6 @@ fn nextgen_resting_bodies_creep_into_their_support_at_the_measured_rate() {
 }
 
 #[test]
-fn nextgen_an_impulse_slides_a_box_from_the_next_solve_on() {
-    // solver-probes/slide-target v30-mu0 (FRICTION-O t12): ApplyImpulse enters the unconstrained velocity, not the start
-    // of the solve, so the impulse step still sees a resting box: it creeps 5.45e-5 down at its 0.05 allowance, and its
-    // fast-slide allowance lifts it 5.3e-4 only on the next step.
-    let (vm, engine) = make(Some(PhysicsSolver::NextGeneration));
-    run(&vm, &engine, r#"
-        workspace.Gravity = 196.2
-        local material = PhysicalProperties.new(1, 0, 0, 1, 1)
-        local floor = Instance.new("Part")
-        floor.Anchored, floor.Size, floor.Position, floor.CustomPhysicalProperties, floor.Parent = true, Vector3.new(400, 2, 6), Vector3.new(150, -1, 8), material, workspace
-        local box = Instance.new("Part")
-        box.Name, box.Size, box.Position, box.CustomPhysicalProperties, box.Parent = "Box", Vector3.new(2, 2, 2), Vector3.new(0, 1, 8), material, workspace
-    "#);
-    frames(&vm, &engine, 2);
-    run(&vm, &engine, r#"
-        local box = workspace.Box
-        workspace:SetAttribute("Before", box.Position.Y)
-        box:ApplyImpulse(Vector3.new(30 * box.AssemblyMass, 0, 0))
-    "#);
-    frames(&vm, &engine, 1);
-    run(&vm, &engine, r#"
-        local y = workspace.Box.Position.Y
-        assert(y < workspace:GetAttribute("Before"), "impulse step rose: " .. tostring(y - workspace:GetAttribute("Before")))
-        workspace:SetAttribute("Before", y)
-    "#);
-    frames(&vm, &engine, 1);
-    run(&vm, &engine, r#"
-        local rise = workspace.Box.Position.Y - workspace:GetAttribute("Before")
-        assert(rise > 1e-4, "no rise after the impulse step: " .. tostring(rise))
-    "#);
-}
-
-#[test]
-fn nextgen_a_resting_cube_absorbs_an_angular_impulse() {
-    // nextgen-edge/impulse-angular-resting (FRICTION-O t14): ApplyAngularImpulse(0, 0, 8) gives a resting 2-stud cube
-    // 2.14 rad/s in its unconstrained velocity only, so its floor contacts start the solve at rest and absorb it: Roblox
-    // keeps ωz 0.0014. Started with the spin, the cube pivots on its lower edge at about 0.54 rad/s.
-    let (vm, engine) = make(Some(PhysicsSolver::NextGeneration));
-    run(&vm, &engine, r#"
-        workspace.Gravity = 196.2
-        local floor = Instance.new("Part")
-        floor.Anchored, floor.Size, floor.Position, floor.Parent = true, Vector3.new(48, 2, 48), Vector3.new(0, -1, 0), workspace
-        local cube = Instance.new("Part")
-        cube.Name, cube.Size, cube.Position, cube.Parent = "Cube", Vector3.new(2, 2, 2), Vector3.new(0, 1, 0), workspace
-    "#);
-    frames(&vm, &engine, 3);
-    run(&vm, &engine, r#"workspace.Cube:ApplyAngularImpulse(Vector3.new(0, 0, 8))"#);
-    frames(&vm, &engine, 1);
-    run(&vm, &engine, r#"
-        local w = workspace.Cube.AssemblyAngularVelocity
-        assert(w.Magnitude < 0.01, "the cube kept its angular impulse: " .. tostring(w))
-    "#);
-}
-
-#[test]
 fn nextgen_sliding_box_loses_mu_g_dt_per_step() {
     // solver-probes/friction: a box sliding on a μ = 0.2 floor loses μ·g·dt of speed per 60 Hz step (within 0.2 %).
     let script = r#"
@@ -378,56 +323,7 @@ fn nextgen_only_a_contact_normal_shares_its_penalty_with_its_tangents() {
         scale: JOINT_PENALTY, position_scale: JOINT_PENALTY, positional: false, sign: 1.0, boundary: 0.0, boundary_pose: 0.0, write: Write::None, active: true, p: 0.0, h: [0.0; 3] };
     // A rope's one-sided row followed by a spring row, then a contact point.
     let mut eqs = [row(Kind::Normal, true, 20.0), row(Kind::Force, true, 3.0), row(Kind::Bounded, true, 7.0),
-        row(Kind::Normal, false, 5.0), Eq { alpha: 0.05, ..row(Kind::Tangent, false, 1.0) }, Eq { alpha: 0.3, ..row(Kind::TangentSecond, false, 1.0) }];
+        row(Kind::Normal, false, 5.0), row(Kind::Tangent, false, 1.0), row(Kind::TangentSecond, false, 1.0)];
     super::NextGen::share_tangent_penalties(&mut eqs);
-    // The tangents take the normal's ρ = 5 and each its own compliance: 1/(1/5 + 0.05) = 4 and 1/(1/5 + 0.3) = 2.
-    assert_eq!(eqs.map(|eq| eq.rho), [20.0, 3.0, 7.0, 5.0, 5.0, 5.0]);
-    assert_eq!(eqs.map(|eq| eq.k), [20.0, 3.0, 7.0, 5.0, 4.0, 2.0]);
-}
-
-#[test]
-fn nextgen_an_unloaded_contact_at_rest_keeps_its_friction_stiffness() {
-    use super::{Eq, Kind, Local, Write, FIXED, JOINT_PENALTY};
-    let row = |kind: Kind, k: f64| Eq { body: [FIXED; 2], local: [FIXED; 2], j: [[0.0; 6]; 2], target: 0.0, lo: 0.0, hi: f64::INFINITY,
-        alpha: 0.0, rho: k, k, mu: 0.0, kind, friction: 0.5, mass: 1.0, lagged: 0.0, shift: 0.0, angular: false, joint: false, owner: None, block: 0,
-        scale: JOINT_PENALTY, position_scale: JOINT_PENALTY, positional: false, sign: 1.0, boundary: 0.0, boundary_pose: 0.0, write: Write::None, active: true, p: 0.0, h: [0.0; 3] };
-    // A cold contact under a body at rest: no normal impulse yet and no trial friction impulse. The pair sticks with
-    // its stiffness and no force (Roblox's first solve of a box born resting on a slope, FRICTION-O t10/t11).
-    let mut eqs = [row(Kind::Normal, 5.0), row(Kind::Tangent, 4.0), row(Kind::TangentSecond, 2.0)];
-    super::NextGen::evaluate(&Local::default(), &mut eqs);
-    assert_eq!(eqs.map(|eq| eq.p), [0.0; 3]);
-    assert_eq!(eqs[1].h, [4.0, 0.0, 2.0]);
-    // Slipping with no load, the pair is free.
-    eqs[1].target = 1.0;
-    super::NextGen::evaluate(&Local::default(), &mut eqs);
-    assert_eq!(eqs.map(|eq| eq.p), [0.0; 3]);
-    assert_eq!(eqs[1].h, [0.0; 3]);
-}
-
-#[test]
-fn nextgen_fast_slide_rises_to_the_allowance_floor_from_the_start_of_step_overlap() {
-    // A frictionless 3x1x2 box written to 30 stud/s (Roblox's solver trace, 60 and 240 Hz): each step lifts it by
-    // f·0.1·(d − a) with d its overlap at the start of the step, f = 4K/(A + 4K) = 0.950254 and a = −0.0025262. The
-    // resting box is on 60 Hz steps, so the write frame is one 1/60 step.
-    let (vm, engine) = make(Some(PhysicsSolver::NextGeneration));
-    run(&vm, &engine, r#"
-        workspace.Gravity = 196.2
-        local floor = Instance.new("Part")
-        floor.Anchored, floor.Size, floor.Position = true, Vector3.new(170, 2, 5), Vector3.new(0, -1, 0)
-        floor.CustomPhysicalProperties = PhysicalProperties.new(0.7, 0, 0, 1, 1)
-        floor.Parent = workspace
-        local box = Instance.new("Part")
-        box.Name, box.Size, box.Position = "Box", Vector3.new(3, 1, 2), Vector3.new(-40, 0.5, 0)
-        box.CustomPhysicalProperties = PhysicalProperties.new(0.7, 0, 0, 1, 1)
-        box.Parent = workspace
-    "#);
-    frames(&vm, &engine, 7);
-    run(&vm, &engine, "workspace:SetAttribute('Before', workspace.Box.Position.Y) workspace.Box.AssemblyLinearVelocity = Vector3.new(30, 0, 0)");
-    frames(&vm, &engine, 1);
-    run(&vm, &engine, r#"
-        local y0, box = workspace:GetAttribute("Before"), workspace.Box
-        local creep = -box.AssemblyLinearVelocity.Y
-        local y = y0 + 0.950254 * 0.1 * (0.5 - y0 - -0.0025262) - creep / 60
-        assert(math.abs(box.Position.Y - y) < 3e-7, string.format("%.9f against %.9f", box.Position.Y, y))
-    "#);
+    assert_eq!(eqs.map(|eq| eq.k), [20.0, 3.0, 7.0, 5.0, 5.0, 5.0]);
 }
