@@ -168,6 +168,16 @@ pub(super) fn air_rule_enabled() -> bool {
     static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
     *ON.get_or_init(|| std::env::var("REE_HUMANOID_O_AIR").as_deref() != Ok("0"))
 }
+/// `REE_HUMANOID_O_BELT=0` lets the controller read an anchored floor's velocity at physics time (read once).
+pub(super) fn belt_rule_enabled() -> bool {
+    static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    *ON.get_or_init(|| std::env::var("REE_HUMANOID_O_BELT").as_deref() != Ok("0"))
+}
+/// `REE_HUMANOID_O_WALK=0` keeps the bounded walking row on a floor with no other contact (read once).
+pub(super) fn walk_rule_enabled() -> bool {
+    static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    *ON.get_or_init(|| std::env::var("REE_HUMANOID_O_WALK").as_deref() != Ok("0"))
+}
 
 /// `REE_HUMANOID_O_LAUNCH=0` keeps the one-tick launch that targets J exactly (read once).
 pub(super) fn launch_force_enabled() -> bool {

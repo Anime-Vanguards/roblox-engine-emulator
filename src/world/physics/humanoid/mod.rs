@@ -148,6 +148,10 @@ struct Rig {
     sensed_floor: Option<InstanceId>,
     floor_offset: Vec3,
     floor_velocity: Vec3,
+    /// The floor part's velocity when the Humanoid step ran (frame, part, linear, angular): HUMANOID-O's NextGen belt rule.
+    latched_floor: Option<(u64, InstanceId, Vec3, Vec3)>,
+    /// The live floor velocity at the contact point minus the latched one, along which the floor rows are corrected.
+    floor_lag: Vec3,
     planar_floor_velocity: Vec3,
     relative: Vec3,
     support_speed: Option<f32>,
@@ -235,6 +239,18 @@ impl Controllers {
     fn index(&self, id: InstanceId) -> Option<usize> {
         let i = *self.slots.get(id.index as usize)?;
         self.rigs.get(i).filter(|r| r.id == id).map(|_| i)
+    }
+
+    /// The Humanoid step samples its floor's velocity; a PreSimulation write reaches the controller next frame (NextGen).
+    pub(in crate::world) fn latch_floor(&mut self, state: &State, id: InstanceId) {
+        let Some(i) = self.index(id) else { return };
+        let n = &self.names;
+        let r = &mut self.rigs[i];
+        r.latched_floor = r.floor_part.filter(|&p| state.dom.get(p).is_some()).map(|part| {
+            let linear = state.dom.raw_get(part, n.velocity).and_then(frame::vector_of).unwrap_or_default();
+            let angular = state.dom.raw_get(part, n.angular_velocity).and_then(frame::vector_of).unwrap_or_default();
+            (state.sched.frame, part, linear, angular)
+        });
     }
 
     pub(in crate::world) fn feedback(&mut self, id: InstanceId, delta: f32) -> Option<Feedback> {
@@ -345,7 +361,7 @@ impl Controllers {
                 self.add_holder(holder);
                 self.rigs.push(Rig { id: input.id, holder, drive, sensor, feedback: Feedback::default(), launch_pending: drive.state == JUMPING,
                     jumped_from_climb: false, floor, material_frame: None, walk_plane: None, saw_air: false, touchdown_brake: false, floor_target: None,
-                    in_range: false, floor_part: None, sensed_floor: None, floor_offset: Vec3::ZERO, floor_velocity: Vec3::ZERO, planar_floor_velocity: Vec3::ZERO,
+                    in_range: false, floor_part: None, sensed_floor: None, floor_offset: Vec3::ZERO, floor_velocity: Vec3::ZERO, latched_floor: None, floor_lag: Vec3::ZERO, planar_floor_velocity: Vec3::ZERO,
                     relative: Vec3::ZERO, changed: false, reported_speed: 0.0,
                     binding: activity::Binding::default(), first_observation: None,
                     support_speed: None, impulse_lift: None, lowering: None, onset: false, pair_speed: None, turning: motion::Turning::default(),
@@ -472,6 +488,16 @@ impl rows::Source for Motors {
                 let point = if mobile { Vec3::new(pose.pos.x, s.height, pose.pos.z) } else { s.point };
                 r.floor_offset = point - step.centre(s.body);
                 r.floor_velocity = linear + angular.cross(r.floor_offset);
+                // NextGen (HUMANOID-O, Studio 0.749): an anchored floor's velocity reaches the controller as the Humanoid
+                // step saw it. platforms/belt-24 writes the belt's velocity at PH40; Studio's rig stays at rest through f40
+                // and takes 14.4207020 in f41, where ree's took it in f40. Off with REE_HUMANOID_O_BELT=0.
+                r.floor_lag = Vec3::ZERO;
+                if step.next_generation && !mobile && motion::belt_rule_enabled()
+                    && let Some((_, _, l, a)) = r.latched_floor.filter(|f| f.0 == step.state.sched.frame && f.1 == s.part) {
+                    let latched = l + a.cross(r.floor_offset);
+                    r.floor_lag = r.floor_velocity - latched;
+                    r.floor_velocity = latched;
+                }
                 // impulse-transfer: 40 free-plate endpoints fit the velocity at
                 // the root's vertical projection, held for this frame. Refreshing
                 // it every tick missed the rider speed by up to 0.749 stud/s.
@@ -686,6 +712,9 @@ impl rows::Source for Motors {
             // constraint-jump f86: vx 12 through all four ticks, then braking from f87), and the air brake is the exact
             // capped impulse (jump-arc air-stop and both platform jumps lose 0.5958333 = 143/240 studs/s a tick, and the
             // small-error tail goes 0.0714836 -> 0.0014136 = 0.375^4). A bounded joint row in the NextGen solve gave 87.6 %.
+            // The floor walk is the exact capped impulse too: walking/speed-32 and speed-64 gain 16.1638622 studs/s in each
+            // of the first frames from rest on Concrete (4.0409656 a tick), where the bounded row reached 14.1704893 (87.67 %).
+            let exact_walk = step.next_generation && motion::walk_rule_enabled() && traction.is_some() && !contact;
             let coasting = air_rule && drive.state == JUMPING;
             let planar_axes: &[Vec3] = if r.jumped_from_climb || coasting { &[] } else { &[Vec3::X, Vec3::Z] };
             for &axis in planar_axes {
@@ -696,7 +725,7 @@ impl rows::Source for Motors {
                 // requested normal speed. Bound each component by the walking
                 // impulse computed before contacts, including at a zero speed error.
                 let effort = (speed - current.dot(axis)) * mass;
-                let limits = if incoming.is_some() || mobile_floor.is_some() || air_rule && traction.is_none() && !contact {
+                let limits = if incoming.is_some() || mobile_floor.is_some() || air_rule && traction.is_none() && !contact || exact_walk {
                     // A running +16 X rig received +32 Z and ended the frame at
                     // +16 X / +23.9181 Z. Only the last two ticks braked the push.
                     [effort, effort]
@@ -705,7 +734,7 @@ impl rows::Source for Motors {
                 } else { [-cap, cap] };
                 rows.push(match traction {
                     Some(s) => {
-                        let mut row = floor_row(step, body, s, axis, speed, limits);
+                        let mut row = floor_row(step, body, s, axis, speed - r.floor_lag.dot(axis), limits);
                         // impulse-transfer: across 40 free-plate samples with
                         // either mass, the plate took 10% of the opposing planar
                         // impulse. A vertical kick left it at rest.

@@ -844,6 +844,7 @@ fn sync_controller(engine: &Engine, names: &Names, id: InstanceId, root: Option<
     let mut state = engine.state.borrow_mut();
     let state = &mut *state;
     let Some(control) = state.humanoids.control.clone() else { return };
+    control.borrow_mut().latch_floor(state, id);
     let Some(root) = root.filter(|_| state.humanoids.kept.get(&id).is_some_and(|k| k.owned)) else {
         control.borrow_mut().release(state, id);
         return;
