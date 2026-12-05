@@ -423,7 +423,8 @@ fn nextgen_seated_and_platform_standing_rigs_fall_at_240_hz() {
             run_context: RunContext::Server, local_player: false, ..Options::default() }).unwrap();
         let lua = mlua::Lua::new();
         lua::start(&lua, &engine).unwrap();
-        run(&lua, &engine, &format!("{RIG}\n{}", format!(r#"
+        run(&lua, &engine, &format!(r#"{RIG}
+
             frames(39)
             local y0 = root.Position.Y
             assert(math.abs(y0 - 3) < 1e-4, "standing height " .. y0)
@@ -434,7 +435,7 @@ fn nextgen_seated_and_platform_standing_rigs_fall_at_240_hz() {
                 local drop = (y0 - root.Position.Y) / gh2
                 assert(math.abs(drop - expected) < 0.05, "{release}: drop " .. drop .. " g·h², Studio " .. expected)
             end
-        "#)));
+        "#));
     }
 }
 
