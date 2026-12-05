@@ -1405,7 +1405,7 @@ pub(super) fn gravity_delta(g: Vec3, dt: f32, mass: Option<(f32, f32)>) -> Vec3 
 fn free_flight(input: Input, body: Option<Body>, g: Vec3, dt: f32) -> (Motion, Vec3, Vec3) {
     let steps = if input.first { 4 } else { 1 };
     let mut ticks = std::iter::repeat_n(dt / steps as f32, steps);
-    flight_steps::<false>(input, body, || g, None, &mut FlightDrift::default(), FlightRules::default(), |_, _| ticks.next().map(|dt| (dt, 0.0)))
+    flight_steps::<false>(input, body, |_, _| g, None, &mut FlightDrift::default(), FlightRules::default(), |_, _| ticks.next().map(|dt| (dt, 0.0)))
 }
 
 type M64 = [[f64; 3]; 3];
@@ -1572,7 +1572,7 @@ pub(super) struct FlightRules<'a> {
     pub aero: Option<super::aero::Flight<'a>>,
 }
 
-pub(super) fn flight_steps<const RIGID: bool>(input: Input, body: Option<Body>, mut gravity: impl FnMut() -> Vec3, part: Option<SinglePartFlight>, drift: &mut FlightDrift,
+pub(super) fn flight_steps<const RIGID: bool>(input: Input, body: Option<Body>, mut gravity: impl FnMut(Quat, Vec3) -> Vec3, part: Option<SinglePartFlight>, drift: &mut FlightDrift,
     rules: FlightRules<'_>, mut next: impl FnMut(Vec3, Vec3) -> Option<(f32, f32)>) -> (Motion, Vec3, Vec3) {
     let FlightRules { next_generation, aero } = rules;
     let Input { mut linear, spin, push, twist, mut blast_twist, .. } = input;
@@ -1662,7 +1662,7 @@ pub(super) fn flight_steps<const RIGID: bool>(input: Input, body: Option<Body>, 
             }
         }
         *drift = FlightDrift { start: position, dt: h };
-        let g = gravity();
+        let g = gravity(turn, linear);
         linear = match pending_push.take() {
             // A single part sums both impulses in momentum; a multi-part assembly keeps its g h (no measurement with both).
             Some((push, inverse)) => match mass {
@@ -2117,7 +2117,7 @@ mod impulse_tests {
         let body = Body { mass, centre: Vec3::ZERO, inertia: Mat3::IDENTITY };
         let part = single.then_some(SinglePartFlight { centre: Vec3::new(0.0, 80.0, 0.0), mass, isotropic: true, centred: true, frame: None });
         let mut once = Some(1.0 / 60.0);
-        flight_steps::<true>(input, Some(body), || g, part, &mut FlightDrift::default(), FlightRules { next_generation: true, aero: None }, |_, _| once.take().map(|h| (h, 0.0))).0.linear
+        flight_steps::<true>(input, Some(body), |_, _| g, part, &mut FlightDrift::default(), FlightRules { next_generation: true, aero: None }, |_, _| once.take().map(|h| (h, 0.0))).0.linear
     }
 
     #[test]

@@ -15,6 +15,7 @@ mod nextgen;
 mod parallel;
 mod rate;
 pub mod rows;
+mod skateboard;
 mod sleep;
 mod solver;
 mod fallen;
@@ -95,6 +96,7 @@ struct Names {
     torsion: Option<ClassId>,
     humanoid: Option<ClassId>,
     align_position: Option<(ClassId, NameId)>,
+    skateboard: Option<skateboard::Names>,
 }
 
 #[derive(Clone, Copy)]
@@ -225,7 +227,7 @@ pub(super) fn install(engine: &Rc<Engine>) {
     }
     engine.state.borrow_mut().physics = Some(Box::new(Physics {
         names: Names { shape, world_root, part, terrain, participation, group, gravity, fixed, fluid: aero_names::Fluid::resolve(r), spring: r.class_id("SpringConstraint"), hinge: r.class_id("HingeConstraint"), torsion: r.class_id("TorsionSpringConstraint"), humanoid: r.class_id("Humanoid"),
-            align_position: r.class_id("AlignPosition").zip(r.name_id("Responsiveness")) }, dirty: true, masks_changed: false, written_groups: 0, exclusions_changed: true,
+            align_position: r.class_id("AlignPosition").zip(r.name_id("Responsiveness")), skateboard: skateboard::Names::resolve(r) }, dirty: true, masks_changed: false, written_groups: 0, exclusions_changed: true,
         pending: Parts::default(), candidates: Parts::default(), conveyors: Parts::default(), reanchored: Parts::default(), roots: Parts::default(), retiring: Vec::new(), departing: Vec::new(), reserved: Vec::new(), next: Vec::new(), pieces: body::Pieces::default(), members: Vec::new(),
         hierarchy_scratch: Vec::new(), reframed: Vec::new(), rate_writes: Parts::default(), rate_members: Vec::new(), driven_bodies: Vec::new(), prepared: 0, awake_parts: 0, awake_lag: Vec::new(), gravity: 196.2, clock,
         bodies: Bodies::default(), aero: Vec::new(), broad: Broad::default(), sleep: Sleep::default(), sleep_changed: true,
@@ -561,7 +563,9 @@ impl Physics {
             let solid = query::solid_with(state, &engine.reflection, &names.shape, member);
             if assembly.len() == 1 {
                 let class = &engine.reflection.class(state.dom.at(member).class).name;
-                flight_shape = FlightShape::from_part(solid.shape, Mat3::from(solid.frame.matrix3), class.as_ref() == "Part");
+                // A SkateboardPlatform changes rate at the same speed cuts as a Part (measure-movers/skateboard-air:
+                // on both band changes the 2x1x4 boards gain the 2 + 1 carried ticks of their 1.5 g, the first at f10).
+                flight_shape = FlightShape::from_part(solid.shape, Mat3::from(solid.frame.matrix3), matches!(class.as_ref(), "Part" | "SkateboardPlatform"));
             }
             let edge = 2.0 * solid.half_extents().min_element();
             if edge > 0.0 { min_edge = min_edge.min(edge); }
@@ -607,9 +611,11 @@ impl Physics {
             }
             p.ranges.push(start..p.colliders.len());
         }
+        let board = if !anchored && valid && assembly.len() == 1 && parts.len() == 1 { skateboard::Board::of(state, names.skateboard, root, p.poses[0].rot) } else { None };
         let b = &mut self.bodies;
         let fixed = anchored || super::ownership::remote(engine, state, root);
         let id = b.install(reuse, world, parts, mass, fixed.then_some(root), p);
+        b.meta[id].board = board;
         b.visual_count(id, assembly.len() - parts.len());
         if !anchored && mass.mass.is_nan() { self.fallen.invalid_mass.add(root); }
         let readmitted = self.next_generation() && self.fallen.departed.contains(&self.bodies.meta[id].root);
@@ -1016,6 +1022,7 @@ impl Physics {
     fn prepare(&mut self, state: &mut State, setup: &gravity::Setup, frame: Frame<'_>, contact_wake: bool) {
         let Frame { workspace, gravity: g, stream, fixed, schedule, air, .. } = frame;
         let next_generation = self.next_generation();
+        let skateboards = self.names.skateboard;
         let b = &mut self.bodies;
         for &id in &b.awake[self.prepared..] {
             let m = &mut b.meta[id];
@@ -1037,6 +1044,7 @@ impl Physics {
             let parts = &b.parts[m.parts.clone()];
             m.held = m.world == workspace && !gravity::within_reach(state, setup, parts, m.root, stream, &self.foci, &mut self.spheres);
             if m.held { continue; }
+            if let Some(board) = &mut m.board { board.read(state, skateboards, m.root); }
             let filter_wake = std::mem::take(&mut m.filter_wake);
             if std::mem::take(&mut m.woke_since_prepare) && next_generation {
                 // Removing a support aligns the release to the edit tick. An
@@ -1078,6 +1086,7 @@ impl Physics {
                 }
             } else { None };
             let body_rot = b.rot[id];
+            let board = b.meta[id].board.map(|board| (board, b.rot_mat[id], b.meta[id].mass));
             let m = &mut b.meta[id];
             if next_generation && (m.visual_parts != 0 || parts.len() > 1) && let Some(body) = &mut body {
                 body.mass = m.mass;
@@ -1145,9 +1154,16 @@ impl Physics {
             let mut gravity_scale = if next_generation && m.mass_before != m.mass { m.mass_before / m.mass } else { 1.0 };
             m.mass_before = m.mass;
             if next_generation { m.gravity_samples.begin(gravity_scale != 1.0); }
-            let sample_gravity = || {
+            let sample_gravity = |turn: Quat, linear: Vec3| {
                 let g = if next_generation { m.gravity_samples.predict(g) } else { g };
-                if gravity_scale == 1.0 { g } else { g * std::mem::replace(&mut gravity_scale, 1.0) }
+                let g = if gravity_scale == 1.0 { g } else { g * std::mem::replace(&mut gravity_scale, 1.0) };
+                match board {
+                    Some((board, rotation, mass)) => {
+                        let rotation = if turn == Quat::IDENTITY { rotation } else { Mat3::from_quat(turn) * rotation };
+                        board.acceleration(rotation, g, linear, mass)
+                    }
+                    None => g,
+                }
             };
             let prediction = if !fixed && (single_cut.is_some() || launch || angular_clock) {
                 let mut tick = first;
@@ -1628,7 +1644,7 @@ impl Physics {
                             if let Some(stride) = clock.starting(schedule.first + missed) {
                                 let elapsed = h * stride as f32;
                                 let gravity = if next_generation { b.meta[id].gravity_samples.integrate(g) } else { g };
-                                b.apply_gravity(id, gravity, elapsed);
+                                b.apply_gravity(id, b.own_gravity(id, gravity), elapsed);
                                 b.velocity.spin[id] *= damping(stride);
                                 b.integrate_pose(id, elapsed);
                             }
@@ -1639,7 +1655,7 @@ impl Physics {
                         b.before_contact_forces.spin[id] = b.velocity.spin[id];
                     }
                     let gravity = if next_generation { b.meta[id].gravity_samples.integrate(g) } else { g };
-                    b.apply_gravity(id, gravity, dt);
+                    b.apply_gravity(id, b.own_gravity(id, gravity), dt);
                     b.velocity.spin[id] *= damping(stride);
                     b.correction.linear[id] = Vec3::ZERO;
                     b.correction.spin[id] = Vec3::ZERO;
