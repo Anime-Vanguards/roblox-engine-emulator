@@ -109,6 +109,9 @@ const TRI_VERTS: [[[usize; 3]; 2]; 6] =
 const RAY_FRAME: [(f32, f32); 6] = [(0.5, -1.0), (0.0, 1.0), (0.25, -1.0), (0.25, -1.0), (0.0, -1.0), (0.0, 1.0)];
 /// Halton group g of each triangle: 2·NormalId + triangle, with the two triangles of -y and -z the other way round.
 const RAY_GROUP: [[usize; 2]; 6] = [[0, 1], [6, 7], [2, 3], [9, 8], [4, 5], [11, 10]];
+/// The smallest ray budget of a part (see `AeroBody::finish`): a cube's triangles then cast 5 rays; any value in
+/// (12, 15] does.
+const RAY_PART_MIN: f32 = 15.0;
 /// The Halton index wraps at 512 (-y and -z read 67·g mod 512).
 const RAY_WRAP: usize = 512;
 /// 1 - cos 75°: the rays fill a 75° cone around the normal, uniform in solid angle.
@@ -168,14 +171,22 @@ impl AeroBody {
         let count = (self.parts.len() + self.balls.len()) as f32;
         let boxes: Vec<(Vec3, Mat3, Vec3)> = self.parts.iter().map(|p| (p.centre, p.rot, p.half)).collect();
         let corners = [[-1.0f32, -1.0], [1.0, -1.0], [1.0, 1.0], [-1.0, 1.0]];
+        // The assembly casts 30 rays per part, shared by area (one face of each axis per box): Studio 0.749 casts 29,
+        // 36, 43, 48 and 54 rays per triangle from a 2-stud cube welded to 1-5 half-stud cubes and an occluder, 28 from
+        // each big face of two welded 4x0.2x4 plates and 2 from their edges (shield-tee's touching edge reads 3 of 4
+        // rays blocked at a 0.5 gap). A part keeps a budget of at least RAY_PART_MIN: a 0.05 cube welded to a 2-stud
+        // cube casts 5 per triangle (4 of its back face's 10 hit the cube; its area share alone gives 1).
+        let total: f32 = self.parts.iter().map(|p| { let h = p.half; 4.0 * (h.y * h.z + h.z * h.x + h.x * h.y) }).sum();
         for (me, part) in self.parts.iter_mut().enumerate() {
             let h = part.half;
             let areas = [4.0 * h.y * h.z, 4.0 * h.z * h.x, 4.0 * h.x * h.y];
-            let total = areas[0] + areas[1] + areas[2];
+            let own = areas[0] + areas[1] + areas[2];
+            let shared = 30.0 * count * own / total >= RAY_PART_MIN;
             for face in 0..6 {
                 let (k, sign) = (face / 2, if face % 2 == 0 { 1.0f32 } else { -1.0 });
                 let (i, j) = ((k + 1) % 3, (k + 2) % 3);
-                let rays = ((30.0 * count * areas[k] / total).ceil() as usize).clamp(1, RAY_ORIGINS.len());
+                let share = if shared { 30.0 * count * areas[k] / total } else { RAY_PART_MIN * areas[k] / own };
+                let rays = (share.ceil() as usize).clamp(1, RAY_ORIGINS.len());
                 let (turn, turn_sign) = RAY_FRAME[face];
                 for (t, verts) in TRI_VERTS[face].iter().enumerate() {
                     let mut blocked = 0;
@@ -476,7 +487,7 @@ mod tests {
     #[test]
     fn shielded_pair_force_matches_studio() {
         // Studio (s50 g10a cell -51 -43, y = 50, moving at (30, 0, 0)): F.x = T0 + O0 - 1.010·T0/80, T0 = -4.313534 the
-        // cube's own force and O0 = -0.002695959 the small cube's: one ray off the cube's +x face, and 16 of the 40 rays
+        // cube's own force and O0 = -0.002695959 the small cube's: one ray off the cube's +x face, and 4 of the 10 rays
         // of the small cube's back face run into the cube.
         let body = pair(Vec3::new(1.11, -1.02, -0.86));
         let rho = Air { density: 0.0012, wind: Vec3::ZERO }.density_at(50.0);
