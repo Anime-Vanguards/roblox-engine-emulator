@@ -15,7 +15,7 @@
 //!
 //! The 1-ulp dead band of this gradient is why Studio's resting creep alternates −17689/−17690·2^-22 after an impact while
 //! a float64 solve always lands on −17689 (c323a replays output-exact from the first contact step; dc1 1296/1296 dual
-//! updates). Tangent rows take the normal's ρ (on a new contact the weight's, FRICTION-O's cold law) with their own
+//! updates). Tangent rows take a ρ sized by their own carried force, floored at the weight (FRICTION-O) with their own
 //! compliance, and a disc of radius μ·p_n checked for sticking first (FRICTION-O rules 5-7); their float32 order is not
 //! fitted yet.
 use glam::{Mat3, Vec3};
@@ -74,6 +74,9 @@ pub(super) struct Body32 {
     pub g: f32,
     /// FRICTION-O's cold-contact law is on (not `REE_COLD_CONTACT=0`): a new contact's tangents take the weight's penalty.
     pub cold: bool,
+    /// FRICTION-O's warm tangent penalty is on (not `REE_WARM_TANGENT_RHO=0`): a warm contact's tangents take a penalty
+    /// sized by the friction force they carried, floored at the weight.
+    pub warm: bool,
 }
 
 #[derive(Clone, Copy, Default)]
@@ -149,12 +152,23 @@ pub(super) fn solve(eqs: &mut [Eq], body_rows: &[usize], body: &Body32, stride: 
         } else {
             let n = k - if eq.kind == Kind::Tangent { 1 } else { 2 };
             let normal = &eqs[body_rows[n]];
-            if body.cold && normal.lagged == 0.0 {
-                // FRICTION-O's cold-contact law (`share_tangent_penalties`): a new contact's tangents take the weight's
-                // penalty Penalty·m·g/240², floored by their own effective mass, not the normal's impact penalty. With the
-                // normal's, a 0.6 ball landing at 199 stud/s across the floor (tunnelling/projectile-velocity-write f39)
-                // left at vx −174.196 and spin 151.49 against Studio's −175.527 and 143.72 (the float64 solve: −175.527).
-                let p = (PENALTY as f32 * (normal.mass * f64::from(body.g)) as f32) * (1.0 / (FINE * FINE) as f32);
+            let own = if normal.lagged == 0.0 { body.cold } else { body.warm };
+            if own {
+                // FRICTION-O's tangent penalty (`share_tangent_penalties`): the tangents take min(Penalty·max(m·g,
+                // |F_t|), PenaltyMax)/240² (the cap untraced), F_t the friction force the pair carried (none on a new
+                // contact, which keeps the cold law's expression bit for bit), floored by their own effective mass, not
+                // the normal's penalty. With the normal's, a 0.6 ball landing at 199 stud/s across the floor
+                // (tunnelling/projectile-velocity-write f39) left at vx −174.196 and spin 151.49 against Studio's
+                // −175.527 and 143.72 (the float64 solve: −175.527). Both tangents' warm forces come from `eqs`: the
+                // second's row is not built yet when the first is.
+                let p = if normal.lagged == 0.0 {
+                    (PENALTY as f32 * (normal.mass * f64::from(body.g)) as f32) * (1.0 / (FINE * FINE) as f32)
+                } else {
+                    let warm_force = |r: usize| (eqs[body_rows[r]].mu / dt) as f32;
+                    let carried = warm_force(n + 1).hypot(warm_force(n + 2));
+                    let force = ((normal.mass * f64::from(body.g)) as f32).max(carried);
+                    (PENALTY as f32 * force).min(PENALTY_MAX as f32) * (1.0 / (FINE * FINE) as f32)
+                };
                 let floor = mu / h2;
                 if p / h2 >= floor { (p / h2, p * rate) } else { (floor, floor * h) }
             } else { (rows[n].rho, rows[n].rho_h) }
@@ -300,7 +314,8 @@ mod tests {
             let mut forces = vec![0.0; eqs.len()];
             let vt = out + ((-196.2f32 * m) * h) * (1.0 / m);
             let body = Body32 { m, inv_m: 1.0 / m, inertia: Mat3::from_diagonal(principal), principal, rot: Mat3::IDENTITY,
-                vt: [0.0, vt, 0.0, 0.0, 0.0, 0.0], v0: [0.0, out, 0.0, 0.0, 0.0, 0.0], g: 196.2, cold: true };
+                vt: [0.0, vt, 0.0, 0.0, 0.0, 0.0], v0: [0.0, out, 0.0, 0.0, 0.0, 0.0], g: 196.2, cold: true,
+                warm: true };
             let v = solve(&mut eqs, &rows[0], &body, 4, &mut forces);
             out = write_back(f64::from(vt), f64::from(v[1]));
             force = forces[0];
