@@ -31,6 +31,13 @@ const FOOTPRINT: f32 = 0.95;
 /// Only 2-stud-tall roots were measured.
 const EDGE_RISE: f32 = 0.2;
 
+/// A SwimController without water drives each world axis toward the command with at most this force (batch 8, r02heavy:
+/// a mass-28 root gains 5.952 stud/s a frame on x and y at once) and, with no command, brakes each planar axis with at most
+/// `SWIM_BRAKE_FORCE` (r01, r02, t01 diagonal: 5.952 a frame on x and z each at mass 2.8, 0.595 at mass 28), the vertical
+/// left free (r05up keeps rising at 16). Neither the AirController's MoveMaxForce nor AccelerationTime changes them.
+const SWIM_DRIVE_FORCE: f32 = 10_000.0;
+const SWIM_BRAKE_FORCE: f32 = 1_000.0;
+
 /// How far below the root's centre the ClimbSensor's level ray runs, for a root `height` studs tall: h/1.05 − 0.3. Batch 6
 /// reads HitFrame 0.65238, 1.60476 and 3.50952 below the centre for roots 1, 2 and 4 tall; width, depth, GroundOffset,
 /// the distance to the truss, SearchDistance, UpDirection and FacingDirection change nothing. climb-truss-over-top lets go
@@ -459,13 +466,17 @@ impl Controllers {
             } else {
                 memory.ramp = None;
                 self.last_active.insert(controller, true);
-                // swim-move, swim-move-diagonal-up: with no water the velocity takes the full 3D command in one frame; a zero
-                // command stops the planar motion and leaves gravity acting.
+                // swim-move, swim-move-diagonal-up: with no water each world axis takes the 3D command (a light root in one
+                // frame); a zero command brakes the planar motion axis by axis and leaves gravity acting (swim-move f40–f42:
+                // 16 → 10.048 → 4.095 → 0).
                 let full = moving * (speed / moving.length().max(1.0));
                 if full != Vec3::ZERO {
-                    for axis in [Vec3::X, Vec3::Y, Vec3::Z] { drive.linear(axis, axis.dot(full), f32::INFINITY); }
+                    for axis in [Vec3::X, Vec3::Y, Vec3::Z] { drive.linear(axis, axis.dot(full), SWIM_DRIVE_FORCE * dt); }
                 } else {
-                    drive.planar(up, velocity, Vec3::ZERO, f32::INFINITY);
+                    // Measured with up = +Y only, where the rows are X and Z; another up brakes along X and the axis
+                    // across it in its plane.
+                    let first = (Vec3::X - up * up.x).try_normalize().unwrap_or_else(|| up.any_orthonormal_vector());
+                    for axis in [first, up.cross(first)] { drive.linear(axis, 0.0, SWIM_BRAKE_FORCE * dt); }
                 }
                 // swim-move: the up axis turns toward FacingDirection by the 4-tick PD with R = 20 on the 2·tan(θ/2) error
                 // (residual 1.6e-6 rad/s over frames 3–8). PitchMaxTorque and RollMaxTorque are not measured.

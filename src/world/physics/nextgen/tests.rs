@@ -658,3 +658,38 @@ fn nextgen_air_controller_turns_only_with_a_command_or_without_maintained_spin()
     frames(&vm, &engine, 2);
     spin(&vm, &engine, "wy < -7.9 and wy > -8");
 }
+
+#[test]
+fn nextgen_swim_controller_brakes_a_stopped_command_by_its_force() {
+    // CONTROLLER-O batch 8: without water a SwimController reaches its command in one frame (force 10000), and with no
+    // command brakes the planar velocity by 1000/mass a second: 16 → 10.048 → 4.095 → 0 at mass 2.8.
+    let (vm, engine) = make(Some(PhysicsSolver::NextGeneration));
+    run(&vm, &engine, r#"
+        workspace.Gravity = 0
+        local model = Instance.new("Model")
+        model.Name = "Swimmer"
+        local root = Instance.new("Part")
+        root.Name, root.Size, root.CFrame = "Root", Vector3.new(2, 2, 1), CFrame.new(0, 30, 0)
+        root.Parent = model
+        local cm = Instance.new("ControllerManager")
+        local swim = Instance.new("SwimController")
+        swim.Parent = cm
+        cm.RootPart, cm.FacingDirection, cm.ActiveController, cm.MovingDirection = root, Vector3.new(0, 0, -1), swim, Vector3.new(1, 0, 0)
+        cm.Parent = model
+        model.PrimaryPart = root
+        model.Parent = workspace
+    "#);
+    fn speed(vm: &mlua::Lua, engine: &std::rc::Rc<Engine>, want: f64) {
+        run(vm, engine, &format!(r#"
+            local vx = workspace.Swimmer.Root.AssemblyLinearVelocity.X
+            assert(math.abs(vx - {want}) < 1e-3, vx)
+        "#));
+    }
+    frames(&vm, &engine, 2);
+    speed(&vm, &engine, 16.0);
+    run(&vm, &engine, "workspace.Swimmer.ControllerManager.MovingDirection = Vector3.zero");
+    for want in [16.0 - 1000.0 / 2.8 / 60.0, 16.0 - 2000.0 / 2.8 / 60.0, 0.0] {
+        frames(&vm, &engine, 1);
+        speed(&vm, &engine, want);
+    }
+}
