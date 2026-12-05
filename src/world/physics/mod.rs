@@ -1172,31 +1172,40 @@ impl Physics {
                 _ => None,
             };
             let velocity = input.linear + input.push * b.inv_mass[id];
-            // Studio 0.749 touch-write-cuts Launch15 (TRIAGE-O, r0): the frame's first flight step keeps the band of the
-            // velocity published last frame. A script write or impulse since then promotes only after that step. A body
-            // resting on the floor does too (zz-probe/unanchor-write-clock r0, 2 takes): written to (60, -40) stud/s on its
-            // 60 Hz boundary, it solves the impact at 60 Hz, where the written velocity's band is 120.
-            let band_before = m.band_velocity.take().filter(|&(_, end)| end == schedule.first).map(|(velocity, _)| velocity);
-            m.band_start = band_before.filter(|_| next_generation);
+            let (flight_shape, born) = (m.flight_shape, m.first);
+            let stride_of = |velocity: Vec3| {
+                let rate = if fixed {
+                    // All 410 measured Fixed airborne intervals fit 240 Hz in Studio 0.747 step-flight.
+                    Some(240.0)
+                } else if let Some(cut) = single_cut {
+                    Some(240.0 / turned_box_stride(velocity, if next_generation { input.spin } else { Vec3::ZERO }, cut) as f32)
+                } else if matches!(flight_shape, FlightShape::WeldedBoxes { .. }) && turning {
+                    None
+                } else { flight_shape.rate(velocity, born) };
+                if fixed { 1 } else { rate.map_or(4, |r| (240.0 / r) as usize) }
+            };
+            let flight_stride = stride_of(velocity);
+            // Studio 0.749 zz-probe/unanchor-write-clock (r0, 2 takes): a contact body's first step keeps the band of the
+            // velocity it published last frame. Written to (60, -40) stud/s on its 60 Hz boundary, a cube resting on the
+            // floor solves the impact at 60 Hz, where the written velocity's band is 120. Its flight prediction keeps
+            // the written band (the Launch15 rule below covers only bodies that were in flight).
+            let published = m.published.take().filter(|&(_, end)| end == schedule.first).map(|(velocity, _)| velocity);
+            m.band_start = published.filter(|_| next_generation);
             m.band_cut = single_cut.filter(|_| next_generation);
-            let band = band_before.unwrap_or(velocity);
-            let rate = if fixed {
-                // All 410 measured Fixed airborne intervals fit 240 Hz in Studio 0.747 step-flight.
-                Some(240.0)
-            } else if let Some(cut) = single_cut {
-                Some(240.0 / turned_box_stride(band, if next_generation { input.spin } else { Vec3::ZERO }, cut) as f32)
-            } else if matches!(m.flight_shape, FlightShape::WeldedBoxes { .. }) && turning {
-                None
-            } else { m.flight_shape.rate(band, m.first) };
-            m.stride = if fixed { 1 } else { rate.map_or(4, |r| (240.0 / r) as usize) };
+            m.stride = published.filter(|_| next_generation).map_or(flight_stride, stride_of);
             let first = schedule.first + schedule.slice;
-            let clock = rows::Clock::new(m.stride, m.rate_change);
+            let clock = rows::Clock::new(flight_stride, m.rate_change);
             if next_generation && !fixed { m.flight_spin.begin(first); } else { m.flight_spin = Default::default(); }
             let angular_clock = next_generation && (turning || m.flight_spin.active());
             if m.first {
-                m.early_half_step = !fixed && m.stride == 2 && clock.rate_change.is_some_and(|c| c.tick.saturating_sub(first) > 2);
+                m.early_half_step = !fixed && flight_stride == 2 && clock.rate_change.is_some_and(|c| c.tick.saturating_sub(first) > 2);
             }
             let launch = m.early_half_step && clock.rate_change.is_some_and(|c| first < c.tick);
+            // Studio 0.749 touch-write-cuts Launch15 (TRIAGE-O, r0): the frame's first flight step keeps the band of the
+            // velocity published last frame. A script write or impulse since then promotes only after that step.
+            let band_before = m.band_velocity.take()
+                .filter(|&(_, end)| end == schedule.first && m.rate_link == rate::RateLink::Free)
+                .map(|(velocity, _)| velocity);
             // Studio 0.749 (TRIAGE-O fuzz 1471, 1689, 1701, 1732: a Size or density edit on a falling part): the first step after a
             // mass change applies the old mass's gravity force over the new mass, dv = (m_old / m_new)·g·dt, and later steps the
             // new one. A one-step frame takes the whole ratio; 1701's two-step frame (3x mass at v -204) takes (r + 1)/2 of g/60.
@@ -1845,7 +1854,7 @@ impl Physics {
             if m.held || integrated {
                 m.flight_end = 0;
                 m.flight_spin = Default::default();
-                if next_generation && !m.held { m.band_velocity = Some((solved, schedule.first + schedule.count)); }
+                if next_generation && !m.held { m.published = Some((solved, schedule.first + schedule.count)); }
                 continue;
             }
             if b.meta[id].near {
@@ -1860,7 +1869,10 @@ impl Physics {
             b.rotate(id, moved.turn);
             b.velocity.linear[id] = moved.linear;
             b.velocity.spin[id] = moved.omega;
-            if next_generation { b.meta[id].band_velocity = Some((moved.linear, schedule.first + schedule.count)); }
+            if next_generation {
+                b.meta[id].band_velocity = Some((moved.linear, schedule.first + schedule.count));
+                b.meta[id].published = b.meta[id].band_velocity;
+            }
             b.place_shapes(id);
         }
         if !self.broad.touch_pairs.is_empty() {
