@@ -1562,4 +1562,57 @@ mod tests {
             }
         }
     }
+
+    #[test]
+    fn nextgen_unanchored_written_cube_takes_its_band_from_its_impact() {
+        // Studio 0.749 zz-probe/unanchor-write-clock, 2 takes per residue (FRICTION-O fo-probe/impact-friction): 1.5-stud
+        // cubes, mu 0.4, e 0.5, gravity 196.2. Launch rests anchored on the floor and Gap 0.3 studs above it; both are
+        // unanchored and written (60, -40, 0) on one frame. Launch solves its impact on a fine step and takes 60 Hz after
+        // it. Gap keeps 120 Hz through its landing and joins the 60 Hz grid on the boundary after it.
+        let expected: [(u8, [&[usize]; 2], [&[usize]; 2]); 4] = [
+            (0, [&[1, 1, 1, 1], &[4]], [&[1, 1, 2], &[4]]),
+            (1, [&[1, 2, 4], &[4]], [&[1, 2, 2], &[2, 4]]),
+            (2, [&[1, 1, 4], &[4]], [&[1, 1, 2], &[2, 4]]),
+            (3, [&[1, 2, 2], &[4]], [&[1, 2, 2], &[4]]),
+        ];
+        for (residue, launch, gap) in expected {
+            let engine = Engine::new(Options { physics: true, physics_solver: Some(PhysicsSolver::NextGeneration),
+                mode: "play".into(), run_context: RunContext::Server, local_player: false, ..Options::default() }).unwrap();
+            let vm = mlua::Lua::new();
+            crate::lua::start(&vm, &engine).unwrap();
+            super::super::set_test_clock(&engine, Some(residue), None);
+            run(&vm, &engine, r#"
+                workspace.Gravity = 196.2
+                local props = PhysicalProperties.new(1, 0.4, 0.5, 1, 1)
+                local floor = Instance.new("Part")
+                floor.Anchored, floor.Size, floor.Position = true, Vector3.new(400, 1, 400), Vector3.new(0, -0.5, 0)
+                floor.CustomPhysicalProperties, floor.Parent = props, workspace
+                for i, lane in { { "Launch", 0 }, { "Gap", 0.3 } } do
+                    local p = Instance.new("Part")
+                    p.Name, p.Anchored, p.Size = lane[1], true, Vector3.one * 1.5
+                    p.Position = Vector3.new(-60, 0.75 + lane[2], i * 12)
+                    p.CustomPhysicalProperties, p.Parent = props, workspace
+                end
+            "#);
+            for _ in 0..9 { crate::scheduler::step(&vm, &engine, Some(1.0 / 60.0)).unwrap(); }
+            run(&vm, &engine, r#"
+                for _, name in { "Launch", "Gap" } do
+                    local p = workspace[name]
+                    p.Anchored = false
+                    p.AssemblyLinearVelocity = Vector3.new(60, -40, 0)
+                end
+            "#);
+            for frame in 0..2 {
+                crate::scheduler::step(&vm, &engine, Some(1.0 / 60.0)).unwrap();
+                let state = engine.state.borrow();
+                let scene = state.physics.as_ref().unwrap();
+                for (name, want) in [("Launch", launch[frame]), ("Gap", gap[frame])] {
+                    let part = state.dom.find_child(engine.world().workspace, name.as_bytes()).unwrap();
+                    let clock = scene.bodies.meta[scene.bodies.find(part).unwrap()].clock();
+                    let starts: Vec<_> = (scene.clock.frame_first..scene.clock.next).filter_map(|t| clock.starting(t)).collect();
+                    assert_eq!(starts, want, "{name} at residue {residue}, frame {frame} after the write");
+                }
+            }
+        }
+    }
 }
