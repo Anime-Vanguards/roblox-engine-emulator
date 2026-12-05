@@ -652,7 +652,7 @@ fs.writeFile(args[2], roblox.serializePlace(roblox.deserializePlace(fs.readFile(
 	const clientReason = "The leading client acknowledged the frame clock and reproduced 60 Hz physical steps.";
 	const serverReason = "Every role acknowledged the frame clock and reproduced all fixed free-flight intervals.";
 	let sharedTicks = false;
-	const activations = [];
+	const activations = [], residueRetries = [];
 	let solverEvidence = null;
 	// Every role reads the place property back and shows the solver's behaviour before the first scene.
 	async function witnessSolver() {
@@ -665,20 +665,29 @@ return solverWitness()`;
 		solverEvidence = { name: solver.name, startup: solver.startup, build: solver.build, flagFile: flags.flagFile, overrides: flags.overrides,
 			solverFlags: flags.solverFlags, simulationFlags: flags.simulationFlags, identity: solver.identity, roles };
 	}
-	async function selectResidue() {
+	// A round is up to 24 wall-clock restarts. A wall-clock frame moves the residue by 4 (1/60 s), so a restart changes it
+	// only when a frame comes out irregular: 236 of about 13,500 calls in 1018 sessions missed after one round. A take
+	// whose first round misses gets a second round in the same session, with the waits growing on,
+	// before it is dropped; each such take is listed in the session's clock evidence (residueRetries).
+	async function selectResidue(scene, take) {
 		if (creationResidue == null) return;
 		if (!sharedTicks) throw new Error("A targeted creation residue needs an acknowledged native frame clock.");
-		for (let attempt=0;attempt<24;attempt++) {
+		for (let attempt=0;attempt<48;attempt++) {
+			if (attempt===24) console.error(`${scene} take ${take + 1}: creation residue ${creationResidue} not reached in 24 restarts; one more round in this session.`);
 			const dgt=await sim.run(1,'return string.format("%.17g", workspace.DistributedGameTime)',15);
 			activations.push({ dgt, residue:timeResidue(dgt) });
-			if (timeResidue(dgt)===creationResidue) return;
+			if (timeResidue(dgt)===creationResidue) {
+				if (attempt>=24) residueRetries.push({ scene, take, reached:true, restarts:attempt });
+				return;
+			}
 			const wall=await sim.run(1,requestScale(1),15);
 			if (!String(wall).startsWith("DONE\t")) throw new Error("Wall-clock restart was not acknowledged.");
 			await new Promise(resolve=>setTimeout(resolve,25+attempt*13));
 			const fixed=await sim.run(1,requestScale(-1),15);
 			if (!String(fixed).startsWith("DONE\t")) throw new Error("Frame-clock restart was not acknowledged.");
 		}
-		throw new Error("The native clock did not reach creation residue "+creationResidue+". Retry the short control in a fresh shared session.");
+		residueRetries.push({ scene, take, reached:false, restarts:48 });
+		throw new Error("The native clock did not reach creation residue "+creationResidue+" in two rounds of 24 restarts. Retry the short control in a fresh shared session.");
 	}
 	async function record(s, n, clock, initial) {
 		try {
@@ -688,7 +697,7 @@ return solverWitness()`;
 			let raw;
 			const attempts = 4;
 			for (let attempt = 1; attempt <= attempts; attempt++) {
-				await selectResidue();
+				await selectResidue(s.name, n);
 				const result = attempt === 1 && initial ? initial : await take(sim, 1, s, timing, birthWitness, serverOnly, trace ? `${s.name} take ${n} attempt ${attempt}` : null);
 				sim.checkClock();
 				if (trace) result.traceTag = `${s.name} take ${n} attempt ${attempt}`;
@@ -800,7 +809,7 @@ return solverWitness()`;
 		}
 		Object.assign(evidence, { ...(sessionSources.has(sim) ? { sourceOrder: sessionSources.get(sim) } : {}), id: clockId, studio, sessionId: native.sessionId, exclusive: Boolean(calibration), idlePercent, flagCache: native.flagCache, ...(solverEvidence ? { solver: solverEvidence } : {}) });
 		if (native.clockChecks) evidence.checks = native.clockChecks;
-		if (creationResidue != null) Object.assign(evidence,{creationResidue,activations});
+		if (creationResidue != null) Object.assign(evidence,{creationResidue,activations,...(residueRetries.length ? {residueRetries} : {})});
 		atomic(file, JSON.stringify(evidence));
 		// (a solver-trace session's evidence stays out of the shared clock cache)
 		if (cache && !trace) atomic(path.join(cache, studio, "clock", clockId + ".json"), JSON.stringify(evidence));
