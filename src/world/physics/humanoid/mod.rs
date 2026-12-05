@@ -200,7 +200,7 @@ impl Rig {
         if self.parts_frame != Some(frame) {
             let previous = self.parts_frame == Some(frame.wrapping_sub(1));
             std::mem::swap(&mut self.held_parts, &mut self.own_parts);
-            if !previous || !(step.next_generation && motion::sense_frame_enabled()) { self.held_parts.clear(); }
+            if !(previous && step.next_generation && motion::sense_frame_enabled()) { self.held_parts.clear(); }
             self.parts_frame = Some(frame);
         }
         let parts = step.parts(body);
