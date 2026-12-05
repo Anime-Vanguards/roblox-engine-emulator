@@ -51,6 +51,8 @@ struct Faces { centre: Vec3, samples: Vec<Sample>, mirror: Vec<Sample>, rot: Mat
 pub struct AeroBody {
     parts: Vec<Faces>,
     balls: Vec<Ball>,
+    /// Whether any face triangle is shielded (`finish`).
+    shielded: bool,
     /// Buoyancy: total displaced volume and its first moment about the centre of mass.
     volume: f32,
     moment: Vec3,
@@ -198,6 +200,7 @@ impl AeroBody {
                         }
                     }
                     part.shield[face * 2 + t] = 1.0 - blocked as f32 / rays as f32;
+                    self.shielded |= blocked > 0;
                 }
             }
         }
@@ -218,6 +221,25 @@ impl AeroBody {
     /// Force and torque (about the centre of mass) in the world frame, for a body turned by `rot` from its installed
     /// frame, moving at `v` and spinning at `w` (world), in air `air` with density `rho` here.
     pub fn evaluate(&self, rot: Mat3, v: Vec3, w: Vec3, wind: Vec3, rho: f32) -> (Vec3, Vec3) {
+        self.evaluate_with(rot, v, w, wind, rho, true)
+    }
+
+    /// The same without shielding.
+    pub fn evaluate_unshielded(&self, rot: Mat3, v: Vec3, w: Vec3, wind: Vec3, rho: f32) -> (Vec3, Vec3) {
+        self.evaluate_with(rot, v, w, wind, rho, false)
+    }
+
+    pub fn is_shielded(&self) -> bool { self.shielded }
+
+    /// The force and torque the shielding takes away (shielded minus unshielded).
+    pub fn shield_loss(&self, rot: Mat3, v: Vec3, w: Vec3, wind: Vec3, rho: f32) -> (Vec3, Vec3) {
+        let (f, t) = self.evaluate_with(rot, v, w, wind, rho, true);
+        let (f0, t0) = self.evaluate_with(rot, v, w, wind, rho, false);
+        (f - f0, t - t0)
+    }
+
+    fn evaluate_with(&self, rot: Mat3, v: Vec3, w: Vec3, wind: Vec3, rho: f32, shielded: bool) -> (Vec3, Vec3) {
+        const OPEN: [f32; 12] = [1.0; 12];
         let back = rot.transpose();
         let v = back * (v - wind);
         let w = back * w;
@@ -225,8 +247,9 @@ impl AeroBody {
         for part in &self.parts {
             // Each part as EvaluateAsync sees it: its own velocity, the two passes about its own centre.
             let at = v + w.cross(part.centre);
-            let (first, first_torque) = faces(&part.samples, &part.shield, at, w, rho);
-            let (second, second_torque) = faces(&part.mirror, &part.shield, at, -w, rho);
+            let shield = if shielded { &part.shield } else { &OPEN };
+            let (first, first_torque) = faces(&part.samples, shield, at, w, rho);
+            let (second, second_torque) = faces(&part.mirror, shield, at, -w, rho);
             let f = (first + second) * 0.5;
             force += f;
             torque += (first_torque - second_torque) * 0.5 + part.centre.cross(f);
@@ -304,11 +327,22 @@ pub struct Flight<'a> {
     pub start_rot: Mat3,
     pub start_centre: Vec3,
     pub mass: f32,
+    /// Whether the body's shielding acts this frame: not in its first frame (Studio 0.749 fluid-probe/stack-fast, a
+    /// welded stack launched at 30 stud/s: no shielding in frame 1, full from frame 2).
+    pub shield: bool,
 }
 
 pub fn enabled() -> bool {
     static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
     *ON.get_or_init(|| std::env::var("REE_AERO").as_deref() != Ok("0"))
+}
+
+/// Stepped Studio takes the shielded part of the force at the step's starting state, not implicitly at its end
+/// (shield-stack-1 dropped from rest: the pair's drag ratio is 1.00 at frame 1 and reaches the ray model's 0.70 only as
+/// the speed grows; stack-fast: 0.72 from frame 2). REE_AERO_SHIELD_LAG=0 takes it implicitly with the rest.
+pub fn shield_lag_enabled() -> bool {
+    static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    *ON.get_or_init(|| std::env::var("REE_AERO_SHIELD_LAG").as_deref() != Ok("0"))
 }
 
 /// Boxes of one assembly shield each other (`AeroBody::finish`); REE_AERO_SHIELD=0 turns that off.
@@ -404,7 +438,7 @@ mod tests {
         let (mut centre, mut rot) = (Vec3::new(0.0, 100.0, 0.0), Mat3::IDENTITY);
         let (mut linear, mut spin) = (Vec3::new(20.0, 0.0, 0.0), Vec3::new(0.0, 0.0, 10.0));
         for _ in 0..12 {
-            let flight = Flight { body: &rod, air, start_rot: rot, start_centre: centre, mass };
+            let flight = Flight { body: &rod, air, start_rot: rot, start_centre: centre, mass, shield: true };
             let body = Body { mass, centre, inertia: rot * inertia * rot.transpose() };
             let single = SinglePartFlight { centre, mass, isotropic: false, centred: true, frame: Some((rot, inertia)) };
             let mut ticks = std::iter::repeat_n(1.0f32 / 240.0, 4);

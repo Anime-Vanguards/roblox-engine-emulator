@@ -1124,7 +1124,7 @@ impl Physics {
                 body.mass = m.mass;
             }
             let flight = aero_body.as_deref().zip(air).zip(body).map(|((surface, air), body)| crate::world::aero::Flight {
-                body: surface, air, start_rot: Mat3::from_quat(m.start_rot), start_centre: m.start, mass: body.mass });
+                body: surface, air, start_rot: Mat3::from_quat(m.start_rot), start_centre: m.start, mass: body.mass, shield: !m.first });
             let single = if m.visual_parts == 0 && let [(mass, inertia, _)] = &b.part_mass[m.parts.clone()] {
                 let isotropic = input.blast_twist == Vec3::ZERO && *inertia == Mat3::from_diagonal(Vec3::splat(inertia.x_axis.x));
                 // A NextGen anisotropic part turns by the implicit trapezoid from its stored frame (gravity::trapezoid_step);
