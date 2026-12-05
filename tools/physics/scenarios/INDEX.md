@@ -1447,6 +1447,7 @@ Each of the original 24 probes also runs on the playing client from `measure-con
 | [Uniform mass 72](measure-humanoid/pose-rate-72-uniform.luau) | Repeat the same writes at mass 72 with equal density in all seven parts. |
 | [Concentrated mass 72](measure-humanoid/pose-rate-72-ballast.luau) | Compare a heavier root at the same mass and center of mass as the uniform 72 rig. |
 | [Climbing through a thin slit](measure-humanoid/climbing-slit-sweep.luau) | Move an open, flush or overlapping partition in hundredth-stud increments at fixed exterior bounds with four rig geometries. |
+| [Climbing into a thin slit while pushing](measure-humanoid/climbing-slit-contact.luau) | Walk free rigs into a wall whose 0.05-stud opening steps from 2.50 to 5.00 studs above the floor, to find which openings start a climb in contact. |
 | [Climbing at torso and head seams](measure-humanoid/climbing-seams.luau) | Flush and separated blocks, a single slab, fixed and live R6 rigs, and a truss on the same approach. |
 | [Freefall on a wide floor](measure-humanoid/freefall-contact.luau) | Uncommanded floor-contact motion across rig shape, yaw, state evaluation, support offset and detached-body controls. |
 | [Locomotion speed events](measure-humanoid/speed-events.luau) | Running and Climbing signal thresholds and phase across speed changes, braking, climb release and conveyor motion. |
