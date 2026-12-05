@@ -26,7 +26,7 @@ mod trace;
 
 use glam::{Mat3, Vec3};
 use super::{Substep, body::{Bodies, BodyId}, collide::Manifold, contact::Contacts, island::Islands, rows::{DistanceGeometry, Row},
-    solver::{MARGIN, SLOP}};
+    solver::SLOP};
 
 /// `Workspace.NextGenerationPhysicsSolver = Default` selects the legacy solver until Roblox's rollout phase 2
 /// (announcement, 2026-12-02: "Default = Disabled for now").
@@ -538,8 +538,12 @@ impl NextGen {
                 old.used = true;
             }
             let held = !contacts.held.is_empty() && (contacts.held.contains(&i) || contacts.held.contains(&j));
-            let margin = if held { HELD_MARGIN } else { MARGIN };
-            if !cache.nextgen_manifold_with(&a.shape, poses[0], &b.shape, poses[1], margin, &mut manifold) || !manifold.normal.is_finite() || manifold.len == 0
+            let hit = if held {
+                cache.nextgen_manifold_with(&a.shape, poses[0], &b.shape, poses[1], HELD_MARGIN, &mut manifold)
+            } else {
+                cache.nextgen_manifold(&a.shape, poses[0], &b.shape, poses[1], &mut manifold)
+            };
+            if !hit || !manifold.normal.is_finite() || manifold.len == 0
                 || manifold.points[..manifold.len as usize].iter().any(|p| !p.pos.is_finite() || !p.depth.is_finite()) {
                 cache.len = 0;
                 continue;
