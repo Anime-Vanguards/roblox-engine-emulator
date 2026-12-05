@@ -490,6 +490,7 @@
 | `nextgen-edge-fix/heavy-box-impact` | Strike a supported box with a box of 1,000 times its mass and trace the first contact response. | `contact`, `mass` |
 | `nextgen-edge-fix/rope-catch` | Send a box through the final 0.2 studs of rope slack and record the first catch. | `startup`, `solver`, `rope` |
 | `nextgen-edge-fix/sleep-support-drop` | Lower the support under a settled box and record the retained velocity followed by the first fall. | `contact`, `edit` |
+| `nextgen-edge2/axial-spin-free-and-hung` | Spin thin 0.5 x 2 x 0.5 links hard about a cross axis with a tiny seed about their long axis, free and hung from a BallSocket, and trace whether the axial spin stays constant. | `spin`, `ball-socket`, `anisotropic` |
 | `nextgen-edge2/basis-scaled` | Record the accepted axes of a finite, non-orthonormal transform and the response after release. | `client`, `transform`, `degenerate` |
 | `nextgen-edge2/basis-shear` | Record the accepted axes of a finite, non-orthonormal transform and the response after release. | `client`, `transform`, `degenerate` |
 | `nextgen-edge2/contact-destroy-slider` | Measure contact continuity when a sliding body is destroyed. | `contact`, `lifecycle`, `touch` |
