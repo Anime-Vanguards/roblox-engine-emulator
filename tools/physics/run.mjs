@@ -437,6 +437,18 @@ export function traceBirth(witness) {
 		meaning: "fine 1/240 s ticks the scene's free witness body integrated from PH0 to the end of PH1: it joined the world that many ticks before PH1's last solve ended" };
 }
 
+// Why a take's trace holds no solver lines. Studio's solver trace logs only solves of islands with contact or joint
+// rows: a body in free flight, or a Humanoid held at its hip height on non-colliding legs, gives none however long it
+// runs (drop/ball-corner-low's first line is at PH 9, its first contact; fuzz-reduce-c1/r1199-rod and the R6 rig of
+// r1234-nocrate give none at all, on either clock). The ARMED marker tells that apart from a switch that did not take.
+export function emptyTrace(tag, lines) {
+	const armed = lines.find(line => line.includes(`PHX ${tag} ARMED`))?.split(`PHX ${tag} ARMED`)[1]?.trim().split(/\s+/);
+	if (armed?.length && armed.every(value => /^true$/i.test(value)))
+		return `${tag}: Studio solved no island with contact or joint rows in this take, so its solver trace is empty (both trace flags read back True). ` +
+			"The trace logs only such solves: free flight and a Humanoid standing on its hip height give none. Trace a scene whose bodies touch or are jointed.";
+	return `${tag}: no solver trace lines between the markers, and the trace flags read back ${armed?.length ? armed.join(" ") : "nothing"}: setfflag did not switch the trace on.`;
+}
+
 function traceCapture(items, opts, scratch) {
 	if (!items.length || items.some(s => s.context !== "server")) throw new Error("capture --solver-trace records server scenes.");
 	const out = path.resolve(opts["solver-trace"]);
@@ -448,7 +460,7 @@ function traceCapture(items, opts, scratch) {
 	try { throughQueue(manifest, false); } catch (error) { failure = error; }
 	const log = path.join(scratch, "solver-trace.log");
 	const lines = fs.existsSync(log) ? fs.readFileSync(log, "utf8").split(/\r?\n/) : [];
-	const written = [];
+	const written = [], empty = [];
 	for (const s of items) for (let n = 0; n < opts.takes; n++) {
 		const file = path.join(scratch, s.name, n + ".json");
 		if (!fs.existsSync(file)) continue;
@@ -457,8 +469,8 @@ function traceCapture(items, opts, scratch) {
 		const begin = lines.findIndex(line => line.includes(`PHX ${tag} BEGIN`)), end = lines.findIndex(line => line.includes(`PHX ${tag} END`));
 		if (begin < 0 || end < begin) throw new Error(`${tag}: the solver trace has no BEGIN/END markers. Check that ROBLOX_SIM_FAST_LOG reached the server.`);
 		const body = lines.slice(begin, end + 1);
-		if (!body.some(line => /PrimalConvergenceTrace|PrimalObjective/.test(line)))
-			throw new Error(`${tag}: no solver trace lines between the markers. setfflag did not switch the trace on in this Studio build.`);
+		// An empty take is reported, never written as an empty .flog; the other takes and scenes still publish theirs.
+		if (!body.some(line => /PrimalConvergenceTrace|PrimalObjective/.test(line))) { empty.push(emptyTrace(tag, lines)); continue; }
 		const target = path.join(out, s.name);
 		fs.mkdirSync(target, { recursive: true });
 		atomic(path.join(target, n + ".flog"), body.join("\n") + "\n");
@@ -469,6 +481,7 @@ function traceCapture(items, opts, scratch) {
 	for (const line of written) console.log(line);
 	console.log(`Solver traces in ${out}; nothing was published as truth.`);
 	if (failure) throw failure;
+	if (empty.length) throw new Error(empty.join("\n"));
 }
 
 // Several creation residues: one shared session per residue for the scenes the raw cache lacks at that residue,

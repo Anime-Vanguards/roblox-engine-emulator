@@ -320,9 +320,14 @@ remote.Parent = game:GetService("ReplicatedStorage")`;
 // so no extra job shifts the creation residue, and off again before the job returns.
 export const traceFlags = ["DFFlagDebugSimPrimalConvergenceLogging", "DFFlagDebugSimPrimalObjectiveLogging"];
 const traceSwitch = on => traceFlags.map(flag => `setfflag("${flag}", "${on ? "True" : "False"}")`).join("\n");
+// The flags as Studio reads them back once switched on: "PHX <tag> ARMED <value> <value>", so a take whose trace stays
+// empty tells a switch that did not take from a take Studio solved nothing for.
+const traceArmed = tag => `do\n\tlocal armed = {}\n\tfor _, flag in ${"{" + traceFlags.map(flag => literal(flag)).join(", ") + "}"} do\n` +
+	`\t\tlocal ok, value = pcall(getfflag, flag)\n\t\ttable.insert(armed, if ok then tostring(value) else "unreadable")\n\tend\n` +
+	`\tprint(${literal("PHX " + tag + " ARMED ")} .. table.concat(armed, " "))\nend\n`;
 
 function localJob(s, timing, wantBirth, side = "client", traceTag = null) {
-	const traceOn = traceTag ? `shared.__PhysicsTraceTag = ${literal(traceTag)}\n${traceSwitch(true)}\nprint(${literal("PHX " + traceTag + " BEGIN")})\n` : "";
+	const traceOn = traceTag ? `shared.__PhysicsTraceTag = ${literal(traceTag)}\n${traceSwitch(true)}\n${traceArmed(traceTag)}print(${literal("PHX " + traceTag + " BEGIN")})\n` : "";
 	const traceOff = traceTag ? `${traceSwitch(false)}\nprint(${literal("PHX " + traceTag + " END")})\nshared.__PhysicsTraceTag = nil\n` : "";
 	return `${factory}
 ${observed()}

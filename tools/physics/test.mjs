@@ -10,7 +10,7 @@ import { compareBirthPhases, effectivePhase, phaseGroups } from "./birth-compari
 import { close32, rotationExcess, spacing } from "./precision.mjs";
 import { prepareTimeComparison } from "./time-alignment.mjs";
 import { base32, fromBase32, bytes, bytesAsync, decode, expandFixture, fixture, matchingRecording, readTimingTruth, serializeFixture, timingTakes, useExpected } from "./truth.mjs";
-import { markdown, options, regression, timingSamplesKey, timingSelection, traceBirth, updateKnown } from "./run.mjs";
+import { markdown, options, regression, timingSamplesKey, timingSelection, traceBirth, emptyTrace, updateKnown } from "./run.mjs";
 import { compareBoards } from "./solver-boards.mjs";
 import { explainedRegressions, notComparableLines, regressions, regressionLines } from "./regressions.mjs";
 import { scoreDistributions } from "./score-distribution.mjs";
@@ -1567,6 +1567,17 @@ test("capture --solver-trace records server scenes at one residue and never publ
 	assert.equal(birth.ticks, 2); assert.equal(birth.worldPhase, 0); assert.equal(birth.ph1Dt, 1 / 120);
 	assert.equal(traceBirth(null), null);
 	assert.equal(traceBirth({ version: 2 }).ticks, null);
+});
+
+test("an empty solver trace names its cause: nothing solved when the flags read back True, else the switch", () => {
+	const tag = "drop/x take 0 attempt 1", log = flags => [`1 4 x [FLog::CreatorOutput] PHX ${tag} ARMED ${flags}`, `PHX ${tag} BEGIN`, `PHX ${tag} END`];
+	assert.match(emptyTrace(tag, log("True True")), /solved no island with contact or joint rows/);
+	assert.match(emptyTrace(tag, log("true true")), /solved no island/);
+	assert.match(emptyTrace(tag, log("True False")), /read back True False: setfflag did not switch/);
+	assert.match(emptyTrace(tag, log("unreadable unreadable")), /setfflag did not switch/);
+	assert.match(emptyTrace(tag, [`PHX ${tag} BEGIN`]), /read back nothing: setfflag did not switch/);
+	// Another take's marker does not count for this one.
+	assert.match(emptyTrace(tag, ["PHX drop/x take 1 attempt 1 ARMED True True"]), /read back nothing/);
 });
 
 test("setup frames spent in part-making Async calls are attributed to each call and replayed after it", () => {
