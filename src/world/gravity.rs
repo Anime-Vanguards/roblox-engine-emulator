@@ -1484,6 +1484,25 @@ fn trapezoid_step(rotation: &mut M64, local_inverse: &M64, momentum: [f64; 3], h
     } else { mm64(&exp64(v), rotation) };
 }
 
+/// The physical turn of a NextGen body whose spin the solve has settled (a jointed one): the same implicit trapezoid as a
+/// free part's, from its float32 frame at the world momentum of that spin (the solve has already damped it). Explicit, the
+/// turn keeps L but not a·L: stepping-motor-chain's links gained 5.85 % of their long-axis spin per 240 Hz step (3e-5 to
+/// 1380 rad/s by f60) where Studio holds them at 0. None when the inertia has no inverse.
+pub(in crate::world) fn settled_turn(frame: Mat3, local_inertia: Mat3, spin: Vec3, h: f32) -> Option<Quat> {
+    let local_inverse = inverse64(local_inertia)?;
+    let start = rotation64(frame);
+    let c = local_inertia.to_cols_array_2d();
+    let local: M64 = std::array::from_fn(|i| std::array::from_fn(|j| f64::from(c[j][i])));
+    let w = [f64::from(spin.x), f64::from(spin.y), f64::from(spin.z)];
+    let momentum = mul64(&start, mul64(&local, mul64(&mt64(&start), w)));
+    let mut rotation = start;
+    trapezoid_step(&mut rotation, &local_inverse, momentum, h);
+    let m = mm64(&rotation, &mt64(&start));
+    let column = |j: usize| Vec3::new(m[0][j] as f32, m[1][j] as f32, m[2][j] as f32);
+    let turn = Quat::from_mat3(&Mat3::from_cols(column(0), column(1), column(2))).normalize();
+    turn.is_finite().then_some(turn)
+}
+
 /// State of a NextGen free turn with unequal inertia: its rotation at the flight's start and now (float64, orthonormal),
 /// its inverse inertia in that start frame, its world angular momentum, and whether the rotation is the part's stored
 /// frame (a single part) or the turn from the identity (an assembly).

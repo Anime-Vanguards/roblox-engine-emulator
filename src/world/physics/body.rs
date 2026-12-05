@@ -271,6 +271,8 @@ pub(super) struct Bodies {
     part_space: Ranges,
     shape_space: Ranges,
     pub by_part: Vec<Option<(InstanceId, BodyId, usize)>>,
+    /// The world steps with the Next Generation solver: a pose-corrected link turns by the settled turn.
+    pub next_generation: bool,
 }
 
 #[inline(always)]
@@ -514,6 +516,8 @@ impl Bodies {
         self.integrate_pose_from(id, self.pos[id], dt, dt);
     }
 
+    /// Under NextGen the physical part of a pose-corrected turn is the implicit trapezoid of a free part
+    /// ([`crate::world::gravity::settled_turn`]).
     pub fn integrate_pose_from(&mut self, id: BodyId, origin: Vec3, position_dt: f32, dt: f32) {
         self.meta[id].last_pose_dt = position_dt;
         self.pos[id] = origin + (self.velocity.linear[id] + self.correction.linear[id]) * position_dt;
@@ -531,7 +535,18 @@ impl Bodies {
                     // In articulation-frames the pose correction rotates the already projected spin.
                     // Subtract the ordinary physical rotation, which conserves world momentum.
                     let physical = Quat::from_scaled_axis(spin * dt);
-                    momentum = (turn * physical.conjugate()) * momentum;
+                    let correction = turn * physical.conjugate();
+                    momentum = correction * momentum;
+                    // NextGen joints always write a correction, so this is every jointed link's turn. Explicit, it keeps
+                    // L but not a·L. Free flight's gate: an isotropic body, or one spinning about a principal axis,
+                    // keeps the explicit turn.
+                    let local = self.local_inertia[id];
+                    let isotropic = local == Mat3::from_diagonal(Vec3::splat(local.x_axis.x));
+                    if self.next_generation && !isotropic && spin.cross(self.momentum(id)) != Vec3::ZERO
+                        && let Some(settled) = crate::world::gravity::settled_turn(self.rot_mat[id], local, spin, dt)
+                    {
+                        turn = correction * settled;
+                    }
                 }
             }
             self.rotate(id, turn);
@@ -635,6 +650,27 @@ mod tests {
         let spin2 = Vec3::new(833.83105, -171.39352, 104.19725);
         assert!(bodies.rot[id].angle_between(q2) < 0.002, "orientation {:?}", bodies.rot[id]);
         assert!(bodies.velocity.spin[id].distance(spin2) < 0.25, "angular velocity {:?}", bodies.velocity.spin[id]);
+    }
+
+    #[test]
+    fn nextgen_jointed_link_keeps_its_long_axis_spin_under_a_pose_correction() {
+        // stepping-motor-chain's link: 0.5 x 2 x 0.5, cross spin 30 rad/s. An explicit turn grew its long-axis spin
+        // 5.85 % per 1/240 step; a symmetric top keeps it.
+        let mut bodies = Bodies { next_generation: true, ..Bodies::default() };
+        let world = InstanceId { index: 0, generation: 1 };
+        let part = InstanceId { index: 1, generation: 1 };
+        let (side, long) = (4.25 / 12.0, 0.5 / 12.0);
+        let id = bodies.add(world, &[part], Body { mass: 1.0, centre: Vec3::ZERO, inertia: Mat3::from_diagonal(Vec3::new(side, long, side)) }, false);
+        bodies.meta[id].constrained = true;
+        bodies.velocity.spin[id] = Vec3::new(30.0, 1e-3, 0.0);
+        let dt: f32 = 1.0 / 240.0;
+        for _ in 0..240 {
+            // A correction about the long axis turns the body and its momentum together, so a·L stays.
+            bodies.correction.spin[id] = bodies.rot[id] * Vec3::Y * 1e-6;
+            bodies.integrate_pose(id, dt);
+        }
+        let axial = bodies.velocity.spin[id].dot(bodies.rot[id] * Vec3::Y);
+        assert!((axial - 1e-3).abs() < 1e-5, "long-axis spin {axial}");
     }
 
     #[test]
