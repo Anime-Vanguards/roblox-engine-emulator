@@ -2122,6 +2122,59 @@ mod trapezoid_tests {
         let angle = ((m[2][1] - m[1][2]).powi(2) + (m[0][2] - m[2][0]).powi(2) + (m[1][0] - m[0][1]).powi(2)).sqrt() / 2.0;
         assert!(angle < 2.5e-6, "{angle}");
     }
+
+    #[test]
+    fn a_steered_board_spinning_off_axis_takes_its_steer_impulse_after_the_damping_each_trapezoid_step() {
+        // A 2 x 1 x 4 SkateboardPlatform (5.6) tilted and spun off its principal axes, flying two 1/120 steps on NextGen.
+        // Each step the world momentum is damped, the step's own Steer impulse τ·h (read from the spin at the start of that
+        // step) is added, and then the trapezoid turns; with Steer off the same flight is the plain trapezoid.
+        let mass = 5.6f32;
+        let local = Mat3::from_diagonal(Vec3::new(mass * 17.0 / 12.0, mass * 20.0 / 12.0, mass * 5.0 / 12.0));
+        let stored = Mat3::from_quat(Quat::from_euler(glam::EulerRot::XYZ, 0.3, -0.2, 0.1));
+        let spin = Vec3::new(1.0, 3.0, 0.5);
+        let body = Body { mass, centre: Vec3::ZERO, inertia: stored * local * stored.transpose() };
+        let part = SinglePartFlight { centre: Vec3::ZERO, mass, isotropic: false, centred: true, frame: Some((stored, local)) };
+        let input = Input { spin, steering: true, ..Input::default() };
+        let h = 1.0f32 / 120.0;
+        let torque = |spin: Vec3| Vec3::new(0.0, 25000.0 * (-0.0175 - spin.y), 0.0).clamp(Vec3::splat(-25000.0), Vec3::splat(25000.0)) * h;
+        let fly = |steered: bool| {
+            let mut starts = Vec::new();
+            let mut ticks = std::iter::repeat_n(h, 2);
+            let steer = |_: Quat, spin: Vec3, step: f32| { assert_eq!(step, h); starts.push(spin); steered.then(|| torque(spin)) };
+            let (motion, ..) = flight_steps::<true>(input, Some(body), (|_, _| Vec3::ZERO, steer), Some(part), &mut FlightDrift::default(), FlightRules { next_generation: true, aero: None }, |_, _| ticks.next().map(|dt| (dt, 0.0)));
+            (motion.omega, starts)
+        };
+        // the model: float64 world momentum, damped, plus τ·h from the step's start spin, then the trapezoid (the first start is
+        // the flight's own float32 I⁻¹(I ω), the later ones the trapezoid's R I⁻¹ Rᵀ L)
+        let model = |steered: bool, first: Vec3| {
+            let mut rotation = rotation64(stored);
+            let c = local.to_cols_array_2d();
+            let inertia: M64 = std::array::from_fn(|i| std::array::from_fn(|j| f64::from(c[j][i])));
+            let inverse = inverse64(local).unwrap();
+            let mut momentum = mul64(&rotation, mul64(&inertia, mul64(&mt64(&rotation), [spin.x, spin.y, spin.z].map(f64::from))));
+            let spin_of = |r: &M64, l: [f64; 3]| { let w = mul64(r, mul64(&inverse, mul64(&mt64(r), l))); Vec3::new(w[0] as f32, w[1] as f32, w[2] as f32) };
+            let mut start = first;
+            let mut starts = Vec::new();
+            for _ in 0..2 {
+                starts.push(start);
+                momentum = momentum.map(|c| c * f64::from(physical_spin_damping(h)));
+                if steered { let j = torque(start); momentum = [momentum[0] + f64::from(j.x), momentum[1] + f64::from(j.y), momentum[2] + f64::from(j.z)]; }
+                trapezoid_step(&mut rotation, &inverse, momentum, h);
+                start = spin_of(&rotation, momentum);
+            }
+            (start, starts)
+        };
+        let (steered, steered_starts) = fly(true);
+        let (model_steered, model_starts) = model(true, steered_starts[0]);
+        assert_eq!(steered.to_array().map(f32::to_bits), model_steered.to_array().map(f32::to_bits), "{steered} vs {model_steered}");
+        assert_eq!(steered_starts, model_starts);
+        assert!((steered_starts[0] - spin).length() < 1e-5, "{}", steered_starts[0]);
+        let (free, free_starts) = fly(false);
+        let (model_free, _) = model(false, free_starts[0]);
+        assert_eq!(free.to_array().map(f32::to_bits), model_free.to_array().map(f32::to_bits), "{free} vs {model_free}");
+        // (the clamped torque swings the spin about -19 rad/s and back over the two steps, so compare the middle)
+        assert!((steered_starts[1] - free_starts[1]).length() > 10.0, "{} vs {}", steered_starts[1], free_starts[1]);
+    }
 }
 
 #[cfg(test)]
