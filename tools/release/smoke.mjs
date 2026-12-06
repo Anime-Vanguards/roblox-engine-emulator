@@ -98,6 +98,11 @@ function plantDecoys(folders) {
 	}
 }
 
+// The longest a check waits for a service's own signal: its ready line, its status, its count of a job, a process's exit.
+// Each wait ends when its signal comes, so the bound only tells a service that failed from a slow one, and it is the time a
+// check gives any one ree command: a loaded host stretches each step of a check far past what it takes on an idle one.
+export const SERVICE_WAIT_MS = 120_000;
+
 // Whether a process with this id is still alive (signal 0 only checks)
 function isRunning(pid) {
 	try {
@@ -115,7 +120,7 @@ function isRunning(pid) {
 // known to be running when the wait starts (a service `serve --status` just listed); asset_worker.mjs knows its Windows
 // workers are gone by a file each holds open.
 export async function waitForProcesses(pids) {
-	const deadline = Date.now() + 10_000;
+	const deadline = Date.now() + SERVICE_WAIT_MS;
 	for (const pid of new Set(pids)) {
 		while (isRunning(pid)) {
 			assert(Date.now() < deadline, `process ${pid} did not stop`);
@@ -149,13 +154,16 @@ export async function removeTestFolder(root) {
 
 // Starts `ree serve` by hand in `cwd`. `listening` resolves with its port once it says where it listens, and rejects if
 // it fails to start or exits first. `closed` resolves with the exit code once the process and its pipes are closed,
-// which `exit` does not wait for, and open pipes would still hold the state folder on Windows.
+// which `exit` does not wait for, and open pipes would still hold the state folder on Windows. It exits after the idle
+// time the check gives its services (REE_SERVE_IDLE), else after 30 s without a job.
 export function startManualService(executable, cwd, env, args = []) {
-	const service = spawn(executable, ["serve", "--workers", "1", "--idle", "30", ...args], { cwd, env, windowsHide: true, stdio: ["ignore", "pipe", "pipe"] });
+	// (--idle overrides REE_SERVE_IDLE: a check that keeps its services for the whole check keeps this one too, as a loaded
+	// host can spend 30 s between the service's start and the check's first job, and the service was gone)
+	const service = spawn(executable, ["serve", "--workers", "1", "--idle", env.REE_SERVE_IDLE ?? "30", ...args], { cwd, env, windowsHide: true, stdio: ["ignore", "pipe", "pipe"] });
 	const closed = new Promise((resolve) => service.once("close", resolve));
 	const listening = new Promise((resolve, reject) => {
 		let log = "";
-		const timer = setTimeout(() => reject(new Error(`service did not start: ${log}`)), 30_000);
+		const timer = setTimeout(() => reject(new Error(`service did not start: ${log}`)), SERVICE_WAIT_MS);
 		service.once("error", (error) => { clearTimeout(timer); reject(error); });
 		service.once("close", (code) => { clearTimeout(timer); reject(new Error(`service exited ${code}: ${log}`)); });
 		// nothing reads stdout, but an unread pipe would fill up and stall the service
@@ -189,14 +197,24 @@ async function runningServices(ree, pid) {
 // itself and still succeeds, so success proves nothing about where it ran. The proof is the expected service: it keeps
 // its process id and its completed-job count rises by one.
 // The count is polled, not read once: the service sends its reply before it counts the job, because the worker has not
-// yet released the job's engine.
+// yet released the job's engine. It is polled while the service reports a job running or queued, however long a loaded
+// host takes; a service that reports none twice in a row with its count unchanged did not run the job. A service missing
+// from `serve --status` while its process runs was too busy to answer the status's health request in time, and is asked
+// again.
 // With no `expectedPid`, the one running service (or the one the job starts) is the expected one. `newService` says
 // the job must start a new process, as a changed environment or client folder does; services already running don't count.
 // A job whose run fails exits 1 and the service counts it under `failed`: `run` runs the job instead of `ree` (one that
 // accepts that exit) and `counted` names the count that must rise.
 export async function servedRun(ree, argv, expectedPid, { newService = false, run = ree, counted = "done" } = {}) {
 	const ignoredPids = newService ? new Set((await runningServices(ree)).map((service) => service.pid)) : new Set();
-	const expectedServices = async () => (await runningServices(ree, expectedPid)).filter((service) => !ignoredPids.has(service.pid));
+	const expectedServices = async () => {
+		const deadline = Date.now() + SERVICE_WAIT_MS;
+		for (;;) {
+			const services = (await runningServices(ree, expectedPid)).filter((service) => !ignoredPids.has(service.pid));
+			if (services.length || expectedPid === undefined || !isRunning(expectedPid) || Date.now() >= deadline) return services;
+			await sleep(10);
+		}
+	};
 	let before = await expectedServices();
 	assert(before.length <= 1, "name the expected service when more than one is running");
 	expectedPid ??= before[0]?.pid;
@@ -204,7 +222,7 @@ export async function servedRun(ree, argv, expectedPid, { newService = false, ru
 
 	// A job still finishing from an earlier call would move the count and be taken for this one
 	const isBusy = (service) => service?.health.jobs.running > 0 || service?.health.jobs.queued > 0;
-	const idleDeadline = Date.now() + 10_000;
+	const idleDeadline = Date.now() + SERVICE_WAIT_MS;
 	while (isBusy(before[0])) {
 		assert(Date.now() < idleDeadline, "the expected service must finish its previous jobs");
 		await sleep(10);
@@ -215,14 +233,16 @@ export async function servedRun(ree, argv, expectedPid, { newService = false, ru
 
 	const printed = await run(argv);
 
-	const deadline = Date.now() + 10_000;
+	const deadline = Date.now() + SERVICE_WAIT_MS;
+	let idlePolls = 0;
 	for (;;) {
 		const after = await expectedServices();
 		assert.equal(after.length, 1, "the expected service must stay running after the job");
 		expectedPid ??= after[0].pid;
 		assert.equal(after[0].pid, expectedPid, "the expected service must answer the job");
 		const doneAfter = after[0].health.jobs[counted];
-		if (doneAfter !== doneBefore || Date.now() >= deadline) {
+		idlePolls = isBusy(after[0]) ? 0 : idlePolls + 1;
+		if (doneAfter !== doneBefore || idlePolls >= 2 || Date.now() >= deadline) {
 			assert.equal(doneAfter, doneBefore + 1, "the expected service must complete the job without client fallback");
 			return printed;
 		}
@@ -289,6 +309,9 @@ async function smoke(options, root) {
 	Object.assign(env, {
 		LOCALAPPDATA: localAppData, APPDATA: path.join(root, "roaming"), HOME: home, USERPROFILE: home, XDG_CACHE_HOME: xdgCache,
 		TMPDIR: temp, TMP: temp, TEMP: temp, REE_PARENT_WATCH: "0", REE_SERVE_WORKERS: "1",
+		// (a service exits 20 s after its last job; a loaded host can space the check's jobs further apart than that: the check
+		// keeps its services for the whole check, and stops them at its end)
+		REE_SERVE_IDLE: "300",
 	});
 	let state = path.join(xdgCache, "ree");
 	if (process.platform === "win32") state = path.join(localAppData, "ree");

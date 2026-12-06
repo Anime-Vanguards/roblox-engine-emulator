@@ -13,7 +13,7 @@ import { spawn } from "node:child_process";
 import { after, describe, test } from "node:test";
 import { setTimeout as sleep } from "node:timers/promises";
 import { realPath } from "../tools/release/common.mjs";
-import { removeTestFolder, servedRun, startManualService, stopServices, waitForProcesses } from "../tools/release/smoke.mjs";
+import { SERVICE_WAIT_MS, removeTestFolder, servedRun, startManualService, stopServices, waitForProcesses } from "../tools/release/smoke.mjs";
 import { installNode, installRee, removeStage } from "./install.mjs";
 
 const CONCURRENCY = os.availableParallelism() >= 8 ? Math.min(6, Math.floor(os.availableParallelism() / 4)) : 1;
@@ -220,7 +220,7 @@ function check(name, body) {
 // in turn and are not reused this soon, so a worker is gone once no process has its id.
 async function waitForWorkers(rows) {
 	if (!WINDOWS) return waitForProcesses(rows.map((row) => row.pid));
-	const deadline = Date.now() + 10_000;
+	const deadline = Date.now() + SERVICE_WAIT_MS;
 	for (const { pid, running } of rows) {
 		for (;;) {
 			try {
