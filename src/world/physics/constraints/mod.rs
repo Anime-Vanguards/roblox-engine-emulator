@@ -32,6 +32,7 @@ use geometry::{Alignment, Pair, Rows, Warm, angle, cross_axis, position};
 use inputs::{Inputs, Keys};
 pub(super) use pivot_pairs::PivotPairs;
 pub(super) use rope::chain_rule as rope_chain_rule;
+pub(super) use rope::fresh_linear as rope_fresh_linear;
 
 pub(super) fn install(engine: &Rc<Engine>) {
     let keys = Rc::new(Keys::new(&engine.reflection));

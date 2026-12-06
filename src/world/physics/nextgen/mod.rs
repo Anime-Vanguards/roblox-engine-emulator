@@ -847,6 +847,15 @@ impl NextGen {
                 // stud without it and 0.154 with it, while r1523-nofloor (0.95 -> 0.10) and rotor-pendulum (0.84 -> 0.44
                 // stud peak) need it on the ropes already pulling.
                 if eq.lagged == 0.0 { eq.span = None; eq.arm = None; }
+                // Its velocity row is linear too: no second-order distance geometry until it has pulled. Studio 0.749
+                // zz-probe/birth-force-lanes (a cube born exactly at a rope's Length, moving sideways at 98 stud/s, residue
+                // 3): the rope stays linear through the 1t birth step and the first 2t step, where it first pulls, so the
+                // cube drifts out to 8.052 before the 0.05 allowance catches it. Frame 1 lands on Studio's to the bit
+                // (x 7.7967086, vx -19.2646103), where the second-order row held 8.0002 like a rod (x 7.7463269); frames 2-7
+                // stay within 7e-5 of Studio, where they were 0.05 off. Studio's solver trace shows no position-stage work
+                // on that rope in either step.
+                if eq.lagged == 0.0 && super::constraints::rope_fresh_linear()
+                    && let Write::Distance { row, .. } = eq.write { eq.write = Write::Row(row); }
                 eq.lagged = 0.0;
             }
             if solved[0] && solved[1] { islands.join(a, b); }

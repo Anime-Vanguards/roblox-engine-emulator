@@ -10,6 +10,14 @@ pub fn chain_rule() -> bool {
     *ON.get_or_init(|| std::env::var("REE_ROPE_CHAIN").as_deref() != Ok("0"))
 }
 
+/// A passive rope that pulled nothing on the previous step solves its velocity row linear, without the second-order
+/// distance geometry a rod and a pulling rope take (`nextgen`). REE_ROPE_FRESH_LINEAR=0 gives it that geometry from its
+/// first step again.
+pub fn fresh_linear() -> bool {
+    static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    *ON.get_or_init(|| std::env::var("REE_ROPE_FRESH_LINEAR").as_deref() != Ok("0"))
+}
+
 #[derive(Clone, Copy, PartialEq)]
 pub(super) struct Winch {
     pub(super) goal: f32,
