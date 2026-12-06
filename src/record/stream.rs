@@ -111,7 +111,12 @@ pub enum DeltaTarget {
     StarterGui,
 }
 
-/// Property value carried by [`DeltaAction::Set`] without intermediate JSON byte serialization.
+/// Property value carried by [`DeltaAction::Set`].
+///
+/// Scalars (`Null`, `Bool`, `Int`, `Uint`, `Float`, `String`) avoid JSON allocation altogether;
+/// composite Roblox values (`Color3`, `Vector3`, `UDim2`, sequences, etc.) carry structured
+/// `serde_json::Value` in [`DeltaValue::Json`], eliminating `.rbxm` and JSON byte serialization
+/// and parsing across the bridge.
 #[derive(Clone, Debug, PartialEq)]
 pub enum DeltaValue {
     Null,
@@ -269,14 +274,28 @@ enum ActionRef {
 
 /// How much of each of a record's lists the takes handed over.
 #[derive(Clone, Default)]
-struct Cursor {
+pub(super) struct Cursor {
     /// Per entry of [`Record::changes`], in its order
-    changes: Vec<usize>,
+    pub(super) changes: Vec<usize>,
     emits: usize,
     clears: usize,
-    ref_changes: usize,
+    pub(super) ref_changes: usize,
     parents: usize,
-    motion: usize,
+    pub(super) motion: usize,
+}
+
+/// How a streaming recorder stores handed-over actions for [`Recorder::write`]:
+/// compact [`ActionRef`]s serialized lazily by default, or eagerly serialized bytes
+/// matching `origin/main` when `REE_TYPED_DELTA=0`.
+enum ActionLog {
+    Lazy(Vec<ActionRef>),
+    Eager(Vec<(f64, Box<[u8]>)>),
+}
+
+impl Default for ActionLog {
+    fn default() -> Self {
+        Self::Lazy(Vec::new())
+    }
 }
 
 /// A streaming recorder's state ([`Recorder::stream`]).
@@ -307,12 +326,36 @@ pub(super) struct Stream {
     /// ([`NONE`] for none), to find what is under a record that starts to move
     first_child: Vec<usize>,
     next_sibling: Vec<usize>,
-    /// Every action handed over, in order, as compact references serialized lazily by [`Recorder::write`]
-    action_log: Vec<ActionRef>,
+    /// Every action handed over, in order (lazy `ActionRef`s by default, eager bytes under `REE_TYPED_DELTA=0`)
+    action_log: ActionLog,
     /// The records of the first take: the scene file's own roots (`~StarterGui`, the run's `Lighting`) come after them
     pub(super) first_take: Option<usize>,
     /// The engine clock at frame 0
     pub(super) clock: Option<f64>,
+}
+
+impl Stream {
+    pub(super) fn new(fast_paths: bool) -> Self {
+        Self {
+            action_log: if fast_paths { ActionLog::Lazy(Vec::new()) } else { ActionLog::Eager(Vec::new()) },
+            ..Default::default()
+        }
+    }
+
+    #[inline]
+    pub(super) fn cursor_of(&self, index: usize) -> Option<&Cursor> {
+        self.cursors.get(index)
+    }
+
+    #[inline]
+    pub(super) fn lighting_cursor(&self) -> &Cursor {
+        &self.lighting
+    }
+
+    #[inline]
+    pub(super) fn clouds_cursor(&self) -> &Cursor {
+        &self.clouds
+    }
 }
 
 impl Recorder {
@@ -324,10 +367,12 @@ impl Recorder {
     }
 
     /// Streams the recording with explicit [`StreamOptions`] (call before the first sample).
+    /// When `REE_TYPED_DELTA=0`, `skip_screen_gui` is forced off and eager serialization is used.
     pub fn stream_with(&self, options: StreamOptions) {
         let mut inner = self.inner.borrow_mut();
-        inner.skip_screen_gui = options.skip_screen_gui;
-        inner.stream.get_or_insert_with(Box::default);
+        let fast = inner.fast_paths;
+        inner.skip_screen_gui = fast && options.skip_screen_gui;
+        inner.stream.get_or_insert_with(|| Box::new(Stream::new(fast)));
         inner.times.get_or_insert_with(Vec::new);
     }
 
@@ -348,10 +393,15 @@ impl Recorder {
         taken
     }
 
-    /// What the samples since the last take added as typed structs with zero `.rbxm` or JSON serialization.
+    /// What the samples since the last take added as typed structs without `.rbxm` or JSON byte serialization
+    /// (composite Roblox values remain structured `serde_json::Value` inside [`DeltaValue::Json`]).
+    /// Returns `None` when not streaming, nothing sampled, or `REE_TYPED_DELTA=0` (caller falls back to [`Recorder::take`]).
     /// Produces byte-identical [`Recorder::write`] output to [`Recorder::take`].
     pub fn take_typed(&self) -> Option<LiveDeltaFrame> {
         let mut inner = self.inner.borrow_mut();
+        if !inner.fast_paths {
+            return None;
+        }
         let mut stream = inner.stream.take()?;
         let taken = if inner.sampled_once {
             let touched = std::mem::take(&mut inner.touched);
@@ -436,13 +486,24 @@ fn take(inner: &Inner, stream: &mut Stream, touched: Vec<usize>) -> Streamed {
         _ => true,
     });
     let grown = collect_grown(inner, stream, from, to, touched);
-    let log_start = stream.action_log.len();
     let mut player_first_refs = Vec::new();
-    collect_action_refs(inner, stream, &grown, &mut player_first_refs);
+    let mut scratch_refs = Vec::new();
+    collect_action_refs(inner, stream, &grown, &mut scratch_refs, &mut player_first_refs);
     for r in player_first_refs {
         refs.push((inner.records[r.source_record as usize].path.clone(), r.property.to_string(), inner.records[r.target_record as usize].path.clone()));
     }
-    let actions: Vec<Box<[u8]>> = stream.action_log[log_start..].iter().map(|entry| serialize_action_ref(inner, *entry)).collect();
+    let actions: Vec<Box<[u8]>> = match &mut stream.action_log {
+        ActionLog::Lazy(log) => {
+            let log_start = log.len();
+            log.extend_from_slice(&scratch_refs);
+            log[log_start..].iter().map(|entry| serialize_action_ref(inner, *entry)).collect()
+        }
+        ActionLog::Eager(eager) => {
+            let serialized: Vec<Box<[u8]>> = scratch_refs.iter().map(|entry| serialize_action_ref(inner, *entry)).collect();
+            eager.extend(serialized.iter().map(|entry| (0.0, entry.clone())));
+            serialized
+        }
+    };
     let mut typed_motion = Vec::new();
     let mut typed_keys = Vec::new();
     collect_motion(inner, stream, from, to, &grown, &mut typed_motion, &mut typed_keys);
@@ -490,17 +551,25 @@ fn take_typed(inner: &Inner, stream: &mut Stream, touched: Vec<usize>) -> LiveDe
         _ => true,
     });
     let grown = collect_grown(inner, stream, from, to, touched);
-    let log_start = stream.action_log.len();
-    collect_action_refs(inner, stream, &grown, &mut delta.refs);
-    delta.actions.reserve(stream.action_log.len() - log_start);
-    for &entry in &stream.action_log[log_start..] {
+    let mut scratch_refs = Vec::new();
+    collect_action_refs(inner, stream, &grown, &mut scratch_refs, &mut delta.refs);
+    delta.actions.reserve(scratch_refs.len());
+    for &entry in &scratch_refs {
         delta.actions.push(decode_action_ref(inner, entry));
+    }
+    match &mut stream.action_log {
+        ActionLog::Lazy(log) => log.extend(scratch_refs),
+        ActionLog::Eager(eager) => {
+            eager.extend(scratch_refs.iter().map(|entry| (0.0, serialize_action_ref(inner, *entry))));
+        }
     }
     collect_motion(inner, stream, from, to, &grown, &mut delta.motion, &mut delta.motion_keys);
     if stream.camera < inner.camera.len() {
         delta.camera.reserve(inner.camera.len() - stream.camera);
         for (frame, cframe, fov) in &inner.camera[stream.camera..] {
-            delta.camera.push(DeltaCameraKey { at: time_of(inner, *frame), cframe: encode::cframe_numbers(cframe), fov: round(*fov) });
+            // Non-finite FOV serializes as `null` in camera.json, which ror defaults to 70.0.
+            let fov = if fov.is_finite() { round(*fov) } else { 70.0 };
+            delta.camera.push(DeltaCameraKey { at: time_of(inner, *frame), cframe: encode::cframe_numbers(cframe), fov });
         }
         stream.camera = inner.camera.len();
     }
@@ -514,19 +583,19 @@ fn take_typed(inner: &Inner, stream: &mut Stream, touched: Vec<usize>) -> LiveDe
     delta
 }
 
-/// Appends new action references to `stream.action_log` in exact [`Streamed`] order and advances cursors.
-fn collect_action_refs(inner: &Inner, stream: &mut Stream, grown: &[usize], player_first_refs: &mut Vec<DeltaRef>) {
+/// Appends new action references to `out` in exact [`Streamed`] order and advances cursors.
+fn collect_action_refs(inner: &Inner, stream: &mut Stream, grown: &[usize], out: &mut Vec<ActionRef>, player_first_refs: &mut Vec<DeltaRef>) {
     for &index in grown {
-        record_action_refs(inner, Some(index as u32), &inner.records[index], &mut stream.cursors[index], &mut stream.action_log, ActionKind::Record);
+        record_action_refs(inner, Some(index as u32), &inner.records[index], &mut stream.cursors[index], out, ActionKind::Record);
     }
     if let Some(record) = inner.lighting.as_ref() {
-        record_action_refs(inner, None, record, &mut stream.lighting, &mut stream.action_log, ActionKind::Lighting);
+        record_action_refs(inner, None, record, &mut stream.lighting, out, ActionKind::Lighting);
     }
     if let Some(record) = inner.clouds.as_ref() {
-        record_action_refs(inner, None, record, &mut stream.clouds, &mut stream.action_log, ActionKind::Clouds);
+        record_action_refs(inner, None, record, &mut stream.clouds, out, ActionKind::Clouds);
     }
     for entry in stream.stage..inner.stage.len() {
-        stream.action_log.push(ActionRef::Stage { entry: entry as u32 });
+        out.push(ActionRef::Stage { entry: entry as u32 });
     }
     stream.stage = inner.stage.len();
     stream.players.resize(inner.players.len(), [0, 0]);
@@ -539,7 +608,7 @@ fn collect_action_refs(inner: &Inner, stream: &mut Stream, grown: &[usize], play
                         player_first_refs.push(DeltaRef { source_record: track.record as u32, property: ustr(property), target_record: named as u32 });
                     }
                 } else {
-                    stream.action_log.push(ActionRef::PlayerRef { slot: slot as u32, which: which as u8, entry: at_index as u32 });
+                    out.push(ActionRef::PlayerRef { slot: slot as u32, which: which as u8, entry: at_index as u32 });
                 }
             }
             handed[which] = list.len();
@@ -551,11 +620,11 @@ fn collect_action_refs(inner: &Inner, stream: &mut Stream, grown: &[usize], play
             let ((_, before, topbar_before), (_, now, topbar)) = (&inner.core_gui[at_index - 1], &inner.core_gui[at_index]);
             for (item, (was, is)) in before.iter().zip(now).enumerate() {
                 if was != is {
-                    stream.action_log.push(ActionRef::CoreGuiItem { entry: at_index as u32, item: item as u32 });
+                    out.push(ActionRef::CoreGuiItem { entry: at_index as u32, item: item as u32 });
                 }
             }
             if topbar_before != topbar {
-                stream.action_log.push(ActionRef::CoreGuiTopbar { entry: at_index as u32 });
+                out.push(ActionRef::CoreGuiTopbar { entry: at_index as u32 });
             }
         }
     }
@@ -626,14 +695,16 @@ fn decode_action_ref(inner: &Inner, action: ActionRef) -> DeltaAction {
         }
         ActionRef::LightingChange { prop, entry } => {
             let rec = inner.lighting.as_ref().expect("lighting record");
-            let (name, _, list) = &rec.changes[prop as usize];
+            let (name, track, list) = &rec.changes[prop as usize];
+            debug_assert!(!matches!(track, Track::Enabled | Track::TimeScale), "Lighting only tracks Plain properties");
             let (frame, value) = &list[entry as usize];
             let property = inner.property_names.get(name).map_or("", String::as_str);
             DeltaAction::Set { at: time_of(inner, *frame), target: DeltaTarget::Lighting, property: ustr(property), value: DeltaValue::from_json(value) }
         }
         ActionRef::CloudsChange { prop, entry } => {
             let rec = inner.clouds.as_ref().expect("clouds record");
-            let (name, _, list) = &rec.changes[prop as usize];
+            let (name, track, list) = &rec.changes[prop as usize];
+            debug_assert!(!matches!(track, Track::Enabled | Track::TimeScale), "Clouds only tracks Plain properties");
             let (frame, value) = &list[entry as usize];
             let property = inner.property_names.get(name).map_or("", String::as_str);
             DeltaAction::Set { at: time_of(inner, *frame), target: DeltaTarget::Clouds, property: ustr(property), value: DeltaValue::from_json(value) }
@@ -914,7 +985,10 @@ fn physics_from(inner: &Inner, record: &Record) -> Option<f64> {
 
 /// A streaming recorder's playback, as the takes handed it over ([`Recorder::write`]).
 pub(super) fn playback(inner: &Inner, stream: &Stream) -> Playback {
-    let actions = stream.action_log.iter().map(|&entry| (0.0, serialize_action_ref(inner, entry))).collect();
+    let actions = match &stream.action_log {
+        ActionLog::Lazy(log) => log.iter().map(|&entry| (0.0, serialize_action_ref(inner, entry))).collect(),
+        ActionLog::Eager(eager) => eager.clone(),
+    };
     let motion = stream
         .motion_order
         .iter()

@@ -281,6 +281,9 @@ fn run_script_serialized_bytes(script_src: &str, frames: u32, options: StreamOpt
 
 #[test]
 fn typed_takes_match_serialized_takes_and_written_recording_byte_for_byte() {
+    if !super::typed_delta_enabled() {
+        return;
+    }
     let (typed_takes, typed_scene, typed_pb, typed_cam) = run_script_typed(SCRIPT, 16, StreamOptions::default());
     let (ser_scene, ser_pb, ser_cam) = run_script_serialized_bytes(SCRIPT, 16, StreamOptions::default());
     assert_eq!(typed_scene, ser_scene, "scene.rbxm bytes differed between take_typed and take");
@@ -341,6 +344,9 @@ fn typed_takes_match_serialized_takes_and_written_recording_byte_for_byte() {
 
 #[test]
 fn skip_screen_gui_omits_screen_guis_while_keeping_adorned_world_guis() {
+    if !super::typed_delta_enabled() {
+        return;
+    }
     const GUI_SCRIPT: &str = r#"
 local Players = game:GetService("Players")
 local pg = Players.LocalPlayer:FindFirstChildOfClass("PlayerGui")
@@ -428,6 +434,9 @@ end)
 
 #[test]
 fn nested_bone_chain_matches_serialized_take_byte_for_byte() {
+    if !super::typed_delta_enabled() {
+        return;
+    }
     const BONE_SCRIPT: &str = r#"
 local root = Instance.new("Part")
 root.Name = "RigPart"
@@ -469,6 +478,9 @@ end)
 
 #[test]
 fn typed_delta_actions_preserve_integer_enum_and_float_values() {
+    if !super::typed_delta_enabled() {
+        return;
+    }
     // Direct lossless round-trip check for every serde_json::Number representation
     for (sample, expect_int, expect_uint, expect_float) in [
         (serde_json::json!(-3i64), Some(-3i64), None, Some(-3.0)),
@@ -559,4 +571,639 @@ end)
     assert!(saw_zindex, "missing ZIndex action");
     assert!(saw_transparency, "missing Transparency action");
     assert!(saw_visible_bool, "missing Visible action");
+}
+
+/// Finding 1: off-tree `Clouds` property writes before parenting to `workspace.Terrain` after frame 0
+/// (and temporary unparent + modify + reparent) must be recorded identically to `walk_every_frame`.
+#[test]
+fn off_tree_clouds_writes_before_parenting_after_frame_zero_are_recorded() {
+    const CLOUDS_SCRIPT: &str = r#"
+local frame = 0
+local clouds
+game:GetService("RunService").Heartbeat:Connect(function()
+    frame += 1
+    if frame == 2 then
+        clouds = Instance.new("Clouds")
+        clouds.Cover = 0.85
+        clouds.Density = 0.25
+        clouds.Color = Color3.new(1, 0, 0)
+        clouds.Parent = workspace.Terrain
+    elseif frame == 4 then
+        clouds.Parent = nil
+        clouds.Cover = 0.4
+        clouds.Parent = workspace.Terrain
+    end
+end)
+"#;
+    let (_, ser_pb, _) = run_script_serialized_bytes(CLOUDS_SCRIPT, 5, StreamOptions::default());
+    let written_pb: Json = serde_json::from_slice(&ser_pb).unwrap();
+    let written_actions = written_pb["actions"].as_array().unwrap();
+    let clouds_sets: Vec<(String, Json)> = written_actions
+        .iter()
+        .filter(|a| a["target"].as_str() == Some("Workspace.Terrain.Clouds"))
+        .flat_map(|a| {
+            a["set"]
+                .as_object()
+                .into_iter()
+                .flatten()
+                .map(|(k, v)| (k.clone(), v.clone()))
+                .collect::<Vec<_>>()
+        })
+        .collect();
+    assert!(clouds_sets.iter().any(|(k, v)| k == "Cover" && v.as_f64() == Some(0.85)), "missing initial off-tree Clouds.Cover: {clouds_sets:?}");
+    assert!(clouds_sets.iter().any(|(k, v)| k == "Density" && v.as_f64() == Some(0.25)), "missing initial off-tree Clouds.Density: {clouds_sets:?}");
+    assert!(clouds_sets.iter().any(|(k, _)| k == "Color"), "missing initial off-tree Clouds.Color: {clouds_sets:?}");
+    assert!(clouds_sets.iter().any(|(k, v)| k == "Cover" && v.as_f64() == Some(0.4)), "missing re-parented Clouds.Cover: {clouds_sets:?}");
+
+    if !super::typed_delta_enabled() {
+        return;
+    }
+    let (typed_takes, _, typed_pb, _) = run_script_typed(CLOUDS_SCRIPT, 5, StreamOptions::default());
+    assert_eq!(typed_pb, ser_pb, "playback.json differed between take_typed and take for off-tree Clouds");
+    let typed_clouds_props: Vec<String> = typed_takes
+        .iter()
+        .flat_map(|t| t.actions.iter())
+        .filter_map(|a| match a {
+            DeltaAction::Set { target: DeltaTarget::Clouds, property, .. } => Some(property.to_string()),
+            _ => None,
+        })
+        .collect();
+    assert!(typed_clouds_props.iter().any(|p| p == "Cover"), "take_typed missed Clouds.Cover: {typed_clouds_props:?}");
+    assert!(typed_clouds_props.iter().any(|p| p == "Density"), "take_typed missed Clouds.Density: {typed_clouds_props:?}");
+    assert!(typed_clouds_props.iter().any(|p| p == "Color"), "take_typed missed Clouds.Color: {typed_clouds_props:?}");
+}
+
+/// Finding 2: a `Visibility::Detach` instance that leaves and returns under another parent
+/// (and later leaves and returns again under that new parent) must emit the current `parent_record`,
+/// never its stale initial `record.parent`.
+#[test]
+fn detach_visibility_leave_and_return_under_new_parent_emits_current_parent_record() {
+    if !super::typed_delta_enabled() {
+        return;
+    }
+    const DETACH_SCRIPT: &str = r#"
+local partA = Instance.new("Part")
+partA.Name = "PartA"
+partA.Anchored = true
+partA.Parent = workspace
+
+local partB = Instance.new("Part")
+partB.Name = "PartB"
+partB.Anchored = true
+partB.Parent = workspace
+
+local mesh = Instance.new("SpecialMesh")
+mesh.Name = "MovingMesh"
+mesh.Parent = partA
+
+local frame = 0
+game:GetService("RunService").Heartbeat:Connect(function()
+    frame += 1
+    if frame == 1 then
+        mesh.Parent = nil
+    elseif frame == 2 then
+        mesh.Parent = partB
+    elseif frame == 3 then
+        mesh.Parent = nil
+    elseif frame == 4 then
+        mesh.Parent = partB
+    end
+end)
+"#;
+    let (typed_takes, _, _, _) = run_script_typed(DETACH_SCRIPT, 5, StreamOptions::default());
+    let mut name_to_id: std::collections::HashMap<String, u32> = std::collections::HashMap::new();
+    let mut mesh_parents: Vec<(Option<u32>, String)> = Vec::new();
+    for take in &typed_takes {
+        for inst in &take.instances {
+            name_to_id.insert(inst.name.clone(), inst.record_id);
+        }
+        let mesh_id = name_to_id["MovingMesh"];
+        for action in &take.actions {
+            if let DeltaAction::Parent { record_id, parent_record, parent_path, .. } = action
+                && *record_id == mesh_id
+            {
+                mesh_parents.push((*parent_record, parent_path.clone()));
+            }
+        }
+    }
+    let part_b_id = name_to_id["PartB"];
+    assert!(!mesh_parents.is_empty(), "expected Parent actions for MovingMesh");
+    let saw_part_b = mesh_parents.iter().filter(|(_, p)| p == "PartB").count();
+    assert!(saw_part_b >= 2, "expected MovingMesh to return under PartB twice, got {mesh_parents:?}");
+    for (parent_record, parent_path) in &mesh_parents {
+        if parent_path == "PartB" {
+            assert_eq!(*parent_record, Some(part_b_id), "stale parent_record emitted for PartB: {mesh_parents:?}");
+        } else if parent_path.is_empty() {
+            assert_eq!(*parent_record, None, "detach parent_record must be None: {mesh_parents:?}");
+        }
+    }
+}
+
+/// Finding 3: `REE_TYPED_DELTA=0` disables `take_typed`, `skip_screen_gui`, and all new recorder fast paths.
+#[test]
+fn typed_delta_kill_switch_restores_legacy_path() {
+    let exe = std::env::current_exe().expect("test executable");
+    let output = std::process::Command::new(exe)
+        .env("REE_TYPED_DELTA", "0")
+        .arg("--exact")
+        .arg("record::stream_tests::kill_switch_child_check")
+        .arg("--nocapture")
+        .output()
+        .expect("spawn kill_switch_child_check");
+    assert!(
+        output.status.success(),
+        "REE_TYPED_DELTA=0 child check failed:\nstdout:\n{}\nstderr:\n{}",
+        String::from_utf8_lossy(&output.stdout),
+        String::from_utf8_lossy(&output.stderr)
+    );
+}
+
+#[test]
+fn kill_switch_child_check() {
+    if std::env::var("REE_TYPED_DELTA").ok().as_deref().map(str::trim) != Some("0") {
+        return;
+    }
+    assert!(!super::typed_delta_enabled(), "typed_delta_enabled() must be false when REE_TYPED_DELTA=0");
+
+    const SCRIPT_KS: &str = r#"
+local Players = game:GetService("Players")
+local pg = Players.LocalPlayer:FindFirstChildOfClass("PlayerGui")
+if not pg then
+    pg = Instance.new("PlayerGui")
+    pg.Parent = Players.LocalPlayer
+end
+local hud = Instance.new("ScreenGui")
+hud.Name = "KillSwitchHud"
+hud.Parent = pg
+local lbl = Instance.new("TextLabel")
+lbl.Name = "Status"
+lbl.Text = "A"
+lbl.Parent = hud
+
+local frame = 0
+game:GetService("RunService").Heartbeat:Connect(function()
+    frame += 1
+    if frame == 2 then
+        lbl.Text = "B"
+        local c = Instance.new("Clouds")
+        c.Cover = 0.7
+        c.Parent = workspace.Terrain
+    end
+end)
+"#;
+    let engine = Engine::new(Options { mode: "play".into(), ..Options::default() }).expect("engine");
+    let lua = Lua::new();
+    engine_lua::start(&lua, &engine).expect("start");
+    let recorder = Recorder::install(&engine, 60.0);
+    // Even if caller asks for skip_screen_gui: true, REE_TYPED_DELTA=0 forces legacy ScreenGui recording.
+    recorder.stream_with(StreamOptions { skip_screen_gui: true });
+    assert!(!recorder.inner.borrow().fast_paths, "fast_paths must be disabled under REE_TYPED_DELTA=0");
+    assert!(!recorder.inner.borrow().skip_screen_gui, "skip_screen_gui must be forced off under REE_TYPED_DELTA=0");
+    let script = {
+        let mut state = engine.state.borrow_mut();
+        let class = engine.reflection.class_id("ModuleScript").unwrap();
+        crate::instance::create_named(&mut state, &engine.reflection, class, "Harness")
+    };
+    let env = engine_lua::modules::environment(&lua, &engine, script).expect("environment");
+    let function = lua.load(SCRIPT_KS).set_name("=Harness").set_environment(env).into_function().expect("compile");
+    let call = engine_lua::globals::call(&lua, &engine, function, LuaMultiValue::new()).expect("call");
+    if let CallOutcome::Failed(message, _) = call.outcome().unwrap() {
+        panic!("harness failed: {message}");
+    }
+    recorder.sample(&engine, 0);
+    assert!(recorder.take_typed().is_none(), "take_typed() must return None when REE_TYPED_DELTA=0");
+    assert!(recorder.take().is_some(), "take() must still work when REE_TYPED_DELTA=0");
+    for frame in 1..=3 {
+        scheduler::step(&lua, &engine, Some(1.0 / 60.0)).expect("frame");
+        recorder.sample(&engine, frame);
+        assert!(recorder.take_typed().is_none(), "take_typed() must stay None on frame {frame}");
+        assert!(recorder.take().is_some());
+    }
+    let out = std::env::temp_dir().join(format!("ree-ks-test-{}-{}", std::process::id(), std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_nanos()));
+    recorder.write(&engine, &out, Map::new()).expect("write");
+    let scene = rbx_binary::from_reader(std::fs::read(out.join("scene.rbxm")).unwrap().as_slice()).unwrap();
+    let playback: Json = serde_json::from_str(&std::fs::read_to_string(out.join("playback.json")).unwrap()).unwrap();
+    let _ = std::fs::remove_dir_all(&out);
+    drop(lua);
+    engine.teardown();
+
+    let tree = shape(&scene);
+    assert!(tree.iter().any(|l| l.contains("ScreenGui KillSwitchHud")), "REE_TYPED_DELTA=0 must keep ScreenGui in scene.rbxm: {tree:?}");
+    let actions = playback["actions"].as_array().unwrap();
+    assert!(actions.iter().any(|a| a["target"].as_str() == Some("Workspace.Terrain.Clouds")), "REE_TYPED_DELTA=0 must record off-tree Clouds: {actions:?}");
+}
+
+/// Finding 4: `needs_walk` must not skip `walk_world` when `PlayerGui` is detached (even with only an adorned
+/// `BillboardGui` and `skip_screen_gui = false`), when a second `PlayerGui` takes over, or when `Teams`,
+/// `Players`, or `Lighting` is detached at the DOM level.
+#[test]
+fn needs_walk_detects_player_gui_removal_second_player_gui_fallback_and_service_detach() {
+    fn run_case(walk_always: bool, mode: &str) -> (Vec<u8>, Vec<u8>) {
+        let engine = Engine::new(Options { mode: "play".into(), ..Options::default() }).expect("engine");
+        let lua = Lua::new();
+        engine_lua::start(&lua, &engine).expect("start");
+        let recorder = Recorder::install(&engine, 60.0);
+        if walk_always {
+            recorder.walk_every_frame();
+        }
+        recorder.stream_with(StreamOptions { skip_screen_gui: false });
+
+        let existing_teams = crate::services::find_service(&engine, engine.world().game, "Teams");
+        let players_id = crate::services::find_service(&engine, engine.world().game, "Players").unwrap();
+        let lighting_id = crate::services::find_service(&engine, engine.world().game, "Lighting").unwrap();
+        let (pg1, pg2, teams_id, board, tag1, tag2, adornee_name) = {
+            let mut state = engine.state.borrow_mut();
+            let world = engine.world();
+            let part_cls = engine.reflection.class_id("Part").unwrap();
+            let bb_cls = engine.reflection.class_id("BillboardGui").unwrap();
+            let pg_cls = engine.reflection.class_id("PlayerGui").unwrap();
+            let team_cls = engine.reflection.class_id("Team").unwrap();
+            let bloom_cls = engine.reflection.class_id("BloomEffect").unwrap();
+            let adornee_name = engine.reflection.name_id("Adornee").unwrap();
+
+            let board = crate::instance::create_named(&mut state, &engine.reflection, part_cls, "Board");
+            state.dom.attach(board, world.workspace);
+
+            let local = world.local_player.expect("local player");
+            let pg1 = state
+                .dom
+                .children_of(local)
+                .iter()
+                .copied()
+                .find(|&c| engine.reflection.class(state.dom.at(c).class).name.as_ref() == "PlayerGui")
+                .unwrap_or_else(|| {
+                    let pg = crate::instance::create_named(&mut state, &engine.reflection, pg_cls, "PlayerGui");
+                    state.dom.attach(pg, local);
+                    pg
+                });
+            let tag1 = crate::instance::create_named(&mut state, &engine.reflection, bb_cls, "WorldTag");
+            state.dom.attach(tag1, pg1);
+
+            let (pg2, tag2) = if mode == "second_pg" {
+                let second = crate::instance::create_named(&mut state, &engine.reflection, pg_cls, "PlayerGui");
+                state.dom.attach(second, local);
+                let tag2 = crate::instance::create_named(&mut state, &engine.reflection, bb_cls, "BackupTag");
+                state.dom.attach(tag2, second);
+                (Some(second), Some(tag2))
+            } else {
+                (None, None)
+            };
+
+            let teams_id = existing_teams.unwrap_or_else(|| {
+                let t_svc_cls = engine.reflection.class_id("Teams").unwrap();
+                let t_svc = crate::instance::create_named(&mut state, &engine.reflection, t_svc_cls, "Teams");
+                state.dom.attach(t_svc, world.game);
+                t_svc
+            });
+            let red = crate::instance::create_named(&mut state, &engine.reflection, team_cls, "Red");
+            state.dom.attach(red, teams_id);
+
+            let bloom = crate::instance::create_named(&mut state, &engine.reflection, bloom_cls, "Glow");
+            state.dom.attach(bloom, lighting_id);
+
+            (pg1, pg2, teams_id, board, tag1, tag2, adornee_name)
+        };
+        crate::lua::instance::set_property(&engine, tag1, adornee_name, crate::value::Value::Instance(board));
+        if let Some(tag2) = tag2 {
+            crate::lua::instance::set_property(&engine, tag2, adornee_name, crate::value::Value::Instance(board));
+        }
+
+        recorder.sample(&engine, 0);
+        if super::typed_delta_enabled() {
+            let _ = recorder.take_typed().expect("typed take");
+        } else {
+            let _ = recorder.take().expect("take");
+        }
+
+        {
+            let mut state = engine.state.borrow_mut();
+            match mode {
+                "detach_pg" | "second_pg" => {
+                    let _ = pg2;
+                    state.dom.detach(pg1);
+                }
+                "detach_services" => {
+                    state.dom.detach(teams_id);
+                    state.dom.detach(lighting_id);
+                }
+                "detach_players" => {
+                    state.dom.detach(players_id);
+                }
+                _ => unreachable!(),
+            }
+        }
+        recorder.sample(&engine, 1);
+        if super::typed_delta_enabled() {
+            let _ = recorder.take_typed().expect("typed take");
+        } else {
+            let _ = recorder.take().expect("take");
+        }
+
+        let out = std::env::temp_dir().join(format!(
+            "ree-nw-{mode}-{walk_always}-{}-{}",
+            std::process::id(),
+            std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_nanos()
+        ));
+        recorder.write(&engine, &out, Map::new()).expect("write");
+        let scene = std::fs::read(out.join("scene.rbxm")).unwrap();
+        let playback = std::fs::read(out.join("playback.json")).unwrap();
+        let _ = std::fs::remove_dir_all(&out);
+        drop(lua);
+        engine.teardown();
+        (scene, playback)
+    }
+
+    for mode in ["detach_pg", "second_pg", "detach_services", "detach_players"] {
+        let (got_scene, got_pb) = run_case(false, mode);
+        let (want_scene, want_pb) = run_case(true, mode);
+        assert_eq!(got_scene, want_scene, "needs_walk diverged in scene.rbxm for mode={mode}");
+        assert_eq!(
+            String::from_utf8_lossy(&got_pb),
+            String::from_utf8_lossy(&want_pb),
+            "needs_walk diverged in playback.json for mode={mode}"
+        );
+    }
+}
+
+/// Finding 5: calling `sample()` twice for the same `frame` with a `take()`/`take_typed()` in between
+/// must keep applied takes and `Recorder::write()` identical (lazy `ActionRef` must not read mutated values).
+#[test]
+fn resampling_same_frame_keeps_takes_and_written_recording_identical() {
+    for use_typed in [false, true] {
+        if use_typed && !super::typed_delta_enabled() {
+            continue;
+        }
+        let engine = Engine::new(Options { mode: "play".into(), ..Options::default() }).expect("engine");
+        let lua = Lua::new();
+        engine_lua::start(&lua, &engine).expect("start");
+        let recorder = Recorder::install(&engine, 60.0);
+        recorder.stream();
+
+        let (part_id, beam_id, a0_id, a1_id, trans_name, att0_name) = {
+            let mut state = engine.state.borrow_mut();
+            let world = engine.world();
+            let part_cls = engine.reflection.class_id("Part").unwrap();
+            let att_cls = engine.reflection.class_id("Attachment").unwrap();
+            let beam_cls = engine.reflection.class_id("Beam").unwrap();
+            let p = crate::instance::create_named(&mut state, &engine.reflection, part_cls, "P");
+            state.dom.attach(p, world.workspace);
+            let a0 = crate::instance::create_named(&mut state, &engine.reflection, att_cls, "A0");
+            state.dom.attach(a0, p);
+            let a1 = crate::instance::create_named(&mut state, &engine.reflection, att_cls, "A1");
+            state.dom.attach(a1, p);
+            let beam = crate::instance::create_named(&mut state, &engine.reflection, beam_cls, "B");
+            state.dom.attach(beam, p);
+            (p, beam, a0, a1, engine.reflection.name_id("Transparency").unwrap(), engine.reflection.name_id("Attachment0").unwrap())
+        };
+
+        recorder.sample(&engine, 0);
+        let mut taken_trans = Vec::new();
+        let mut taken_refs = Vec::new();
+        let mut record_take = |rec: &Recorder, id_to_name: &mut std::collections::HashMap<u32, String>| {
+            if use_typed {
+                let delta = rec.take_typed().expect("typed take");
+                for inst in &delta.instances {
+                    id_to_name.insert(inst.record_id, inst.name.clone());
+                }
+                for act in delta.actions {
+                    match act {
+                        DeltaAction::Set { property, value, .. } if property.as_str() == "Transparency" => {
+                            taken_trans.push(value.to_json());
+                        }
+                        DeltaAction::SetRef { property, target_record, .. } if property.as_str() == "Attachment0" => {
+                            taken_refs.push(target_record.and_then(|id| id_to_name.get(&id).cloned()));
+                        }
+                        _ => {}
+                    }
+                }
+            } else {
+                let streamed = rec.take().expect("take");
+                let pb: Json = serde_json::from_slice(&streamed.playback).unwrap();
+                for act in pb["actions"].as_array().unwrap() {
+                    if let Some(v) = act["set"].get("Transparency") {
+                        taken_trans.push(v.clone());
+                    }
+                    if let Some(v) = act["set"].get("Attachment0") {
+                        taken_refs.push(v.as_str().map(|s| s.rsplit('.').next().unwrap_or(s).to_string()));
+                    }
+                }
+            }
+        };
+        let mut id_to_name = std::collections::HashMap::new();
+        record_take(&recorder, &mut id_to_name);
+
+        // First sample at frame 1: Transparency = 0.25, Attachment0 = A0
+        crate::lua::instance::set_property(&engine, part_id, trans_name, crate::value::Value::Number(0.25));
+        crate::lua::instance::set_property(&engine, beam_id, att0_name, crate::value::Value::Instance(a0_id));
+        recorder.sample(&engine, 1);
+        record_take(&recorder, &mut id_to_name);
+
+        // Second sample at the SAME frame 1: Transparency = 0.75, Attachment0 = A1
+        crate::lua::instance::set_property(&engine, part_id, trans_name, crate::value::Value::Number(0.75));
+        crate::lua::instance::set_property(&engine, beam_id, att0_name, crate::value::Value::Instance(a1_id));
+        recorder.sample(&engine, 1);
+        record_take(&recorder, &mut id_to_name);
+
+        let out = std::env::temp_dir().join(format!(
+            "ree-resample-{use_typed}-{}-{}",
+            std::process::id(),
+            std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_nanos()
+        ));
+        recorder.write(&engine, &out, Map::new()).expect("write");
+        let written: Json = serde_json::from_str(&std::fs::read_to_string(out.join("playback.json")).unwrap()).unwrap();
+        let _ = std::fs::remove_dir_all(&out);
+        drop(lua);
+        engine.teardown();
+
+        let written_trans: Vec<Json> = written["actions"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .filter_map(|a| a["set"].get("Transparency").cloned())
+            .collect();
+        let written_refs: Vec<Option<String>> = written["actions"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .filter_map(|a| a["set"].get("Attachment0").map(|v| v.as_str().map(|s| s.rsplit('.').next().unwrap_or(s).to_string())))
+            .collect();
+        assert_eq!(taken_trans, written_trans, "use_typed={use_typed}: Transparency takes diverged from written playback.json");
+        assert_eq!(taken_refs, written_refs, "use_typed={use_typed}: Attachment0 takes diverged from written playback.json");
+    }
+}
+
+/// Finding 6: `skip_screen_gui = true` must not descend through `Walk::Skip` (`Configuration`, `LocalScript`)
+/// or `Walk::Closed` (`Humanoid`) containers inside a `ScreenGui`, matching `skip_screen_gui = false`.
+#[test]
+fn skip_screen_gui_respects_walk_skip_and_closed_containers() {
+    if !super::typed_delta_enabled() {
+        return;
+    }
+    const CONTAINER_SCRIPT: &str = r#"
+local Players = game:GetService("Players")
+local pg = Players.LocalPlayer:FindFirstChildOfClass("PlayerGui")
+if not pg then
+    pg = Instance.new("PlayerGui")
+    pg.Parent = Players.LocalPlayer
+end
+local board = Instance.new("Part")
+board.Name = "Board"
+board.Anchored = true
+board.Parent = workspace
+
+local hud = Instance.new("ScreenGui")
+hud.Name = "Hud"
+hud.Parent = pg
+
+local cfg = Instance.new("Configuration")
+cfg.Name = "Config"
+cfg.Parent = hud
+local b_cfg = Instance.new("BillboardGui")
+b_cfg.Name = "SkippedConfigBoard"
+b_cfg.Adornee = board
+b_cfg.Parent = cfg
+
+local scr = Instance.new("LocalScript")
+scr.Name = "Script"
+scr.Parent = hud
+local b_scr = Instance.new("BillboardGui")
+b_scr.Name = "SkippedScriptBoard"
+b_scr.Adornee = board
+b_scr.Parent = scr
+
+local hum = Instance.new("Humanoid")
+hum.Name = "ClosedHum"
+hum.Parent = hud
+local b_hum = Instance.new("BillboardGui")
+b_hum.Name = "ClosedHumBoard"
+b_hum.Adornee = board
+b_hum.Parent = hum
+
+local frame = Instance.new("Frame")
+frame.Name = "OpenFrame"
+frame.Parent = hud
+local b_ok = Instance.new("BillboardGui")
+b_ok.Name = "AllowedBoard"
+b_ok.Adornee = board
+b_ok.Parent = frame
+"#;
+    let (_, skipped_scene, _, _) = run_script_typed(CONTAINER_SCRIPT, 2, StreamOptions { skip_screen_gui: true });
+    let (_, full_scene, _, _) = run_script_typed(CONTAINER_SCRIPT, 2, StreamOptions { skip_screen_gui: false });
+    let skipped_tree = shape(&rbx_binary::from_reader(skipped_scene.as_slice()).unwrap());
+    let full_tree = shape(&rbx_binary::from_reader(full_scene.as_slice()).unwrap());
+
+    let world_boards = |tree: &[String]| -> Vec<String> {
+        tree.iter().filter(|l| l.contains("BillboardGui")).cloned().collect()
+    };
+    assert_eq!(world_boards(&skipped_tree), world_boards(&full_tree), "skip_screen_gui diverged on nested world GUIs");
+    assert!(skipped_tree.iter().any(|l| l.contains("BillboardGui AllowedBoard")), "AllowedBoard missing: {skipped_tree:?}");
+    assert!(!skipped_tree.iter().any(|l| l.contains("SkippedConfigBoard")), "Walk::Skip Configuration leaked: {skipped_tree:?}");
+    assert!(!skipped_tree.iter().any(|l| l.contains("SkippedScriptBoard")), "Walk::Skip LocalScript leaked: {skipped_tree:?}");
+    assert!(!skipped_tree.iter().any(|l| l.contains("ClosedHumBoard")), "Walk::Closed Humanoid leaked: {skipped_tree:?}");
+}
+
+/// Finding 7: `player_gui_no_world` advances its checked epoch after verifying a mutated `ScreenGui`
+/// holds no world GUIs and prunes destroyed `ScreenGui`s so the cache stays bounded.
+#[test]
+fn player_gui_no_world_prunes_destroyed_screen_guis_and_advances_cache_epoch() {
+    if !super::typed_delta_enabled() {
+        return;
+    }
+    let engine = Engine::new(Options { mode: "play".into(), ..Options::default() }).expect("engine");
+    let lua = Lua::new();
+    engine_lua::start(&lua, &engine).expect("start");
+    let recorder = Recorder::install(&engine, 60.0);
+    recorder.stream_with(StreamOptions { skip_screen_gui: true });
+
+    let (pg, hud1, hud2, frame_cls, sg_cls) = {
+        let mut state = engine.state.borrow_mut();
+        let world = engine.world();
+        let local = world.local_player.expect("local player");
+        let pg_cls = engine.reflection.class_id("PlayerGui").unwrap();
+        let sg_cls = engine.reflection.class_id("ScreenGui").unwrap();
+        let frame_cls = engine.reflection.class_id("Frame").unwrap();
+        let pg = state
+            .dom
+            .children_of(local)
+            .iter()
+            .copied()
+            .find(|&c| engine.reflection.class(state.dom.at(c).class).name.as_ref() == "PlayerGui")
+            .unwrap_or_else(|| {
+                let id = crate::instance::create_named(&mut state, &engine.reflection, pg_cls, "PlayerGui");
+                state.dom.attach(id, local);
+                id
+            });
+        let hud1 = crate::instance::create_named(&mut state, &engine.reflection, sg_cls, "Hud1");
+        state.dom.attach(hud1, pg);
+        let hud2 = crate::instance::create_named(&mut state, &engine.reflection, sg_cls, "Hud2");
+        state.dom.attach(hud2, pg);
+        (pg, hud1, hud2, frame_cls, sg_cls)
+    };
+    recorder.sample(&engine, 0);
+    let _ = recorder.take_typed();
+    let epoch0 = recorder.inner.borrow().player_gui_no_world[&hud1];
+
+    // Frame 1: mutate Hud1 (still no world GUI) -> needs_walk checks Hud1 and advances its cached epoch
+    {
+        let mut state = engine.state.borrow_mut();
+        let child = crate::instance::create_named(&mut state, &engine.reflection, frame_cls, "F1");
+        state.dom.attach(child, hud1);
+    }
+    recorder.sample(&engine, 1);
+    let _ = recorder.take_typed();
+    let epoch1 = recorder.inner.borrow().player_gui_no_world[&hud1];
+    assert!(epoch1 > epoch0, "Hud1 cached epoch did not advance after verification ({epoch0} -> {epoch1})");
+    assert!(engine.state.borrow().dom.shape_mark(hud1) < epoch1, "Hud1 would be re-walked on next PlayerGui edit");
+
+    // Frames 2..40: spawn and destroy many temporary ScreenGuis -> cache must prune destroyed ids
+    for f in 2..=40u32 {
+        let temp = {
+            let mut state = engine.state.borrow_mut();
+            let sg = crate::instance::create_named(&mut state, &engine.reflection, sg_cls, &format!("Temp{f}"));
+            state.dom.attach(sg, pg);
+            sg
+        };
+        recorder.sample(&engine, f);
+        let _ = recorder.take_typed();
+        {
+            let mut state = engine.state.borrow_mut();
+            state.dom.detach(temp);
+            let f2 = crate::instance::create_named(&mut state, &engine.reflection, frame_cls, &format!("T{f}"));
+            state.dom.attach(f2, hud2);
+        }
+    }
+    recorder.sample(&engine, 41);
+    let _ = recorder.take_typed();
+    let live_count = engine.state.borrow().dom.children_of(pg).len();
+    let cache_len = recorder.inner.borrow().player_gui_no_world.len();
+    assert!(cache_len <= live_count * 2 + 16, "player_gui_no_world leaked destroyed ScreenGuis: cache={cache_len}, live={live_count}");
+
+    drop(lua);
+    engine.teardown();
+}
+
+/// Finding 8: non-finite `Camera.FieldOfView` must not produce `NaN`/`Infinity` in `DeltaCameraKey.fov`.
+#[test]
+fn non_finite_camera_fov_is_sanitized_in_typed_take() {
+    if !super::typed_delta_enabled() {
+        return;
+    }
+    let engine = Engine::new(Options { mode: "play".into(), ..Options::default() }).expect("engine");
+    let lua = Lua::new();
+    engine_lua::start(&lua, &engine).expect("start");
+    let recorder = Recorder::install(&engine, 60.0);
+    recorder.stream();
+    let (cam_id, fov_name) = {
+        let cam = crate::world::camera::current(&engine).expect("camera");
+        (cam, engine.reflection.name_id("FieldOfView").unwrap())
+    };
+    crate::lua::instance::set_property(&engine, cam_id, fov_name, crate::value::Value::Number(f64::NAN));
+    recorder.sample(&engine, 0);
+    let delta = recorder.take_typed().expect("typed take");
+    assert!(!delta.camera.is_empty(), "expected camera key on frame 0");
+    for key in &delta.camera {
+        assert!(key.fov.is_finite(), "DeltaCameraKey.fov must be finite, got {}", key.fov);
+    }
+    drop(lua);
+    engine.teardown();
 }
