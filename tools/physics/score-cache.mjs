@@ -84,3 +84,23 @@ export function writeCachedRow(dir, key, row) {
 		atomic(file(dir, key), JSON.stringify({ key, row }));
 	} catch {}
 }
+
+// AV_SCORE_CACHE_MIGRATE=1: removes the per-row files of this cache once the board store (score-pack.mjs) holds rows.
+// None of them can be read again: each key holds the scorer's digest, and the board store came with a new scorer. Only
+// files named like this cache's (<2 hex>/<64 hex>.json) and the folders they leave empty are removed.
+export function migrateScoreCache(dir = scoreCacheDirectory()) {
+	let files = 0, bytes = 0;
+	let shards;
+	try { shards = fs.readdirSync(dir, { withFileTypes: true }); } catch { return { files, bytes }; }
+	for (const shard of shards) {
+		if (!shard.isDirectory() || !/^[0-9a-f]{2}$/.test(shard.name)) continue;
+		const folder = path.join(dir, shard.name);
+		for (const name of fs.readdirSync(folder)) {
+			if (!/^[0-9a-f]{64}\.json$/.test(name)) continue;
+			const file = path.join(folder, name);
+			try { bytes += fs.statSync(file).size; fs.unlinkSync(file); files++; } catch {}
+		}
+		try { fs.rmdirSync(folder); } catch {}
+	}
+	return { files, bytes };
+}

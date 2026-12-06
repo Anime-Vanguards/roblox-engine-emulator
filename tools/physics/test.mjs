@@ -24,10 +24,16 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { atomic, coldFirst, keepAcceptedTakes, residueKey, resumeTakes } from "./truth.mjs";
-import { rowFile } from "./row-file.mjs";
+import { rowFile, rowMemory, rowMeta } from "./row-file.mjs";
 import { clusterMove, distanceToStudio, killSwitchDiff, landCheckText, missingGoodRows, verdictOf } from "./land-check.mjs";
 import { close, compareSolve, diffText, pairFrame, parseArgs, parseReeTrace, parseStudioTrace, recordStage, reeCounts, solveDiff, stageEntry, studioTake, takeReplay } from "./solve-diff.mjs";
 import { boardMetrics, clusterBoard, clustersMarkdown, firstDeparture, sizeClass, stageCell, ulp32, valueKey } from "./clusters.mjs";
+import { comparableRows, indexEntry, indexPath, readIndex, writeIndex } from "./board-index.mjs";
+import { getRow, openPack, putRow } from "./score-pack.mjs";
+import { replaysAlone, skippedRun, standInRun } from "./pass1-skip.mjs";
+import { jobQueue, joinPool, machineBudget } from "./board-pool.mjs";
+import { createHash, randomBytes } from "node:crypto";
+import { pathToFileURL } from "node:url";
 
 const s = { name: "test/cube", context: "server", frames: 2, tags: new Set(), hash: "fixture" };
 
@@ -2055,14 +2061,15 @@ test("a board scored from the score cache is byte-identical to one scored from s
 		const env = Object.fromEntries(Object.entries(process.env).filter(([k]) => !/^GATE_|^AV_MERGE_?TRAIN|^AV_SCORE_CACHE/i.test(k)));
 		const board = (arm, extra) => {
 			const run = spawnSync(process.execPath, [path.join(here, "run.mjs"), "run", "--solver", "nextgen", ...names, "--ree", ree, "--out", path.join(dir, arm)],
-				{ encoding: "utf8", env: { ...env, AV_SCORE_CACHE_DIR: path.join(dir, "cache"), ...extra } });
+				{ encoding: "utf8", env: { ...env, AV_SCORE_CACHE_DIR: path.join(dir, "cache"), AV_SCORE_PACK_DIR: path.join(dir, "pack"), AV_BOARD_POOL_DIR: path.join(dir, "pool"), ...extra } });
 			assert.equal(run.status, 0, run.stdout + run.stderr);
 			return { out: run.stdout, json: fs.readFileSync(path.join(dir, arm, "scoreboard.json")), md: fs.readFileSync(path.join(dir, arm, "scoreboard.md")) };
 		};
-		const fresh = board("fresh", { AV_SCORE_CACHE: "0" }), filled = board("filled", {}), cached = board("cached", {});
+		// (AV_BOARD_FAST=0: the board as it ran before the pool, the Pass 1 skip, the board store and the row store in memory)
+		const fresh = board("fresh", { AV_SCORE_CACHE: "0", AV_BOARD_FAST: "0" }), fast = board("fast", { AV_SCORE_CACHE: "0" }), filled = board("filled", {}), cached = board("cached", {});
 		assert.doesNotMatch(fresh.out + filled.out, /reused/);
 		assert.match(cached.out, new RegExp(`${names.length} of ${names.length} scenes reused`));
-		for (const other of [filled, cached]) {
+		for (const other of [fast, filled, cached]) {
 			assert.ok(other.json.equals(fresh.json), "scoreboard.json differs");
 			assert.ok(other.md.equals(fresh.md), "scoreboard.md differs");
 		}
@@ -2415,4 +2422,183 @@ test("a solver-trace log is split by take as it streams, never read whole", () =
 	} finally {
 		fs.rmSync(root, { recursive: true, force: true });
 	}
+});
+
+test("the row store in memory writes the board JSON.stringify gives, and a row added from its stored parts writes the same bytes", () => {
+	const dir = fs.mkdtempSync(path.join(os.tmpdir(), "row-memory-"));
+	try {
+		const described = [];
+		const store = rowMemory(row => { described.push(row.name); return { md: "| " + row.name + " |" }; });
+		const full = [
+			{ name: "b", status: "diverged", perf: undefined, max: { position: 2, rotation: -0 }, clocks: [{ take: 1 }], sides: { server: { alignment: { method: "time" }, note: "é " } } },
+			{ name: "a", status: "error", error: "missing truth", perf: undefined, missing: ["warn: x missing: y"] },
+			{ name: "c", status: "exact", sides: { client: { max: -0 } }, clocks: null, value: NaN },
+		];
+		const added = full.map(row => store.add(row));
+		assert.deepEqual(described, ["b", "a", "c"]);
+		// (the in-memory row is what JSON gives back)
+		assert.ok(Object.is(added[0].max.rotation, 0));
+		assert.equal(added[2].value, null);
+		assert.equal(added[0].sides.server.alignment.method, "time");
+		assert.ok(!("perf" in added[1]));
+		assert.equal(added[1][rowMeta].md, "| a |");
+		// A second store takes row b back from its parts without describing it again.
+		const again = rowMemory(() => { throw new Error("described again"); });
+		const parts = store.stored(added[0]);
+		const back = again.addStored(parts.frame, parts.meta, parts.fields);
+		assert.deepEqual(back.sides, added[0].sides);
+		assert.deepEqual(Object.keys(back), Object.keys(added[0]));
+		const report = { scoreVersion: 4, solver: "nextgen", totals: { exact: 1 }, rows: [added[1], added[0], added[2]] };
+		const written = store.write(path.join(dir, "one", "scoreboard.json"), report);
+		const text = fs.readFileSync(path.join(dir, "one", "scoreboard.json"));
+		assert.equal(text.toString("utf8"), JSON.stringify({ ...report, rows: [full[1], full[0], full[2]] }) + "\n");
+		assert.equal(written.size, text.length);
+		assert.equal(written.sha256, sha256Hex(text));
+		for (const [i, row] of [full[1], full[0], full[2]].entries()) assert.equal(text.toString("utf8", written.spans[i][0], written.spans[i][0] + written.spans[i][1]), JSON.stringify(row));
+		const twice = again.write(path.join(dir, "two", "scoreboard.json"), { rows: [back] });
+		assert.equal(fs.readFileSync(path.join(dir, "two", "scoreboard.json"), "utf8"), JSON.stringify({ rows: [full[0]] }) + "\n");
+		assert.equal(twice.spans.length, 1);
+		assert.throws(() => store.write(path.join(dir, "x.json"), { rows: [{ name: "x" }] }), /must come from this row store/);
+	} finally { fs.rmSync(dir, { recursive: true, force: true }); }
+});
+
+const sha256Hex = buffer => createHash("sha256").update(buffer).digest("hex");
+
+test("a board's index matches its rows, regressions read from it as from the board, and an edited board's index is not used", () => {
+	const dir = fs.mkdtempSync(path.join(os.tmpdir(), "board-index-"));
+	try {
+		const group = (worldPhase, method, first, position) => ({ worldPhase, ticks: 4, scheduleKey: "k" + worldPhase, result: { alignment: { method, coverage: "full", commonSeconds: 2, lastGridFrame: 120 }, first: { frame: first }, max: { position, rotation: 1 } } });
+		const row = (name, first, position, extra = {}) => ({ name, context: "server", tags: [], status: "diverged", first: { frame: first }, max: { position, rotation: 1 }, source: "s-" + name, fixture: "f",
+			reference: { sha256: "r-" + name, coverage: "full" }, sides: { server: { birthPhase: { groups: [group(0, "time", first, position), group(1, "steps", first + 5, position)] } } }, ...extra });
+		const boards = {};
+		for (const [label, rows] of [["base", [row("a/x", 50, 0.1), row("a/y", 40, 1), row("a/z", 30, 2, { remoteBand: { status: "pass" } })]],
+			["candidate", [row("a/x", 20, 0.1), row("a/y", 40, 3), row("a/z", 30, 2, { remoteBand: { status: "fail" } })]]]) {
+			const store = rowMemory(r => ({ index: indexEntry(r) }));
+			const added = rows.map(r => store.add(r));
+			const report = { scoreVersion: 4, solver: "nextgen", studio: "pin", build: "b", flagFile: null, totals: { diverged: 3 }, rows: added };
+			const file = path.join(dir, label, "scoreboard.json");
+			const written = store.write(file, report);
+			writeIndex(file, report, written, added.map(r => ({ entry: r[rowMeta].index, sha256: r[rowMeta].sha256 })));
+			boards[label] = { file, rows };
+		}
+		const index = readIndex(path.join(dir, "candidate"));
+		assert.ok(index);
+		assert.equal(index.version, 1);
+		const text = fs.readFileSync(boards.candidate.file);
+		for (const entry of index.rows) assert.equal(sha256Hex(text.subarray(entry.offset, entry.offset + entry.length)), entry.rowSha256);
+		const fromBoards = regressions(boards.candidate.rows, boards.base.rows);
+		const fromIndex = regressions(comparableRows(index), comparableRows(readIndex(boards.base.file)));
+		assert.deepEqual(fromIndex, fromBoards);
+		assert.deepEqual(fromIndex.notComparable, fromBoards.notComparable);
+		assert.ok(fromBoards.length >= 2);
+		// The command prints the same either way.
+		const cli = extra => spawnSync(process.execPath, [path.join(here, "regressions.mjs"), path.join(dir, "base"), path.join(dir, "candidate")], { encoding: "utf8", env: { ...process.env, ...extra } });
+		const viaIndex = cli({}), viaBoards = cli({ AV_REGRESSIONS_INDEX: "0" });
+		assert.equal(viaIndex.stdout, viaBoards.stdout);
+		assert.equal(viaIndex.status, viaBoards.status);
+		// An edit to the board (another size or modification time) leaves its index unused.
+		fs.appendFileSync(boards.candidate.file, " ");
+		assert.equal(readIndex(path.join(dir, "candidate")), null);
+		assert.equal(readIndex(path.join(dir, "base"), { AV_REGRESSIONS_INDEX: "0" }), null);
+		fs.writeFileSync(indexPath(boards.base.file), "{\"version\":2}");
+		assert.equal(readIndex(path.join(dir, "base")), null);
+	} finally { fs.rmSync(dir, { recursive: true, force: true }); }
+});
+
+test("the board store keeps rows byte for byte, drops the least recently used past its cap, and a damaged store is never trusted", () => {
+	const dir = fs.mkdtempSync(path.join(os.tmpdir(), "score-pack-"));
+	try {
+		const pack = openPack(path.join(dir, "a"), 40_000);
+		const store = rowMemory(r => ({ md: r.name }));
+		const row = store.add({ name: "x/one", status: "exact", sides: { server: { v: 1.5 } } });
+		putRow(pack, "k1", store.stored(row), "status");
+		pack.flush();
+		const hit = getRow(pack, "k1");
+		assert.equal(hit.perfAfter, "status");
+		assert.ok(hit.frame.equals(store.stored(row).frame));
+		assert.equal(getRow(pack, "missing"), null);
+		// Incompressible values past the cap: the oldest go first, the newest stay.
+		for (let i = 0; i < 12; i++) { pack.put("t", "big" + i, randomBytes(8000)); pack.flush(); }
+		const { bytes } = pack.stats();
+		assert.ok(bytes <= 40_000, "store over its cap: " + bytes);
+		assert.equal(pack.get("big0"), null);
+		assert.ok(pack.get("big11"));
+		pack.close();
+		// A file that is not a database turns the store off for the run (run.mjs then scores without it).
+		fs.mkdirSync(path.join(dir, "b"));
+		fs.writeFileSync(path.join(dir, "b", "pack.sqlite"), Buffer.alloc(4096, 7));
+		const href = JSON.stringify(pathToFileURL(path.join(here, "score-pack.mjs")).href);
+		const child = spawnSync(process.execPath, ["-e", `import(${href}).then(m => console.log(m.scorePack() === null ? "off" : "on"))`],
+			{ encoding: "utf8", env: { ...process.env, AV_SCORE_PACK_DIR: path.join(dir, "b"), AV_BOARD_FAST: "1", AV_SCORE_PACK: "1" } });
+		assert.equal(child.stdout.trim(), "off", child.stderr);
+		assert.match(child.stderr, /Board store off for this run/);
+		for (const env of [{ AV_SCORE_PACK: "0" }, { AV_BOARD_FAST: "0" }]) {
+			const off = spawnSync(process.execPath, ["-e", `import(${href}).then(m => console.log(m.packOff() ?? "on"))`], { encoding: "utf8", env: { ...process.env, ...env } });
+			assert.equal(off.stdout.trim(), Object.entries(env)[0].join("="));
+		}
+	} finally { fs.rmSync(dir, { recursive: true, force: true }); }
+});
+
+test("Pass 1 is skipped only for scenes their birth replays score alone, and a row that reaches for it is marked", () => {
+	const scene = { name: "x", context: "server" };
+	const noted = clocks => ({ ok: true, clocks });
+	assert.equal(replaysAlone(scene, noted([{ server: { birth: { ticks: 4 } } }]), null), false, "no observed steps");
+	assert.equal(replaysAlone({ ...scene, context: "loopback" }, noted([{ server: { birth: { ticks: 4 }, physicalSteps: {} } }]), null), false);
+	assert.equal(replaysAlone(scene, { ok: false }, null), false);
+	assert.equal(replaysAlone(scene, noted([{ server: { physicalSteps: {} } }]), null), false, "no birth witness");
+	// (a birth witness phaseGroups cannot read keeps the scene's Pass 1: the replay step reports the error)
+	assert.equal(replaysAlone(scene, noted([{ server: { birth: { ticks: 4, witness: {} }, physicalSteps: {} } }]), null), false);
+	const state = { needed: false };
+	const run = standInRun(state);
+	assert.deepEqual(run.errors, []);
+	assert.deepEqual(run.messages, []);
+	assert.equal(state.needed, false);
+	assert.throws(() => run.chunks, /needs the scene's Pass 1/);
+	assert.equal(state.needed, true);
+	const other = { needed: false };
+	assert.throws(() => "witnesses" in standInRun(other));
+	assert.equal(other.needed, true);
+	assert.ok(!Object.hasOwn(skippedRun(), "physicsClock"));
+});
+
+test("boards share the worker budget fairly, a board whose process ended leaves the ledger, and the queue runs the longest job first", async () => {
+	assert.equal(machineBudget(4000, 32), 2);
+	assert.equal(machineBudget(64000, 32), 24);
+	assert.equal(machineBudget(64000, 12), 4);
+	assert.equal(machineBudget(6000, 32), 3);
+	const dir = fs.mkdtempSync(path.join(os.tmpdir(), "board-pool-"));
+	try {
+		const env = { ...process.env, AV_BOARD_POOL_DIR: dir };
+		delete env.AV_BOARD_WORKERS;
+		fs.writeFileSync(path.join(dir, "slots.json"), JSON.stringify({ boards: { 999999: { started: 0 } } }));
+		const me = joinPool({ env, budget: () => 24 });
+		assert.equal(me.boards(), 1, "a board whose process ended stays in the ledger");
+		assert.equal(me.share(), 24);
+		// A second board (another process) is counted while it runs.
+		const href = JSON.stringify(pathToFileURL(path.join(here, "board-pool.mjs")).href);
+		const other = spawnSync(process.execPath, ["-e", `import(${href}).then(m => console.log(m.joinPool({ budget: () => 24 }).share()))`], { encoding: "utf8", env });
+		assert.equal(other.stdout.trim(), "12", other.stderr);
+		me.leave();
+		assert.deepEqual(Object.keys(JSON.parse(fs.readFileSync(path.join(dir, "slots.json"), "utf8")).boards), [], "the child's entry outlived it");
+	} finally { fs.rmSync(dir, { recursive: true, force: true }); }
+	const order = [], live = { now: 0, peak: 0 };
+	const queue = jobQueue(() => 3, { maxPerProcess: 4 });
+	const job = (name, weight, group, threads = 1) => queue.submit({ name, weight, group, threads, run: async (packet, given) => {
+		order.push(packet.map(j => j.name).join("+") + "@" + given);
+		live.now += given; live.peak = Math.max(live.peak, live.now);
+		await new Promise(resolve => setTimeout(resolve, 5));
+		live.now -= given;
+		return packet.map(j => j.name.toUpperCase());
+	} });
+	const results = await Promise.all([job("light1", 1, "a"), job("heavy", 100, "a", 4), job("light2", 1, "a"), job("mid", 10, "b"), job("light3", 1, "b")]);
+	assert.deepEqual(results, ["LIGHT1", "HEAVY", "LIGHT2", "MID", "LIGHT3"]);
+	assert.equal(order[0], "heavy@3", "the heaviest goes first, on the threads free");
+	assert.ok(live.peak <= 3, "over budget: " + live.peak);
+	// Short jobs of one group share a process while the queue is long; a job of another group never joins them.
+	const packets = [];
+	const serial = jobQueue(() => 1, { maxPerProcess: 4 });
+	await Promise.all([..."abcdef"].map(n => serial.submit({ weight: 1, group: "g", run: async packet => { packets.push(packet.length); return packet.map(() => n); } }))
+		.concat(serial.submit({ weight: 1, group: "other", run: async packet => { packets.push("other" + packet.length); return [0]; } })));
+	assert.ok(packets.some(n => n > 1), "no shared process: " + packets.join(", "));
+	assert.ok(packets.includes("other1"), packets.join(", "));
 });

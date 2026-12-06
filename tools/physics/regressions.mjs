@@ -6,6 +6,8 @@
 // earlier. A gate that compares only classes misses that, so these count as regressions too. The thresholds ignore
 // the noise of a chaotic tail: a peak must at least double and grow by a set absolute amount.
 // (rotation in degrees, as the scorer reports it: 3° is about 0.05 stud at the end of a one-stud lever)
+import { comparableRows, readIndex, rowGroups } from "./board-index.mjs";
+
 export const regressionThresholds = { factor: 2, position: 0.05, rotation: 3 };
 
 const passes = status => status === "exact" || status === "within-spread";
@@ -88,17 +90,9 @@ export function regressions(candidateRows, baseRows, thresholds = regressionThre
 // two builds (one build's steps match Roblox's, the other's do not), and the row's own alignment describes only its
 // first group. So the boards are compared group by group (side, world phase, ticks, schedule; one schedule can hold
 // several phases). Rows without groups compare as one group per side.
+// (a row from a board's index, board-index.mjs, carries them already worked out)
 function groupsOf(row) {
-	const out = new Map();
-	const entry = (result, fallback) => ({ method: result?.alignment?.method ?? null, coverage: result?.alignment?.coverage ?? fallback?.timeCoverage ?? null,
-		seconds: result?.alignment?.commonSeconds, lastFrame: result?.alignment?.lastGridFrame, first: result?.first?.frame ?? null, max: result?.max ?? fallback?.max });
-	for (const [side, data] of Object.entries(row.sides ?? {})) {
-		const groups = data?.birthPhase?.groups?.filter(g => g.result) ?? [];
-		if (groups.length) for (const g of groups) out.set(`${side} ${g.worldPhase} ${g.ticks} ${g.scheduleKey ?? ""}`, entry(g.result));
-		else out.set(side, entry(data, row));
-	}
-	if (!out.size) out.set("row", entry({ first: row.first, max: row.max }, row));
-	return out;
+	return row[rowGroups.known] ? new Map(row[rowGroups.known]) : rowGroups(row);
 }
 
 function groupPairs(before, row) {
@@ -166,7 +160,12 @@ if (process.argv[1] && (await import("node:path")).resolve(process.argv[1]) === 
 	let base, candidate, explainedText;
 	try {
 		if (args.length !== 2 || explainedFiles.some(f => !f)) throw new Error("Usage: node tools/physics/regressions.mjs <base board> <candidate board> [--explained <file>]...");
-		[base, candidate] = args.map(p => JSON.parse(fs.readFileSync(fs.statSync(p).isDirectory() ? path.join(p, "scoreboard.json") : p, "utf8")));
+		// A board's scoreboard.index.json, when it still matches the board, holds everything compared here (board-index.mjs).
+		[base, candidate] = args.map(p => {
+			const index = readIndex(p);
+			if (index) return { solver: index.solver, studio: index.studio, scoreVersion: index.scoreVersion, startup: index.startup, rows: comparableRows(index) };
+			return JSON.parse(fs.readFileSync(fs.statSync(p).isDirectory() ? path.join(p, "scoreboard.json") : p, "utf8"));
+		});
 		if ((base.solver ?? "legacy") !== (candidate.solver ?? "legacy") || base.studio !== candidate.studio || (base.scoreVersion ?? 1) !== (candidate.scoreVersion ?? 1))
 			throw new Error("The boards must use the same solver, Studio pin and score version.");
 		// A profile board (fluid forces, stepping, streaming, ...) scores other truth than the default board.

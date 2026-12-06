@@ -76,6 +76,11 @@ function stats(points) {
 	};
 }
 
+// (row-file.mjs: a row in a board's row store carries its grid key already worked out)
+const rowMeta = Symbol.for("ree.physics.rowMeta");
+
+export const distributionGrid = row => grid(row);
+
 function grid(row) {
 	return Object.entries(row.roles ?? row.sides ?? {}).sort(([a],[b]) => a.localeCompare(b)).map(([role, side]) => {
 		const a = side.alignment ?? side;
@@ -119,7 +124,7 @@ export function scoreDistributions(rows, reference, {fromV2=false} = {}) {
 			const d = row.fromV2;
 			if (d?.sameGrid) point.prior = measurements({timeCoverage:row.timeCoverage ?? row.coverage,status:d.prior,max:{position:d.priorPeak},first:{frame:d.priorFirstPH}});
 		} else if (old && row.source && row.fixture && row.source === old.source &&
-			(row.fixture === old.fixture || row.fixtureLF === old.fixture) && JSON.stringify(grid(row)) === JSON.stringify(grid(old))) {
+			(row.fixture === old.fixture || row.fixtureLF === old.fixture) && (row[rowMeta]?.grid ?? JSON.stringify(grid(row))) === JSON.stringify(grid(old))) {
 			point.prior = measurements(old);
 		}
 		add("total","All scenarios",point);

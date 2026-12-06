@@ -121,7 +121,9 @@ export function observesSteps(clocks) {
 	return clocks.some(t => Object.values(t).some(c => c.physicalSteps || c.birth?.witness?.sceneDgt != null || c.recordedCreationResidue != null));
 }
 
-export async function replayBirthPhases(items, runs, prepared, requested, runPhase) {
+// groupsAtOnce: phase groups replayed at once (the board pool's queue, board-pool.mjs, takes them all and runs them heaviest
+// first over its own workers).
+export async function replayBirthPhases(items, runs, prepared, requested, runPhase, groupsAtOnce = replayGroups) {
 	const replays = new Map();
 	if (!runs.some(r => r.physicsClock || r.physicsClockBySide || !Object.hasOwn(r, "physicsClock"))) return replays;
 	const byPhase = new Map();
@@ -155,7 +157,7 @@ export async function replayBirthPhases(items, runs, prepared, requested, runPha
 	// slowest scene in turn. Results go in in group order, so a row's messages keep their order.
 	const batches = [...byPhase.values()], results = new Array(batches.length);
 	let next = 0;
-	await Promise.all(Array.from({ length: Math.min(replayGroups, batches.length) }, async () => {
+	await Promise.all(Array.from({ length: Math.min(groupsAtOnce, batches.length) }, async () => {
 		while (next < batches.length) {
 			const g = next++, {count, phase, members, observeSteps} = batches[g];
 			const specs = members.map(({s,cohort}) => cohortSpec(s, cohort));

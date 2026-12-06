@@ -268,12 +268,16 @@ export function base32(bytes) {
 	return out;
 }
 
+// A digit per character code (255: not a base32 digit); a fixture's packed fields are tens of megabytes of text.
+const base32Digits = new Uint8Array(128).fill(255);
+for (let i = 0; i < base32Alphabet.length; i++) base32Digits[base32Alphabet.charCodeAt(i)] = i;
+
 export function fromBase32(text) {
 	const bytes = Buffer.alloc(Math.floor(text.length * 5 / 8));
 	let bits = 0, value = 0, n = 0;
-	for (const ch of text) {
-		const digit = base32Alphabet.indexOf(ch);
-		if (digit < 0) throw new Error("invalid base32 text in a packed fixture field");
+	for (let i = 0; i < text.length; i++) {
+		const code = text.charCodeAt(i), digit = code < 128 ? base32Digits[code] : 255;
+		if (digit === 255) throw new Error("invalid base32 text in a packed fixture field");
 		value = (value << 5) | digit; bits += 5;
 		if (bits >= 8) { bytes[n++] = (value >>> (bits - 8)) & 255; bits -= 8; }
 		value &= (1 << bits) - 1;
@@ -611,7 +615,9 @@ function motionClock(s, truth, side, index, cache) {
 // Historical compact clocks retained the SHA of every sample and both birth endpoints.
 // A fixture's takes can come from several sessions (one per creation residue), so
 // any numbered take of a complete session may hold the original witness.
+let rawWitnessRead = false;
 function recordedStepWitness(s, record, side, index, cache) {
+	rawWitnessRead = true;
 	const parent = path.join(cache, studio, s.hash, preludeHash);
 	if (!fs.existsSync(parent)) return null;
 	for (const entry of fs.readdirSync(parent, {withFileTypes:true})) {
@@ -630,7 +636,19 @@ function recordedStepWitness(s, record, side, index, cache) {
 	}
 	return null;
 }
-export function decode(s, truth, side, clockCache) {
+// memo (truth-slab.mjs, optional): step clocks measured from raw witnesses on an earlier board, under a key that pins
+// everything they depend on. A clock decode() measures from a raw witness is handed to it.
+function memoClock(s, truth, side, index, cache, memo) {
+	if (!memo || !cache) return motionClock(s, truth, side, index, cache);
+	const known = memo.get(side, index);
+	if (known !== undefined) return known;
+	rawWitnessRead = false;
+	const clock = motionClock(s, truth, side, index, cache);
+	if (rawWitnessRead) memo.set(side, index, clock);
+	return clock;
+}
+
+export function decode(s, truth, side, clockCache, memo = null) {
 	const byTrace = new Map();
 	const colCountTotal = truth.columns.length;
 	return truth.takes.map((take, index) => {
@@ -704,7 +722,7 @@ export function decode(s, truth, side, clockCache) {
 			}
 			byTrace.set(trace, { items, notes: new Map(t.notes), events: new Map(t.events) });
 		}
-		return { ...byTrace.get(trace), timing, motionClock: motionClock(s, truth, side, index, clockCache) };
+		return { ...byTrace.get(trace), timing, motionClock: memoClock(s, truth, side, index, clockCache, memo) };
 	});
 }
 
