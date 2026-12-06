@@ -43,6 +43,10 @@ fn help_after_run_or_record_prints_the_usage() {
     }
 }
 
+/// The cap ends the run with 124 at the deadline the process's cap thread (watchdog.rs cap_run) and the run's own watches both
+/// count from the command's start, whichever is first: the thread with its message, or the run itself, its spinning script
+/// stopped by the deadline, with its summary and the cap's error in it (on a loaded host the run was first, at 2.99 s of its
+/// own clock).
 #[test]
 fn a_run_past_its_wall_clock_cap_exits_124() {
     let root = scratch("cap");
@@ -51,7 +55,14 @@ fn a_run_past_its_wall_clock_cap_exits_124() {
     let done = ree(&root, &spin, &["--seconds", "1", "--script-timeout", "0", "--max-wall-seconds", "3"]).output().unwrap();
     let stderr = String::from_utf8_lossy(&done.stderr);
     assert_eq!(done.status.code(), Some(124), "{stderr}");
-    assert!(stderr.contains("wall-clock cap reached after 3 s"), "{stderr}");
+    let summary = serde_json::from_slice::<serde_json::Value>(&done.stdout).ok();
+    let run_ended_it = summary.as_ref().is_some_and(|summary| {
+        summary["status"] == "error"
+            && summary["output"].as_array().is_some_and(|output| output.iter().any(|entry| entry["kind"] == "error" && entry["message"].as_str().is_some_and(|message| message.ends_with(": reached wall-clock cap (3.0 s)"))))
+    });
+    assert!(stderr.contains("wall-clock cap reached after 3 s") || run_ended_it, "{stderr}
+{summary:?}");
+    assert!(started.elapsed() >= Duration::from_secs(3), "the cap came early: {:?}", started.elapsed());
     assert!(started.elapsed() < Duration::from_secs(30));
     let _ = std::fs::remove_dir_all(&root);
 }

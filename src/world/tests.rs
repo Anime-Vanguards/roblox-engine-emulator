@@ -2495,10 +2495,10 @@ fn join_to_outsiders_costs_what_a_client_spends() {
 /// fill and give up) the same 30,000 Glue take spread over 30 parts of 1,000, each part glued to one of its own, which is the same
 /// work. Each trip takes every Glue out of its parts' lists and back. Host time only suggested it: 0.29 s and 0.25 s on an idle
 /// host, 4.7 s and 2.1 s on a loaded one. A joint used to be looked for in each list before it left it, about 9e8 comparisons a
-/// trip with one part and 3e7 with 30: 2.2 s and 0.30 s.
+/// trip with one part and 3e7 with 30: 2.2 s and 0.30 s. The two engines are made and taken through it at once, each on a thread
+/// of its own, whose own count is its steps (joints::steps counts per thread).
 #[test]
 fn a_part_with_many_joints_moves_and_unjoins_on_little_host_time() {
-    let rigs = [many_joints(1), many_joints(30)];
     let steps = |(lua, engine, _): &(Lua, Rc<Engine>, Vec<crate::InstanceId>), source: &str| {
         let before = super::joints::steps();
         run(lua, engine, source);
@@ -2511,15 +2511,23 @@ fn a_part_with_many_joints_moves_and_unjoins_on_little_host_time() {
             Moving.Parent = shared.Box
         end
         "#;
-    let mut work = [0; 2];
-    for (arm, rig) in rigs.iter().enumerate() {
-        work[arm] = steps(rig, trips) + steps(rig, "workspace:UnjoinFromOutsiders({ shared.Moving })");
-        let state = rig.1.state.borrow();
-        for &glue in &rig.2 {
-            assert!(state.dom.at(glue).parent.is_none(), "a Glue stayed");
-        }
-    }
-    let [one, spread] = work;
+    let [one, spread] = std::thread::scope(|scope| {
+        let arms = [1, 30].map(|parts| {
+            scope.spawn(move || {
+                let rig = many_joints(parts);
+                let work = steps(&rig, trips) + steps(&rig, "workspace:UnjoinFromOutsiders({ shared.Moving })");
+                let state = rig.1.state.borrow();
+                for &glue in &rig.2 {
+                    assert!(state.dom.at(glue).parent.is_none(), "a Glue stayed");
+                }
+                work
+            })
+        });
+        arms.map(|arm| match arm.join() {
+            Ok(work) => work,
+            Err(panic) => std::panic::resume_unwind(panic),
+        })
+    });
     assert!(spread >= 16 * 30_000, "16 trips with 30,000 Glue spread over 30 parts took {spread} steps: the count misses the joints' lists");
     assert!(one < 2 * spread, "16 trips and an unjoin took {one} steps through the joints with 30,000 Glue to one part, {spread} with them spread over 30");
 }
@@ -3071,21 +3079,30 @@ fn parts_named_by_joints_out_of_the_data_model_leave_on_little_host_time() {
 /// into JointsService, out of the DataModel and into ReplicatedStorage, and back, spent the same on Glue as on Welds): the rounds
 /// with 20,000 Glue are charged what they are with 20,000 Welds, and the Folders holding them, carried out and back, alike, enabled
 /// or disabled. 20,000
-/// Glue to one part take at most twice the steps (joints::steps: the joints' walks and the places their lists fill and give up)
-/// of the same 20,000 spread over 20 parts, each glued to one of its own, which is the same work. Host time only suggested it:
-/// 0.27 s and 0.26 s on an idle host, each the faster of two runs taken in turn, and 8.1 s and 2.5 s in one run on a loaded
-/// one. A joint used to be looked for in each list before it left it: 3.1 s and 0.65 s.
+/// Glue to one part take at most twice the steps (joints::steps: the joints' walks and the places their lists fill and give up) of
+/// the same 20,000 spread over 20 parts, each glued to one of its own, which is the same work. Each of a round's four trips out of
+/// the Workspace takes every Glue out of its parts' lists and back. Host time only suggested it: 0.27 s and 0.26 s on an idle host,
+/// each the faster of two runs taken in turn, and 8.1 s and 2.5 s in one run on a loaded one, later past a minute; a joint
+/// looked for in each list before it left it, 3.1 s and 0.65 s. The two engines are made and moved at once, each on a thread
+/// of its own, whose own count is its steps (joints::steps counts per thread).
 #[test]
 fn glue_moved_between_worlds_pays_for_its_list_changes() {
-    let rigs = [glue_between_worlds(1), glue_between_worlds(20)];
-    let steps = |(lua, engine): &(Lua, Rc<Engine>)| {
-        let before = super::joints::steps();
-        run(lua, engine, "shared.Move(\"Glued\")");
-        super::joints::steps() - before
-    };
-    let [one, spread] = [steps(&rigs[0]), steps(&rigs[1])];
-    // (each round takes every Glue out of its parts' lists and back at least once)
-    assert!(spread >= 10 * 20_000, "10 rounds of moves with 20,000 Glue spread over 20 parts took {spread} steps: the count misses the joints' lists");
+    let [one, spread] = std::thread::scope(|scope| {
+        let arms = [1, 20].map(|parts| {
+            scope.spawn(move || {
+                let (lua, engine) = glue_between_worlds(parts);
+                let before = super::joints::steps();
+                run(&lua, &engine, "shared.Move(\"Glued\")");
+                super::joints::steps() - before
+            })
+        });
+        arms.map(|arm| match arm.join() {
+            Ok(work) => work,
+            Err(panic) => std::panic::resume_unwind(panic),
+        })
+    });
+    println!("10 rounds of moves: {one} steps with 20,000 Glue to one part, {spread} with them spread over 20");
+    assert!(spread >= 10 * 4 * 20_000, "10 rounds of moves with 20,000 Glue spread over 20 parts took {spread} steps: the count misses the joints' lists");
     assert!(one < 2 * spread, "10 rounds of moves took {one} steps through the joints with 20,000 Glue to one part, {spread} with them spread over 20");
 }
 
