@@ -88,15 +88,41 @@ fn run_batch(scratch: &Path, jobs: &[serde_json::Value]) -> Vec<serde_json::Valu
     results
 }
 
-/// One `ree run --batch` of `jobs` on `workers` worker threads (`None`: the batch's default, one per CPU up to the number of jobs)
+/// The order a batch's workers take its jobs in, as indices into `jobs`: a probe with a script timeout first, as it keeps its
+/// worker busy until its work clock passes the limit, again and again (tools/parity/run.mjs `longestFirst`: timeout_points
+/// takes 13.6 s of one core), so the batch ends when the longest probe does rather than that long after a worker reached it.
+/// The others keep their order.
+fn longest_first(jobs: &[serde_json::Value]) -> Vec<usize> {
+    let timed = |job: &serde_json::Value| job["args"].as_array().is_some_and(|args| args.iter().any(|arg| arg == "--script-timeout"));
+    let (mut first, rest): (Vec<usize>, Vec<usize>) = (0..jobs.len()).partition(|&index| timed(&jobs[index]));
+    first.extend(rest);
+    first
+}
+
+#[test]
+fn a_batch_starts_its_probes_with_a_script_timeout_first() {
+    let job = |id: &str, timeout: bool| serde_json::json!({ "id": id, "args": if timeout { vec!["--seconds", "300", "--script-timeout", "0.3"] } else { vec!["--seconds", "300"] } });
+    let jobs = [job("a", false), job("b", true), job("c", false), job("d", true), job("e", false)];
+    assert_eq!(longest_first(&jobs), [1, 3, 0, 2, 4]);
+    let scratch = scratch_dir("order");
+    let empty = scratch.join("empty");
+    let probe = probe_job(&scratch, &empty, "timeout_points", &std::fs::read_to_string(parity_dir().join("probes").join("timeout_points.luau")).unwrap(), false, true);
+    assert_eq!(longest_first(&[job("a", false), probe]), [1, 0], "timeout_points runs with its script timeout");
+    let _ = std::fs::remove_dir_all(&scratch);
+}
+
+/// One `ree run --batch` of `jobs` on `workers` worker threads (`None`: the batch's default, one per CPU up to the number of jobs),
+/// taken in [`longest_first`]'s order; the results come back in `jobs`' order
 fn run_batch_once(scratch: &Path, jobs: &[serde_json::Value], workers: Option<usize>) -> Vec<serde_json::Value> {
     if jobs.is_empty() {
         return Vec::new();
     }
+    let order = longest_first(jobs);
+    let ordered: Vec<&serde_json::Value> = order.iter().map(|&index| &jobs[index]).collect();
     let batch_file = scratch.join("batch.json");
     let spec = match workers {
-        Some(workers) => serde_json::json!({ "workers": workers, "jobs": jobs }),
-        None => serde_json::json!({ "jobs": jobs }),
+        Some(workers) => serde_json::json!({ "workers": workers, "jobs": ordered }),
+        None => serde_json::json!({ "jobs": ordered }),
     };
     std::fs::write(&batch_file, serde_json::to_string(&spec).unwrap()).unwrap();
     let done = Command::new(env!("CARGO_BIN_EXE_ree"))
@@ -109,7 +135,15 @@ fn run_batch_once(scratch: &Path, jobs: &[serde_json::Value], workers: Option<us
     let stdout = String::from_utf8_lossy(&done.stdout);
     let report: serde_json::Value = serde_json::from_str(stdout.trim().lines().last().unwrap_or("{}"))
         .unwrap_or_else(|_| panic!("batch produced no JSON report (exit {:?}): {}", done.status.code(), String::from_utf8_lossy(&done.stderr)));
-    report["results"].as_array().unwrap_or_else(|| panic!("batch missing results: {report}")).clone()
+    let results = report["results"].as_array().unwrap_or_else(|| panic!("batch missing results: {report}")).clone();
+    if results.len() != jobs.len() {
+        return results;
+    }
+    let mut back = vec![serde_json::Value::Null; jobs.len()];
+    for (&index, result) in order.iter().zip(results) {
+        back[index] = result;
+    }
+    back
 }
 
 fn printed_lines(summary: &serde_json::Value) -> Vec<String> {

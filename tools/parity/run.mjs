@@ -323,14 +323,32 @@ function readSummary(summary) {
 const SUMMARY_EXITS = [0, 1, 126];
 
 // How many of a batch's runs go on at once: the probes do not share a clock or a DataModel (each has its own engine and
-// VM), so they only share the processors. One more for every BATCH_WORKER_RUNS runs, to BATCH_WORKERS: each holds an
-// engine's memory, and with few runs the process's own start is most of the time (measured on 4 processors, 23 probes:
-// 1 worker 0.69 s and 86 MB in the process, 2 workers 0.51 s and 93 MB, 4 workers 0.42 s and 107 MB; all 228 probes with
-// 4 workers 29 s, 67 s as a process each).
-const BATCH_WORKERS = 4;
+// VM), so they only share the processors. One more for every BATCH_WORKER_RUNS runs, to BATCH_WORKERS and the processors:
+// each holds an engine's memory, and with few runs the process's own start is most of the time (measured on 4 processors,
+// 23 probes: 1 worker 0.69 s and 86 MB in the process, 2 workers 0.51 s and 93 MB, 4 workers 0.42 s and 107 MB; all 228
+// probes with 4 workers 29 s, 67 s as a process each; on 16 processors, all 346 client probes with 4 workers 55.5 s, with
+// 12 workers 20.7 s, and the same lines, byte for byte, in every probe of the three sets). REE_PARITY_WORKERS=<n> sets
+// the cap instead (4 was the cap before).
+const BATCH_WORKERS = 12;
 const BATCH_WORKER_RUNS = 12;
-export function batchWorkers(runs, processors = os.availableParallelism()) {
-	return Math.max(1, Math.min(BATCH_WORKERS, processors, Math.ceil(runs / BATCH_WORKER_RUNS)));
+export function batchWorkers(runs, processors = os.availableParallelism(), cap = workerCap(process.env.REE_PARITY_WORKERS)) {
+	return Math.max(1, Math.min(cap, processors, Math.ceil(runs / BATCH_WORKER_RUNS)));
+}
+
+// REE_PARITY_WORKERS' cap on a batch's workers, a whole number from 1 up; BATCH_WORKERS without one
+export function workerCap(value) {
+	const cap = Number(value?.trim() || NaN);
+	return Number.isSafeInteger(cap) && cap >= 1 ? cap : BATCH_WORKERS;
+}
+
+// A batch's jobs in the order its workers take them: a run with a script timeout (timeout=<seconds>) first, as it keeps
+// its worker busy until its work clock passes the limit, again and again (timeout_points: 13.6 s of one core, against 26 s
+// of cores for the client set's 345 other probes together, measured in one batch), so the batch ends when the longest run
+// does rather than that long after a worker reached it. The rest keep their order; results are read by id, so the order
+// changes no output.
+export function longestFirst(jobs) {
+	const timed = (job) => job.args.includes("--script-timeout");
+	return [...jobs.filter(timed), ...jobs.filter(job => !timed(job))];
 }
 
 // A run's arguments without `--max-output-bytes <n>`: what bounds a job's output inside a batch, where every job's
@@ -388,7 +406,7 @@ export function runBatch(ree, runs) {
 			? envTimeoutMs
 			: Math.min(2_147_483_647, Math.max(30_000, waves * perJobMs + 30_000));
 		const result = spawnSync(ree, ["run", "--batch", "-"], {
-			input: JSON.stringify({ workers, jobs }),
+			input: JSON.stringify({ workers, jobs: longestFirst(jobs) }),
 			maxBuffer: 1024 * 1024 * 1024,
 			timeout: supervisorTimeoutMs,
 			windowsHide: true,

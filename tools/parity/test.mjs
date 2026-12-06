@@ -8,7 +8,7 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import test from "node:test";
-import { aloneTimeoutMs, batchWorkers, diffLines, probeNames, probeOptions, reeRun, reeRunLoopback, runBatch, runInRee } from "./run.mjs";
+import { aloneTimeoutMs, batchWorkers, diffLines, probeNames, probeOptions, reeRun, reeRunLoopback, runBatch, longestFirst, runInRee, workerCap } from "./run.mjs";
 
 // The diff as it was: the table over all the lines of both
 function tableDiff(expected, actual) {
@@ -68,10 +68,28 @@ test("a run in a process of its own is given its own cap and half a minute, and 
 	assert.equal(aloneTimeoutMs(run("--max-wall-seconds", "1e12"), {}), 2_147_483_647, "what a timer takes at most");
 });
 
-test("a batch gets a worker for every twelve runs, four at most and no more than the processors", () => {
-	assert.deepEqual([2, 12, 13, 23, 36, 37, 228].map(runs => batchWorkers(runs, 4)), [1, 1, 2, 2, 3, 4, 4]);
-	assert.deepEqual([23, 228].map(runs => batchWorkers(runs, 2)), [2, 2]);
-	assert.equal(batchWorkers(228, 1), 1);
+test("a batch gets a worker for every twelve runs, twelve at most and no more than the processors", () => {
+	assert.deepEqual([2, 12, 13, 23, 36, 37, 228].map(runs => batchWorkers(runs, 4, workerCap(undefined))), [1, 1, 2, 2, 3, 4, 4]);
+	assert.deepEqual([23, 228].map(runs => batchWorkers(runs, 2, workerCap(undefined))), [2, 2]);
+	assert.equal(batchWorkers(228, 1, workerCap(undefined)), 1);
+	assert.deepEqual([93, 133, 144, 145, 228, 346].map(runs => batchWorkers(runs, 16, workerCap(undefined))), [8, 12, 12, 12, 12, 12]);
+	assert.equal(batchWorkers(346, 10, workerCap(undefined)), 10);
+});
+
+test("REE_PARITY_WORKERS caps a batch's workers, and anything but a whole number from 1 up leaves the cap of twelve", () => {
+	assert.equal(batchWorkers(346, 16, workerCap("4")), 4);
+	assert.equal(batchWorkers(346, 32, workerCap(" 20 ")), 20);
+	assert.equal(batchWorkers(23, 16, workerCap("4")), 2);
+	for (const value of [undefined, "", "0", "-3", "2.5", "many"]) assert.equal(workerCap(value), 12, String(value));
+});
+
+test("a batch starts its runs with a script timeout first and keeps the others in their order", () => {
+	const job = (id, args = []) => ({ id, args: ["--roots", "x", ...args] });
+	const jobs = [job("a"), job("b", ["--script-timeout", "0.3"]), job("c"), job("d", ["--script-timeout", "1"]), job("e")];
+	assert.deepEqual(longestFirst(jobs).map(j => j.id), ["b", "d", "a", "c", "e"]);
+	assert.deepEqual(jobs.map(j => j.id), ["a", "b", "c", "d", "e"], "the caller's list is left as it was");
+	const timed = reeRun("timeout_points", os.tmpdir(), false, false);
+	assert(timed.args.includes("--script-timeout"), "timeout_points runs with its script timeout");
 });
 
 test("the paired character tools and spawn probes stand on the captured floor", t => {
