@@ -82,6 +82,8 @@ const JOINT_PENALTY: f64 = 250.0;
 const SLACK_EXIT_ITERATE: usize = 2;
 /// `REE_SLACK_EXIT=0` keeps every slack row for all iterates, as before the exit rule.
 static SLACK_EXIT: std::sync::LazyLock<bool> = std::sync::LazyLock::new(|| std::env::var_os("REE_SLACK_EXIT").is_none_or(|v| v != "0"));
+/// `REE_POSITION_FRICTION=0` leaves a contact's friction rows out of the position stage, as before FRICTION-O's rule.
+static POSITION_FRICTION: std::sync::LazyLock<bool> = std::sync::LazyLock::new(|| std::env::var_os("REE_POSITION_FRICTION").is_none_or(|v| v != "0"));
 /// DebugSimPrimalCollisionVelStageMinComplianceE7 10010: contact compliance per unit of the point's inverse effective
 /// mass. A body resting on a support then sinks at `c/(1+c) · g·dt` (0.003273 stud/s at 60 Hz, solver-probes/rest-creep).
 const CONTACT_COMPLIANCE: f64 = 1.001e-3;
@@ -1743,12 +1745,17 @@ impl NextGen {
             weights.vt.push([0.0; 6]);
             weights.v.push([0.0; 6]);
         }
-        // Rows: each position target as a bilateral (joints) or pushing (contacts) row with no multiplier.
+        // Rows: each position target as a bilateral (joints, friction) or pushing (contact normals) row with no multiplier.
         let mut rows: Vec<Eq> = Vec::new();
         for eq in eqs.iter() {
             // Every contact normal stays in the matrix, inside the 0.05 allowance with a zero target and no force
             // (NEXTGEN-MEASURE round 5: the 5-stack's sink to 8.8e-6 stud with the island's PCR).
-            if eq.shift == 0.0 && !eq.positional && (eq.joint || eq.kind != Kind::Normal) { continue; }
+            // A contact's friction rows stay in as bilateral rows with a zero target, so the support's friction holds the
+            // contact point while the normal pushes out (FRICTION-O, fo-probe/dom-3 f17, a 0.3x3x1.2 tile striking the next:
+            // Studio corrects 0.0047062 stud and 0.00076648 rad and leaves 1.19064e-3 of overlap; with these rows 0.0047062,
+            // 0.00076649 and 1.19066e-3, without them 0.0036, 0.00035 and 0.92e-3). A frictionless contact keeps none.
+            let friction = *POSITION_FRICTION && !eq.joint && matches!(eq.kind, Kind::Tangent | Kind::TangentSecond) && eq.friction > 0.0;
+            if eq.shift == 0.0 && !eq.positional && (eq.joint || eq.kind != Kind::Normal) && !friction { continue; }
             let w = Self::inverse_mass(&weights, eq) + eq.boundary_pose;
             let mut row = *eq;
             row.magnitude_axes = 1;
@@ -1778,7 +1785,7 @@ impl NextGen {
                 1.0 / (1.0 / penalty.max(floor) + CONTACT_POSITION_COMPLIANCE * w)
             };
             row.rho = w;
-            row.kind = if eq.joint && eq.kind != Kind::Normal { Kind::Bounded } else { Kind::Normal };
+            row.kind = if (eq.joint && eq.kind != Kind::Normal) || friction { Kind::Bounded } else { Kind::Normal };
             // A bounded row keeps which side it may push (CONSTRAINTS-A: a stop must not pull in the position stage).
             row.lo = if eq.joint && eq.lo >= 0.0 { 0.0 } else { f64::NEG_INFINITY };
             row.hi = if eq.joint && eq.hi <= 0.0 { 0.0 } else { f64::INFINITY };
