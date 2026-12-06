@@ -14,7 +14,7 @@ import { canaryAssets, canaryNotes, notes } from "./notes.mjs";
 import "./dry-run.test.mjs";
 import "./nightly.test.mjs";
 import "./build-cache.test.mjs";
-import { checkAssetWorker, removeTestFolder, servedRun } from "./smoke.mjs";
+import { SERVICE_WAIT_MS, checkAssetWorker, removeTestFolder, servedRun, waitForProcesses } from "./smoke.mjs";
 
 // A fake `ree` whose single service has pid 41 and has completed one job. Once the job has run, the service has
 // completed a second job ("served"), still shows one ("fallback": the client ran the job itself), or has been replaced
@@ -33,19 +33,77 @@ function fakeServiceClient(outcome) {
 }
 
 test("served-run checks reject client fallback and a different service PID", async (t) => {
-	// every clock read jumps past the 10 second limits, so the polling gives up at once instead of waiting
+	// every clock read jumps past SERVICE_WAIT_MS, so the polling gives up at once instead of waiting
 	let now = 0;
-	t.mock.method(Date, "now", () => now += 10_001);
+	t.mock.method(Date, "now", () => now += SERVICE_WAIT_MS + 1);
 	assert.equal(await servedRun(fakeServiceClient("served"), ["run", "--service"], 41), "job output");
 	for (const outcome of ["fallback", "replaced"]) {
 		await assert.rejects(servedRun(fakeServiceClient(outcome), ["run", "--service"], 41), /expected service must/);
 	}
 });
 
+test("process-alive checks treat EPERM as not our process, retry while ours runs, and rethrow other errors", async (t) => {
+	let onKill;
+	const kill = t.mock.method(process, "kill", (pid, signal) => onKill(pid, signal));
+
+	// EPERM (another user's or kernel process, as PID 41 is on Linux) and ESRCH (no process) both mean our service is gone,
+	// so servedRun fails immediately without waiting for SERVICE_WAIT_MS and waitForProcesses returns at once
+	for (const code of ["EPERM", "ESRCH"]) {
+		kill.mock.resetCalls();
+		onKill = (pid, signal) => {
+			assert.equal(pid, 41);
+			assert.equal(signal, 0);
+			throw Object.assign(new Error(`kill ${code}`), { code });
+		};
+		let jobRan = false;
+		let statusPollsAfterJob = 0;
+		const base = fakeServiceClient("replaced");
+		const ree = (argv) => {
+			if (argv[0] !== "serve") jobRan = true;
+			else if (jobRan) statusPollsAfterJob += 1;
+			return base(argv);
+		};
+		await assert.rejects(servedRun(ree, ["run", "--service"], 41), /expected service must stay running/);
+		assert.equal(statusPollsAfterJob, 1, `should stop polling after ${code}`);
+		assert.equal(kill.mock.callCount(), 1);
+
+		kill.mock.resetCalls();
+		await waitForProcesses([41]);
+		assert.equal(kill.mock.callCount(), 1);
+	}
+
+	// when signal 0 succeeds, our service is still alive and too busy to answer serve --status yet, so servedRun retries
+	kill.mock.resetCalls();
+	onKill = (pid, signal) => {
+		assert.equal(pid, 41);
+		assert.equal(signal, 0);
+		return true;
+	};
+	let jobRan = false;
+	let statusPollsAfterJob = 0;
+	const busyRee = (argv) => {
+		if (argv[0] !== "serve") {
+			jobRan = true;
+			return "job output";
+		}
+		if (!jobRan) return JSON.stringify({ pid: 41, health: { jobs: { done: 1 } } });
+		statusPollsAfterJob += 1;
+		return statusPollsAfterJob < 3 ? "" : JSON.stringify({ pid: 41, health: { jobs: { done: 2 } } });
+	};
+	assert.equal(await servedRun(busyRee, ["run", "--service"], 41), "job output");
+	assert.equal(statusPollsAfterJob, 3);
+	assert.equal(kill.mock.callCount(), 2);
+
+	// unexpected errors from process.kill are not swallowed
+	onKill = () => { throw Object.assign(new Error("kill EINVAL"), { code: "EINVAL" }); };
+	await assert.rejects(servedRun(fakeServiceClient("replaced"), ["run", "--service"], 41), { code: "EINVAL" });
+	await assert.rejects(waitForProcesses([41]), { code: "EINVAL" });
+});
+
 test("a served-run check of a failing job runs it with its own runner and counts the service's failed jobs", async (t) => {
-	// every clock read jumps past the 10 second limits, so the polling gives up at once instead of waiting
+	// every clock read jumps past SERVICE_WAIT_MS, so the polling gives up at once instead of waiting
 	let now = 0;
-	t.mock.method(Date, "now", () => now += 10_001);
+	t.mock.method(Date, "now", () => now += SERVICE_WAIT_MS + 1);
 	for (const [counted, served] of [["failed", true], ["done", false]]) {
 		let jobRan = false;
 		const ree = (argv) => {
@@ -84,9 +142,9 @@ test("served-run checks wait for previous work and delayed completion after the 
 });
 
 test("a new-service check cannot be satisfied by an existing process or client fallback", async (t) => {
-	// Every clock read jumps past servedRun's 10 s deadlines, so each wait ends after its first poll.
+	// Every clock read jumps past SERVICE_WAIT_MS, so each wait ends after its first poll.
 	let now = 0;
-	t.mock.method(Date, "now", () => now += 10_001);
+	t.mock.method(Date, "now", () => now += SERVICE_WAIT_MS + 1);
 	// "served": a new process 42 completed one job. "old-only": no new process, only the old one 41 counted a job.
 	// "fallback": a new process exists but completed nothing, so the client ran the job itself.
 	for (const outcome of ["served", "old-only", "fallback"]) {

@@ -103,13 +103,14 @@ function plantDecoys(folders) {
 // check gives any one ree command: a loaded host stretches each step of a check far past what it takes on an idle one.
 export const SERVICE_WAIT_MS = 120_000;
 
-// Whether a process with this id is still alive (signal 0 only checks)
+// Whether our process with this id is still alive (signal 0 only checks). ESRCH means no process has the id; EPERM
+// means a process exists but belongs to another user or to the system, so it is not a service or worker we started.
 function isRunning(pid) {
 	try {
 		process.kill(pid, 0);
 		return true;
 	} catch (error) {
-		if (error.code === "ESRCH") return false;
+		if (error.code === "ESRCH" || error.code === "EPERM") return false;
 		throw error;
 	}
 }
