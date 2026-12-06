@@ -1372,9 +1372,20 @@ export function reusePublishedBoard(argv, opts, env = process.env) {
 }
 
 function supportsNextgen(ree) {
+	// (remembered per executable path, size and modification time, like inspectReeBinary's probe; AV_BOARD_FAST=0: probed
+	// every run)
+	const fast = process.env.AV_BOARD_FAST !== "0";
+	const cacheFile = path.join(os.tmpdir(), "ree-physics-solver-cache.json");
+	let key = null, cache = {};
+	if (fast) {
+		try { const st = fs.statSync(ree); key = `${ree}|${st.size}|${Math.trunc(st.mtimeMs)}`; cache = read(cacheFile) || {}; } catch {}
+		if (key && typeof cache[key] === "boolean") return cache[key];
+	}
 	const probe = spawnSync(ree, ["run", "--physics-solver", "detect"], { encoding: "utf8", windowsHide: true });
 	if (probe.error) throw probe.error;
-	return /--physics-solver[^\n]*\blegacy\b[^\n]*\bnextgen\b/.test(probe.stdout + probe.stderr);
+	const nextgen = /--physics-solver[^\n]*\blegacy\b[^\n]*\bnextgen\b/.test(probe.stdout + probe.stderr);
+	if (key) try { atomic(cacheFile, JSON.stringify({ ...Object.fromEntries(Object.entries(cache).slice(-15)), [key]: nextgen })); } catch {}
+	return nextgen;
 }
 
 export function regression(row, known, active, previouslyMatched = false) {
@@ -1821,12 +1832,14 @@ export async function main(argv) {
 				// read their truth.
 				keys = new Map();
 				hits = new Map();
-				for (const s of chunk) {
-					const ref = fileRef(pack, s);
-					const key = ref ? sceneKey(s, shared, ref) : null;
-					const row = key ? stage("cacheRead", () => getRow(pack, key)) : null;
-					if (row) { hits.set(s.name, row); keys.set(s.name, key); }
-				}
+				pack.read(() => {
+					for (const s of chunk) {
+						const ref = fileRef(pack, s);
+						const key = ref ? sceneKey(s, shared, ref) : null;
+						const row = key ? stage("cacheRead", () => getRow(pack, key)) : null;
+						if (row) { hits.set(s.name, row); keys.set(s.name, key); }
+					}
+				});
 				work = chunk.filter(s => !hits.has(s.name));
 				prefetched = await stage("prefetch", () => prefetchTruths(work));
 				for (const s of work) { keys.set(s.name, sceneKey(s, shared, prefetched.get(s.name))); rememberFileRef(pack, s, prefetched.get(s.name)); }

@@ -44,9 +44,19 @@ export function reeEnvironment(env = process.env) {
 
 // Completed raw capture sessions for a scene: decode() may read a step witness from them, so their presence is part of
 // the key (their content is pinned by the fixture's rawSha256).
+let rawScenes;
 function rawSessions(s) {
 	const rawCache = cacheDirectory();
 	if (!rawCache) return [];
+	// (the raw cache's scene folders are listed once per run; a scene without one has no sessions. AV_BOARD_FAST=0: each
+	// scene's folder is read, as before)
+	if (process.env.AV_BOARD_FAST !== "0") {
+		if (rawScenes === undefined) {
+			try { rawScenes = { dir: rawCache, names: new Set(fs.readdirSync(path.join(rawCache, studio))) }; }
+			catch (error) { rawScenes = error.code === "ENOENT" ? { dir: rawCache, names: new Set() } : null; }
+		}
+		if (rawScenes?.dir === rawCache && !rawScenes.names.has(s.hash)) return [];
+	}
 	const parent = path.join(rawCache, studio, s.hash, preludeHash);
 	try {
 		return fs.readdirSync(parent, { withFileTypes: true })

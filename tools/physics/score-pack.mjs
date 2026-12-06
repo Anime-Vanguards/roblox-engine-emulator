@@ -17,6 +17,8 @@ import { constants, zstdCompressSync, zstdDecompressSync } from "node:zlib";
 const require = createRequire(import.meta.url);
 const SCHEMA = 1;
 const defaultCap = 2_000_000_000;
+// A value read again within this long keeps its "used" stamp: a warm board that reads every row writes nothing.
+const touchAfterMs = 6 * 3600_000;
 
 export function packOff(env = process.env) {
 	if (env.AV_BOARD_FAST === "0") return "AV_BOARD_FAST=0";
@@ -67,13 +69,14 @@ export function openPack(dir, cap = defaultCap) {
 	const schema = db.prepare("SELECT value FROM meta WHERE name = 'schema'").get()?.value;
 	if (schema == null) db.prepare("INSERT OR IGNORE INTO meta (name, value) VALUES ('schema', ?)").run(String(SCHEMA));
 	else if (Number(schema) !== SCHEMA) throw new Error(`store schema ${schema}, this runner reads ${SCHEMA}`);
-	const select = db.prepare("SELECT data FROM entries WHERE key = ?");
+	const select = db.prepare("SELECT data, used FROM entries WHERE key = ?");
 	const insert = db.prepare("INSERT OR REPLACE INTO entries (key, ns, data, size, used) VALUES (?, ?, ?, ?, ?)");
 	const touch = db.prepare("UPDATE entries SET used = ? WHERE key = ?");
 	const total = db.prepare("SELECT COALESCE(SUM(size), 0) AS bytes FROM entries");
 	const oldest = db.prepare("SELECT key, size FROM entries ORDER BY used LIMIT 512");
 	const remove = db.prepare("DELETE FROM entries WHERE key = ?");
 	const pending = new Map(), touched = new Set();
+	let reading = false;
 	const store = {
 		dir,
 		// The stored bytes for a key, or null. A value that fails its checksum or decompression is treated as absent.
@@ -84,7 +87,7 @@ export function openPack(dir, cap = defaultCap) {
 			try {
 				const row = select.get(key);
 				if (!row) return null;
-				touched.add(key);
+				if (Date.now() - Number(row.used) > touchAfterMs) touched.add(key);
 				return zstdDecompressSync(row.data);
 			} catch (error) {
 				if (/SQLITE_(CORRUPT|NOTADB|IOERR)/.test(error.code ?? error.message)) { disable(error); }
@@ -92,6 +95,16 @@ export function openPack(dir, cap = defaultCap) {
 			}
 		},
 		// Queued until flush(), so a board's new values go in with one transaction.
+		// fn() with its lookups in one read transaction (one lock and one change check for all of them, not one each).
+		// Keep fn short: a board writing meanwhile waits for it.
+		read(fn) {
+			if (reading) return fn();
+			let begun = false;
+			try { db.exec("BEGIN"); begun = true; } catch {}
+			reading = true;
+			try { return fn(); }
+			finally { reading = false; if (begun) try { db.exec("COMMIT"); } catch {} }
+		},
 		put(ns, key, raw) {
 			if (!key) return;
 			pending.set(key, { ns, raw: Buffer.isBuffer(raw) ? raw : Buffer.from(raw) });
@@ -105,17 +118,17 @@ export function openPack(dir, cap = defaultCap) {
 			try {
 				for (const [key, ns, data] of items) insert.run(key, ns, data, data.length, now);
 				for (const key of touched) if (!pending.has(key)) touch.run(now, key);
-				let bytes = Number(total.get().bytes);
+				let bytes = Number(total.get().bytes), removed = 0;
 				// Least recently used first, down to 90 % of the cap, so a full store does not evict on every board.
 				while (bytes > cap) {
 					const victims = oldest.all();
 					if (!victims.length) break;
-					for (const v of victims) { remove.run(v.key); bytes -= Number(v.size); if (bytes <= cap * 0.9) break; }
+					for (const v of victims) { remove.run(v.key); removed++; bytes -= Number(v.size); if (bytes <= cap * 0.9) break; }
 				}
 				db.exec("COMMIT");
+				pending.clear(); touched.clear();
+				if (removed) try { db.exec("PRAGMA incremental_vacuum(4096)"); } catch {}
 			} catch (error) { try { db.exec("ROLLBACK"); } catch {} throw error; }
-			pending.clear(); touched.clear();
-			try { db.exec("PRAGMA incremental_vacuum(4096)"); } catch {}
 		},
 		stats() {
 			const row = db.prepare("SELECT COUNT(*) AS n, COALESCE(SUM(size), 0) AS bytes FROM entries").get();
