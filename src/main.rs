@@ -243,9 +243,10 @@ fn runs_no_engine(argv: &[String], service: bool) -> bool {
     }
 }
 
-/// `ree run --batch <jobs.json>` (or `--batch=<jobs.json>`)
+/// `ree run --batch <jobs.json>` (or `--batch=<jobs.json>`), or `ree run --batch-stream`
 fn is_batch(argv: &[String]) -> bool {
     argv.iter().any(|arg| arg == "--batch" || arg.starts_with("--batch="))
+        || argv.iter().any(|arg| arg == "--batch-stream")
 }
 
 fn main() {

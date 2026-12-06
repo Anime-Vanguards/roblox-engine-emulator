@@ -258,7 +258,7 @@ impl VariantNames {
 /// (A MaterialVariant write fires no CurrentPhysicalProperties Changed: Studio not measured yet.)
 pub(crate) fn material_variant_physics() -> bool {
     static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
-    *ON.get_or_init(|| std::env::var("REE_MATERIAL_VARIANT_PHYSICS").as_deref() != Ok("0"))
+    crate::env_track::cached(crate::env_track::Key::REE_MATERIAL_VARIANT_PHYSICS, &ON, |value| value != Some("0"))
 }
 
 /// The CustomPhysicalProperties a part takes from its MaterialVariant: the variant is the one GetMaterialVariant finds (of the

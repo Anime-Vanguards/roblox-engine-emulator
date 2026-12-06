@@ -706,7 +706,7 @@ impl Source for Articulations {
 /// REE_MASSLESS_CARRIER=0: a Massless part stays massless while it carries a constraint's attachment, as before.
 fn massless_carriers() -> bool {
     static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
-    *ON.get_or_init(|| std::env::var("REE_MASSLESS_CARRIER").as_deref() != Ok("0"))
+    crate::env_track::cached(crate::env_track::Key::REE_MASSLESS_CARRIER, &ON, |v| v != Some("0"))
 }
 
 /// Mark a part that starts or stops carrying a connection's attachment, and work its mass out again if that changed what it
@@ -794,5 +794,5 @@ pub(super) fn install(engine: &Rc<Engine>, keys: Rc<Keys>) {
 /// CORE-O's rope-past birth (`REE_NEXTGEN_ROPE_PAST_BIRTH`, on unless `0`).
 fn rope_past_birth() -> bool {
     static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
-    *ON.get_or_init(|| std::env::var_os("REE_NEXTGEN_ROPE_PAST_BIRTH").is_none_or(|v| v != "0"))
+    crate::env_track::cached_os(crate::env_track::Key::REE_NEXTGEN_ROPE_PAST_BIRTH, &ON, |v| v.is_none_or(|v| v != "0"))
 }

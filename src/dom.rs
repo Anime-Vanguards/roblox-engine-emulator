@@ -2946,7 +2946,7 @@ fn turn_about(c: glam::Vec3, moved: glam::Vec3, turn: glam::Quat, cur: glam::Aff
         * glam::Affine3A::from_quat(turn)
         * glam::Affine3A::from_translation(-c)
         * cur;
-    if glam::Vec3::from(cur.translation) == c && *ON.get_or_init(|| std::env::var("REE_TURN_ABOUT_OFFSET").as_deref() != Ok("0")) {
+    if glam::Vec3::from(cur.translation) == c && crate::env_track::cached(crate::env_track::Key::REE_TURN_ABOUT_OFFSET, &ON, |value| value != Some("0")) {
         target.translation = (c + moved).into();
     }
     target

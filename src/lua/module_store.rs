@@ -790,7 +790,7 @@ static PRIMARY_STORE: OnceLock<(PathBuf, Arc<Store>)> = OnceLock::new();
 
 fn enabled() -> bool {
     static ON: OnceLock<bool> = OnceLock::new();
-    *ON.get_or_init(|| std::env::var("REE_MODULE_CACHE").as_deref() != Ok("0"))
+    crate::env_track::cached(crate::env_track::Key::REE_MODULE_CACHE, &ON, |value| value != Some("0"))
 }
 
 /// Build-time digest of the pinned Luau compiler sources, patches, and bytecode loader (`build.rs`).

@@ -36,7 +36,7 @@ use super::events::Exclusions;
 
 pub(super) fn enabled() -> bool {
     static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
-    *ON.get_or_init(|| std::env::var_os("REE_NEXTGEN_CELL_TRIM").is_none_or(|v| v != "0"))
+    crate::env_track::cached_os(crate::env_track::Key::REE_NEXTGEN_CELL_TRIM, &ON, |v| v.is_none_or(|v| v != "0"))
 }
 
 /// What `gravity::flight_steps` took for one body, to replay its flight when it is trimmed.

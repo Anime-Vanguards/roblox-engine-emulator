@@ -42,9 +42,9 @@ pub(super) struct Steady {
 
 impl Steady {
     pub fn new() -> Self {
-        let mode = match std::env::var("REE_HUMANOID_STEADY").as_deref() {
-            Ok("0" | "off") => Mode::Ordinary,
-            Ok("verify") => Mode::Verify,
+        let mode = match crate::env_track::var(crate::env_track::Key::REE_HUMANOID_STEADY).as_deref() {
+            Some("0" | "off") => Mode::Ordinary,
+            Some("verify") => Mode::Verify,
             _ => Mode::Advance,
         };
         Self { mode, frame: None, riders: Vec::new(), expected: Vec::new(), verified_frames: 0 }

@@ -21,13 +21,13 @@ pub(crate) const AXIAL_FRICTION_BLOCK: u16 = 2 + Scalar::AxialFriction as u16;
 /// REE_AXIAL_FRICTION=0: no hinge friction row, as before it was emitted.
 fn axial_friction_off() -> bool {
     static OFF: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
-    *OFF.get_or_init(|| std::env::var("REE_AXIAL_FRICTION").as_deref() == Ok("0"))
+    crate::env_track::cached(crate::env_track::Key::REE_AXIAL_FRICTION, &OFF, |value| value == Some("0"))
 }
 
 /// REE_AXIAL_FRICTION_FIRST=0: no axial friction row until the alignment rows have a lagged impulse, as before.
 fn axial_friction_first() -> bool {
     static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
-    *ON.get_or_init(|| std::env::var("REE_AXIAL_FRICTION_FIRST").as_deref() != Ok("0"))
+    crate::env_track::cached(crate::env_track::Key::REE_AXIAL_FRICTION_FIRST, &ON, |value| value != Some("0"))
 }
 
 /// The sine of a cone's swing at and below which the Next Generation solver gives the cone no row: see Pair::cone.
@@ -36,13 +36,13 @@ const CONE_FLOOR: f32 = 0.01;
 /// REE_CONE_FLOOR=0: a cone engages from a swing sine of 1e-6, and a 0° cone holds both tangents at its apex, as before.
 fn cone_floor_off() -> bool {
     static OFF: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
-    *OFF.get_or_init(|| std::env::var("REE_CONE_FLOOR").as_deref() == Ok("0"))
+    crate::env_track::cached(crate::env_track::Key::REE_CONE_FLOOR, &OFF, |value| value == Some("0"))
 }
 
 /// REE_STOP_WARM=0: a joint stop starts every solve from zero force, as before stops were warm-started.
 fn cold_stops() -> bool {
     static COLD: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
-    *COLD.get_or_init(|| std::env::var("REE_STOP_WARM").as_deref() == Ok("0"))
+    crate::env_track::cached(crate::env_track::Key::REE_STOP_WARM, &COLD, |value| value == Some("0"))
 }
 
 #[derive(Clone, Copy)]

@@ -1110,13 +1110,13 @@ fn caller_is_script(state: *mut lua_State) -> bool {
 /// The script timeout a run asked for: `--script-timeout <seconds>`, else `REE_SCRIPT_TIMEOUT`, else Studio's default (0
 /// turns it off).
 pub fn script_timeout_seconds(flag: Option<f64>) -> f64 {
-    flag.or_else(|| std::env::var("REE_SCRIPT_TIMEOUT").ok().and_then(|text| text.trim().parse().ok())).unwrap_or(DEFAULT_SCRIPT_TIMEOUT)
+    flag.or_else(|| crate::env_track::var(crate::env_track::Key::REE_SCRIPT_TIMEOUT).and_then(|text| text.trim().parse().ok())).unwrap_or(DEFAULT_SCRIPT_TIMEOUT)
 }
 
 /// How many script timeouts stop a run: `--max-script-timeouts <n>`, else `REE_MAX_SCRIPT_TIMEOUTS`, else
 /// [`DEFAULT_STOP_AFTER`] (0: never).
 pub fn stop_after(flag: Option<u32>) -> u32 {
-    flag.or_else(|| std::env::var("REE_MAX_SCRIPT_TIMEOUTS").ok().and_then(|text| text.trim().parse().ok())).unwrap_or(DEFAULT_STOP_AFTER)
+    flag.or_else(|| crate::env_track::var(crate::env_track::Key::REE_MAX_SCRIPT_TIMEOUTS).and_then(|text| text.trim().parse().ok())).unwrap_or(DEFAULT_STOP_AFTER)
 }
 
 /// The default wall-clock cap of a run of `seconds` virtual seconds: 10 minutes for the mount and the harness's setup plus
@@ -1128,7 +1128,7 @@ pub fn default_cap(seconds: f64) -> f64 {
 /// The wall-clock cap a run asked for: `--max-wall-seconds <n>`, else `REE_MAX_WALL_SECONDS`, else [`default_cap`] (0 turns
 /// it off). Unchecked: what ree's commands use is [`checked_cap_seconds`].
 pub fn cap_seconds(flag: Option<f64>, seconds: f64) -> f64 {
-    flag.or_else(|| std::env::var("REE_MAX_WALL_SECONDS").ok().and_then(|text| text.trim().parse().ok())).unwrap_or_else(|| default_cap(seconds))
+    flag.or_else(|| crate::env_track::var(crate::env_track::Key::REE_MAX_WALL_SECONDS).and_then(|text| text.trim().parse().ok())).unwrap_or_else(|| default_cap(seconds))
 }
 
 /// [`cap_seconds`] checked as a cap ([`checked_cap`]): what is not one (a variable that is no text or no number, NaN, a negative or
@@ -1138,7 +1138,7 @@ pub fn checked_cap_seconds(flag: Option<f64>, seconds: f64) -> Result<f64, Strin
     if let Some(flag) = flag {
         return checked_cap(flag, "--max-wall-seconds");
     }
-    match std::env::var_os("REE_MAX_WALL_SECONDS") {
+    match crate::env_track::var_os(crate::env_track::Key::REE_MAX_WALL_SECONDS) {
         Some(value) => match value.into_string() {
             Ok(text) => match text.trim().parse::<f64>() {
                 Ok(cap) => checked_cap(cap, "REE_MAX_WALL_SECONDS"),

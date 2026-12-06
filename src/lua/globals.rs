@@ -1357,11 +1357,11 @@ fn build_shared(lua: &Lua, engine: &Rc<Engine>) -> LuaResult<LuaTable> {
             Ok(LuaValue::Number(clock))
         }))?)?,
     )?;
-    if std::env::var("RUR_REAL_CLOCK").as_deref() == Ok("1") {
+    if crate::env_track::var(crate::env_track::Key::RUR_REAL_CLOCK).as_deref() == Some("1") {
         let start = std::time::Instant::now();
         os.raw_set("realclock", super::create_boxed_unit(lua, Box::new(move |_| Ok(LuaValue::Number(start.elapsed().as_secs_f64()))))?)?;
     }
-    if std::env::var("REE_WORK_COUNTERS").as_deref() == Ok("1") {
+    if crate::env_track::var(crate::env_track::Key::REE_WORK_COUNTERS).as_deref() == Some("1") {
         // calibration (cost.rs, tools/cost-parity): the VM's work counters, { ops = {[opcode + 1] = n}, nativeops, allocated, ccalls, ... }
         let e = engine.clone();
         os.raw_set(

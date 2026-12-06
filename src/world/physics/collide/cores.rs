@@ -65,7 +65,7 @@ pub fn collide_rounded(a: &Shape, pa: &Pose, b: &Shape, pb: &Pose, margin: f32, 
     // (REE_NEXTGEN_CYL_CORES=0 collides the sharp shapes instead, for scoring the change)
     // Any other pair, and every pair with the switch off, is collide_nextgen's.
     static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
-    let on = *ON.get_or_init(|| std::env::var("REE_NEXTGEN_CYL_CORES").as_deref() != Ok("0"));
+    let on = crate::env_track::cached(crate::env_track::Key::REE_NEXTGEN_CYL_CORES, &ON, |v| v != Some("0"));
     let rounded = on && (matches!(a, Shape::Cylinder { .. }) || matches!(b, Shape::Cylinder { .. }));
     let cores = if rounded { core(a).zip(core(b)) } else { None };
     let Some(((ca, ia), (cb, ib))) = cores else { return collide_nextgen(a, pa, b, pb, margin, out) };

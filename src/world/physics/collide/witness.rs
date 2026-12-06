@@ -241,7 +241,7 @@ impl WitnessPatch {
     pub fn update(&mut self, a: &Shape, pa: &Pose, b: &Shape, pb: &Pose, margin: f32, out: &mut Manifold) {
         // (REE_NEXTGEN_CYL_WITNESS=0 leaves every pair its rounded contact, for scoring the change)
         static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
-        if !*ON.get_or_init(|| std::env::var("REE_NEXTGEN_CYL_WITNESS").as_deref() != Ok("0")) {
+        if !crate::env_track::cached(crate::env_track::Key::REE_NEXTGEN_CYL_WITNESS, &ON, |v| v != Some("0")) {
             return;
         }
         if !self.keep(a, pa, b, pb, margin, out) {

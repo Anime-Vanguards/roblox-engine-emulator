@@ -27,7 +27,7 @@ pub(super) struct Ladder {
 // Off with REE_HUMANOID_O_CLIMB=0 (read once).
 pub(super) fn wide_samples_enabled() -> bool {
     static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
-    *ON.get_or_init(|| std::env::var("REE_HUMANOID_O_CLIMB").as_deref() != Ok("0"))
+    crate::env_track::cached(crate::env_track::Key::REE_HUMANOID_O_CLIMB, &ON, |value| value != Some("0"))
 }
 
 struct WallSamples {

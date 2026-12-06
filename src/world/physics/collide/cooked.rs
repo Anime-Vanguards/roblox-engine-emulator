@@ -93,7 +93,7 @@ pub(super) fn collide(a: &Shape, pa: &Pose, b: &Shape, pb: &Pose, margin: f32, o
 /// Kill switch for [`keep_sunken_corners`]: REE_COOKED_RESTING_CORNERS=0.
 fn resting_corners() -> bool {
     static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
-    *ON.get_or_init(|| std::env::var("REE_COOKED_RESTING_CORNERS").as_deref() != Ok("0"))
+    crate::env_track::cached(crate::env_track::Key::REE_COOKED_RESTING_CORNERS, &ON, |value| value != Some("0"))
 }
 
 /// A face a little off the normal meets the other surface at one rounded corner, the seed. Studio keeps the corners that

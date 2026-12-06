@@ -768,7 +768,7 @@ pub fn install(engine: &Rc<Engine>) {
 /// before.
 fn animation_reads() -> bool {
     static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
-    *ON.get_or_init(|| std::env::var("REE_ANIM_CONSTRAINT_READS").as_deref() != Ok("0"))
+    crate::env_track::cached(crate::env_track::Key::REE_ANIM_CONSTRAINT_READS, &ON, |value| value != Some("0"))
 }
 
 /// One end of an AnimationConstraint: the part its attachment (`end`) hangs in and the attachment's frame in that part's space, the
@@ -961,7 +961,7 @@ const RESIZE_OVERLAP: f32 = 0.01;
 /// Whether Resize uses [`RESIZE_OVERLAP`] (`REE_RESIZE_OVERLAP=0`: any overlap or touch refuses, as before).
 fn resize_overlap() -> bool {
     static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
-    *ON.get_or_init(|| std::env::var("REE_RESIZE_OVERLAP").as_deref() != Ok("0"))
+    crate::env_track::cached(crate::env_track::Key::REE_RESIZE_OVERLAP, &ON, |value| value != Some("0"))
 }
 
 /// Whether the box (`frame`, `size`) in `world` overlaps a part other than `id` that can collide by more than

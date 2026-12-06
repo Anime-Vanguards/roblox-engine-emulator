@@ -35,7 +35,7 @@ use super::{
 /// `REE_TYPED_DELTA=0` disables the typed delta bridge and falls back to serialized takes.
 pub fn typed_delta_enabled() -> bool {
     static ENABLED: OnceLock<bool> = OnceLock::new();
-    *ENABLED.get_or_init(|| std::env::var("REE_TYPED_DELTA").ok().as_deref().map(str::trim) != Some("0"))
+    crate::env_track::cached(crate::env_track::Key::REE_TYPED_DELTA, &ENABLED, |v| v.map(str::trim) != Some("0"))
 }
 
 /// Options for [`Recorder::stream_with`].

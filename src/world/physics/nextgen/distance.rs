@@ -176,7 +176,7 @@ fn transverse_basis(axis: DVec3) -> ([DVec3; 3], usize) {
 
 pub(super) fn projector_rows() -> bool {
     static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
-    *ON.get_or_init(|| std::env::var("REE_DISTANCE_PROJECTOR").as_deref() != Ok("0"))
+    crate::env_track::cached(crate::env_track::Key::REE_DISTANCE_PROJECTOR, &ON, |value| value != Some("0"))
 }
 
 fn radial_motion(axis: DVec3, inverse_radius: f64, velocity: DVec3, dt: f64) -> (DVec3, f64) {

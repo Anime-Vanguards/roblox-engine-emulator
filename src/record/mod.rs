@@ -68,6 +68,8 @@
 pub mod encode;
 pub mod prepare;
 pub mod run;
+#[cfg(feature = "cli")]
+pub mod batch_stream;
 mod stream;
 
 pub use stream::{

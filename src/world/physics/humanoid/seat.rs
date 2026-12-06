@@ -104,7 +104,7 @@ pub(in crate::world) fn advance(engine: &Engine) { release(engine, false); }
 /// releases only the mounts whose Occupant was cleared (the Disabled hook). `REE_HUMANOID_O_SEAT=0` turns it off.
 pub(in crate::world::physics) fn release_vacated(engine: &Engine) {
     static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
-    if !*ON.get_or_init(|| std::env::var("REE_HUMANOID_O_SEAT").as_deref() != Ok("0")) || !engine.options.server() { return; }
+    if !crate::env_track::cached(crate::env_track::Key::REE_HUMANOID_O_SEAT, &ON, |value| value != Some("0")) || !engine.options.server() { return; }
     let state = engine.state.borrow();
     if !state.physics.as_ref().is_some_and(|scene| scene.next_generation())
         || state.humanoids.seats.as_ref().is_none_or(|seats| seats.mounted.is_empty()) { return; }

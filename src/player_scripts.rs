@@ -83,7 +83,7 @@ pub fn install() -> Option<PathBuf> {
     }
     #[cfg(not(test))]
     {
-        install_with(&|name| std::env::var_os(name), std::env::consts::OS)
+        install_with(&|name| crate::env_track::var_os_named(name), std::env::consts::OS)
     }
 }
 

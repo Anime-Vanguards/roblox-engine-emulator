@@ -7,7 +7,7 @@ use super::distance::upper_stop;
 /// excess at PenaltyScaling 2 with no curvature, penalty raised by the lagged force).
 pub fn chain_rule() -> bool {
     static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
-    *ON.get_or_init(|| std::env::var("REE_ROPE_CHAIN").as_deref() != Ok("0"))
+    crate::env_track::cached(crate::env_track::Key::REE_ROPE_CHAIN, &ON, |value| value != Some("0"))
 }
 
 /// A passive rope that pulled nothing on the previous step solves its velocity row linear, without the second-order
@@ -15,7 +15,7 @@ pub fn chain_rule() -> bool {
 /// first step again.
 pub fn fresh_linear() -> bool {
     static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
-    *ON.get_or_init(|| std::env::var("REE_ROPE_FRESH_LINEAR").as_deref() != Ok("0"))
+    crate::env_track::cached(crate::env_track::Key::REE_ROPE_FRESH_LINEAR, &ON, |v| v != Some("0"))
 }
 
 #[derive(Clone, Copy, PartialEq)]

@@ -309,7 +309,7 @@ pub(super) fn series_turn(v: Vec3) -> Quat {
 /// allowance floor that was fitted to it (`nextgen::slide_allowance_floor`).
 pub(crate) fn split_pose_on() -> bool {
     static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
-    *ON.get_or_init(|| std::env::var("REE_POSE_SPLIT").as_deref() != Ok("0"))
+    crate::env_track::cached(crate::env_track::Key::REE_POSE_SPLIT, &ON, |value| value != Some("0"))
 }
 
 fn cross_matrix(v: Vec3) -> Mat3 {

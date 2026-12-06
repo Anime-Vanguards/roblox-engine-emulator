@@ -368,6 +368,10 @@ pub fn batch_cli(args: &[String], host: &Host) -> i32 {
     }
 
     let args = launch::split_equals(args);
+    #[cfg(feature = "cli")]
+    if args.iter().any(|arg| arg == "--batch-stream") {
+        return super::batch_stream::cli(&args, host);
+    }
     if let Err(error) = crate::require_standalone_state(&host.repo) {
         eprintln!("{} run --batch: {error}", host.name);
         return 1;
@@ -403,7 +407,7 @@ pub fn batch_cli(args: &[String], host: &Host) -> i32 {
     // (a host's jobs each have a wall-clock cap, REE_MAX_WALL_SECONDS's when no flag gives one: what is wrong with it is the batch's
     // configuration, which fails the whole batch, exit 2, before any job runs, an empty one too, whatever flags its jobs give)
     if crate::hostcall::configured()
-        && std::env::var_os("REE_MAX_WALL_SECONDS").is_some()
+        && crate::env_track::var_os(crate::env_track::Key::REE_MAX_WALL_SECONDS).is_some()
         && let Err(error) = crate::watchdog::checked_cap_seconds(None, 0.0)
     {
         eprintln!("{} run --batch: {error}", host.name);
@@ -458,47 +462,9 @@ pub fn batch_cli(args: &[String], host: &Host) -> i32 {
                     let next = queue.lock().ok().and_then(|mut q| q.pop_front());
                     let Some((index, mut job)) = next else { break };
                     let started = std::time::Instant::now();
-                    let job_args = launch::split_equals(&job.args);
-                    let harness_text = job.harness.take();
                     // (a panic in a job is that job's failure: the batch's other results are printed all the same, and this worker
                     // takes no more jobs, its thread's state being the panicked job's)
-                    let outcome = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| parse(&job_args, false).and_then(|mut parsed| {
-                        // (its wall-clock cap counts from here: its setup is in it)
-                        let _job = JobStart::begin(started);
-                        if let Some(text) = harness_text {
-                            if parsed.harness.is_empty() {
-                                return Err("a job's harness text needs --harness <name.luau> to name it".into());
-                            }
-                            parsed.harness_text = Some(Arc::from(text.into_bytes()));
-                        }
-                        // Bound each batch job's in-memory output to 256 MiB (matching one-shot `maxBuffer`) unless explicitly set.
-                        if parsed.max_output_bytes.is_none() {
-                            parsed.max_output_bytes = Some(256 * 1024 * 1024);
-                        }
-                        // (a job with a host has the wall-clock cap a run has, `--max-wall-seconds`, else REE_MAX_WALL_SECONDS, else the
-                        // default, 0 none: a batch has no process cap, and a call waiting for a silent host ends there)
-                        if crate::hostcall::configured() && parsed.max_wall_seconds.is_none() {
-                            parsed.max_wall_seconds = Some(crate::watchdog::checked_cap_seconds(None, parsed.seconds)?);
-                        }
-                        let (done, emulator) = execute_with(&parsed, &host, false, false)?;
-                        let output_capped = emulator.engine.state.borrow().output.cap_exceeded
-                            || emulator.engine.peer_server().is_some_and(|(_, s)| s.state.borrow().output.cap_exceeded);
-                        let deps = if job.dependencies {
-                            let mut list: Vec<String> = modules::read_files(&emulator.engine).into_iter().collect();
-                            crate::sort::ord(&mut list);
-                            Some(list)
-                        } else {
-                            None
-                        };
-                        #[cfg(feature = "bundles")]
-                        project::model_assets::stop(&emulator.engine);
-                        crate::animation::source::stop(&emulator.engine);
-                        drop(emulator);
-                        if output_capped {
-                            return Err("job output exceeded per-job output cap".into());
-                        }
-                        Ok((done, deps))
-                    })));
+                    let outcome = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| batch_job(&job.args, job.harness.take(), job.dependencies, &host, started)));
                     let panicked = outcome.is_err();
                     let outcome = outcome.unwrap_or_else(|panic| {
                         let message = panic.downcast_ref::<&str>().map(|text| text.to_string()).or_else(|| panic.downcast_ref::<String>().cloned()).unwrap_or_else(|| "a panic".into());
@@ -560,6 +526,49 @@ pub fn batch_cli(args: &[String], host: &Host) -> i32 {
     let payload = serde_json::to_string(&json!({ "results": final_results })).unwrap_or_default();
     println!("{payload}");
     0
+}
+
+/// One `--batch` or `--batch-stream` job (record/batch_stream.rs): `args` run as `ree run` runs them, with the harness's text when
+/// it came with the job, the wall-clock cap counted from `started` (its setup in it), and the files it read when `dependencies`
+pub(crate) fn batch_job(args: &[String], harness_text: Option<String>, dependencies: bool, host: &Host, started: std::time::Instant) -> Result<(Done, Option<Vec<String>>), String> {
+    let job_args = launch::split_equals(args);
+    parse(&job_args, false).and_then(|mut parsed| {
+        // (its wall-clock cap counts from here: its setup is in it)
+        let _job = JobStart::begin(started);
+        if let Some(text) = harness_text {
+            if parsed.harness.is_empty() {
+                return Err("a job's harness text needs --harness <name.luau> to name it".into());
+            }
+            parsed.harness_text = Some(std::sync::Arc::from(text.into_bytes()));
+        }
+        // Bound each batch job's in-memory output to 256 MiB (matching one-shot `maxBuffer`) unless explicitly set.
+        if parsed.max_output_bytes.is_none() {
+            parsed.max_output_bytes = Some(256 * 1024 * 1024);
+        }
+        // (a job with a host has the wall-clock cap a run has, `--max-wall-seconds`, else REE_MAX_WALL_SECONDS, else the
+        // default, 0 none: a batch has no process cap, and a call waiting for a silent host ends there)
+        if crate::hostcall::configured() && parsed.max_wall_seconds.is_none() {
+            parsed.max_wall_seconds = Some(crate::watchdog::checked_cap_seconds(None, parsed.seconds)?);
+        }
+        let (done, emulator) = execute_with(&parsed, host, false, false)?;
+        let output_capped = emulator.engine.state.borrow().output.cap_exceeded
+            || emulator.engine.peer_server().is_some_and(|(_, s)| s.state.borrow().output.cap_exceeded);
+        let deps = if dependencies {
+            let mut list: Vec<String> = modules::read_files(&emulator.engine).into_iter().collect();
+            crate::sort::ord(&mut list);
+            Some(list)
+        } else {
+            None
+        };
+        #[cfg(feature = "bundles")]
+        project::model_assets::stop(&emulator.engine);
+        crate::animation::source::stop(&emulator.engine);
+        drop(emulator);
+        if output_capped {
+            return Err("job output exceeded per-job output cap".into());
+        }
+        Ok((done, deps))
+    })
 }
 
 /// A profile's directory when `--profile-out` names none: `<out>/profile` for a recording, else `ree-profile` in state
@@ -690,7 +699,7 @@ pub fn parse(args: &[String], record: bool) -> Result<RecordArgs, String> {
     let max_output_bytes = value("--max-output-bytes")
         .map(|text| text.parse::<usize>().ok().filter(|&n| n > 0).ok_or("--max-output-bytes: not a positive byte count"))
         .transpose()?;
-    let timing_check = record && (args.iter().any(|arg| arg == "--timing-check") || std::env::var("REE_TIMING_CHECK").as_deref() == Ok("1"));
+    let timing_check = record && (args.iter().any(|arg| arg == "--timing-check") || crate::env_track::var(crate::env_track::Key::REE_TIMING_CHECK).as_deref() == Some("1"));
     Ok(RecordArgs { engine, harness, harness_text: None, out, seconds, fps, context, model_assets, animations, frame_times, script_timeout, script_timeouts, max_wall_seconds, max_output_bytes, timing_check, clock_probe: None, latency, record_server, record_client, receive_buffer })
 }
 
@@ -2633,7 +2642,7 @@ use crate::cost::{FIDELITY_BAND, PHONE_SCRIPTS_BAND};
 /// and for a desktop run the slowest phone as well (a game played on phones runs its scripts 2-4x slower there).
 /// `REE_TIMING_PROBES=a,b` names factors instead.
 pub(crate) fn timing_probes(device: &str) -> Vec<(f64, String)> {
-    if let Ok(given) = std::env::var("REE_TIMING_PROBES") {
+    if let Some(given) = crate::env_track::var(crate::env_track::Key::REE_TIMING_PROBES) {
         let factors: Vec<f64> = given.split(',').filter_map(|word| word.trim().parse::<f64>().ok()).filter(|factor| factor.is_finite() && *factor > 0.0).collect();
         if !factors.is_empty() {
             return factors.into_iter().map(|factor| (factor, "REE_TIMING_PROBES".to_string())).collect();

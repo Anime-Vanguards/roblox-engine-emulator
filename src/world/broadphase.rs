@@ -1921,7 +1921,7 @@ fn loose_assembly(spatial: &Spatial, world: u32, unit: u32, generation: u32) -> 
 /// [`finish_bulk_touch_placement`]: `REE_BULK_DEFERS_ASSEMBLIES=0` turns it off
 fn bulk_defers_assemblies() -> bool {
     static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
-    *ON.get_or_init(|| std::env::var_os("REE_BULK_DEFERS_ASSEMBLIES").is_none_or(|v| v != "0"))
+    crate::env_track::cached_os(crate::env_track::Key::REE_BULK_DEFERS_ASSEMBLIES, &ON, |v| v.is_none_or(|v| v != "0"))
 }
 
 /// [`Spatial::held_place`]: `REE_BULK_HOLDS_TOUCH_CELLS=0` turns it off

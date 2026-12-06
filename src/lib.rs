@@ -25,6 +25,7 @@ pub mod cost;
 pub mod derived;
 pub mod dom;
 pub mod emulator;
+pub mod env_track;
 pub mod files;
 pub mod hostcall;
 pub mod images;
@@ -218,9 +219,9 @@ impl Default for Options {
             pixel_scale: 1.0,
             clips_descendants_supports_rotation: true,
             mode: "edit".into(),
-            physics: std::env::var_os("REE_PHYSICS").is_some_and(|value| value == "1"),
-            physics_solver: std::env::var("REE_PHYSICS_SOLVER").ok().and_then(|value| PhysicsSolver::parse(&value)),
-            unemulated: std::env::var("REE_UNEMULATED").ok().and_then(|value| UnemulatedMode::parse(&value)).unwrap_or_default(),
+            physics: crate::env_track::var_os(crate::env_track::Key::REE_PHYSICS).is_some_and(|value| value == "1"),
+            physics_solver: crate::env_track::var(crate::env_track::Key::REE_PHYSICS_SOLVER).and_then(|value| PhysicsSolver::parse(&value)),
+            unemulated: crate::env_track::var(crate::env_track::Key::REE_UNEMULATED).and_then(|value| UnemulatedMode::parse(&value)).unwrap_or_default(),
             run_context: RunContext::Client,
             studio: true,
             identity: 2,

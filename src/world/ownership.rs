@@ -430,7 +430,7 @@ fn apply_pose(engine: &Engine, state: &mut State, player: InstanceId, root: Inst
 /// root is nearest, if it lies within that player's radius (`players`: each connected player's join frame).
 fn by_distance(engine: &Engine, state: &mut State, players: &FxHashMap<InstanceId, u64>, wanted: &mut FxHashMap<InstanceId, InstanceId>) {
     static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
-    if !*ON.get_or_init(|| std::env::var("REE_AUTO_OWNER_DISTANCE").as_deref() != Ok("0")) {
+    if !crate::env_track::cached(crate::env_track::Key::REE_AUTO_OWNER_DISTANCE, &ON, |v| v != Some("0")) {
         return;
     }
     let now = state.sched.heartbeat_count;

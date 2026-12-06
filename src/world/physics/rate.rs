@@ -268,7 +268,7 @@ pub(super) fn birth_bands(bodies: &mut super::Bodies, islands: &mut super::Islan
 fn newborn_hold(bodies: &mut super::Bodies, islands: &mut super::Islands, members: &[super::body::BodyId], next: usize)
     -> bool {
     static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
-    if !*ON.get_or_init(|| std::env::var_os("REE_NEXTGEN_NEWBORN_HOLD").is_none_or(|v| v != "0")) { return false; }
+    if !crate::env_track::cached_os(crate::env_track::Key::REE_NEXTGEN_NEWBORN_HOLD, &ON, |value| value.is_none_or(|v| v != "0")) { return false; }
     let boundary = |m: &super::body::Assembly| matches!(m.rate_change, Some(c) if c.tick == next && c.before == 1);
     let mut roots: Vec<super::body::BodyId> = Vec::new();
     for &id in members {
@@ -512,7 +512,7 @@ pub(super) fn nextgen_linear_stride(bodies: &super::Bodies, id: super::body::Bod
 pub(super) fn constraint_birth_bands(bodies: &mut super::Bodies, islands: &mut super::Islands,
     members: &[super::body::BodyId], next: usize) -> bool {
     static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
-    if !*ON.get_or_init(|| std::env::var_os("REE_NEXTGEN_CONSTRAINT_BIRTH_BAND").is_none_or(|v| v != "0")) { return false; }
+    if !crate::env_track::cached_os(crate::env_track::Key::REE_NEXTGEN_CONSTRAINT_BIRTH_BAND, &ON, |v| v.is_none_or(|v| v != "0")) { return false; }
     let due = |m: &super::body::Assembly| m.first && m.rate_link == RateLink::Source
         && matches!(m.rate_change, Some(change) if change.tick == next && change.before == 1);
     let mut roots: Vec<(super::body::BodyId, usize)> = Vec::new();
@@ -552,7 +552,7 @@ pub(super) fn nextgen_island_stride(bodies: &super::Bodies, id: super::body::Bod
 
 fn island_spin_enabled() -> bool {
     static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
-    *ON.get_or_init(|| std::env::var_os("REE_NEXTGEN_ISLAND_SPIN").is_none_or(|v| v != "0"))
+    crate::env_track::cached_os(crate::env_track::Key::REE_NEXTGEN_ISLAND_SPIN, &ON, |v| v.is_none_or(|v| v != "0"))
 }
 
 fn nextgen_angular_stride(spin: glam::Vec3) -> usize {

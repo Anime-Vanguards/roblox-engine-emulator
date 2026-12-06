@@ -181,7 +181,7 @@ pub(super) fn pairs_enabled() -> bool {
 /// `REE_HUMANOID_SUPPORT_FORCE=0` keeps the NextGen support as a solved row with ree's `v + a·h` target (read once).
 pub(super) fn support_force_enabled() -> bool {
     static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
-    *ON.get_or_init(|| std::env::var("REE_HUMANOID_SUPPORT_FORCE").as_deref() != Ok("0"))
+    crate::env_track::cached(crate::env_track::Key::REE_HUMANOID_SUPPORT_FORCE, &ON, |value| value != Some("0"))
 }
 
 /// jump-arc and jump-gravity: the default power launches at 53, and height mode
@@ -210,59 +210,59 @@ pub(super) fn launch_tick(target: f32, v: f32, mass: f32, gravity: f32, h: f32) 
 /// FallingDown/Physics/Swimming (read once).
 pub(super) fn states_enabled() -> bool {
     static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
-    *ON.get_or_init(|| std::env::var("REE_HUMANOID_O_STATES").as_deref() != Ok("0"))
+    crate::env_track::cached(crate::env_track::Key::REE_HUMANOID_O_STATES, &ON, |value| value != Some("0"))
 }
 
 /// `REE_HUMANOID_O_AIR=0` keeps the planar rows of the launch frame and the bounded air-brake row (read once).
 pub(super) fn air_rule_enabled() -> bool {
     static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
-    *ON.get_or_init(|| std::env::var("REE_HUMANOID_O_AIR").as_deref() != Ok("0"))
+    crate::env_track::cached(crate::env_track::Key::REE_HUMANOID_O_AIR, &ON, |value| value != Some("0"))
 }
 /// `REE_HUMANOID_O_BELT=0` lets the controller read an anchored floor's velocity at physics time (read once).
 pub(super) fn belt_rule_enabled() -> bool {
     static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
-    *ON.get_or_init(|| std::env::var("REE_HUMANOID_O_BELT").as_deref() != Ok("0"))
+    crate::env_track::cached(crate::env_track::Key::REE_HUMANOID_O_BELT, &ON, |value| value != Some("0"))
 }
 /// `REE_HUMANOID_O_WALK=0` keeps the bounded walking row on a floor with no other contact (read once).
 pub(super) fn walk_rule_enabled() -> bool {
     static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
-    *ON.get_or_init(|| std::env::var("REE_HUMANOID_O_WALK").as_deref() != Ok("0"))
+    crate::env_track::cached(crate::env_track::Key::REE_HUMANOID_O_WALK, &ON, |value| value != Some("0"))
 }
 
 /// `REE_HUMANOID_O_LAUNCH=0` keeps the one-tick launch that targets J exactly (read once).
 pub(super) fn launch_force_enabled() -> bool {
     static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
-    *ON.get_or_init(|| std::env::var("REE_HUMANOID_O_LAUNCH").as_deref() != Ok("0"))
+    crate::env_track::cached(crate::env_track::Key::REE_HUMANOID_O_LAUNCH, &ON, |value| value != Some("0"))
 }
 
 /// `REE_HUMANOID_O_FREE_FLOOR=0` gives a free floor the NextGen Humanoid support's full reaction again (read once).
 pub(super) fn free_floor_support_enabled() -> bool {
     static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
-    *ON.get_or_init(|| std::env::var("REE_HUMANOID_O_FREE_FLOOR").as_deref() != Ok("0"))
+    crate::env_track::cached(crate::env_track::Key::REE_HUMANOID_O_FREE_FLOOR, &ON, |value| value != Some("0"))
 }
 
 /// `REE_HUMANOID_O_SENSE_FRAME=0` lets a limb freed in PreSimulation be a NextGen Humanoid's floor in that same frame (read once).
 pub(super) fn sense_frame_enabled() -> bool {
     static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
-    *ON.get_or_init(|| std::env::var("REE_HUMANOID_O_SENSE_FRAME").as_deref() != Ok("0"))
+    crate::env_track::cached(crate::env_track::Key::REE_HUMANOID_O_SENSE_FRAME, &ON, |v| v != Some("0"))
 }
 
 /// `REE_HUMANOID_O_CADENCE=0` lets every Humanoid step enter Climbing and keeps the sampler's upright gate (read once).
 pub(super) fn climb_cadence_enabled() -> bool {
     static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
-    *ON.get_or_init(|| std::env::var("REE_HUMANOID_O_CADENCE").as_deref() != Ok("0"))
+    crate::env_track::cached(crate::env_track::Key::REE_HUMANOID_O_CADENCE, &ON, |v| v != Some("0"))
 }
 
 /// `REE_HUMANOID_O_CADENCE_RESET=0` counts the cadence from the controller taking the rig only (read once).
 pub(super) fn climb_cadence_reset_enabled() -> bool {
     static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
-    *ON.get_or_init(|| std::env::var("REE_HUMANOID_O_CADENCE_RESET").as_deref() != Ok("0"))
+    crate::env_track::cached(crate::env_track::Key::REE_HUMANOID_O_CADENCE_RESET, &ON, |v| v != Some("0"))
 }
 
 /// `REE_HUMANOID_O_CADENCE_FIRST=0` makes a new rig wait for the cadence too (read once).
 pub(super) fn climb_first_step_enabled() -> bool {
     static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
-    *ON.get_or_init(|| std::env::var("REE_HUMANOID_O_CADENCE_FIRST").as_deref() != Ok("0"))
+    crate::env_track::cached(crate::env_track::Key::REE_HUMANOID_O_CADENCE_FIRST, &ON, |v| v != Some("0"))
 }
 
 #[cfg(test)]

@@ -88,7 +88,7 @@ pub(super) enum DistanceJoint {
 /// ree did before: a rod cone or spring stop between its limits then has no row.
 pub(super) fn idle_limits_on() -> bool {
     static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
-    *ON.get_or_init(|| std::env::var("REE_IDLE_LIMIT_ROWS").as_deref() != Ok("0"))
+    crate::env_track::cached(crate::env_track::Key::REE_IDLE_LIMIT_ROWS, &ON, |value| value != Some("0"))
 }
 
 /// The row Studio 0.749's Next Generation solver keeps for a limit while it is inactive: ree solves it as a fixed zero

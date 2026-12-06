@@ -139,7 +139,7 @@ fn prepare_with(args: &[String], host: &Host, record: bool, host_call: bool) -> 
     if host_call {
         return Err("a run that talks to its host (Context.HostCall) is never prepared ahead: its calls would be made twice".into());
     }
-    if std::env::var_os("RUR_CLOCK").is_some_and(|clock| !clock.is_empty()) {
+    if crate::env_track::var_os(crate::env_track::Key::RUR_CLOCK).is_some_and(|clock| !clock.is_empty()) {
         return Err("a recorded clock (RUR_CLOCK)".into());
     }
     let parsed = run::parse(&crate::launch::split_equals(args), record)?;

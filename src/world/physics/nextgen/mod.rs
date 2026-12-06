@@ -81,9 +81,15 @@ const JOINT_PENALTY: f64 = 250.0;
 /// free bodies keep every iterate (no traced lane shows two free bodies leaving).
 const SLACK_EXIT_ITERATE: usize = 2;
 /// `REE_SLACK_EXIT=0` keeps every slack row for all iterates, as before the exit rule.
-static SLACK_EXIT: std::sync::LazyLock<bool> = std::sync::LazyLock::new(|| std::env::var_os("REE_SLACK_EXIT").is_none_or(|v| v != "0"));
+fn slack_exit() -> bool {
+    static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    crate::env_track::cached_os(crate::env_track::Key::REE_SLACK_EXIT, &ON, |v| v.is_none_or(|v| v != "0"))
+}
 /// `REE_POSITION_FRICTION=0` leaves a contact's friction rows out of the position stage, as before FRICTION-O's rule.
-static POSITION_FRICTION: std::sync::LazyLock<bool> = std::sync::LazyLock::new(|| std::env::var_os("REE_POSITION_FRICTION").is_none_or(|v| v != "0"));
+fn position_friction() -> bool {
+    static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    crate::env_track::cached_os(crate::env_track::Key::REE_POSITION_FRICTION, &ON, |v| v.is_none_or(|v| v != "0"))
+}
 /// DebugSimPrimalCollisionVelStageMinComplianceE7 10010: contact compliance per unit of the point's inverse effective
 /// mass. A body resting on a support then sinks at `c/(1+c) · g·dt` (0.003273 stud/s at 60 Hz, solver-probes/rest-creep).
 const CONTACT_COMPLIANCE: f64 = 1.001e-3;
@@ -515,14 +521,14 @@ fn mat(m: Mat3) -> [f64; 9] {
 /// REE_SOLVED_FORCES=1: a mover force is a Prescribed row inside the solve, as before forces joined ṽ (see `Row::applied`).
 fn solved_forces() -> bool {
     static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
-    *ON.get_or_init(|| std::env::var("REE_SOLVED_FORCES").as_deref() == Ok("1"))
+    crate::env_track::cached(crate::env_track::Key::REE_SOLVED_FORCES, &ON, |value| value == Some("1"))
 }
 
 /// REE_FORCE_FLAT=0: a saturated force row keeps the curvature k·MaxForce/|f| and settles on the interior force, as
 /// before the flat rule (see Kind::Force in NextGen::evaluate).
 fn force_flat_off() -> bool {
     static OFF: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
-    *OFF.get_or_init(|| std::env::var("REE_FORCE_FLAT").as_deref() == Ok("0"))
+    crate::env_track::cached(crate::env_track::Key::REE_FORCE_FLAT, &OFF, |v| v == Some("0"))
 }
 
 #[inline]
@@ -544,14 +550,14 @@ fn dot6(a: &[f64; 6], b: &[f64; 6]) -> f64 { a.iter().zip(b).map(|(x, y)| x * y)
 /// keeps every two-body island on the plane and rod form.
 fn pin_d2b() -> bool {
     static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
-    *ON.get_or_init(|| std::env::var("REE_PIN_D2B").as_deref() != Ok("0"))
+    crate::env_track::cached(crate::env_track::Key::REE_PIN_D2B, &ON, |v| v != Some("0"))
 }
 
 /// Whether a pin's Direct_TwoBody eliminates the body Studio numbers first in the island (body::Rank). REE_TWO_BODY_ORDER=0
 /// eliminates attachment 1's body first, as before.
 fn two_body_order() -> bool {
     static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
-    *ON.get_or_init(|| std::env::var("REE_TWO_BODY_ORDER").as_deref() != Ok("0"))
+    crate::env_track::cached(crate::env_track::Key::REE_TWO_BODY_ORDER, &ON, |v| v != Some("0"))
 }
 
 /// REE_TWO_BODY_PLANE=1: the plane form eliminates the body Studio numbers last, not attachment 0's. Studio's plane island
@@ -560,7 +566,7 @@ fn two_body_order() -> bool {
 /// form is a few dozen ulps off Studio either way, so the default stays with attachment 0.
 fn plane_by_rank() -> bool {
     static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
-    *ON.get_or_init(|| std::env::var("REE_TWO_BODY_PLANE").as_deref() == Ok("1"))
+    crate::env_track::cached(crate::env_track::Key::REE_TWO_BODY_PLANE, &ON, |v| v == Some("1"))
 }
 
 /// Studio's float32 penalty chain for a pin's Direct_TwoBody, as [K, ρh, sc], for a row of PenaltyScaling `scale` on a
@@ -594,14 +600,14 @@ fn pin_penalty(scale: f32, block: f32, rigid: bool, dt: f64) -> [f32; 3] {
 /// 1e-4 first-contact tolerance comes back only with C7 off too.
 fn box_overlap_rule() -> bool {
     static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
-    *ON.get_or_init(|| std::env::var("REE_BOX_OVERLAP").as_deref() != Ok("0"))
+    crate::env_track::cached(crate::env_track::Key::REE_BOX_OVERLAP, &ON, |value| value != Some("0"))
 }
 
 fn unkicked_start() -> bool {
     #[cfg(test)]
     if let Some(on) = UNKICKED_START.with(std::cell::Cell::get) { return on; }
     static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
-    *ON.get_or_init(|| std::env::var("REE_UNKICKED_START").as_deref() == Ok("1"))
+    crate::env_track::cached(crate::env_track::Key::REE_UNKICKED_START, &ON, |value| value == Some("1"))
 }
 
 #[cfg(test)]
@@ -612,13 +618,13 @@ thread_local! {
 
 impl NextGen {
     pub fn new() -> Self {
-        Self { trace: trace::Trace::from_environment(), cold_sum: std::env::var("REE_COLD_CONTACT").as_deref() == Ok("0"),
-            glam_basis: std::env::var("REE_NEXTGEN_FRICTION_BASIS").as_deref() == Ok("0"),
-            roll_plain: std::env::var("REE_ROLL_ALLOWANCE").as_deref() == Ok("0"),
-            warm_tangent_shared: std::env::var("REE_WARM_TANGENT_RHO").as_deref() == Ok("0"),
-            cold_tangent_uncapped: std::env::var("REE_COLD_TANGENT_CAP").as_deref() == Ok("0"),
-            ball_feature_strict: std::env::var("REE_BALL_CONTACT_CARRY").as_deref() == Ok("0"),
-            tangent_world_carry: std::env::var("REE_TANGENT_BASIS_CARRY").as_deref() == Ok("0"),
+        Self { trace: trace::Trace::from_environment(), cold_sum: crate::env_track::var(crate::env_track::Key::REE_COLD_CONTACT).as_deref() == Some("0"),
+            glam_basis: crate::env_track::var(crate::env_track::Key::REE_NEXTGEN_FRICTION_BASIS).as_deref() == Some("0"),
+            roll_plain: crate::env_track::var(crate::env_track::Key::REE_ROLL_ALLOWANCE).as_deref() == Some("0"),
+            warm_tangent_shared: crate::env_track::var(crate::env_track::Key::REE_WARM_TANGENT_RHO).as_deref() == Some("0"),
+            cold_tangent_uncapped: crate::env_track::var(crate::env_track::Key::REE_COLD_TANGENT_CAP).as_deref() == Some("0"),
+            ball_feature_strict: crate::env_track::var(crate::env_track::Key::REE_BALL_CONTACT_CARRY).as_deref() == Some("0"),
+            tangent_world_carry: crate::env_track::var(crate::env_track::Key::REE_TANGENT_BASIS_CARRY).as_deref() == Some("0"),
             ..Self::default() }
     }
 
@@ -1378,7 +1384,7 @@ impl NextGen {
                 // 2.0654).
                 let c0 = Self::jv(local, eq, &local.v0) - eq.target;
                 let speed = if eq.kind == Kind::Normal { (-c0).max(0.0) } else { c0.abs() };
-                if eq.kind == Kind::Normal && *SLACK_EXIT {
+                if eq.kind == Kind::Normal && slack_exit() {
                     // SLACK_EXIT_ITERATE: the float32 free velocity's gain along the normal, from per-axis differences
                     // that are exact in f64, against the whole gravity step over the normal's reach.
                     let (mut gain, mut reach, mut moving) = (0.0, 0.0, 0);
@@ -2137,7 +2143,7 @@ impl NextGen {
             // contact point while the normal pushes out (FRICTION-O, fo-probe/dom-3 f17, a 0.3x3x1.2 tile striking the next:
             // Studio corrects 0.0047062 stud and 0.00076648 rad and leaves 1.19064e-3 of overlap; with these rows 0.0047062,
             // 0.00076649 and 1.19066e-3, without them 0.0036, 0.00035 and 0.92e-3). A frictionless contact keeps none.
-            let friction = *POSITION_FRICTION && !eq.joint && matches!(eq.kind, Kind::Tangent | Kind::TangentSecond) && eq.friction > 0.0;
+            let friction = position_friction() && !eq.joint && matches!(eq.kind, Kind::Tangent | Kind::TangentSecond) && eq.friction > 0.0;
             if eq.shift == 0.0 && !eq.positional && (eq.joint || eq.kind != Kind::Normal) && !friction { continue; }
             let w = Self::inverse_mass(&weights, eq) + eq.boundary_pose;
             let mut row = *eq;

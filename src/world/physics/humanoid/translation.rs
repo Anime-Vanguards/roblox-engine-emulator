@@ -47,7 +47,7 @@ struct FastWalk {
 
 impl Groups {
     pub fn from_environment() -> Self {
-        Self { enabled: std::env::var("REE_HUMANOID_PAIRED_TRANSLATION").as_deref() == Ok("1"), ..Self::default() }
+        Self { enabled: crate::env_track::var(crate::env_track::Key::REE_HUMANOID_PAIRED_TRANSLATION).as_deref() == Some("1"), ..Self::default() }
     }
 
     pub fn added(&mut self, count: usize) {

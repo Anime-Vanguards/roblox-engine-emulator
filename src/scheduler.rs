@@ -621,7 +621,7 @@ pub struct Scheduler {
 /// The run's random seed: 1, or `REE_RANDOM_SEED` (another seed shows what a run draws at random:
 /// math.random and unseeded Random.new() both follow it).
 fn default_random_seed() -> f64 {
-    std::env::var("REE_RANDOM_SEED").ok().and_then(|text| text.trim().parse().ok()).unwrap_or(1.0)
+    crate::env_track::var(crate::env_track::Key::REE_RANDOM_SEED).and_then(|text| text.trim().parse().ok()).unwrap_or(1.0)
 }
 
 /// The wall clock of a frozen-clock run: 2026-09-21 14:00 UTC (an hour boundary), in Unix milliseconds.
@@ -736,7 +736,7 @@ impl Scheduler {
             late: [0.0; 3],
             beat: None,
             charging: false,
-            frozen_clock: std::env::var("REE_FROZEN_CLOCK").as_deref() == Ok("1"),
+            frozen_clock: crate::env_track::var(crate::env_track::Key::REE_FROZEN_CLOCK).as_deref() == Some("1"),
             timeout: None,
             heartbeat_point: None,
             standard_offset: standard_offset_seconds(),
@@ -791,7 +791,7 @@ impl Scheduler {
         };
         scheduler.edit_mode = options.edit_mode();
         // Scheduler.Configure: RUR_EPOCH=<Unix seconds or ms> pins the wall clock's start
-        if let Some(epoch) = std::env::var("RUR_EPOCH").ok().and_then(|v| v.trim().parse::<f64>().ok()) {
+        if let Some(epoch) = crate::env_track::var(crate::env_track::Key::RUR_EPOCH).and_then(|v| v.trim().parse::<f64>().ok()) {
             scheduler.epoch_millis = if epoch < 1e11 { epoch * 1000.0 } else { epoch };
             scheduler.epoch_pinned = true;
         }
@@ -802,7 +802,7 @@ impl Scheduler {
             scheduler.frozen_clock = false;
         }
         // RUR_CLOCK=<file.json> replays a recorded Studio frame clock instead of the ideal one
-        if let Ok(path) = std::env::var("RUR_CLOCK")
+        if let Some(path) = crate::env_track::var(crate::env_track::Key::RUR_CLOCK)
             && !path.is_empty()
         {
             match std::fs::read_to_string(&path).map_err(|e| e.to_string()).and_then(|text| super::lune_json::decode(&text)) {

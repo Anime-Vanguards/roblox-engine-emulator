@@ -1130,8 +1130,8 @@ pub(crate) fn set_tiered_threshold(lua: &Lua, engine: &Engine, threshold: u32) -
 #[cfg(feature = "jit")]
 pub(crate) fn work_jit_threshold() -> u32 {
     static THRESHOLD: std::sync::OnceLock<u32> = std::sync::OnceLock::new();
-    *THRESHOLD.get_or_init(|| {
-        std::env::var("REE_WORK_JIT_THRESHOLD").ok().and_then(|v| v.trim().parse().ok()).filter(|&n| n > 0).unwrap_or(16)
+    crate::env_track::cached(crate::env_track::Key::REE_WORK_JIT_THRESHOLD, &THRESHOLD, |v| {
+        v.and_then(|v| v.trim().parse().ok()).filter(|&n| n > 0).unwrap_or(16)
     })
 }
 
@@ -1139,8 +1139,8 @@ pub(crate) fn work_jit_threshold() -> u32 {
 #[cfg(feature = "jit")]
 pub(crate) fn work_jit_disabled() -> bool {
     static DISABLED: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
-    *DISABLED.get_or_init(|| {
-        std::env::var_os("REE_DISABLE_WORK_JIT").is_some_and(|v| !v.is_empty() && v != "0")
+    crate::env_track::cached_os(crate::env_track::Key::REE_DISABLE_WORK_JIT, &DISABLED, |v| {
+        v.is_some_and(|v| !v.is_empty() && v != "0")
     })
 }
 
@@ -2395,9 +2395,9 @@ pub(crate) fn load_lazy(lua: &Lua, bytecode: &StoredBytes, chunk_name: &str, env
 /// What `REE_LAZY_LOAD` says of lazy loading for every engine of the process: `1` on wherever a VM can take it, `0` off
 fn lazy_override() -> Option<bool> {
     static OVERRIDE: std::sync::OnceLock<Option<bool>> = std::sync::OnceLock::new();
-    *OVERRIDE.get_or_init(|| match std::env::var("REE_LAZY_LOAD").as_deref() {
-        Ok("1") => Some(true),
-        Ok("0") => Some(false),
+    crate::env_track::cached(crate::env_track::Key::REE_LAZY_LOAD, &OVERRIDE, |value| match value {
+        Some("1") => Some(true),
+        Some("0") => Some(false),
         _ => None,
     })
 }

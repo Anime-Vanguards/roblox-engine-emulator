@@ -46,7 +46,7 @@ const HEADER_LEN: usize = 128;
 
 /// Whether `RUR_BOOT_PACK=0` disabled boot-pack loading.
 pub fn disabled() -> bool {
-    std::env::var("RUR_BOOT_PACK").ok().as_deref() == Some("0")
+    crate::env_track::var(crate::env_track::Key::RUR_BOOT_PACK).as_deref() == Some("0")
 }
 
 /// Options for [`cook`].

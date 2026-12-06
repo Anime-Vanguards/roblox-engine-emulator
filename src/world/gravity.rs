@@ -1447,20 +1447,20 @@ impl FlightDrift {
 /// `REE_NEARMISS_IMPULSE=0` restores dividing a pending impulse by the mass ahead of the step (read once).
 fn nearmiss_impulse() -> bool {
     static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
-    *ON.get_or_init(|| std::env::var_os("REE_NEARMISS_IMPULSE").is_none_or(|v| v != "0"))
+    crate::env_track::cached_os(crate::env_track::Key::REE_NEARMISS_IMPULSE, &ON, |value| value.is_none_or(|v| v != "0"))
 }
 
 /// `REE_NEARMISS_FLIGHT_TWIST=0` restores damping a free part's angular impulse with its momentum (read once).
 fn nearmiss_flight_twist() -> bool {
     static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
-    *ON.get_or_init(|| std::env::var_os("REE_NEARMISS_FLIGHT_TWIST").is_none_or(|v| v != "0"))
+    crate::env_track::cached_os(crate::env_track::Key::REE_NEARMISS_FLIGHT_TWIST, &ON, |value| value.is_none_or(|v| v != "0"))
 }
 
 /// Kill switch: `REE_ASSEMBLY_GRAVITY=0` gives a NextGen assembly g * dt again, in flight ([`flight_steps`]) and in the
 /// solve (body.rs `apply_gravity`), not gravity's force at its summed mass.
 pub(in crate::world) fn assembly_gravity_on() -> bool {
     static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
-    *ON.get_or_init(|| std::env::var("REE_ASSEMBLY_GRAVITY").as_deref() != Ok("0"))
+    crate::env_track::cached(crate::env_track::Key::REE_ASSEMBLY_GRAVITY, &ON, |value| value != Some("0"))
 }
 
 #[inline]
@@ -1568,7 +1568,7 @@ const SERIES_TURN: f64 = 0.3;
 /// raw step by the angle itself, without the series (body.rs `series_turn`).
 pub(in crate::world) fn turn_map_on() -> bool {
     static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
-    *ON.get_or_init(|| std::env::var("REE_TURN_MAP").as_deref() != Ok("0"))
+    crate::env_track::cached(crate::env_track::Key::REE_TURN_MAP, &ON, |value| value != Some("0"))
 }
 
 /// The rotation of a free NextGen step with rotation vector `v`: exp(v) at the angle [`turn_map`] gives.
@@ -1704,14 +1704,14 @@ pub(in crate::world) fn settled_turn(frame: Mat3, local_inertia: Mat3, spin: Vec
 /// the zero-turn frame step (FLOAT-O).
 pub(in crate::world) fn still_frame_step_on() -> bool {
     static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
-    *ON.get_or_init(|| std::env::var_os("REE_STILL_FRAME_STEP").is_none_or(|v| v != "0"))
+    crate::env_track::cached_os(crate::env_track::Key::REE_STILL_FRAME_STEP, &ON, |v| v.is_none_or(|v| v != "0"))
 }
 
 /// Kill switch: `REE_MASS_ORDER=0` keeps ree's own float32 order for a ball's and a corner wedge's mass and a wedge's
 /// centre (FLOAT-O, [`part_body`]).
 pub(in crate::world) fn mass_order_on() -> bool {
     static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
-    *ON.get_or_init(|| std::env::var_os("REE_MASS_ORDER").is_none_or(|v| v != "0"))
+    crate::env_track::cached_os(crate::env_track::Key::REE_MASS_ORDER, &ON, |v| v.is_none_or(|v| v != "0"))
 }
 
 /// Kill switch: `REE_NEARMISS_FRAME_STEP=0` stores a NextGen free single part's scalar turn as before: the frame's steps
@@ -1720,7 +1720,7 @@ pub(in crate::world) fn frame_step_on() -> bool {
     #[cfg(test)]
     if let Some(on) = FRAME_STEP_TEST.with(std::cell::Cell::get) { return on; }
     static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
-    *ON.get_or_init(|| std::env::var_os("REE_NEARMISS_FRAME_STEP").is_none_or(|v| v != "0"))
+    crate::env_track::cached_os(crate::env_track::Key::REE_NEARMISS_FRAME_STEP, &ON, |value| value.is_none_or(|v| v != "0"))
 }
 
 #[cfg(test)]
@@ -1762,7 +1762,7 @@ pub(in crate::world) fn assembly_world_step_on() -> bool {
     #[cfg(test)]
     if let Some(on) = ASSEMBLY_WORLD_STEP_TEST.with(std::cell::Cell::get) { return on; }
     static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
-    *ON.get_or_init(|| std::env::var_os("REE_ASSEMBLY_WORLD_STEP").is_none_or(|v| v != "0"))
+    crate::env_track::cached_os(crate::env_track::Key::REE_ASSEMBLY_WORLD_STEP, &ON, |v| v.is_none_or(|v| v != "0"))
 }
 
 #[cfg(test)]
@@ -1777,7 +1777,7 @@ pub(in crate::world) fn spin_restart_on() -> bool {
     #[cfg(test)]
     if let Some(on) = SPIN_RESTART_TEST.with(std::cell::Cell::get) { return on; }
     static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
-    *ON.get_or_init(|| std::env::var_os("REE_SPIN_RESTART").is_none_or(|v| v != "0"))
+    crate::env_track::cached_os(crate::env_track::Key::REE_SPIN_RESTART, &ON, |v| v.is_none_or(|v| v != "0"))
 }
 
 #[cfg(test)]
@@ -1792,7 +1792,7 @@ pub(in crate::world) fn frame_compose_on() -> bool {
     #[cfg(test)]
     if let Some(on) = FRAME_COMPOSE_TEST.with(std::cell::Cell::get) { return on; }
     static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
-    *ON.get_or_init(|| std::env::var_os("REE_FRAME_COMPOSE").is_none_or(|v| v != "0"))
+    crate::env_track::cached_os(crate::env_track::Key::REE_FRAME_COMPOSE, &ON, |v| v.is_none_or(|v| v != "0"))
 }
 
 #[cfg(test)]

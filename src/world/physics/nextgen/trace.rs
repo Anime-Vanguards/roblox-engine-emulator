@@ -30,9 +30,9 @@ pub(super) struct Trace {
 
 impl Trace {
     pub fn from_environment() -> Option<Self> {
-        let path = std::env::var_os("REE_PHYSICS_SOLVER_TRACE")?;
+        let path = crate::env_track::var_os(crate::env_track::Key::REE_PHYSICS_SOLVER_TRACE)?;
         let file = std::fs::OpenOptions::new().create(true).append(true).open(path).ok()?;
-        let rows_left = std::env::var("REE_PHYSICS_SOLVER_TRACE_ROWS").ok().and_then(|n| n.trim().parse().ok()).unwrap_or(0);
+        let rows_left = crate::env_track::var(crate::env_track::Key::REE_PHYSICS_SOLVER_TRACE_ROWS).and_then(|n| n.trim().parse().ok()).unwrap_or(0);
         Some(Self { out: std::io::BufWriter::new(file), rows_left })
     }
 

@@ -28,9 +28,9 @@ pub(super) enum Scope { Off, Single, Islands }
 
 pub(super) fn scope() -> Scope {
     static SCOPE: std::sync::OnceLock<Scope> = std::sync::OnceLock::new();
-    *SCOPE.get_or_init(|| match std::env::var("REE_NG_FLOAT32").as_deref() {
-        Ok("0" | "off") => Scope::Off,
-        Ok("single") => Scope::Single,
+    crate::env_track::cached(crate::env_track::Key::REE_NG_FLOAT32, &SCOPE, |v| match v {
+        Some("0" | "off") => Scope::Off,
+        Some("single") => Scope::Single,
         _ => Scope::Islands,
     })
 }
@@ -113,7 +113,7 @@ impl Row32 {
 /// (its world-phase-3 impact, f23 vy 7.7e-6) and late-entry-bell g2 60 → 41.
 fn new_contact_order() -> bool {
     static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
-    *ON.get_or_init(|| !matches!(std::env::var("REE_NG_NEW_CONTACT_ORDER").as_deref(), Ok("0" | "off")))
+    crate::env_track::cached(crate::env_track::Key::REE_NG_NEW_CONTACT_ORDER, &ON, |v| !matches!(v, Some("0" | "off")))
 }
 
 /// A contact tangent's (ρ, ρh) under FRICTION-O's tangent penalty (`share_tangent_penalties`), for a normal of

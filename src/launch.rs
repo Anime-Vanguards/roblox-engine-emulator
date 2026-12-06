@@ -345,14 +345,14 @@ pub fn prepare(args: &Args, default_repo: &Path) -> Result<Prepared, String> {
     let rotation_clipping = args
         .rotation_clipping
         .clone()
-        .or_else(|| std::env::var("RUR_ROTATION_CLIPPING").ok())
+        .or_else(|| crate::env_track::var(crate::env_track::Key::RUR_ROTATION_CLIPPING))
         .unwrap_or_else(|| "enabled".into());
     if rotation_clipping != "enabled" && rotation_clipping != "disabled" {
         return Err("rotation-clipping must be enabled or disabled".into());
     }
     let mode = args.mode.clone().unwrap_or_else(|| "edit".into());
     let run_context = args.run_context.as_deref().map(RunContext::parse).transpose()?.unwrap_or_default();
-    let place_prices = crate::cost::PlacePrices::default().with(std::env::var("REE_LOCALIZED_PLACES").ok().as_deref(), std::env::var("REE_MATCH_PLACES").ok().as_deref())?;
+    let place_prices = crate::cost::PlacePrices::default().with(crate::env_track::var(crate::env_track::Key::REE_LOCALIZED_PLACES).as_deref(), crate::env_track::var(crate::env_track::Key::REE_MATCH_PLACES).as_deref())?;
     // A Studio Play-mode server: no local player, and no edit-mode server (Studio's edit DataModel is
     // both sides at once)
     if run_context == RunContext::Edit && mode != "edit" {
@@ -399,14 +399,14 @@ pub fn prepare(args: &Args, default_repo: &Path) -> Result<Prepared, String> {
         physics_solver: args.physics_solver.or(defaults.physics_solver),
         unemulated: match args.unemulated {
             Some(mode) => mode,
-            None => unemulated_variable(std::env::var("REE_UNEMULATED").ok().as_deref())?,
+            None => unemulated_variable(crate::env_track::var(crate::env_track::Key::REE_UNEMULATED).as_deref())?,
         },
         identity: args.identity.unwrap_or(2),
         explicit_identity: args.identity.is_some(),
         load_module: args.load_module,
         load_string: args.load_string,
         native: args.native,
-        verbose: args.verbose || std::env::var("RUR_VERBOSE").as_deref() == Ok("1"),
+        verbose: args.verbose || crate::env_track::var(crate::env_track::Key::RUR_VERBOSE).as_deref() == Some("1"),
         local_player,
         profile,
         roster: roster.unwrap_or_default(),
@@ -477,7 +477,7 @@ pub fn client_profile(args: &Args, place_roots: &[String]) -> Result<(crate::cli
 pub fn client_profiles(args: &Args, place_roots: &[String]) -> Result<(crate::client_profile::ClientProfile, bool, Option<Vec<crate::client_profile::ClientProfile>>), String> {
     use crate::client_profile::{DeviceKind, ENV, Layers, get, merge_patch};
     use serde_json::{Value as Json, json};
-    let variable = |name: &str| std::env::var(name).ok().filter(|value| !value.is_empty());
+    let variable = |name: &str| crate::env_track::var_named(name).filter(|value| !value.is_empty());
     let mut layers = Layers::default();
     if let Some(spec) = variable(ENV) {
         layers.add_spec(&spec).map_err(|error| format!("{ENV}: {error}"))?;

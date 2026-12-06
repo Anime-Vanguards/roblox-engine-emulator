@@ -10,7 +10,7 @@ const ALIGNED: f64 = 1.0 - 1e-6;
 /// restores the 1e-4 box-box first-contact tolerance and the world reading, for scoring the change.
 pub fn c7_on() -> bool {
     static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
-    *ON.get_or_init(|| std::env::var("REE_NEXTGEN_C7").as_deref() != Ok("0"))
+    crate::env_track::cached(crate::env_track::Key::REE_NEXTGEN_C7, &ON, |value| value != Some("0"))
 }
 
 /// Clears the overlaps that a float32 coordinate in a face's own frame cannot hold. Studio measures a point against a

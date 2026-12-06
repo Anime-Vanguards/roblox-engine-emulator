@@ -198,7 +198,7 @@ impl Pivot {
 /// Kill switch: REE_PIVOT_DUAL_AFTER_CUT=1 restores the update.
 pub(super) fn dual_after_cut() -> bool {
     static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
-    *ON.get_or_init(|| dual_after_cut_requested(std::env::var("REE_PIVOT_DUAL_AFTER_CUT").ok().as_deref()))
+    crate::env_track::cached(crate::env_track::Key::REE_PIVOT_DUAL_AFTER_CUT, &ON, dual_after_cut_requested)
 }
 
 fn dual_after_cut_requested(value: Option<&str>) -> bool { value == Some("1") }

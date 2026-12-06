@@ -13,6 +13,9 @@
 //!   immediately on guard drop (before DOM publication and idle frames) for 0% idle CPU.
 //! - All parallel stages preserve deterministic item/island order so traces are bit-identical
 //!   regardless of worker count (1, 2, 4, 8) or adaptive contention throttling.
+//! - A `ree run --batch-stream` job (record/batch_stream.rs) runs on its own thread with a pool of its own, and
+//!   takes helpers from the process's thread tokens while they are free ([`enter_job`]): light jobs
+//!   one thread each, a heavy one its `maxThreads` once the stream's other jobs leave tokens free.
 
 use std::any::Any;
 use std::cell::{Cell, UnsafeCell};
@@ -233,6 +236,9 @@ fn effective_budget() -> (usize, bool) {
     if rayon::current_thread_index().is_some() {
         return (rayon::current_num_threads().clamp(1, MAX_WORKERS), false);
     }
+    if let Some((threads, max)) = job_budget() {
+        return if max > 1 { (threads, host_cpu_budget().1) } else { (1, false) };
+    }
     let env = env_num_threads();
     if let Some(n) = env && n <= 1 {
         return (1, false);
@@ -272,7 +278,7 @@ pub(super) fn active_workers() -> usize {
     if rayon::current_thread_index().is_some() {
         return base;
     }
-    if let Some(pool) = POOL.get() {
+    if let Some(pool) = current_pool() {
         base.min(pool.throttle_cap.load(Ordering::Relaxed).max(1))
     } else {
         base
@@ -338,10 +344,11 @@ pub(super) fn begin_step() -> StepGuard {
                     (tls.max_workers.get(), tls.eco.get())
                 }
             };
+            let workers = job_step_budget().unwrap_or(workers);
             tls.max_workers.set(workers);
             tls.eco.set(eco);
             tls.holds_pool.set(false);
-            if let Some(pool) = POOL.get() {
+            if let Some(pool) = current_pool() {
                 pool.eco_mode.store(eco, Ordering::Relaxed);
                 pool.tick_cooldown(workers);
             }
@@ -355,7 +362,7 @@ impl Drop for StepGuard {
         STEP_TLS.with(|tls| {
             let new_depth = tls.depth.get().saturating_sub(1);
             tls.depth.set(new_depth);
-            if new_depth == 0 && tls.holds_pool.replace(false) && let Some(pool) = POOL.get() {
+            if new_depth == 0 && tls.holds_pool.replace(false) && let Some(pool) = current_pool() {
                 pool.release();
             }
         });
@@ -382,7 +389,7 @@ pub(super) fn dispatch(task_count: usize, requested_workers: usize, f: impl Fn(u
         return;
     }
 
-    let pool = POOL.get_or_init(PhysicsPool::new);
+    let pool = current_pool().unwrap_or_else(|| POOL.get_or_init(PhysicsPool::new));
     let in_step = STEP_TLS.with(|tls| tls.depth.get() > 0);
     let mut single_shot_release = false;
 
@@ -435,7 +442,12 @@ pub(super) fn dispatch(task_count: usize, requested_workers: usize, f: impl Fn(u
         return;
     }
 
-    pool.run_scoped(task_count, workers, budget, in_test_pool, &f);
+    // (a stream job's switches are its helpers' too: each task runs in the dispatching thread's view of them, src/env_track.rs)
+    let job = crate::env_track::current();
+    pool.run_scoped(task_count, workers, budget, in_test_pool, &|idx: usize| {
+        crate::env_track::adopt(job.as_ref());
+        f(idx);
+    });
 }
 
 struct SyncMutPtr<T>(*mut T);
@@ -522,15 +534,136 @@ struct PhysicsPool {
     panic_slot: Mutex<Option<Box<dyn Any + Send>>>,
 }
 
-// Safety: `PhysicsPool` is only ever stored in a `static OnceLock` (never moved after worker
-// threads spawn), and `job.desc` is only mutated by the single thread holding `busy == true`
-// while not already inside `run_scoped` and with `state` observed to have `OPEN == 0 && in_flight == 0`.
+// Safety: `PhysicsPool` is only ever stored in a `static OnceLock` or leaked for stream jobs
+// ([`enter_job`]), so it is never moved nor freed after worker threads spawn, and `job.desc` is
+// only mutated by the single thread holding `busy == true` while not already inside `run_scoped`
+// and with `state` observed to have `OPEN == 0 && in_flight == 0`.
 // Workers only read `job.desc` after an `Acquire` CAS increments `in_flight` while `OPEN == 1`,
 // and finish reading before decrementing `in_flight`.
 unsafe impl Send for PhysicsPool {}
 unsafe impl Sync for PhysicsPool {}
 
 static POOL: OnceLock<PhysicsPool> = OnceLock::new();
+
+/// The physics threads of the process's `ree run --batch-stream` jobs (record/batch_stream.rs): `total` tokens, one held by every
+/// running job (its own thread) and the rest by the jobs that asked for more threads (`maxThreads`) and found them free
+struct Tokens {
+    total: usize,
+    used: AtomicUsize,
+    /// The pools of jobs that ended, for the next jobs asking for helpers: as many as such jobs ran at once
+    pools: Mutex<Vec<&'static PhysicsPool>>,
+}
+
+static TOKENS: OnceLock<Tokens> = OnceLock::new();
+
+/// Gives the process's stream jobs `total` physics threads together ([`enter_job`]); the first call's count stays. Without
+/// a call, the first job sets it to the logical CPU count.
+pub fn set_job_tokens(total: usize) {
+    let _ = TOKENS.set(Tokens { total: total.max(1), used: AtomicUsize::new(0), pools: Mutex::new(Vec::new()) });
+}
+
+/// `REE_JOB_PARALLEL_TOKENS=0` keeps every stream job on its own thread
+fn tokens_on() -> bool {
+    static ON: OnceLock<bool> = OnceLock::new();
+    *ON.get_or_init(|| std::env::var_os("REE_JOB_PARALLEL_TOKENS").is_none_or(|value| value != "0"))
+}
+
+struct JobTls {
+    /// The thread's stream job's `maxThreads` (0: no job)
+    max: Cell<usize>,
+    /// The extra tokens it holds
+    held: Cell<usize>,
+    /// Its pool, when it may use helpers
+    pool: Cell<Option<&'static PhysicsPool>>,
+}
+
+thread_local! {
+    static JOB_TLS: JobTls = const { JobTls { max: Cell::new(0), held: Cell::new(0), pool: Cell::new(None) } };
+}
+
+/// A stream job's physics threads on this thread, until it drops: [`enter_job`]
+pub struct JobThreads {
+    _not_send: std::marker::PhantomData<*const ()>,
+}
+
+/// Runs this thread's physics as a stream job's until the returned guard drops: on its own thread, with up to
+/// `max_threads - 1` helpers of a pool of its own while the process's tokens ([`set_job_tokens`]) have them free. A job
+/// takes free tokens as a step starts and gives back, at its next step, what jobs that started since lack.
+/// `REE_JOB_PARALLEL_TOKENS=0` keeps it on its own thread. Its result bits are the same at any count (the module's doc).
+pub fn enter_job(max_threads: usize) -> JobThreads {
+    let max = if tokens_on() { max_threads.clamp(1, MAX_WORKERS) } else { 1 };
+    let tokens = TOKENS.get_or_init(|| {
+        let total = std::thread::available_parallelism().map_or(1, |count| count.get());
+        Tokens { total, used: AtomicUsize::new(0), pools: Mutex::new(Vec::new()) }
+    });
+    tokens.used.fetch_add(1, Ordering::AcqRel);
+    let pool = (max > 1).then(|| tokens.pools.lock().unwrap_or_else(|e| e.into_inner()).pop().unwrap_or_else(|| &*Box::leak(Box::new(PhysicsPool::new()))));
+    JOB_TLS.with(|job| {
+        job.max.set(max);
+        job.held.set(0);
+        job.pool.set(pool);
+    });
+    JobThreads { _not_send: std::marker::PhantomData }
+}
+
+impl Drop for JobThreads {
+    fn drop(&mut self) {
+        let (held, pool) = JOB_TLS.with(|job| {
+            job.max.set(0);
+            (job.held.replace(0), job.pool.take())
+        });
+        if let Some(tokens) = TOKENS.get() {
+            tokens.used.fetch_sub(1 + held, Ordering::AcqRel);
+            if let Some(pool) = pool {
+                tokens.pools.lock().unwrap_or_else(|e| e.into_inner()).push(pool);
+            }
+        }
+    }
+}
+
+/// The thread's stream job's threads now and its `maxThreads` (`None`: no job)
+fn job_budget() -> Option<(usize, usize)> {
+    JOB_TLS.with(|job| (job.max.get() > 0).then_some((1 + job.held.get(), job.max.get())))
+}
+
+/// The thread's stream job's threads for the step starting, its tokens rebalanced first (`None`: no job): it gives back what
+/// the jobs that started since lack, else takes free tokens up to its `maxThreads`
+fn job_step_budget() -> Option<usize> {
+    JOB_TLS.with(|job| {
+        let max = job.max.get();
+        if max == 0 {
+            return None;
+        }
+        if max > 1 && let Some(tokens) = TOKENS.get() {
+            job.held.set(rebalance(tokens.total, &tokens.used, job.held.get(), max));
+        }
+        Some(1 + job.held.get())
+    })
+}
+
+/// The extra tokens a job of `maxThreads` `max` holding `held` of them holds for its next step, of `total` tokens of which
+/// `used` are held: what the jobs started since lack given back (`used` past `total`), else free ones taken up to `max - 1`
+fn rebalance(total: usize, used: &AtomicUsize, held: usize, max: usize) -> usize {
+    let mut seen = used.load(Ordering::Acquire);
+    if seen > total && held > 0 {
+        let give = (seen - total).min(held);
+        used.fetch_sub(give, Ordering::AcqRel);
+        return held - give;
+    }
+    while held + 1 < max && seen < total {
+        let take = (max - 1 - held).min(total - seen);
+        match used.compare_exchange_weak(seen, seen + take, Ordering::AcqRel, Ordering::Acquire) {
+            Ok(_) => return held + take,
+            Err(now) => seen = now,
+        }
+    }
+    held
+}
+
+/// The pool this thread's dispatches use: its stream job's own, else (no job) the process's
+fn current_pool() -> Option<&'static PhysicsPool> {
+    JOB_TLS.with(|job| if job.max.get() > 0 { job.pool.get() } else { POOL.get() })
+}
 
 impl PhysicsPool {
     fn new() -> Self {
@@ -690,7 +823,7 @@ impl PhysicsPool {
         self.busy.store(false, Ordering::Release);
     }
 
-    fn ensure_helpers(&self, needed: usize) {
+    fn ensure_helpers(&'static self, needed: usize) {
         let target = needed.min(MAX_HELPERS);
         if self.spawned.load(Ordering::Acquire) >= target {
             return;
@@ -702,11 +835,7 @@ impl PhysicsPool {
             let spawned = std::thread::Builder::new()
                 .name(format!("ree-phys-{id}"))
                 .stack_size(1024 * 1024)
-                .spawn(move || {
-                    if let Some(pool) = POOL.get() {
-                        pool.worker_loop(id);
-                    }
-                });
+                .spawn(move || self.worker_loop(id));
             if spawned.is_err() {
                 break;
             }
@@ -733,7 +862,7 @@ impl PhysicsPool {
     }
 
     fn run_scoped<F: Fn(usize) + Sync>(
-        &self,
+        &'static self,
         task_count: usize,
         workers: usize,
         budget: usize,
@@ -1297,6 +1426,69 @@ mod tests {
                 got
             });
         });
+    }
+
+    /// A job takes free tokens up to its maxThreads, gives back what jobs that started since lack, and never more than it holds
+    #[test]
+    fn a_job_takes_free_tokens_and_gives_back_what_others_lack() {
+        // (8 tokens: this job and two others running, 5 free)
+        let used = AtomicUsize::new(3);
+        assert_eq!(rebalance(8, &used, 0, 4), 3);
+        assert_eq!(used.load(Ordering::Relaxed), 6);
+        // (at its maxThreads it takes no more; one alone takes no extra)
+        assert_eq!(rebalance(8, &used, 3, 4), 3);
+        assert_eq!(rebalance(8, &used, 0, 1), 0);
+        assert_eq!(used.load(Ordering::Relaxed), 6);
+        // (two free left: a second heavy job takes them, short of its 8)
+        assert_eq!(rebalance(8, &used, 0, 8), 2);
+        assert_eq!(used.load(Ordering::Relaxed), 8);
+        // (three jobs start: 11 held of 8; the first gives back 3, all it has to give)
+        used.fetch_add(3, Ordering::Relaxed);
+        assert_eq!(rebalance(8, &used, 3, 4), 0);
+        assert_eq!(used.load(Ordering::Relaxed), 8);
+        // (the jobs end: free again)
+        used.fetch_sub(4, Ordering::Relaxed);
+        assert_eq!(rebalance(8, &used, 0, 4), 3);
+        assert_eq!(used.load(Ordering::Relaxed), 7);
+    }
+
+    /// A stream job's helpers run its tasks in its view of the switches (its own values, its reads), the result the same at
+    /// every thread count, and its tokens back when it ends
+    #[test]
+    fn a_job_runs_on_its_helpers_with_its_switches_at_every_count() {
+        use crate::env_track::{self, Key};
+        set_job_tokens(8);
+        let reference: Vec<u64> = (0..64u64).map(|index| index.wrapping_mul(2_654_435_761) ^ 7).collect();
+        for max in [1usize, 2, 4, 8] {
+            let reference = reference.clone();
+            std::thread::spawn(move || {
+                let job = env_track::Job::new([("REE_TURN_MAP", Some("0"))]).unwrap();
+                let _env = env_track::enter(Some(job.clone()));
+                let threads = enter_job(max);
+                let _step = begin_step();
+                let budget = max_workers();
+                assert!((1..=max).contains(&budget), "budget {budget} of maxThreads {max}");
+                let mut values: Vec<(u64, bool, std::thread::ThreadId)> = vec![(0, false, std::thread::current().id()); 64];
+                par_for_each_mut(&mut values, max, |index, slot| {
+                    for _ in 0..2000 {
+                        std::hint::spin_loop();
+                    }
+                    let seen = env_track::var(Key::REE_TURN_MAP);
+                    *slot = ((index as u64).wrapping_mul(2_654_435_761) ^ 7, seen.as_deref() == Some("0"), std::thread::current().id());
+                });
+                assert!(values.iter().all(|(_, own, _)| *own), "a task did not see the job's value");
+                assert_eq!(values.iter().map(|(value, _, _)| *value).collect::<Vec<_>>(), reference);
+                let threads_seen = values.iter().map(|(_, _, thread)| *thread).collect::<std::collections::HashSet<_>>().len();
+                assert!(threads_seen <= budget, "{threads_seen} threads ran a job of budget {budget}");
+                drop(_step);
+                drop(threads);
+                // (its tokens and pool given back with the job)
+                assert_eq!(JOB_TLS.with(|job| (job.max.get(), job.held.get(), job.pool.get().is_some())), (0, 0, false));
+                assert!(job.reads().names.contains(&"REE_TURN_MAP"));
+            })
+            .join()
+            .unwrap();
+        }
     }
 
     #[test]

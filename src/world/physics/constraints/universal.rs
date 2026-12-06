@@ -11,7 +11,7 @@ pub(super) struct Universal {
 /// which rounds float32's cos(90°) = −4.371139e-8 to 0, as before.
 fn rounded_perpendicular() -> bool {
     static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
-    *ON.get_or_init(|| std::env::var("REE_UNIVERSAL_PERP").as_deref() == Ok("0"))
+    crate::env_track::cached(crate::env_track::Key::REE_UNIVERSAL_PERP, &ON, |v| v == Some("0"))
 }
 
 impl Universal {

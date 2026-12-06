@@ -15,6 +15,7 @@ mod ldl;
 mod movers;
 mod nextgen;
 mod parallel;
+pub use parallel::{JobThreads, enter_job, set_job_tokens};
 mod rate;
 pub mod rows;
 mod skateboard;
@@ -230,8 +231,8 @@ pub(super) fn install(engine: &Rc<Engine>) {
     let (Some(touch), Some(query)) = (r.name_id("CanTouch"), r.name_id("CanQuery")) else { return };
     let participation = Participation { anchored, collide: collidable, touch, query };
     let fixed = r.name_id("PhysicsSteppingMethod").zip(r.enum_item("PhysicsSteppingMethod", "Fixed"));
-    let requested = std::env::var("REE_PHYSICS_BIRTH_TICKS").ok().and_then(|v| birth_ticks(&v));
-    let phase = std::env::var("REE_PHYSICS_WORLD_PHASE").ok().and_then(|v| v.parse::<u8>().ok()).filter(|&p| p < 4);
+    let requested = crate::env_track::var(crate::env_track::Key::REE_PHYSICS_BIRTH_TICKS).and_then(|v| birth_ticks(&v));
+    let phase = crate::env_track::var(crate::env_track::Key::REE_PHYSICS_WORLD_PHASE).and_then(|v| v.parse::<u8>().ok()).filter(|&p| p < 4);
     let clock = rows::FineClock::new(phase, requested);
     if !engine.options.edit_mode() {
         engine.state.borrow_mut().sched.set_initial_game_time(f64::from(clock.origin) / 240.0);
@@ -245,9 +246,9 @@ pub(super) fn install(engine: &Rc<Engine>) {
         islands: Islands::default(), contacts: Contacts::default(), events: events::Events::new(r), solver: Solver::default(),
         nextgen: nextgen::NextGen::new(), nextgen_sleep: nextgen::SleepChecks::default(), solver_override: engine.options.physics_solver.map(|s| s == crate::PhysicsSolver::NextGeneration), place_solver: 0, mechanical_links: None, sources: rows::Sources::default(), foci: Vec::new(), spheres: Vec::new(),
         fallen: fallen::FallenParts::new(r),
-        mass_parts: Vec::new(), timings: std::env::var_os("REE_PHYSICS_TIMING").filter(|v| v == "1").map(|_| Vec::with_capacity(1024)),
-        legacy_welded_mass: std::env::var_os("REE_LEGACY_WELDED_MASS").is_none_or(|v| v != "0"),
-        band_hold: std::env::var_os("REE_PHYSICS_BAND_HOLD").is_none_or(|v| v != "0"),
+        mass_parts: Vec::new(), timings: crate::env_track::var_os(crate::env_track::Key::REE_PHYSICS_TIMING).filter(|v| v == "1").map(|_| Vec::with_capacity(1024)),
+        legacy_welded_mass: crate::env_track::var_os(crate::env_track::Key::REE_LEGACY_WELDED_MASS).is_none_or(|v| v != "0"),
+        band_hold: crate::env_track::var_os(crate::env_track::Key::REE_PHYSICS_BAND_HOLD).is_none_or(|v| v != "0"),
         cell_trim: Default::default(),
     }));
 
@@ -418,7 +419,7 @@ const COLLISION_MIN_HALF: f32 = 0.025;
 
 fn thin_floor() -> bool {
     static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
-    *ON.get_or_init(|| std::env::var_os("REE_NEXTGEN_THIN_FLOOR").is_none_or(|v| v != "0"))
+    crate::env_track::cached_os(crate::env_track::Key::REE_NEXTGEN_THIN_FLOOR, &ON, |value| value.is_none_or(|v| v != "0"))
 }
 
 /// Studio 0.749 fo-probe/wake-hard and wake-stack, residues 0-3: a striker that wakes a sleeping plate also wakes the box
@@ -427,7 +428,7 @@ fn thin_floor() -> bool {
 /// only an impact wake reaches the loads. `REE_IMPACT_WAKES_LOADS=0` wakes the struck body alone.
 fn impact_wakes_loads() -> bool {
     static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
-    *ON.get_or_init(|| std::env::var_os("REE_IMPACT_WAKES_LOADS").is_none_or(|v| v != "0"))
+    crate::env_track::cached_os(crate::env_track::Key::REE_IMPACT_WAKES_LOADS, &ON, |v| v.is_none_or(|v| v != "0"))
 }
 
 /// Studio 0.749 scratch/cellwake lane A, residues 0 and 3: an impact wake also wakes, in the same frame, every sleeper
@@ -440,7 +441,7 @@ fn impact_wakes_loads() -> bool {
 /// `REE_IMPACT_WAKES_CELLS=0` turns both off.
 fn impact_wakes_cells() -> bool {
     static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
-    *ON.get_or_init(|| std::env::var_os("REE_IMPACT_WAKES_CELLS").is_none_or(|v| v != "0"))
+    crate::env_track::cached_os(crate::env_track::Key::REE_IMPACT_WAKES_CELLS, &ON, |v| v.is_none_or(|v| v != "0"))
 }
 
 /// [`broad::Broad::remember_moved_load`]: a sleeping load moved by a pose write takes one step on its old support contact,
@@ -448,7 +449,7 @@ fn impact_wakes_cells() -> bool {
 /// support.
 fn moved_load_rule() -> bool {
     static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
-    *ON.get_or_init(|| std::env::var_os("REE_MOVED_LOAD").is_none_or(|v| v != "0"))
+    crate::env_track::cached_os(crate::env_track::Key::REE_MOVED_LOAD, &ON, |v| v.is_none_or(|v| v != "0"))
 }
 
 /// Studio 0.749 wake-triggers/struck-sleeper-sink, 48 lanes over residues 0-3: a sleeper an awake body strikes from
@@ -468,7 +469,7 @@ fn moved_load_rule() -> bool {
 /// of a struck sleeper.
 pub(super) fn struck_sink() -> bool {
     static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
-    *ON.get_or_init(|| std::env::var_os("REE_STRUCK_SINK").is_none_or(|v| v != "0"))
+    crate::env_track::cached_os(crate::env_track::Key::REE_STRUCK_SINK, &ON, |v| v.is_none_or(|v| v != "0"))
 }
 
 /// A sleeper keeps its velocity reading, so a striker closes on it at their relative speed, spin at the contact point
@@ -477,7 +478,7 @@ pub(super) fn struck_sink() -> bool {
 /// (scratch/cellwake). NextGen only. `REE_IMPACT_RELATIVE=0` closes at the striker's own speed.
 fn impact_relative() -> bool {
     static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
-    *ON.get_or_init(|| std::env::var_os("REE_IMPACT_RELATIVE").is_none_or(|v| v != "0"))
+    crate::env_track::cached_os(crate::env_track::Key::REE_IMPACT_RELATIVE, &ON, |v| v.is_none_or(|v| v != "0"))
 }
 
 /// Emit each convex piece with its pose relative to the part and its own local bounds centre and half extents, with the

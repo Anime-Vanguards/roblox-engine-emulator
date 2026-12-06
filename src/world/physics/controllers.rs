@@ -135,15 +135,16 @@ struct Switches {
 
 impl Switches {
     fn read() -> Self {
-        let flag = |name: &str| std::env::var(name).ok().and_then(|v| v.trim().parse::<u8>().ok());
-        Self { on: flag("REE_CONTROLLERS") != Some(0), threshold: flag("REE_CONTROLLER_THRESHOLD").unwrap_or(0),
-            edge: flag("REE_CONTROLLER_EDGE") != Some(0), rate: flag("REE_CONTROLLER_RATE") != Some(0),
-            ladder: flag("REE_CONTROLLER_LADDER") != Some(0), conveyor: flag("REE_CONTROLLER_CONVEYOR") != Some(0),
-            slope: flag("REE_CONTROLLER_SLOPE") != Some(0),
-            disc: flag("REE_CONTROLLER_DISC") != Some(0),
-            fresh: flag("REE_CONTROLLER_FRESH_STAND") != Some(0),
-            along: flag("REE_CONTROLLER_EDGE_ALONG") != Some(0),
-            lean_ahead: flag("REE_CONTROLLER_LEAN_AHEAD") != Some(0),
+        use crate::env_track::{Key, var};
+        let flag = |key: Key| var(key).and_then(|v| v.trim().parse::<u8>().ok());
+        Self { on: flag(Key::REE_CONTROLLERS) != Some(0), threshold: flag(Key::REE_CONTROLLER_THRESHOLD).unwrap_or(0),
+            edge: flag(Key::REE_CONTROLLER_EDGE) != Some(0), rate: flag(Key::REE_CONTROLLER_RATE) != Some(0),
+            ladder: flag(Key::REE_CONTROLLER_LADDER) != Some(0), conveyor: flag(Key::REE_CONTROLLER_CONVEYOR) != Some(0),
+            slope: flag(Key::REE_CONTROLLER_SLOPE) != Some(0),
+            disc: flag(Key::REE_CONTROLLER_DISC) != Some(0),
+            fresh: flag(Key::REE_CONTROLLER_FRESH_STAND) != Some(0),
+            along: flag(Key::REE_CONTROLLER_EDGE_ALONG) != Some(0),
+            lean_ahead: flag(Key::REE_CONTROLLER_LEAN_AHEAD) != Some(0),
         }
     }
 }
