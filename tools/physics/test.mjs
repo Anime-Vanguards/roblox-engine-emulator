@@ -30,6 +30,7 @@ import { close, compareSolve, diffText, pairFrame, parseArgs, parseReeTrace, par
 import { boardMetrics, clusterBoard, clustersMarkdown, firstDeparture, sizeClass, stageCell, ulp32, valueKey } from "./clusters.mjs";
 import { comparableRows, indexEntry, indexPath, readIndex, writeIndex } from "./board-index.mjs";
 import { getRow, openPack, putRow } from "./score-pack.mjs";
+import { DatabaseSync } from "node:sqlite";
 import { replaysAlone, skippedRun, standInRun } from "./pass1-skip.mjs";
 import { jobQueue, joinPool, machineBudget } from "./board-pool.mjs";
 import { createHash, randomBytes } from "node:crypto";
@@ -2524,6 +2525,18 @@ test("the board store keeps rows byte for byte, drops the least recently used pa
 		assert.equal(pack.get("big0"), null);
 		assert.ok(pack.get("big11"));
 		pack.close();
+		// A store in write-ahead-log mode that another board holds open stays in that mode and works (switching it
+		// failed with "database is locked" and turned both boards' stores off).
+		const other = new DatabaseSync(path.join(dir, "a", "pack.sqlite"));
+		other.exec("PRAGMA journal_mode = WAL");
+		other.prepare("SELECT COUNT(*) AS n FROM entries").get();
+		const second = openPack(path.join(dir, "a"), 40_000);
+		assert.ok(second.get("big11"));
+		second.put("t", "after", Buffer.from("x"));
+		second.flush();
+		assert.equal(String(second.get("after")), "x");
+		second.close();
+		other.close();
 		// A file that is not a database turns the store off for the run (run.mjs then scores without it).
 		fs.mkdirSync(path.join(dir, "b"));
 		fs.writeFileSync(path.join(dir, "b", "pack.sqlite"), Buffer.alloc(4096, 7));

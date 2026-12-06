@@ -61,7 +61,9 @@ export function openPack(dir, cap = defaultCap) {
 	db.exec("PRAGMA auto_vacuum = INCREMENTAL");
 	// (a rollback journal: a board's new rows reach the file once, where a write-ahead log writes them twice, to the log and
 	// then to the file; a board writes once, at its end, so readers wait at most that long)
-	db.exec("PRAGMA journal_mode = DELETE");
+	// (a store another board has open in write-ahead-log mode stays in it: switching needs the file to itself, and either
+	// mode is correct)
+	try { db.exec("PRAGMA journal_mode = DELETE"); } catch {}
 	db.exec("PRAGMA synchronous = NORMAL");
 	db.exec(`CREATE TABLE IF NOT EXISTS meta (name TEXT PRIMARY KEY, value TEXT NOT NULL)`);
 	db.exec(`CREATE TABLE IF NOT EXISTS entries (key TEXT PRIMARY KEY, ns TEXT NOT NULL, data BLOB NOT NULL, size INTEGER NOT NULL, used INTEGER NOT NULL)`);
