@@ -159,8 +159,9 @@ export function options(argv) {
 		if (residues.length > 1 || opts.sessions > 1) opts.creationResidues = residues;
 		else opts.creationResidue = residues[0];
 	}
-	if (opts.sessions > 1 && (!opts.creationResidues || opts["solver-trace"] != null))
-		throw new Error("--sessions N keeps N cold sessions per creation residue: use capture group/name --creation-residue 0,1,2,3 --sessions 2.");
+	// Without --creation-residue, --sessions is for loopback scenes only; captureLoopbackSessions checks the scenes.
+	if (opts.sessions > 1 && (opts["solver-trace"] != null || !opts.creationResidues && (!opts.capture || opts.perf || opts.pending || opts.resume || !opts.names.length)))
+		throw new Error(sessionsUse);
 	if (opts["solver-trace"] != null) {
 		opts.solver ??= "nextgen";
 		if (!opts.capture || opts.perf || opts.resume || opts.pending || !opts.names.length || opts.solver !== "nextgen" || opts.creationResidues || opts["no-birth-witness"])
@@ -456,7 +457,8 @@ function capture(items, opts, scratch) {
 	const resumed = {};
 	let accepted = 0;
 	items = items.filter(s => {
-		const n = opts.creationResidue == null ? resumeTakes(s, scratch, opts.takes, cache, mode, opts["birth-witness"]) : 0;
+		// A fresh session (loopback --sessions) takes no individual takes from earlier sessions: each set stays cold.
+		const n = opts.creationResidue == null && !opts.freshSession ? resumeTakes(s, scratch, opts.takes, cache, mode, opts["birth-witness"]) : 0;
 		accepted += n;
 		if (n < opts.takes) { if (n) resumed[s.name] = n; return true; }
 		if (!opts.resume && mode === "trace" && s.context === "client" && read(path.join(scratch, s.name, "0.json")).clock !== "frame") {
@@ -582,6 +584,53 @@ function traceCapture(items, opts, scratch) {
 // then one fixture per scene holding every recorded residue's takes. The scorer groups takes by residue and
 // replays ree once per group, so a mechanism whose result depends on the creation phase is checked at each.
 // A rerun after an interruption captures only what the cache still lacks.
+const sessionsUse = "--sessions N keeps N cold sessions per creation residue: use capture group/name --creation-residue 0,1,2,3 --sessions 2, " +
+	"or capture group/name --sessions 2 for loopback scenes, whose residue cannot be chosen.";
+
+// --sessions N for loopback scenes. Their residue cannot be chosen (each role joins the world at its own), so each
+// round captures one scene alone in one fresh session, until N sessions share the same server and client residues;
+// then it publishes those N. Alone, so no warm take follows a different scene. It stops after 4N sessions per scene.
+export function captureLoopbackSessions(items, opts, scratch) {
+	if (!items.length || items.some(s => s.context !== "loopback")) throw new Error(sessionsUse);
+	// The residue pair comes from the birth witness and a cold take from NextGen's take order: without either no
+	// session would ever count, and every round would spend a Studio session.
+	if (!opts["birth-witness"] || solver.name !== "nextgen")
+		throw new Error("Loopback --sessions needs the birth witness and the NextGen solver: capture --solver nextgen group/name --sessions 2.");
+	const cache = cacheDirectory();
+	if (!cache) throw new Error("Set REE_PHYSICS_TRUTH_CACHE to a writable directory to combine loopback sessions");
+	const sessions = opts.sessions, rounds = 4 * sessions, problems = [];
+	for (const [i, s] of items.entries()) {
+		let found = loopbackResidues(s, opts.takes, cache, opts["birth-witness"], sessions);
+		for (let round = 0; found.sets.length < sessions && round < rounds; round++) {
+			console.log(`${s.name}: ${found.sets.length} of ${sessions} sessions at one server/client residue pair${found.key ? ` (${found.key})` : ""}; capturing fresh session ${round + 1} of up to ${rounds}.`);
+			const folder = path.join(scratch, `loopback-${i}-${round}`);
+			fs.mkdirSync(folder, { recursive: true });
+			try { capture([s], { ...opts, freshSession: true }, folder); }
+			catch (error) {
+				problems.push(`${s.name}: ${error.message}`);
+				console.error(`${s.name} incomplete: ${error.message}`);
+				break;
+			}
+			found = loopbackResidues(s, opts.takes, cache, opts["birth-witness"], sessions);
+		}
+		if (!found.sets.length) { problems.push(`${s.name}: no session recorded`); continue; }
+		publishCaptures(s, found.sets.flat());
+		console.log(`${s.name}: published ${found.sets.length} sessions at server/client residues ${found.key}.`);
+		if (found.sets.length < sessions) problems.push(`${s.name}: published with fewer than ${sessions} sessions at one residue pair (${found.key}: ${found.sets.length})`);
+	}
+	if (problems.length) throw new Error(problems.join("\n"));
+}
+
+// The server/client residue pair with the most cold sessions on record, the lowest pair on a tie.
+export function loopbackResidues(s, count, cache, witness, sessions, recorded = cachedResidueSessions) {
+	let best = { key: null, sets: [] };
+	for (const server of [0, 1, 2, 3]) for (const client of [0, 1, 2, 3]) {
+		const key = server + "/" + client, sets = recorded(s, count, cache, key, witness, sessions);
+		if (sets.length > best.sets.length) best = { key, sets };
+	}
+	return best;
+}
+
 // --sessions N keeps N take sets per residue, each from its own fresh session (so each has a cold first take): a
 // round captures one more session for every scene still short of N.
 function captureResidues(items, opts, scratch) {
@@ -597,14 +646,22 @@ function captureResidues(items, opts, scratch) {
 			console.log(`Residue ${residue}: ${items.length - missing.length} of ${items.length} scenarios already recorded` +
 				(sessions > 1 ? ` in ${sessions} sessions.` : "."));
 			if (!missing.length) break;
-			const folder = path.join(scratch, `residue-${residue}${round ? "-" + round : ""}`);
-			fs.mkdirSync(folder, { recursive: true });
-			try { capture(missing, { ...opts, creationResidue: residue }, folder); }
-			catch (error) {
-				problems.push(`residue ${residue}: ${error.message}`);
-				console.error(`Residue ${residue} incomplete: ${error.message}`);
-				break;
+			// With --sessions, each scene runs alone: in a shared session only the first scene's take is cold, and the
+			// sets of the others do not count (cachedResidueSessions).
+			const batches = sessions > 1 ? missing.map(s => [s]) : [missing];
+			let failed = false;
+			for (const [b, batch] of batches.entries()) {
+				const folder = path.join(scratch, `residue-${residue}${round ? "-" + round : ""}${batches.length > 1 ? "-" + b : ""}`);
+				fs.mkdirSync(folder, { recursive: true });
+				try { capture(batch, { ...opts, creationResidue: residue }, folder); }
+				catch (error) {
+					problems.push(`residue ${residue}: ${error.message}`);
+					console.error(`Residue ${residue} incomplete: ${error.message}`);
+					failed = true;
+					break;
+				}
 			}
+			if (failed) break;
 		}
 	}
 	// A run that names only some residues publishes the cache's other residues too, so the fixture always carries
@@ -1382,6 +1439,7 @@ export async function main(argv) {
 			// One residue takes the residue path too when there is a raw cache, so its fixture keeps the residues on record.
 			const residues = opts.creationResidues ?? (opts.creationResidue != null && opts["solver-trace"] == null && cacheDirectory() ? [opts.creationResidue] : null);
 			if (residues) captureResidues(items, { ...opts, creationResidues: residues }, scratch);
+			else if (opts.sessions > 1) captureLoopbackSessions(items, opts, scratch);
 			else capture(items, opts, scratch);
 			console.log("Next: " + command); return;
 		}

@@ -951,6 +951,16 @@ export function cachedResidueTakes(s, count, cache, residue, requireBirth = true
 // per residue the scorer can settle a scene whose takes split (cold-exact or cold-spread instead of "branch
 // unconfirmed"); one set per residue is the default.
 const residueSessions = new Map();
+// A take's creation residue on each side that played it, joined with "/": "2" for a server scene, "2/1" for a
+// loopback server at residue 2 and its client at 1. Null when a side has no residue on record.
+export function residueKey(sides, raw) {
+	const residues = sides.map(side => timeResidue(raw.birth?.[side]?.sceneDgt));
+	return residues.some(r => r == null) ? null : residues.join("/");
+}
+
+export const coldFirst = order => order?.ordinal === 0 && order.previousSource === null;
+
+// `residue` is a residueKey: a number for one side, or "server/client" such as "2/1" for a loopback scene.
 export function cachedResidueSessions(s, count, cache, residue, requireBirth = true, sessions = 1) {
 	const key = [s.name, s.hash, studio, count, residue, requireBirth, sessions].join("|");
 	if (residueSessions.has(key)) return residueSessions.get(key);
@@ -965,8 +975,13 @@ export function cachedResidueSessions(s, count, cache, residue, requireBirth = t
 		const info = read(marker);
 		if (info.count < count || info.mode !== "trace") continue;
 		const raws = Array.from({ length: count }, (_, i) => read(path.join(folder, i + ".json")));
-		if (!raws.every(raw => raw.nativeSession && sides.every(side => timeResidue(raw.birth?.[side]?.sceneDgt) === residue))) continue;
+		if (!raws.every(raw => raw.nativeSession && residueKey(sides, raw) === String(residue))) continue;
 		if (raws.some(raw => seen.has(raw.nativeSession))) continue;
+		// --sessions N counts cold sessions the way the scorer does (branch-scoring.mjs): the set's first take is
+		// the session's first run of anything on every side. A set recorded before takes kept their order, or one
+		// that ran after a different scene, is skipped and a fresh session is captured instead.
+		// Only NextGen captures record take order (capture.mjs), so only there.
+		if (sessions > 1 && solver.name === "nextgen" && !sides.every(side => coldFirst(raws[0].order?.[side]))) continue;
 		// A scene that uses a member gated for game scripts keeps only takes from a session at the capture's identity.
 		if (solver.flagFile && gatedMembers(s.text).length && !raws.every(raw => raw.solver?.identity === solver.identity)) continue;
 		try { if (!witnessedTakes(fixture(s, raws), requireBirth)) continue; }

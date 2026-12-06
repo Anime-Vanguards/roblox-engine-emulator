@@ -10,7 +10,7 @@ import { compareBirthPhases, effectivePhase, phaseGroups } from "./birth-compari
 import { close32, rotationExcess, spacing } from "./precision.mjs";
 import { prepareTimeComparison } from "./time-alignment.mjs";
 import { base32, fromBase32, bytes, bytesAsync, checkTruthClients, decode, expandFixture, fixture, matchingRecording, readTimingTruth, serializeFixture, timingTakes, useExpected } from "./truth.mjs";
-import { markdown, options, regression, timingSamplesKey, timingSelection, traceBirth, emptyTrace, agreementText, updateKnown } from "./run.mjs";
+import { captureLoopbackSessions, loopbackResidues, markdown, options, regression, timingSamplesKey, timingSelection, traceBirth, emptyTrace, agreementText, updateKnown } from "./run.mjs";
 import { compareBoards } from "./solver-boards.mjs";
 import { explainedRegressions, notComparableLines, regressions, regressionLines } from "./regressions.mjs";
 import { scoreDistributions } from "./score-distribution.mjs";
@@ -23,7 +23,7 @@ import { followFrameClock, frameClockFailure, nativeJobTimeout, recoverTimeouts 
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import { atomic, keepAcceptedTakes, resumeTakes } from "./truth.mjs";
+import { atomic, coldFirst, keepAcceptedTakes, residueKey, resumeTakes } from "./truth.mjs";
 import { rowFile } from "./row-file.mjs";
 
 const s = { name: "test/cube", context: "server", frames: 2, tags: new Set(), hash: "fixture" };
@@ -1607,7 +1607,10 @@ test("a motion capture records the birth witness unless told not to, and the sco
 	// --sessions N keeps N cold sessions per residue; one residue then takes the combining residue path too.
 	assert.deepEqual(options(["capture", "seed/ball-drop", "--creation-residue", "2", "--sessions", "2"]).creationResidues, [2]);
 	assert.equal(options(["capture", "seed/ball-drop", "--creation-residue", "0,1,2,3", "--sessions", "3"]).sessions, 3);
-	assert.throws(() => options(["capture", "seed/ball-drop", "--sessions", "2"]), /per creation residue/);
+	// Without --creation-residue it parses for a named capture (loopback scenes); the capture refuses other scenes.
+	assert.equal(options(["capture", "loopback-ownership/auto-reassign-timing", "--sessions", "2"]).creationResidues, undefined);
+	assert.throws(() => options(["capture", "--sessions", "2"]), /per creation residue/);
+	assert.throws(() => options(["capture", "seed/ball-drop", "--pending", "--sessions", "2"]), /per creation residue/);
 	assert.throws(() => options(["capture", "seed/ball-drop", "--creation-residue", "0", "--sessions", "9"]), /--sessions must be 1 through 8/);
 	assert.throws(() => options(["capture", "seed/ball-drop", "--solver", "nextgen", "--solver-trace", "x", "--creation-residue", "0", "--sessions", "2"]), /per creation residue/);
 	assert.equal(options(["perf", "perf/pile-10"])["birth-witness"], undefined);
@@ -1617,6 +1620,26 @@ test("a motion capture records the birth witness unless told not to, and the sco
 	assert.throws(() => options(["capture", "seed/ball-drop", "--birth-witness", "--no-birth-witness"]), /no-birth-witness/);
 	assert.throws(() => options(["run", "--no-birth-witness"]), /no-birth-witness/);
 	assert.equal(regression({ name: "x", status: "error", error: "missing birth witness" }, { matched: [], gaps: {} }, true), false);
+});
+
+test("loopback --sessions keeps the residue pair with the most cold sessions and refuses scenes of one role", () => {
+	assert.equal(residueKey(["server"], { birth: { server: { sceneDgt: 2 / 240 } } }), "2");
+	assert.equal(residueKey(["server", "client"], { birth: { server: { sceneDgt: 6 / 240 }, client: { sceneDgt: 5 / 240 } } }), "2/1");
+	assert.equal(residueKey(["server", "client"], { birth: { server: { sceneDgt: 6 / 240 } } }), null);
+	// Only a set whose first take is cold counts as a session: not one from before takes kept their order, nor one after another scene.
+	assert.equal(coldFirst({ ordinal: 0, previousSource: null }), true);
+	assert.equal(coldFirst(undefined), false);
+	assert.equal(coldFirst({ ordinal: 0, previousSource: "another scene" }), false);
+	assert.equal(coldFirst({ ordinal: 1, previousSource: null }), false);
+	const onRecord = { "2/1": ["a"], "1/0": ["b", "c"], "3/3": ["d", "e"] };
+	const recorded = (s, count, cache, key) => onRecord[key] ?? [];
+	assert.deepEqual(loopbackResidues({}, 2, "cache", true, 2, recorded), { key: "1/0", sets: ["b", "c"] });
+	assert.deepEqual(loopbackResidues({}, 2, "cache", true, 2, () => []), { key: null, sets: [] });
+	// A scene of one role takes --creation-residue instead; nothing is captured.
+	assert.throws(() => captureLoopbackSessions([{ name: "seed/ball-drop", context: "server" }], { sessions: 2 }, "unused"), /per creation residue/);
+	assert.throws(() => captureLoopbackSessions([], { sessions: 2 }, "unused"), /per creation residue/);
+	// Without the birth witness no session would ever count, so it refuses before spending one.
+	assert.throws(() => captureLoopbackSessions([{ name: "loopback-ownership/auto-owner-timing", context: "loopback" }], { sessions: 2 }, "unused"), /birth witness/);
 });
 
 test("run.mjs options come from one sorted table: flags, values, handlers, ranges and options before the verb", async () => {
