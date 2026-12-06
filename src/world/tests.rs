@@ -3071,22 +3071,22 @@ fn parts_named_by_joints_out_of_the_data_model_leave_on_little_host_time() {
 /// into JointsService, out of the DataModel and into ReplicatedStorage, and back, spent the same on Glue as on Welds): the rounds
 /// with 20,000 Glue are charged what they are with 20,000 Welds, and the Folders holding them, carried out and back, alike, enabled
 /// or disabled. 20,000
-/// Glue to one part take at most twice the host time of the same 20,000 spread over 20 parts, each glued to one of its own, which
-/// is the same work (0.27 s and 0.26 s here, each the faster of two runs taken in turn; a joint looked for in each list before it
-/// left it, 3.1 s and 0.65 s).
+/// Glue to one part take at most twice the steps (joints::steps: the joints' walks and the places their lists fill and give up)
+/// of the same 20,000 spread over 20 parts, each glued to one of its own, which is the same work. Host time only suggested it:
+/// 0.27 s and 0.26 s on an idle host, each the faster of two runs taken in turn, and 8.1 s and 2.5 s in one run on a loaded
+/// one. A joint used to be looked for in each list before it left it: 3.1 s and 0.65 s.
 #[test]
 fn glue_moved_between_worlds_pays_for_its_list_changes() {
     let rigs = [glue_between_worlds(1), glue_between_worlds(20)];
-    let mut host = [f64::INFINITY; 2];
-    for _ in 0..2 {
-        for (arm, (lua, engine)) in rigs.iter().enumerate() {
-            let start = std::time::Instant::now();
-            run(lua, engine, "shared.Move(\"Glued\")");
-            host[arm] = host[arm].min(start.elapsed().as_secs_f64());
-        }
-    }
-    let [one, spread] = host;
-    assert!(one < 2.0 * spread + 0.05, "10 rounds of moves took {one:.3} s of host time with 20,000 Glue to one part, {spread:.3} s with them spread over 20");
+    let steps = |(lua, engine): &(Lua, Rc<Engine>)| {
+        let before = super::joints::steps();
+        run(lua, engine, "shared.Move(\"Glued\")");
+        super::joints::steps() - before
+    };
+    let [one, spread] = [steps(&rigs[0]), steps(&rigs[1])];
+    // (each round takes every Glue out of its parts' lists and back at least once)
+    assert!(spread >= 10 * 20_000, "10 rounds of moves with 20,000 Glue spread over 20 parts took {spread} steps: the count misses the joints' lists");
+    assert!(one < 2 * spread, "10 rounds of moves took {one} steps through the joints with 20,000 Glue to one part, {spread} with them spread over 20");
 }
 
 /// An engine where `parts` parts move together, 20,000 Glue spread over them, each part glued to one of its own, between the
