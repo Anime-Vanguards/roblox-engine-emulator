@@ -4,7 +4,7 @@
 // transaction, instead of one JSON file per row. The store keeps at most AV_SCORE_PACK_MAX_BYTES of compressed values
 // (2 GB by default), dropping the least recently used first.
 //
-// Several boards share the database at once (WAL journal; a writer waits up to 60 s for another). Any failure to open,
+// Several boards share the database at once (a writer, or a reader during another's write, waits up to 60 s). Any failure to open,
 // read or write (a corrupt file, a locked database past the wait, an old Node without node:sqlite) turns the store off
 // for the rest of the run: the board scores from scratch, which is always correct. Kill switch: AV_SCORE_PACK=0
 // (AV_BOARD_FAST=0 turns it off with the other board speedups).
@@ -57,7 +57,9 @@ export function openPack(dir, cap = defaultCap) {
 	db.exec("PRAGMA busy_timeout = 60000");
 	// (auto_vacuum only takes effect before the first table exists)
 	db.exec("PRAGMA auto_vacuum = INCREMENTAL");
-	db.exec("PRAGMA journal_mode = WAL");
+	// (a rollback journal: a board's new rows reach the file once, where a write-ahead log writes them twice, to the log and
+	// then to the file; a board writes once, at its end, so readers wait at most that long)
+	db.exec("PRAGMA journal_mode = DELETE");
 	db.exec("PRAGMA synchronous = NORMAL");
 	db.exec(`CREATE TABLE IF NOT EXISTS meta (name TEXT PRIMARY KEY, value TEXT NOT NULL)`);
 	db.exec(`CREATE TABLE IF NOT EXISTS entries (key TEXT PRIMARY KEY, ns TEXT NOT NULL, data BLOB NOT NULL, size INTEGER NOT NULL, used INTEGER NOT NULL)`);
