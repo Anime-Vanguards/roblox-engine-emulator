@@ -2573,10 +2573,12 @@ test("boards share the worker budget fairly, a board whose process ended leaves 
 		fs.writeFileSync(path.join(dir, "slots.json"), JSON.stringify({ boards: { 999999: { started: 0 } } }));
 		const me = joinPool({ env, budget: () => 24 });
 		assert.equal(me.boards(), 1, "a board whose process ended stays in the ledger");
+		assert.ok(me.share() < 24, "a new board starts below its share");
+		await new Promise(resolve => setTimeout(resolve, 3000));
 		assert.equal(me.share(), 24);
 		// A second board (another process) is counted while it runs.
 		const href = JSON.stringify(pathToFileURL(path.join(here, "board-pool.mjs")).href);
-		const other = spawnSync(process.execPath, ["-e", `import(${href}).then(m => console.log(m.joinPool({ budget: () => 24 }).share()))`], { encoding: "utf8", env });
+		const other = spawnSync(process.execPath, ["-e", `import(${href}).then(m => { const p = m.joinPool({ budget: () => 24 }); setTimeout(() => console.log(p.share()), 3000); })`], { encoding: "utf8", env });
 		assert.equal(other.stdout.trim(), "12", other.stderr);
 		me.leave();
 		assert.deepEqual(Object.keys(JSON.parse(fs.readFileSync(path.join(dir, "slots.json"), "utf8")).boards), [], "the child's entry outlived it");

@@ -15,7 +15,8 @@
 // (AV_BOARD_FAST=0 also stops run.mjs writing it).
 import fs from "node:fs";
 import path from "node:path";
-import { randomUUID } from "node:crypto";
+import { createHash, randomUUID } from "node:crypto";
+import { fileURLToPath } from "node:url";
 
 export const INDEX_VERSION = 1;
 
@@ -38,7 +39,8 @@ export function indexEntry(row) {
 	if (row.reference?.sha256 !== undefined) entry.referenceSha256 = row.reference.sha256;
 	if (row.reference?.coverage !== undefined) entry.referenceCoverage = row.reference.coverage;
 	if (row.remoteBand) entry.remoteBand = { ...(row.remoteBand.status !== undefined ? { status: row.remoteBand.status } : {}) };
-	entry.groups = [...rowGroups(row)];
+	// (regressions.mjs reads a group's peak position and rotation only)
+	entry.groups = [...rowGroups(row)].map(([key, g]) => [key, { ...g, max: g.max == null ? g.max : Object.fromEntries(["position", "rotation"].filter(q => Object.hasOwn(g.max, q)).map(q => [q, g.max[q]])) }]);
 	return entry;
 }
 
@@ -94,3 +96,28 @@ export function rowGroups(row) {
 
 rowGroups.known = Symbol.for("ree.physics.rowGroups");
 
+
+// The index of a board written without one (before run.mjs wrote them): every row is checked against the board's own
+// bytes before the index is written.
+export function indexBoard(file) {
+	const buf = fs.readFileSync(file);
+	const report = JSON.parse(buf.toString("utf8"));
+	const head = Buffer.from('"rows":[');
+	let offset = buf.indexOf(head);
+	if (offset < 0 || !Array.isArray(report.rows)) throw new Error(file + " has no rows");
+	offset += head.length;
+	const spans = [], entries = [];
+	for (const row of report.rows) {
+		const bytes = Buffer.from(JSON.stringify(row), "utf8");
+		if (!buf.subarray(offset, offset + bytes.length).equals(bytes)) throw new Error(`${file}: row ${row.name} is not where the board's layout puts it`);
+		spans.push([offset, bytes.length]);
+		entries.push({ entry: indexEntry(row), sha256: createHash("sha256").update(bytes).digest("hex") });
+		offset += bytes.length + 1;
+	}
+	return writeIndex(file, report, { size: buf.length, sha256: createHash("sha256").update(buf).digest("hex"), spans }, entries);
+}
+
+// node tools/physics/board-index.mjs <scoreboard.json>...: writes each board's scoreboard.index.json.
+if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
+	for (const file of process.argv.slice(2)) console.log(indexBoard(fs.statSync(file).isDirectory() ? path.join(file, "scoreboard.json") : file));
+}

@@ -71,11 +71,14 @@ function withLedger(dir, change) {
 export function joinPool({ env = process.env, budget = machineBudget, label = "" } = {}) {
 	const dir = ledgerDirectory(env);
 	const fixed = Number(env.AV_BOARD_WORKERS);
-	let boards = 1, readAt = 0, joined = false;
+	let boards = 1, readAt = 0, joined = false, load = () => 0;
+	const joinedAt = Date.now();
 	const read = () => {
 		try {
 			boards = withLedger(dir, ledger => {
 				ledger.boards[process.pid] ??= { started: Date.now(), label };
+				// (the workers it runs now, for whoever watches the machine)
+				ledger.boards[process.pid].running = load();
 				return Math.max(1, Object.keys(ledger.boards).length);
 			});
 			joined = true;
@@ -87,10 +90,15 @@ export function joinPool({ env = process.env, budget = machineBudget, label = ""
 		dir,
 		share() {
 			if (Number.isInteger(fixed) && fixed > 0) return fixed;
-			if (Date.now() - readAt > 2000) read();
-			return Math.max(1, Math.floor(budget() / boards));
+			// (boards started together see each other within their first seconds: until then a board's share grows by
+			// two workers a quarter second, and the ledger is read every half second)
+			const age = Date.now() - joinedAt;
+			if (Date.now() - readAt > (age < 5000 ? 500 : 2000)) read();
+			return Math.max(1, Math.min(Math.floor(budget() / boards), 2 + 2 * Math.floor(age / 250)));
 		},
 		boards: () => boards,
+		// The number of workers this board runs now, written to the ledger with each read.
+		reportLoad(running) { load = running; },
 		leave() {
 			if (!joined) return;
 			joined = false;

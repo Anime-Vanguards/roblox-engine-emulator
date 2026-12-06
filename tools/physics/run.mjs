@@ -1775,6 +1775,7 @@ export async function main(argv) {
 		const pool = timed.size || poolOff() ? null : joinPool({ label: "physics board " + opts.solver });
 		boardPool = pool;
 		boardJobs = pool ? jobQueue(() => pool.share()) : null;
+		pool?.reportLoad(() => boardJobs?.stats().running ?? 0);
 		const timesPack = pool && !packOff() ? scorePack() : null;
 		if (pool) { loadJobSeconds(timesPack, solver.key ?? solver.name); fitJobSeconds(items); }
 		const ahead = boardJobs ? 3 : 1;
@@ -2000,6 +2001,7 @@ export async function main(argv) {
 			}
 		}
 		if (pool) saveJobSeconds(timesPack, solver.key ?? solver.name);
+		if (pool) addStage("poolPeakWorkers", 0, boardJobs.stats().peak);
 		if (pairedWrite) atomic(pairedWrite, JSON.stringify({ done: true, rows: Object.fromEntries(pairedEntries) }));
 		if (reused) console.log(`${reused} of ${items.length} scenes reused their scores from ${usePack ? packDirectory() : cacheDir} (same ree, scorer, environment and truth; AV_SCORE_CACHE=0 rescores them).`);
 		rows.sort(order);
