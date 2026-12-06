@@ -1130,7 +1130,7 @@ fn nextgen_direct_two_body_matches_roblox_plane_pair_bits() {
             row.lo = f64::NEG_INFINITY;
             row.shift = f64::from(a - b);
             row.target = row.shift / dt;
-            let correction = NextGen::direct_two_body(&weights, &[row], &[k32], None, dt).unwrap();
+            let correction = NextGen::direct_two_body(&weights, &[row], &[k32], None, 1, dt).unwrap();
             a += correction[0][0] * h;
             b += correction[1][0] * h;
         }
@@ -1170,12 +1170,52 @@ fn nextgen_direct_two_body_pin_form_matches_roblox_socket_birth_bits() {
         row.lo = f64::NEG_INFINITY;
         row.shift = -f64::from(gap.min(cap));
         row.target = row.shift / dt;
-        let correction = NextGen::direct_two_body(&weights, &[row], &[0.0], Some(&[pin]), dt).unwrap();
+        let correction = NextGen::direct_two_body(&weights, &[row], &[0.0], Some(&[pin]), 1, dt).unwrap();
         a += correction[0][0] * h;
         b += correction[1][0] * h;
         path.push(a);
     }
     assert_eq!(path, [0.14937344f32, 0.29876065, 0.4481583, 0.4997936]);
+}
+
+#[test]
+fn nextgen_pin_eliminates_the_body_studio_numbers_first() {
+    // zz-probe/pin-order-size axis21 and axis22, residue 0: a free 2x1x1 part (Attachment0) at x = 0 and a free 1.2-stud
+    // cube one gap along +x on a centred BallSocketConstraint, gravity 0; the cube is made last in axis21 and first in
+    // axis22. Studio 0.749 numbers the 2x1x1 part first in both (its largest face, 2, beats the cube's 1.44), and its pin
+    // form eliminates that body first: frame 1 reads these x to the bit. Attachment 1's body first missed by 10 and 53 ulps.
+    let (vm, engine) = make(Some(PhysicsSolver::NextGeneration));
+    run(&vm, &engine, r#"
+        workspace.Gravity = 0
+        local function part(name, size, x, z)
+            local p = Instance.new("Part")
+            p.Name, p.Size, p.CFrame, p.CanCollide = name, size, CFrame.new(x, 0, z), false
+            p.Parent = workspace
+            return p
+        end
+        for lane, gap in { 0.6, 1.1 } do
+            local z = 80 * lane - 64
+            local p, q
+            if lane == 1 then
+                p = part("P" .. lane, Vector3.new(2, 1, 1), 0, z)
+                q = part("Q" .. lane, Vector3.one * 1.2, gap, z)
+            else
+                q = part("Q" .. lane, Vector3.one * 1.2, gap, z)
+                p = part("P" .. lane, Vector3.new(2, 1, 1), 0, z)
+            end
+            local c = Instance.new("BallSocketConstraint")
+            c.Attachment0, c.Attachment1 = Instance.new("Attachment", p), Instance.new("Attachment", q)
+            c.Parent = p
+        end
+    "#);
+    frames(&vm, &engine, 1);
+    run(&vm, &engine, r#"
+        local studio = { P1 = "0.29342106", Q1 = "0.293421119", P2 = "0.537541091", Q2 = "0.538353384" }
+        for name, x in studio do
+            local got = string.format("%.9g", workspace[name].Position.X)
+            assert(got == x, name .. ": " .. got .. ", Studio " .. x)
+        end
+    "#);
 }
 
 #[test]

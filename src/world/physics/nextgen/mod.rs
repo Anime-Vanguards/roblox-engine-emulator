@@ -498,6 +498,22 @@ fn pin_d2b() -> bool {
     *ON.get_or_init(|| std::env::var("REE_PIN_D2B").as_deref() != Ok("0"))
 }
 
+/// Whether a pin's Direct_TwoBody eliminates the body Studio numbers first in the island (body::Rank). REE_TWO_BODY_ORDER=0
+/// eliminates attachment 1's body first, as before.
+fn two_body_order() -> bool {
+    static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    *ON.get_or_init(|| std::env::var("REE_TWO_BODY_ORDER").as_deref() != Ok("0"))
+}
+
+/// REE_TWO_BODY_PLANE=1: the plane form eliminates the body Studio numbers last, not attachment 0's. Studio's plane island
+/// numbers its bodies like a pin's, and on measure-constraints/plane-offset-clock's free pair (equal parts, attachment 0's
+/// made first) it eliminates the last. Where the two rules part (zz-probe/pin-order-size pbig1, pbig2, plate) ree's plane
+/// form is a few dozen ulps off Studio either way, so the default stays with attachment 0.
+fn plane_by_rank() -> bool {
+    static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    *ON.get_or_init(|| std::env::var("REE_TWO_BODY_PLANE").as_deref() == Ok("1"))
+}
+
 /// Studio's float32 penalty chain for a pin's Direct_TwoBody, as [K, ρh, sc], for a row of PenaltyScaling `scale` on a
 /// block of mean mass `block` at the step `dt` (CONSTRAINTS-A-O, zz-probe/pin-gap-lanes and pin-fixed-arm: the
 /// worst body's exact u at 26 first solves). P = scale·μ̄, ρ = (P/h²)/(N²·h²) with N the step rate (240 or 60),
@@ -1275,8 +1291,10 @@ impl NextGen {
         let mut position = vec![[0.0f64; 6]; 0];
         let mut correction32 = None;
         let any_shift = eqs.iter().any(|eq| eq.shift != 0.0 || eq.positional || (!eq.joint && eq.kind == Kind::Normal));
+        // The local index of the body Studio numbers first in a two-body island (body::Rank), for Direct_TwoBody's order.
+        let ranked = usize::from(n == 2 && !bodies.meta[local.id[0]].rank.before(&bodies.meta[local.id[1]].rank));
         if any_shift {
-            (position, correction32) = Self::position_stage(local, eqs, g, dt, &mut self.grad, &mut self.delta, &mut self.dense, &mut self.diag, &mut self.pcr, &mut self.blocks, n, cap);
+            (position, correction32) = Self::position_stage(local, eqs, g, dt, &mut self.grad, &mut self.delta, &mut self.dense, &mut self.diag, &mut self.pcr, &mut self.blocks, n, cap, ranked);
             if let Some(log) = log.as_mut() { log.position(local, eqs, &position, dt); }
         }
         // Write back. A solved velocity is the inertial velocity ṽ (gravity included) plus the solve's change, each in
@@ -1779,7 +1797,7 @@ impl NextGen {
     /// displacements, and for a float32 Direct_TwoBody solve the correction velocities to write as they are.
     #[allow(clippy::too_many_arguments)]
     fn position_stage(local: &Local, eqs: &mut [Eq], g: f64, dt: f64, grad: &mut Vec<f64>, delta: &mut Vec<f64>, dense: &mut Vec<f64>,
-        diag: &mut Vec<f64>, pcr: &mut linear::Pcr, blocks: &mut Blocks, n: usize, cap: usize) -> (Vec<[f64; 6]>, Option<Vec<[f32; 6]>>) {
+        diag: &mut Vec<f64>, pcr: &mut linear::Pcr, blocks: &mut Blocks, n: usize, cap: usize, ranked: usize) -> (Vec<[f64; 6]>, Option<Vec<[f32; 6]>>) {
         // Position weights stand in for the masses: a local copy with W in place of M.
         let mut weights = Local::default();
         for l in 0..n {
@@ -1902,7 +1920,7 @@ impl NextGen {
         // in its pin form when a NextGen pin's point rows are in it.
         let pin = pin_d2b() && rows.iter().any(|row| row.pin);
         if n == 2 && !rows.is_empty() && rows.iter().all(|row| row.joint) && extra.is_empty()
-            && let Some(correction) = Self::direct_two_body(&weights, &rows, &k32, pin.then_some(&pin32[..]), dt) {
+            && let Some(correction) = Self::direct_two_body(&weights, &rows, &k32, pin.then_some(&pin32[..]), ranked, dt) {
             let shift = correction.iter().map(|c| std::array::from_fn(|i| f64::from(c[i]) * dt)).collect();
             return (shift, Some(correction));
         }
@@ -1926,15 +1944,24 @@ impl NextGen {
     ///
     /// A pin's island (`pin`, each row's [K, ρh, sc] from `pin_penalty`) takes Studio's other form, fitted on the worst
     /// body's exact u at the first solves of zz-probe/pin-gap-lanes and pin-fixed-arm and confirmed closed loop on
-    /// fuzz/ball-socket-constraint-52, hinge-constraint-51 and universal-constraint-55's px (CONSTRAINTS-A-O). Attachment
-    /// 1's body is eliminated first, each pivot is a reciprocal (l = a·(1/d), x·(1/d)), and every row is in velocity units
+    /// fuzz/ball-socket-constraint-52, hinge-constraint-51 and universal-constraint-55's px (CONSTRAINTS-A-O). The body
+    /// Studio numbers first (`ranked`, body::Rank) is eliminated first: on those rigs attachment 1's, the later made of two
+    /// equal parts; on zz-probe/pin-order-size's 2x1x1-against-1.2-stud lanes the 2x1x1 part, whichever attachment it
+    /// carries or was made first, to the bit (attachment 1's body first misses by 10 and 53 ulps). Each pivot is a
+    /// reciprocal (l = a·(1/d), x·(1/d)), and every row is in velocity units
     /// with the right-hand side h·((ρh·t)·sc), t = shift/h. The plane and rod form above misses those lanes; this form
     /// misses plane-offset-clock by 27-41 ULP, because d2 = d − l·K cancels by about K/w.
     #[allow(clippy::needless_range_loop)]
-    fn direct_two_body(weights: &Local, rows: &[Eq], k32: &[f32], pin: Option<&[[f32; 3]]>, dt: f64) -> Option<Vec<[f32; 6]>> {
-        // A joint row's side 0 is its attachment 0's body (Row::bodies), so the first coupling row names the body to eliminate first.
+    fn direct_two_body(weights: &Local, rows: &[Eq], k32: &[f32], pin: Option<&[[f32; 3]]>, ranked: usize, dt: f64) -> Option<Vec<[f32; 6]>> {
+        // A joint row's side 0 is its attachment 0's body (Row::bodies), so the first coupling row names each attachment's body.
         let coupling = rows.iter().find(|row| row.local[0] != FIXED && row.local[1] != FIXED && row.local[0] != row.local[1])?;
-        let first = coupling.local[usize::from(pin.is_some())] as usize;
+        // A pin eliminates the body Studio numbers first in the island (`ranked`, its local index, body::Rank); the plane
+        // form attachment 0's (`plane_by_rank`: the body numbered last).
+        let first = match pin {
+            Some(_) if two_body_order() => ranked,
+            None if two_body_order() && plane_by_rank() => 1 - ranked,
+            _ => coupling.local[usize::from(pin.is_some())] as usize,
+        };
         let order = [first, 1 - first];
         let slot = |l: u32| if l as usize == first { 0 } else { 6 };
         let h = dt as f32;

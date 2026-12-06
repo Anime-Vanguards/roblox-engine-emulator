@@ -12,6 +12,8 @@ pub(super) struct Assembly {
     pub shapes: Range<usize>,
     pub world: InstanceId,
     pub root: InstanceId,
+    /// Where Studio numbers this body in a two-body island ([`Rank`]).
+    pub rank: Rank,
     pub valid: bool,
     pub invalid_rotation: bool,
     pub radius: f32,
@@ -98,6 +100,80 @@ pub(super) struct Assembly {
     pub board: Option<super::skateboard::Board>,
     /// The board's controller after this frame's free-flight prediction, kept if the prediction is published.
     pub board_flight: Option<super::skateboard::Board>,
+}
+
+/// The order Studio numbers a two-body island's bodies in (nextgen `direct_two_body`): the root comparator's keys for the
+/// body's root part (not Massless, RootPriority, then size; joints::root_keys), of equal keys the later made root. Measured
+/// in Studio 0.749's solver trace (CONSTRAINTS-A-O zz-probe/pin-order and pin-order-size to -size4: the first body's index):
+/// a 2x1x1 part comes before a 1.2-stud cube in either creation order, a 3x0.5x0.5 one before a unit cube, a 2-stud cube
+/// before a 2.5x0.5x0.5 part, a 2x2x0.1 plate before a 1.6-stud cube, a 1.1-stud cube before a 3x0.2x0.2 rod (the largest
+/// face, not the volume, the longest side, |Size| or the area), a RootPriority 1 cube before a 2x1x1 part, a 2x1x1
+/// Massless part after a unit cube, and of two equal parts the later made, whatever their masses or attachments. An
+/// assembly of several parts scores the largest face of the box with its inertia per mass: two unit cubes welded 1.5 or 3
+/// apart come before a 1.5- or 2.1-stud cube (neither its root part, the sum of its parts' faces nor its extent's face
+/// does), a unit cube with a 0.2-stud one welded on after a 1.2-stud cube.
+#[derive(Clone, Copy, Default)]
+pub struct Rank {
+    /// The root part is not Massless.
+    pub solid: bool,
+    /// The root part's RootPriority.
+    pub priority: i64,
+    /// The root part's largest face times its Seat, HumanoidRootPart or Torso weight; for several parts the largest face of
+    /// the box with the assembly's inertia per mass.
+    pub size: f32,
+    /// The root part's creation serial.
+    pub serial: u32,
+}
+
+impl Rank {
+    pub fn of(state: &crate::State, reflection: &crate::reflection::Reflection, root: InstanceId, members: usize, body: &Body) -> Rank {
+        let Some((solid, priority, face)) = crate::world::joints::root_keys(state, reflection, root) else { return Rank::default() };
+        let size = if members > 1 { inertia_box_face(body.inertia, body.mass) } else { face };
+        Rank { solid, priority, size, serial: state.dom.at(root).serial }
+    }
+
+    /// Whether Studio numbers a body of this rank before one of `other`'s: the first key that differs decides, the higher
+    /// first, and of equal keys the later made.
+    pub fn before(&self, other: &Rank) -> bool {
+        let order = self.solid.cmp(&other.solid)
+            .then(self.priority.cmp(&other.priority))
+            .then(self.size.partial_cmp(&other.size).unwrap_or(std::cmp::Ordering::Equal))
+            .then(self.serial.cmp(&other.serial));
+        order != std::cmp::Ordering::Less
+    }
+}
+
+/// The largest face of the uniform box with `inertia` per `mass`: its sides squared are 6·(Iⱼ + Iₖ − Iᵢ)/m over the
+/// principal moments.
+fn inertia_box_face(inertia: Mat3, mass: f32) -> f32 {
+    let m = f64::from(mass);
+    let [p1, p2, p3] = principal_moments(inertia);
+    let a2 = 6.0 * (p2 + p3 - p1) / m;
+    let b2 = 6.0 * (p1 + p3 - p2) / m;
+    (a2.max(0.0) * b2.max(0.0)).sqrt() as f32
+}
+
+/// A symmetric 3x3's eigenvalues, ascending (the trigonometric closed form). The matrix is symmetrised first: a turned f32
+/// inertia is not quite, and at a repeated moment the closed form turns that into an error of its square root.
+fn principal_moments(inertia: Mat3) -> [f64; 3] {
+    let cols = inertia.to_cols_array().map(f64::from);
+    let e = |r: usize, c: usize| (cols[c * 3 + r] + cols[r * 3 + c]) / 2.0;
+    let off = e(0, 1).powi(2) + e(0, 2).powi(2) + e(1, 2).powi(2);
+    let mut moments = if off == 0.0 {
+        [e(0, 0), e(1, 1), e(2, 2)]
+    } else {
+        let q = (e(0, 0) + e(1, 1) + e(2, 2)) / 3.0;
+        let p = (((e(0, 0) - q).powi(2) + (e(1, 1) - q).powi(2) + (e(2, 2) - q).powi(2) + 2.0 * off) / 6.0).sqrt();
+        let b = |r: usize, c: usize| (e(r, c) - if r == c { q } else { 0.0 }) / p;
+        let det = b(0, 0) * (b(1, 1) * b(2, 2) - b(1, 2) * b(2, 1)) - b(0, 1) * (b(1, 0) * b(2, 2) - b(1, 2) * b(2, 0))
+            + b(0, 2) * (b(1, 0) * b(2, 1) - b(1, 1) * b(2, 0));
+        let phi = (det / 2.0).clamp(-1.0, 1.0).acos() / 3.0;
+        let high = q + 2.0 * p * phi.cos();
+        let low = q + 2.0 * p * (phi + 2.0 * std::f64::consts::PI / 3.0).cos();
+        [low, 3.0 * q - high - low, high]
+    };
+    moments.sort_by(f64::total_cmp);
+    moments
 }
 
 impl Assembly {
@@ -413,6 +489,7 @@ impl Bodies {
             first, anchored, refresh: true, prepared: false, near: false, unkicked: None, unkicked_fresh: false, rate_link: super::rate::RateLink::Free, last_source_width: 0, requested_source_width: 4, source_change: None, gravity_samples: Default::default(), pair_epoch: 0, stride: 1, driven_rate: Default::default(), rate_change, min_edge: f32::INFINITY, through: 0, born, flight_end: 0, contact: false, constrained: false, held: false, humanoid: false, driven_awake: false, reframe: false, changed: false, quiet, recheck, resized_asleep: false, keep_resize_asleep: false, radius: 0.0,
             last_pose_dt: 0.0, flight_shape: super::FlightShape::Other, flight_drift: Default::default(), flight_spin: Default::default(), early_half_step, start: body.centre, start_rot: Quat::IDENTITY, last_linear: Vec3::ZERO, last_spin: Vec3::ZERO, board: None, board_flight: None,
             written_frame_end,
+            rank: Rank::default(),
             deep_stride: 0,
             band_velocity: None,
             published: None,
@@ -701,6 +778,39 @@ impl Bodies {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn rigid_physics_rank_decides_by_the_first_differing_key_then_the_later_made() {
+        let rank = |solid, priority, size, serial| Rank { solid, priority, size, serial };
+        // zz-probe/pin-order-size4 ml: a Massless 2x1x1 part after a unit cube.
+        assert!(rank(true, 0, 1.0, 1).before(&rank(false, 0, 2.0, 2)));
+        // pin-order-size prio: a RootPriority 1 unit cube before a 2x1x1 part.
+        assert!(rank(true, 1, 1.0, 1).before(&rank(true, 0, 2.0, 2)));
+        // axis2: a 2x1x1 part (face 2) before a 1.2-stud cube (1.44), made first or last.
+        assert!(rank(true, 0, 2.0, 1).before(&rank(true, 0, 1.44, 2)));
+        assert!(rank(true, 0, 2.0, 2).before(&rank(true, 0, 1.44, 1)));
+        // Of two equal parts the later made, whatever their masses.
+        assert!(rank(true, 0, 1.0, 2).before(&rank(true, 0, 1.0, 1)));
+        assert!(!rank(true, 0, 1.0, 1).before(&rank(true, 0, 1.0, 2)));
+        assert!(rank(true, 0, f32::NAN, 2).before(&rank(true, 0, 1.0, 1)));
+    }
+
+    #[test]
+    fn rigid_physics_inertia_box_face_is_the_largest_face_of_the_inertia_box() {
+        // A turned 2x1x1 box of mass 1.4: its own largest face.
+        let mass = 1.4f32;
+        let inertia = Mat3::from_diagonal(Vec3::new(2.0, 5.0, 5.0) * (mass / 12.0));
+        let turn = Mat3::from_quat(Quat::from_euler(glam::EulerRot::XYZ, 0.3, -0.7, 1.1));
+        assert!((inertia_box_face(inertia, mass) - 2.0).abs() < 1e-6);
+        assert!((inertia_box_face(turn * inertia * turn.transpose(), mass) - 2.0).abs() < 1e-5);
+        // zz-probe/pin-order-size3 asmA: two unit cubes (0.7 each) welded 1.5 apart along y. The inertia box is 1 x 1 x
+        // sqrt(7.75), face 2.78, before a 1.5-stud cube's 2.25 as in Studio; the extent box's face would be 2.5.
+        let cube = 0.7f32 * 2.0 / 12.0;
+        let across = 2.0 * (cube + 0.7 * 0.75 * 0.75);
+        let pair = Mat3::from_diagonal(Vec3::new(across, 2.0 * cube, across));
+        assert!((inertia_box_face(pair, 1.4) - 7.75f32.sqrt()).abs() < 1e-5);
+        assert!((inertia_box_face(turn * pair * turn.transpose(), 1.4) - 7.75f32.sqrt()).abs() < 1e-4);
+    }
 
     #[test]
     fn rigid_physics_series_turn_falls_short_by_the_fifth_order_term() {

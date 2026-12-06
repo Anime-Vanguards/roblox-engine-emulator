@@ -2980,6 +2980,12 @@ pub(crate) fn root_first(state: &State, reflection: &Reflection, a: InstanceId, 
     }
 }
 
+/// A part's keys as an assembly root ([`root_rank`]: not Massless, RootPriority, size score); None before joints are set up.
+pub(crate) fn root_keys(state: &State, reflection: &Reflection, part: InstanceId) -> Option<(bool, i64, f32)> {
+    let setup = state.joints.setup.clone()?;
+    Some(root_rank(state, reflection, &setup, part))
+}
+
 #[derive(Clone, Copy, Default)]
 pub(super) struct SiblingOrder {
     pub(super) priority: i64,

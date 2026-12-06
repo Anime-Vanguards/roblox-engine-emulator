@@ -666,6 +666,7 @@ impl Physics {
         let fixed = anchored || super::ownership::remote(engine, state, root);
         let id = b.install(reuse, world, parts, mass, fixed.then_some(root), p);
         b.meta[id].board = board;
+        b.meta[id].rank = body::Rank::of(state, &engine.reflection, root, parts.len(), &mass);
         b.visual_count(id, assembly.len() - parts.len());
         if !anchored && mass.mass.is_nan() { self.fallen.invalid_mass.add(root); }
         let readmitted = self.next_generation() && self.fallen.departed.contains(&self.bodies.meta[id].root);
