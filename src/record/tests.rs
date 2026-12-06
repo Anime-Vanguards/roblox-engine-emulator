@@ -1721,6 +1721,46 @@ fn a_texture_content_swap_is_recorded() {
     assert!(values.len() == 1 && (values[0].0 - 0.1).abs() < 0.03 && values[0].1 == "rbxassetid://2", "{values:?}");
 }
 
+/// A ParticleEmitter's Detail & Warp members (0.749's beta, which ree's dump lacks: reflection.rs PROPERTY_SUPPLEMENT) reach
+/// the render: the scene holds what the emitter appeared with, its defaults too, and the playback sets what a script changes later.
+#[test]
+fn a_particle_emitters_detail_and_warp_members_are_recorded() {
+    let (playback, _, scene, _) = record(
+        r#"
+        local Part = Instance.new("Part")
+        Part.Name = "Smoke"
+        Part.Anchored = true
+        local Emitter = Instance.new("ParticleEmitter")
+        Emitter.DetailEnabled = true
+        Emitter.DetailContent = Content.fromUri("rbxassetid://1")
+        Emitter.Parent = Part
+        Part.Parent = workspace
+        task.delay(0.1, function()
+            Emitter.WarpEnabled = true
+            Emitter.WarpContent = Content.fromUri("rbxassetid://2")
+            Emitter.AlphaErosion = NumberSequence.new(0.5)
+            Emitter.WarpRotation = NumberRange.new(-30, 45)
+        end)
+        "#,
+        12,
+    );
+    let emitter = instance(&scene, &["Smoke", "ParticleEmitter"]);
+    let property = |name: &str| emitter.properties.get(&rbx_dom_weak::ustr(name));
+    let uri = |name: &str| match property(name) {
+        Some(Variant::Content(content)) => content.as_uri().map(str::to_string),
+        other => panic!("{name}: {other:?}"),
+    };
+    assert_eq!(property("DetailEnabled"), Some(&Variant::Bool(true)));
+    assert_eq!(uri("DetailContent").as_deref(), Some("rbxassetid://1"));
+    assert_eq!(property("WarpEnabled"), Some(&Variant::Bool(false)), "a default");
+    assert!(matches!(property("WarpSize"), Some(Variant::NumberSequence(size)) if size.keypoints.iter().all(|point| point.value == 1.0)), "a default: {:?}", property("WarpSize"));
+    let set = |name: &str| find(&playback["actions"], |a| a["target"] == "Smoke.ParticleEmitter" && !a["set"][name].is_null()).iter().map(|a| (a["at"].as_f64().unwrap(), a["set"][name].clone())).collect::<Vec<_>>();
+    for (name, value) in [("WarpEnabled", json!(true)), ("WarpContent", json!("rbxassetid://2")), ("AlphaErosion", json!([[0.0, 0.5, 0.0], [1.0, 0.5, 0.0]])), ("WarpRotation", json!([-30.0, 45.0]))] {
+        let sets = set(name);
+        assert!(sets.len() == 1 && (sets[0].0 - 0.1).abs() < 0.03 && sets[0].1 == value, "{name}: {sets:?}");
+    }
+}
+
 /// A script that switches a part's MaterialVariant among named variants (water whose ripples are a run
 /// of variants shown one at a time) is recorded as a set of MaterialVariant at the frame of each switch,
 /// on a MeshPart made from an EditableMesh and on a plain Part alike: switches in consecutive frames stay

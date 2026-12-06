@@ -754,8 +754,19 @@ fn plan_val(reflection: &Reflection, text: &mut Text, floats: &mut Vec<f32>, oth
 }
 
 impl ModelPlan {
-    /// ConvertLune's conversion of `roots` of a decoded model (and their descendants).
+    /// ConvertLune's conversion of `roots` of a decoded model (and their descendants), each holding what a file's instance reads
+    /// of a property the file leaves out ([`Reflection::file_defaults`]).
     pub fn new(reflection: &Reflection, model: &WeakDom, roots: &[Ref]) -> ModelPlan {
+        Self::converted(reflection, model, roots, true)
+    }
+
+    /// [`Self::new`] of values given for an instance made already ([`Self::merge_root_into`]): the properties they leave out are
+    /// the instance's own.
+    pub fn given(reflection: &Reflection, model: &WeakDom, roots: &[Ref]) -> ModelPlan {
+        Self::converted(reflection, model, roots, false)
+    }
+
+    fn converted(reflection: &Reflection, model: &WeakDom, roots: &[Ref], whole: bool) -> ModelPlan {
         let folder = reflection.class_id("Folder").expect("Folder");
         let mut memo = ConvertMemo::default();
         let mut nodes: Vec<PlanNode> = Vec::new();
@@ -845,6 +856,15 @@ impl ModelPlan {
                             Some(entry) => entry.1 = value,
                             None => own.push((name_id, value)),
                         }
+                    }
+                }
+            }
+            if whole {
+                for (name_id, variant) in reflection.file_defaults(class) {
+                    if !own.iter().any(|(name, _)| name == name_id)
+                        && let Some(value) = plan_val(reflection, &mut text, &mut floats, &mut others, &mut key, variant)
+                    {
+                        own.push((*name_id, Converted::Value(value)));
                     }
                 }
             }

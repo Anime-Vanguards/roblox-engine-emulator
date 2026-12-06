@@ -1,0 +1,37 @@
+# engine: Roblox Studio 0.749.0.7491426 with its beta "Particle Emitter Detail & Warp Effects" on, a playing client of a Studio Play session (a LocalScript in StarterPlayerScripts, script identity 2; captured by hand)
+# captured: 2026-12-06
+new DetailEnabled ok boolean false
+new DetailContent ok Enum.ContentSourceType.Uri rbxassetid://122825750317644
+new DetailSize ok 0 1 0, 1 1 0
+new DetailSquash ok 0 0 0, 1 0 0
+new DetailRotation ok 0 0
+new DetailRotSpeed ok 0 0
+new DetailScrollSpeedX ok 0 0 0, 1 0 0
+new DetailScrollSpeedY ok 0 0 0, 1 0 0
+new DetailWarpStrength ok 0 1 0, 1 1 0
+new BaseWarpStrength ok 0 1 0, 1 1 0
+new WarpEnabled ok boolean false
+new WarpContent ok Enum.ContentSourceType.Uri rbxassetid://109051681185542
+new WarpSize ok 0 1 0, 1 1 0
+new WarpSquash ok 0 0 0, 1 0 0
+new WarpRotation ok 0 0
+new WarpRotSpeed ok 0 0
+new WarpScrollSpeedX ok 0 0 0, 1 0 0
+new WarpScrollSpeedY ok 0 0 0, 1 0 0
+new AlphaErosion ok 0 0 0, 1 0 0
+write DetailEnabled boolean ok boolean true true
+write WarpContent Content ok Enum.ContentSourceType.Uri rbxassetid://7 true
+write AlphaErosion NumberSequence ok 0 0.5 0, 1 0.5 0 true
+write WarpSize NumberSequence ok 0 2 0.5, 1 0.25 0 true
+write DetailRotation NumberRange ok -30 45 true
+write DetailEnabled number ok boolean true true
+write WarpContent string error Unable to assign property WarpContent. Content expected, got string
+write AlphaErosion number error Unable to assign property AlphaErosion. NumberSequence expected, got number
+write DetailRotation number error Unable to assign property DetailRotation. NumberRange expected, got number
+clone DetailEnabled boolean true
+clone WarpContent Enum.ContentSourceType.Uri rbxassetid://7
+clone AlphaErosion 0 0.5 0, 1 0.5 0
+clone WarpSize 0 2 0.5, 1 0.25 0
+clone DetailRotation -30 45
+reset WarpContent ok Enum.ContentSourceType.Uri rbxassetid://109051681185542 false
+reset AlphaErosion ok 0 0 0, 1 0 0 false
