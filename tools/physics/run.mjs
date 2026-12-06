@@ -919,7 +919,9 @@ export async function runPhysicsBatchAsync(ree, items, scratch, extra, birthTick
 		const group = JSON.stringify(["REE_FROZEN_CLOCK", "REE_PHYSICS_WORLD_PHASE", "REE_PHYSICS_BIRTH_TICKS", "RAYON_NUM_THREADS"].map(k => controlledEnv[k] ?? null));
 		return Promise.all(items.map((s, idx) => {
 			const key = s.name + (pass1 ? "|1" : "|r"), seconds = jobSeconds.known.get(key) ?? jobSeconds.estimate(s);
-			return boardJobs.submit({ weight: seconds, threads: seconds >= 8 ? 4 : seconds >= 3 ? 2 : 1, group, spec: runSpecs[idx], env: controlledEnv, pass1, key,
+			// (one physics thread per job: ree's results are the same with any number, and on a busy PC more threads made the
+			// longest job slower, not faster: perf/pile-3000's replay took 121 s on one thread and 150-308 s on four)
+			return boardJobs.submit({ weight: seconds, threads: 1, group, spec: runSpecs[idx], env: controlledEnv, pass1, key,
 				run: async (packet, threads) => {
 					const env = { ...packet[0].env };
 					if (!env.RAYON_NUM_THREADS) env.RAYON_NUM_THREADS = String(threads);
