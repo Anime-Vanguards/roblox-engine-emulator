@@ -240,7 +240,7 @@ pub struct DeltaCameraKey {
     pub fov: f64,
 }
 
-/// Typed delta handed over by [`Recorder::take_typed`] with zero `.rbxm` or JSON serialization.
+/// Typed delta handed over by [`Recorder::take_typed`] without `.rbxm` or JSON byte serialization.
 #[derive(Debug, Default)]
 pub struct LiveDeltaFrame {
     pub frame: u32,
@@ -532,7 +532,7 @@ fn take(inner: &Inner, stream: &mut Stream, touched: Vec<usize>) -> Streamed {
     }
 }
 
-/// Typed take with zero `.rbxm` or JSON serialization.
+/// Typed take without `.rbxm` or JSON byte serialization.
 fn take_typed(inner: &Inner, stream: &mut Stream, touched: Vec<usize>) -> LiveDeltaFrame {
     let from = stream.records;
     let to = inner.records.len();
@@ -567,8 +567,9 @@ fn take_typed(inner: &Inner, stream: &mut Stream, touched: Vec<usize>) -> LiveDe
     if stream.camera < inner.camera.len() {
         delta.camera.reserve(inner.camera.len() - stream.camera);
         for (frame, cframe, fov) in &inner.camera[stream.camera..] {
-            // Non-finite FOV serializes as `null` in camera.json, which ror defaults to 70.0.
-            let fov = if fov.is_finite() { round(*fov) } else { 70.0 };
+            // Non-finite FOV (or a huge finite value that overflows `round`) serializes as `null` in camera.json, which ror defaults to 70.0.
+            let rounded = round(*fov);
+            let fov = if rounded.is_finite() { rounded } else { 70.0 };
             delta.camera.push(DeltaCameraKey { at: time_of(inner, *frame), cframe: encode::cframe_numbers(cframe), fov });
         }
         stream.camera = inner.camera.len();

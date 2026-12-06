@@ -1113,6 +1113,7 @@ impl Recorder {
             pv: engine.reflection.class_id("PVInstance"),
         };
         let lighting_id = state.lighting_id;
+        let lighting_class = engine.reflection.class_id("Lighting");
         let sound_class = state.sound_class;
         let inner = Rc::new(RefCell::new(state));
         // the sound log: every change of what a mixer plays, as world/sound.rs makes it (the recorded engine's only)
@@ -1185,11 +1186,12 @@ impl Recorder {
                 inner.regroup(state, &reflection, &weak);
             }
             // Skip queueing property writes for instances the recorder does not track (e.g. omitted ScreenGuis, ReplicatedStorage).
-            // Keep all `Clouds` instances regardless of current parent so writes before parenting to `workspace.Terrain`
-            // are checked against `holds()` at sample time just as `origin/main` does.
+            // Keep all `Lighting` and `Clouds` instances regardless of current id/parent so DOM-replaced Lighting and
+            // off-tree Clouds writes before parenting to `workspace.Terrain` are filtered at sample time as `origin/main` does.
             if inner.fast_paths
                 && inner.sampled_once
-                && Some(id) != lighting_id
+                && Some(id) != inner.walked_lighting
+                && lighting_class != Some(state.dom.at(id).class)
                 && !inner.by_id.contains_key(&id)
                 && !inner.viewports.contains_key(&id)
                 && inner.terrain_clouds.is_none_or(|c| state.dom.at(id).class != c.clouds)
@@ -3937,7 +3939,13 @@ fn walk_world(inner: &mut Inner, state: &State, engine: &Rc<Engine>, lighting: O
         if skip_screen_gui && !inner.player_gui_no_world.is_empty() {
             inner.player_gui_no_world.retain(|id, _| pg_children.iter().any(|c| c == id));
         }
-        let mut guis: Vec<(InstanceId, bool)> = Vec::new();
+        #[derive(Clone, Copy, PartialEq, Eq)]
+        enum GuiScope {
+            Top,
+            InScreen,
+            InUnadornedWorldGui,
+        }
+        let mut guis: Vec<(InstanceId, GuiScope)> = Vec::new();
         for &top in pg_children {
             if skip_screen_gui
                 && reuse
@@ -3947,8 +3955,8 @@ fn walk_world(inner: &mut Inner, state: &State, engine: &Rc<Engine>, lighting: O
             }
             let mut saw_world_gui = false;
             guis.clear();
-            guis.push((top, false));
-            while let Some((id, in_screen)) = guis.pop() {
+            guis.push((top, GuiScope::Top));
+            while let Some((id, scope)) = guis.pop() {
                 let class = state.dom.at(id).class;
                 let is_world_gui = is_a(engine, class, "SurfaceGuiBase") || is_a(engine, class, "BillboardGui");
                 if is_world_gui {
@@ -3970,16 +3978,22 @@ fn walk_world(inner: &mut Inner, state: &State, engine: &Rc<Engine>, lighting: O
                         }
                         stamps.get(adornee.index as usize) == Some(&stamp(*adornee))
                     });
-                let is_screen_gui = !in_screen && class_name(engine, class) == "ScreenGui";
+                let is_screen_gui = scope == GuiScope::Top && class_name(engine, class) == "ScreenGui";
                 let screen = !skip_screen_gui && is_screen_gui;
                 if let Some(adornee) = adorned {
                     inner.adorned.insert(id, adornee);
                 } else if screen {
                     inner.screens.insert(id, player_gui);
                 } else {
-                    let child_in_screen = in_screen || (skip_screen_gui && is_screen_gui);
-                    if !(skip_screen_gui && in_screen) || walk_of(inner, engine, class) == Walk::Open {
-                        guis.extend(state.dom.children_of(id).iter().rev().map(|&c| (c, child_in_screen)));
+                    let child_scope = if is_world_gui && scope == GuiScope::InScreen {
+                        GuiScope::InUnadornedWorldGui
+                    } else if skip_screen_gui && is_screen_gui {
+                        GuiScope::InScreen
+                    } else {
+                        scope
+                    };
+                    if !(skip_screen_gui && scope == GuiScope::InScreen) || walk_of(inner, engine, class) == Walk::Open {
+                        guis.extend(state.dom.children_of(id).iter().rev().map(|&c| (c, child_scope)));
                     }
                     continue;
                 }
@@ -3992,7 +4006,7 @@ fn walk_world(inner: &mut Inner, state: &State, engine: &Rc<Engine>, lighting: O
                         continue;
                     }
                     if screen && item != id && (is_a(engine, item_class, "SurfaceGuiBase") || is_a(engine, item_class, "BillboardGui")) {
-                        guis.push((item, true));
+                        guis.push((item, GuiScope::InUnadornedWorldGui));
                         continue;
                     }
                     now.push(Listed::Instance(item));

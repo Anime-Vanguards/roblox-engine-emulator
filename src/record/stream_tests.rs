@@ -1207,3 +1207,162 @@ fn non_finite_camera_fov_is_sanitized_in_typed_take() {
     drop(lua);
     engine.teardown();
 }
+
+/// N2: when `Lighting` is replaced at the DOM level after frame 0, the dirty skip must still pass writes on
+/// the current `Lighting` service (not only the install-time `Lighting` id).
+#[test]
+fn dirty_skip_records_writes_on_dom_replaced_lighting() {
+    let engine = Engine::new(Options { mode: "play".into(), ..Options::default() }).expect("engine");
+    let lua = Lua::new();
+    engine_lua::start(&lua, &engine).expect("start");
+    let recorder = Recorder::install(&engine, 60.0);
+    recorder.stream();
+
+    let old_lighting = crate::services::find_service(&engine, engine.world().game, "Lighting").expect("Lighting");
+    recorder.sample(&engine, 0);
+    if super::typed_delta_enabled() {
+        let _ = recorder.take_typed().expect("typed take");
+    } else {
+        let _ = recorder.take().expect("take");
+    }
+
+    let (new_lighting, clock_name) = {
+        let mut state = engine.state.borrow_mut();
+        let lighting_cls = engine.reflection.class_id("Lighting").unwrap();
+        let clock_name = engine.reflection.name_id("ClockTime").unwrap();
+        state.dom.detach(old_lighting);
+        let replacement = crate::instance::create_named(&mut state, &engine.reflection, lighting_cls, "Lighting");
+        state.dom.attach(replacement, engine.world().game);
+        (replacement, clock_name)
+    };
+    crate::lua::instance::set_property(&engine, new_lighting, clock_name, crate::value::Value::Number(16.0));
+    recorder.sample(&engine, 1);
+
+    if super::typed_delta_enabled() {
+        let delta = recorder.take_typed().expect("typed take");
+        let saw_clock = delta.actions.iter().any(|a| {
+            matches!(a, DeltaAction::Set { target: DeltaTarget::Lighting, property, value, .. } if property.as_str() == "ClockTime" && value.to_json().as_f64() == Some(16.0))
+        });
+        assert!(saw_clock, "take_typed dropped ClockTime=16 on DOM-replaced Lighting: {:?}", delta.actions);
+    } else {
+        let _ = recorder.take().expect("take");
+    }
+
+    let out = std::env::temp_dir().join(format!(
+        "ree-n2-lighting-{}-{}",
+        std::process::id(),
+        std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_nanos()
+    ));
+    recorder.write(&engine, &out, Map::new()).expect("write");
+    let pb: Json = serde_json::from_str(&std::fs::read_to_string(out.join("playback.json")).unwrap()).unwrap();
+    let _ = std::fs::remove_dir_all(&out);
+    drop(lua);
+    engine.teardown();
+
+    let saw_written = pb["actions"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .any(|a| a["target"].as_str() == Some("Lighting") && a["set"].get("ClockTime").and_then(Json::as_f64) == Some(16.0));
+    assert!(saw_written, "written playback.json missed ClockTime=16 on DOM-replaced Lighting: {pb}");
+}
+
+/// N3: `skip_screen_gui = true` must match `skip_screen_gui = false` for an adorned world GUI placed below a
+/// `Walk::Skip` container inside an unadorned world GUI nested inside a `ScreenGui` (including an inner `ScreenGui`).
+#[test]
+fn skip_screen_gui_matches_false_below_walk_skip_in_unadorned_world_gui() {
+    if !super::typed_delta_enabled() {
+        return;
+    }
+    const NESTED_WORLD_GUI_SCRIPT: &str = r#"
+local Players = game:GetService("Players")
+local pg = Players.LocalPlayer:FindFirstChildOfClass("PlayerGui")
+if not pg then
+    pg = Instance.new("PlayerGui")
+    pg.Parent = Players.LocalPlayer
+end
+local board = Instance.new("Part")
+board.Name = "Board"
+board.Anchored = true
+board.Parent = workspace
+
+local hud = Instance.new("ScreenGui")
+hud.Name = "Hud"
+hud.Parent = pg
+
+-- Direct Walk::Skip inside ScreenGui: must still be skipped
+local directCfg = Instance.new("Configuration")
+directCfg.Name = "DirectCfg"
+directCfg.Parent = hud
+local directSkipped = Instance.new("BillboardGui")
+directSkipped.Name = "DirectSkippedBoard"
+directSkipped.Adornee = board
+directSkipped.Parent = directCfg
+
+-- Unadorned world GUI inside ScreenGui -> Walk::Skip container -> adorned world GUI: must match skip_screen_gui=false
+local outer = Instance.new("BillboardGui")
+outer.Name = "UnadornedOuter"
+outer.Parent = hud
+local innerCfg = Instance.new("Configuration")
+innerCfg.Name = "InnerCfg"
+innerCfg.Parent = outer
+local innerBoard = Instance.new("BillboardGui")
+innerBoard.Name = "InnerAdornedBoard"
+innerBoard.Adornee = board
+innerBoard.Parent = innerCfg
+
+-- Nested ScreenGui inside unadorned world GUI -> Walk::Skip -> adorned world GUI: must also match skip_screen_gui=false
+local innerScreen = Instance.new("ScreenGui")
+innerScreen.Name = "NestedScreen"
+innerScreen.Parent = outer
+local deepCfg = Instance.new("Configuration")
+deepCfg.Name = "DeepCfg"
+deepCfg.Parent = innerScreen
+local deepBoard = Instance.new("BillboardGui")
+deepBoard.Name = "DeepAdornedBoard"
+deepBoard.Adornee = board
+deepBoard.Parent = deepCfg
+"#;
+    let (_, skipped_scene, _, _) = run_script_typed(NESTED_WORLD_GUI_SCRIPT, 2, StreamOptions { skip_screen_gui: true });
+    let (_, full_scene, _, _) = run_script_typed(NESTED_WORLD_GUI_SCRIPT, 2, StreamOptions { skip_screen_gui: false });
+    let skipped_tree = shape(&rbx_binary::from_reader(skipped_scene.as_slice()).unwrap());
+    let full_tree = shape(&rbx_binary::from_reader(full_scene.as_slice()).unwrap());
+
+    let world_boards = |tree: &[String]| -> Vec<String> {
+        tree.iter().filter(|l| l.contains("BillboardGui")).cloned().collect()
+    };
+    assert_eq!(world_boards(&skipped_tree), world_boards(&full_tree), "skip_screen_gui diverged on unadorned world GUI subtree");
+    assert!(skipped_tree.iter().any(|l| l.contains("BillboardGui InnerAdornedBoard")), "InnerAdornedBoard missing: {skipped_tree:?}");
+    assert!(skipped_tree.iter().any(|l| l.contains("BillboardGui DeepAdornedBoard")), "DeepAdornedBoard missing: {skipped_tree:?}");
+    assert!(!skipped_tree.iter().any(|l| l.contains("DirectSkippedBoard")), "DirectSkippedBoard leaked: {skipped_tree:?}");
+}
+
+/// N4: huge finite `Camera.FieldOfView` values (e.g. `1e305`, `-1e305`) that overflow during `round()` must
+/// still be sanitized to `70.0` (never `±Infinity`) in `DeltaCameraKey.fov`.
+#[test]
+fn huge_finite_camera_fov_does_not_overflow_in_typed_take() {
+    if !super::typed_delta_enabled() {
+        return;
+    }
+    for bad_fov in [1e305_f64, -1e305_f64, f64::INFINITY, f64::NEG_INFINITY, f64::NAN] {
+        let engine = Engine::new(Options { mode: "play".into(), ..Options::default() }).expect("engine");
+        let lua = Lua::new();
+        engine_lua::start(&lua, &engine).expect("start");
+        let recorder = Recorder::install(&engine, 60.0);
+        recorder.stream();
+        let (cam_id, fov_name) = {
+            let cam = crate::world::camera::current(&engine).expect("camera");
+            (cam, engine.reflection.name_id("FieldOfView").unwrap())
+        };
+        crate::lua::instance::set_property(&engine, cam_id, fov_name, crate::value::Value::Number(bad_fov));
+        recorder.sample(&engine, 0);
+        let delta = recorder.take_typed().expect("typed take");
+        assert!(!delta.camera.is_empty(), "expected camera key for fov={bad_fov}");
+        for key in &delta.camera {
+            assert!(key.fov.is_finite(), "DeltaCameraKey.fov overflowed for input {bad_fov}: got {}", key.fov);
+            assert_eq!(key.fov, 70.0, "expected sanitized default 70.0 for input {bad_fov}, got {}", key.fov);
+        }
+        drop(lua);
+        engine.teardown();
+    }
+}
