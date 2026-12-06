@@ -629,6 +629,18 @@ impl Source for Articulations {
             // a quarter of its pose correction and three fine corrections.
             if cable {
                 if established { corrections.linear.push(bodies); }
+                // Studio 0.749 zz-probe/birth-force-lanes rope-past (CONSTRAINTS-B-O's solver trace at residue 3; residues 1
+                // and 3 end f1 bit for bit alike): a rope born 1 stud past its Length keeps its island at 240 Hz while a
+                // single tick's correction asks for a fine step (correction 0.633 of 0.754 moved on the birth tick), and
+                // takes 120 Hz from the first two-tick start after a tick that doesn't (0.219 of 0.463, then 0.081 of
+                // 0.417). That is 1,1,1,2 at r1, where the even-tick birth gave 1,2,2, and at r3; r2 keeps 1,1,2. A rope
+                // born at or inside its Length keeps the plain birth. REE_NEXTGEN_ROPE_PAST_BIRTH=0 turns it off.
+                if !established && rope_past_birth()
+                    && let Settings::Distance(DistanceJoint::Rope { length, .. }) = &joint.settings
+                    && let [Some(p0), Some(p1)] = joint.ends.map(|end| step.part_pose(end.part).map(|pose| pose.compose(end.local).pos))
+                    && (p1 - p0).length() > *length {
+                    corrections.initially_fine.extend(bodies);
+                }
                 return;
             }
             // Studio 0.749 pivot-rate-gap. A cold mechanism can still be recovering on
@@ -777,4 +789,10 @@ pub(super) fn install(engine: &Rc<Engine>, keys: Rc<Keys>) {
         registry.remove(state, id);
         registry.parked.remove(&id);
     }));
+}
+
+/// CORE-O's rope-past birth (`REE_NEXTGEN_ROPE_PAST_BIRTH`, on unless `0`).
+fn rope_past_birth() -> bool {
+    static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    *ON.get_or_init(|| std::env::var_os("REE_NEXTGEN_ROPE_PAST_BIRTH").is_none_or(|v| v != "0"))
 }
