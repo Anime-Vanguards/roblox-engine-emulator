@@ -194,9 +194,15 @@ return M"#;
     let fixed_source = source.replace("table.sort(M.Build())", "");
     // The refit changes the sort's comparison price and Build's table.create/growth charges. Since Luau 749 table.create is a
     // fast call (FFlagLuauCompileTableBuiltinsCreateClear), which pays neither the frame's first call of a C function nor the
-    // C call (cost.rs LUAU_COLD_CFUNC): Build costs 2.5 us a frame less than it did.
+    // C call (cost.rs LUAU_COLD_CFUNC). It gives way to the C function at a call where a collector step is due (the heap is at
+    // its threshold), and that call pays the C function's cold first call. As for the numeric argument's tostring
+    // (advised_numeric_argument_bound_covers_removed_conversion), which of the 60 frames have such a call follows from the
+    // heap's size when the run starts, which code elsewhere in the engine and the tests running beside this one move (0 and 1
+    // of 60 have been recorded). The saving is therefore that of a run with no such call, and what each one adds: 2513.72 ns,
+    // the difference measured between runs of 0 and 1.
     let expected_subtotal_ms = 0.177079670000;
-    let expected_saving_ms = 0.241651159998;
+    let saving_without_debt_ms = 0.241609264665;
+    let debt_decline_ms = 2513.72e-6 / 60.0;
 
     let temp = Temp::new("planted-sort-arguments");
     let handler = harness("Probe", "sink=M.Step()");
@@ -213,7 +219,16 @@ return M"#;
     let upper_bound_ms = sort.upper_ms.unwrap();
     let all_code_ms = code_per_frame(&before);
     let saved_ms = all_code_ms - code_per_frame(&after);
-    println!("sort argument: subtotal {subtotal_ms:.12}, upper {upper_bound_ms:.12}, A/B {saved_ms:.12} ms/frame");
+    let debt_declines = |app: &App| {
+        let builtins = app.profile().raw.builtins.as_ref().unwrap();
+        builtins.iter().find(|builtin| builtin.name == "table.create").and_then(|builtin| builtin.declines.get("gc_debt").copied()).unwrap_or(0.0)
+    };
+    // (Build makes one table a frame, so at most one a frame; the fixed code makes none)
+    let declined = debt_declines(&before);
+    assert!((0.0..=60.0).contains(&declined), "{declined} declines for a due collector step");
+    assert_eq!(debt_declines(&after), 0.0);
+    let expected_saving_ms = saving_without_debt_ms + declined * debt_decline_ms;
+    println!("sort argument: subtotal {subtotal_ms:.12}, upper {upper_bound_ms:.12}, A/B {saved_ms:.12} ms/frame, {declined} declines");
     assert_same_ms(subtotal_ms, expected_subtotal_ms, "sort subtotal");
     assert_same_ms(saved_ms, expected_saving_ms, "sort saving");
     // The edit saves more than the sort's subtree and no more than the bound, which is all the code's work
