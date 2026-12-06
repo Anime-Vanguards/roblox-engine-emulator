@@ -71,17 +71,19 @@ function withLedger(dir, change) {
 export function joinPool({ env = process.env, budget = machineBudget, label = "" } = {}) {
 	const dir = ledgerDirectory(env);
 	const fixed = Number(env.AV_BOARD_WORKERS);
-	let boards = 1, readAt = 0, joined = false, load = () => 0;
+	let boards = 1, readAt = 0, joined = false, away = false, load = () => 0;
 	const joinedAt = Date.now();
 	const read = () => {
 		try {
 			boards = withLedger(dir, ledger => {
+				// (a board that left counts the others and takes one share among them, without its place in the ledger)
+				if (away) return Object.keys(ledger.boards).length + 1;
 				ledger.boards[process.pid] ??= { started: Date.now(), label };
 				// (the workers it runs now, for whoever watches the machine)
 				ledger.boards[process.pid].running = load();
 				return Math.max(1, Object.keys(ledger.boards).length);
 			});
-			joined = true;
+			if (!away) joined = true;
 		} catch { boards = 1; }
 		readAt = Date.now();
 	};
@@ -99,10 +101,18 @@ export function joinPool({ env = process.env, budget = machineBudget, label = ""
 		boards: () => boards,
 		// The number of workers this board runs now, written to the ledger with each read.
 		reportLoad(running) { load = running; },
+		// Gives its place back (a board waiting on another); share() still answers, as one more board among the others, so
+		// whatever it runs meanwhile stays within the budget. rejoin() takes a place again.
 		leave() {
+			away = true;
 			if (!joined) return;
 			joined = false;
 			try { withLedger(dir, ledger => { delete ledger.boards[process.pid]; }); } catch {}
+		},
+		rejoin() {
+			if (!away) return;
+			away = false;
+			read();
 		},
 	};
 }
@@ -112,9 +122,12 @@ export function joinPool({ env = process.env, budget = machineBudget, label = ""
 // a process), run(jobs, threads) -> Promise<results[]> }. submit() resolves with the job's result. Up to maxPerProcess
 // light jobs of one group go to one process, while their total weight stays under a share of what is queued, so the
 // last processes stay short. A process counts its threads against the budget.
-export function jobQueue(share, { maxPerProcess = 32 } = {}) {
+export function jobQueue(share, { maxPerProcess = 32, trace = process.env.AV_BOARD_POOL_TRACE } = {}) {
 	const queued = [];
 	let running = 0, peak = 0;
+	// (AV_BOARD_POOL_TRACE=<folder>: each change in the workers running, as "<ms since epoch> <running>" lines in
+	// <folder>/<pid>.trace, so a measurement can add up every board exactly)
+	const traced = () => { if (trace) try { fs.appendFileSync(path.join(trace, process.pid + ".trace"), Date.now() + " " + running + "\n"); } catch {} };
 	const pump = () => {
 		for (let budget = share(); queued.length && running < budget; budget = share()) {
 			queued.sort((a, b) => b.job.weight - a.job.weight || a.seq - b.seq);
@@ -131,10 +144,12 @@ export function jobQueue(share, { maxPerProcess = 32 } = {}) {
 			const threads = Math.max(1, Math.min(Math.max(...packet.map(q => q.job.threads ?? 1)), budget - running));
 			running += threads;
 			peak = Math.max(peak, running);
+			traced();
 			first.job.run(packet.map(q => q.job), threads).then(results => {
 				packet.forEach((q, k) => q.resolve(results[k]));
 			}, error => packet.forEach(q => q.reject(error))).finally(() => {
 				running -= threads;
+				traced();
 				pump();
 			});
 		}

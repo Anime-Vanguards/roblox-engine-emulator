@@ -1789,7 +1789,9 @@ export async function main(argv) {
 		pool?.reportLoad(() => boardJobs?.stats().running ?? 0);
 		const timesPack = pool && !packOff() ? scorePack() : null;
 		if (pool) { loadJobSeconds(timesPack, solver.key ?? solver.name); fitJobSeconds(items); }
-		const ahead = boardJobs ? 3 : 1;
+		// (chunks started and not yet scored: two besides the one being scored; through the pool a chunk is scored as soon as
+		// it is ready, whatever its place, since the rows are sorted at the end)
+		const ahead = boardJobs ? 2 : 1;
 		// Under --solver both (solver-boards.mjs) the NextGen board lists, for each scene, whether its ree runs failed and the
 		// messages they gave; the legacy board takes a missing-truth row's messages from there instead of running the scene
 		// (it has nothing else to score). Rows whose NextGen runs failed, or all of them if that board ended without its
@@ -1813,6 +1815,7 @@ export async function main(argv) {
 			const known = await pairedRunsFrom(pairedRead);
 			const reuse = new Set(scenes.filter(s => known?.get(s.name) && !known.get(s.name).failed && Array.isArray(known.get(s.name).missing)));
 			const rest = scenes.filter(s => !reuse.has(s));
+			if (rest.length) boardPool?.rejoin();
 			const ran = rest.length ? await stage("pass1Ree", () => runPhysicsBatchAsync(ree, rest, scratch, extra, opts.birthTicks)) : [];
 			const byScene = new Map(rest.map((s, k) => [s, ran[k]]));
 			addStage("pass1Reused", 0, reuse.size);
@@ -1884,18 +1887,27 @@ export async function main(argv) {
 		let report;
 		const rows = rowStore.rows;
 		let reused = 0;
-		const started = [];
-		const launch = c => {
-			if (c >= chunks.length || started[c]) return;
-			started[c] = startChunk(chunks[c]);
-			// (awaited on its own pass; a failure meanwhile must not end the process as an unhandled rejection)
-			started[c].catch(() => {});
+		const pendingChunks = new Map();
+		let nextChunk = 0;
+		const launch = () => {
+			while (nextChunk < chunks.length && pendingChunks.size <= ahead) {
+				const c = nextChunk++, start = startChunk(chunks[c]);
+				// (awaited on its own pass; a failure meanwhile must not end the process as an unhandled rejection)
+				start.catch(() => {});
+				pendingChunks.set(c, start.then(ready => ({ c, ready }), error => ({ c, error })));
+			}
 		};
-		for (let c = 0; c < chunks.length; c++) {
-			for (let k = c; k <= c + ahead; k++) launch(k);
-			const ready = await stage("waitNext", () => started[c]);
-			started[c] = true;
-			for (let k = c + 1; k <= c + ahead; k++) launch(k);
+		for (let n = 0; n < chunks.length; n++) {
+			launch();
+			// Through the pool, whichever regular chunk is ready first (the legacy board's deferred scenes last); otherwise in
+			// board order.
+			const regular = [...pendingChunks].filter(([c]) => chunks[c] !== DEFERRED);
+			const pick = !boardJobs ? [[Math.min(...pendingChunks.keys())]] : regular.length ? regular : [...pendingChunks];
+			const done = await stage("waitNext", () => Promise.race(pick.map(([c]) => pendingChunks.get(c))));
+			pendingChunks.delete(done.c);
+			if (done.error) throw done.error;
+			const ready = done.ready;
+			launch();
 			const { work, keys, hits, prefetched, runs, prepared, skipped } = ready;
 			reused += hits?.size ?? 0;
 			const replays = ready.replays ?? await stage("birthReplays", () => replayBirthPhases(work, runs, prepared, opts.birthTicks,
