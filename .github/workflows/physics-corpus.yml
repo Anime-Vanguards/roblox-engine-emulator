@@ -142,15 +142,19 @@ jobs:
         with:
           name: physics-corpus
           path: ${{ runner.temp }}/physics-corpus
+      # (the page CI published for this commit, from its run's parity-page artifact; the live page only without one, as
+      # GitHub Pages' cache serves it up to 10 minutes old: tools/parity-page/published.mjs)
       - name: Build the parity page
         env:
           SITE: https://${{ github.repository_owner }}.github.io
           REPO: ${{ github.event.repository.name }}
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
         run: |
-          curl -fsSL --retry 3 "$SITE/$REPO/parity.json" -o "$RUNNER_TEMP/published.json"
+          node tools/parity-page/published.mjs --sha "$GITHUB_SHA" --site "$SITE/$REPO" --out "$RUNNER_TEMP/published"
           results=()
-          if curl -fsSL --retry 3 "$SITE/$REPO/results.json.gz" -o "$RUNNER_TEMP/results.json.gz"; then results=(--results "$RUNNER_TEMP/results.json.gz"); fi
-          node tools/parity-page/collect.mjs --nextgen "$RUNNER_TEMP/physics-corpus/scoreboard.json" --published "$RUNNER_TEMP/published.json" --out "$RUNNER_TEMP/parity.json"
+          if [ -f "$RUNNER_TEMP/published/results.json.gz" ]; then results=(--results "$RUNNER_TEMP/published/results.json.gz"); fi
+          node tools/parity-page/collect.mjs --nextgen "$RUNNER_TEMP/physics-corpus/scoreboard.json" --published "$RUNNER_TEMP/published/parity.json" --out "$RUNNER_TEMP/parity.json"
           node tools/parity-page/build.mjs --data "$RUNNER_TEMP/parity.json" --out "$RUNNER_TEMP/parity-page" "${results[@]}"
       # (named by attempt, as deploy-pages refuses a run with two artifacts of one name: a rerun)
       - uses: actions/upload-pages-artifact@fc324d3547104276b827a68afc52ff2a11cc49c9 # v5.0.0

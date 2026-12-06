@@ -3,8 +3,9 @@
 // refuses anything else; its Networking category counts each listed probe once and leaves no remote or replication
 // probe out.
 import assert from 'node:assert/strict';
-import { spawnSync } from 'node:child_process';
+import { spawn, spawnSync } from 'node:child_process';
 import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { createServer } from 'node:http';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -354,12 +355,83 @@ test('the corpus workflow reads the published page only after CI\'s runs on its 
 	assert.match(job, /\n {6}actions: read\n/);
 	const wait = job.indexOf('gh run list --workflow ci.yml --commit "$GITHUB_SHA"');
 	assert.ok(wait > 0, 'the build job lists CI\'s runs on its commit');
-	assert.ok(wait < job.indexOf('/parity.json" -o'), 'it waits before it reads the published page');
+	const read = job.indexOf('node tools/parity-page/published.mjs --sha "$GITHUB_SHA"');
+	assert.ok(read > 0 && !/curl\b/.test(job), 'it reads the published page through published.mjs alone');
+	assert.ok(wait < read, 'it waits before it reads the published page');
+	assert.match(job, /GH_TOKEN: \$\{\{ github\.token \}\}\n {10}GH_REPO: \$\{\{ github\.repository \}\}\n {8}run: \|\n {10}node tools\/parity-page\/published\.mjs/);
 	// (all of CI's runs on the commit, any conclusion; a commit CI did not run on; a bound below the job's timeout)
 	assert.match(job, /select\(\.status != "completed"\)/);
 	assert.match(job, /"\$total" -eq 0 \] && \[ "\$SECONDS" -ge 120 \]/);
 	const bound = Number(/"\$SECONDS" -ge (\d+) \]; then echo "::warning::/.exec(job)?.[1]);
 	assert.ok(bound > 0 && bound / 60 + 10 <= Number(/timeout-minutes: (\d+)/.exec(job)[1]));
+});
+
+// A stand-in for gh: `run list` prints the run ids in FAKE_GH_RUNS (or fails when it is "fail"), and `run download <id>`
+// writes CI's page files for the ids in FAKE_GH_ARTIFACTS and fails for the others, as an expired artifact does
+const FAKE_GH = `
+import { appendFileSync, mkdirSync, writeFileSync } from 'node:fs';
+import { join } from 'node:path';
+const args = process.argv.slice(2);
+appendFileSync(process.env.FAKE_GH_LOG, JSON.stringify(args) + '\\n');
+if (args[0] === 'run' && args[1] === 'list') {
+	if (process.env.FAKE_GH_RUNS === 'fail') { console.error('HTTP 401'); process.exit(1); }
+	console.log(process.env.FAKE_GH_RUNS.split(',').filter(Boolean).join('\\n'));
+} else if (args[0] === 'run' && args[1] === 'download' && process.env.FAKE_GH_ARTIFACTS.split(',').includes(args[2])) {
+	const dir = args[args.indexOf('--dir') + 1];
+	mkdirSync(dir, { recursive: true });
+	writeFileSync(join(dir, 'parity.json'), JSON.stringify({ commit: 'ci-' + args[2] }));
+	writeFileSync(join(dir, 'results.json.gz'), 'results of ' + args[2]);
+	writeFileSync(join(dir, 'index.html'), '<p>site</p>');
+} else { console.error('no artifact'); process.exit(1); }
+`;
+
+test('the published page is CI\'s parity-page artifact for the commit, and the live page only without one', async () => {
+	const dir = mkdtempSync(join(tmpdir(), 'ree-parity-published-test-'));
+	const fake = join(dir, 'gh.mjs');
+	writeFileSync(fake, FAKE_GH);
+	const env = { ...process.env, PARITY_PAGE_GH: JSON.stringify([process.execPath, fake]), FAKE_GH_LOG: join(dir, 'gh.log') };
+	const cli = fileURLToPath(new URL('./published.mjs', import.meta.url));
+	const live = createServer((req, res) => {
+		if (req.url === '/repo/parity.json') res.end(JSON.stringify({ commit: 'live' }));
+		else { res.statusCode = 404; res.end(); }
+	});
+	await new Promise((ok) => live.listen(0, '127.0.0.1', ok));
+	const site = `http://127.0.0.1:${live.address().port}/repo`;
+	const run = (name, runs, artifacts) => new Promise((ok) => {
+		const out = join(dir, name);
+		const child = spawn(process.execPath, [cli, '--sha', 'abc123', '--site', site, '--out', out], { env: { ...env, FAKE_GH_RUNS: runs, FAKE_GH_ARTIFACTS: artifacts } });
+		let stdout = '', stderr = '';
+		child.stdout.on('data', (d) => (stdout += d));
+		child.stderr.on('data', (d) => (stderr += d));
+		child.on('close', (status) => ok({ status, stdout, stderr, out, page: existsSync(join(out, 'parity.json')) ? JSON.parse(readFileSync(join(out, 'parity.json'), 'utf8')).commit : null, results: existsSync(join(out, 'results.json.gz')) }));
+	});
+	try {
+		// (CI's newest successful run lost its artifact; the next one has it: its files, not the live page's)
+		const ci = await run('ci', '222,111', '111');
+		assert.equal(ci.status, 0, ci.stderr);
+		assert.equal(ci.page, 'ci-111');
+		assert.ok(ci.results);
+		assert.ok(!existsSync(join(ci.out, 'index.html')));
+		assert.match(ci.stdout, /^published page: the parity-page artifact of CI run 111 on abc123$/m);
+		const calls = readFileSync(join(dir, 'gh.log'), 'utf8').trim().split('\n').map((line) => JSON.parse(line));
+		assert.deepEqual(calls[0].slice(0, 8), ['run', 'list', '--workflow', 'ci.yml', '--commit', 'abc123', '--status', 'success']);
+		assert.deepEqual(calls.slice(1).map((c) => c.slice(0, 5)), [['run', 'download', '222', '--name', 'parity-page'], ['run', 'download', '111', '--name', 'parity-page']]);
+		// (no successful CI run on the commit, or no artifact on any, or gh failing: the live page, said so)
+		for (const [name, runs, artifacts, why] of [['none', '', '', 'no successful CI run on abc123'], ['expired', '333', '', 'no parity-page artifact on CI run 333'], ['gh-fails', 'fail', '', 'gh run list failed: HTTP 401']]) {
+			const got = await run(name, runs, artifacts);
+			assert.equal(got.status, 0, got.stderr);
+			assert.equal(got.page, 'live');
+			assert.ok(!got.results, 'the live page has no results.json.gz here');
+			assert.ok(got.stdout.startsWith(`published page: ${site} (${why}; GitHub Pages may serve`), got.stdout);
+		}
+		// (no CI artifact and no live page: nothing to build on)
+		live.close();
+		const lost = await run('lost', '', '');
+		assert.notEqual(lost.status, 0);
+	} finally {
+		live.close();
+		rmSync(dir, { recursive: true, force: true });
+	}
 });
 
 test('records without lines give counts alone, and records whose lines disagree with their counts fail', () => {
