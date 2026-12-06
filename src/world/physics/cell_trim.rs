@@ -13,7 +13,9 @@
 //! at the latest mate start inside the step. In phases 1 to 3 the newborn reaches the grid before the neighbour's step
 //! starts, and nothing is lost. The pair must meet in the broadphase: both collidable, or a Touched or TouchEnded
 //! connection on either side (a CanCollide=false ball beside a newborn loses nothing without one; queries alone don't
-//! count). The cell test is the broadphase's padded one (`broad::contact_cells`) on each step's own swept bounds: the
+//! count). Collidable means the broadphase's pair filter: two shapes whose collision groups collide and that no
+//! NoCollisionConstraint excludes (perf-baseline/debris-100: newborn shards of a group that doesn't collide with itself
+//! fly their birth frames exactly as Studio does, side by side). The cell test is the broadphase's padded one (`broad::contact_cells`) on each step's own swept bounds: the
 //! stepping body's from its step start, the mate's over the step it starts (newborn-reach fits it to the stud). A
 //! ball's cell is its sphere's bounds, not its turned cube's: in bounce-pads/touched-launch (residue 3, frame 87, both
 //! takes) the launched 2-stud ball, turned 45 degrees and stepping finer than 60 Hz, would share the falling 60 Hz
@@ -30,6 +32,7 @@ use std::{ops::Range, rc::Rc};
 use glam::{Mat3, Quat, Vec3};
 use crate::world::{aero, gravity};
 use super::{body::{Bodies, BodyId}, broad::{self, Broad}, collide};
+use super::events::Exclusions;
 
 pub(super) fn enabled() -> bool {
     static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
@@ -77,8 +80,15 @@ impl Flight {
         broad::contact_cells(self.lo + from.min(to), self.hi + from.max(to))
     }
 
-    /// Whether the two bodies meet in the broadphase: both collide, or either side has touch interest.
-    fn meets(&self, other: &Self) -> bool { (self.collide && other.collide) || self.interest || other.interest }
+    /// Whether the two bodies meet in the broadphase: either side has touch interest, or two of their shapes pass the
+    /// broadphase's solid filter (both collide, their collision groups collide, no NoCollisionConstraint between them).
+    fn meets(&self, other: &Self, bodies: &Bodies, exclusions: &Exclusions) -> bool {
+        if self.interest || other.interest { return true; }
+        if !(self.collide && other.collide) { return false; }
+        let shapes = |id: BodyId| &bodies.shapes[bodies.meta[id].shapes.clone()];
+        shapes(self.id).iter().any(|a| a.collidable && shapes(other.id).iter()
+            .any(|b| b.collidable && a.allows(b) && !exclusions.contains(a.part, b.part)))
+    }
 }
 
 fn share(a: (Vec3, Vec3), b: (Vec3, Vec3)) -> bool { a.0.cmple(b.1).all() && b.0.cmple(a.1).all() }
@@ -202,7 +212,7 @@ impl CellTrim {
     pub fn split(&mut self) -> (&mut Log, &mut Vec<Vec3>) { (&mut self.log, &mut self.gravity) }
 
     /// Trims the published flight of every body whose last step holds a cell-mate's start before the frame's `end`.
-    pub fn apply(&mut self, bodies: &mut Bodies, end: usize) {
+    pub fn apply(&mut self, bodies: &mut Bodies, exclusions: &Exclusions, end: usize) {
         let log = &mut self.log;
         let mut flights = std::mem::take(&mut log.flights);
         flights.retain(|f| {
@@ -224,7 +234,7 @@ impl CellTrim {
             for (i, a) in flights.iter().enumerate() {
                 for (j, b) in flights.iter().enumerate().skip(i + 1) {
                     if b.cells.0.x > a.cells.1.x { break; }
-                    if a.id == b.id || !a.meets(b) || !share(a.cells, b.cells) || bodies.meta[a.id].world != bodies.meta[b.id].world {
+                    if a.id == b.id || !a.meets(b, bodies, exclusions) || !share(a.cells, b.cells) || bodies.meta[a.id].world != bodies.meta[b.id].world {
                         continue;
                     }
                     kept[i] = kept[i].max(log.cut(a, b, end));
@@ -293,6 +303,40 @@ mod tests {
                     end
                 "#));
             }
+        }
+    }
+
+    #[test]
+    fn cell_mates_of_a_group_that_ignores_itself_lose_nothing() {
+        // perf-baseline/debris-100: shards in a collision group that doesn't collide with itself never meet in the
+        // broadphase. twin-clock's lane at residue 0 in such a group: both cubes fly as alone (a stud a frame, no tick lost
+        // on the birth frame).
+        let engine = Engine::new(Options { physics: true, physics_solver: Some(PhysicsSolver::NextGeneration),
+            mode: "play".into(), run_context: RunContext::Server, local_player: false, ..Options::default() }).unwrap();
+        let vm = mlua::Lua::new();
+        crate::lua::start(&vm, &engine).unwrap();
+        super::super::set_test_clock(&engine, Some(0), None);
+        run(&vm, &engine, r#"
+            workspace.Gravity = 0
+            local PhysicsService = game:GetService("PhysicsService")
+            PhysicsService:RegisterCollisionGroup("Ghost")
+            PhysicsService:CollisionGroupSetCollidable("Ghost", "Ghost", false)
+            for _, item in {{"Big", 4, 0}, {"Small", 1, 8.5}} do
+                local name, side, z = table.unpack(item)
+                local p = Instance.new("Part")
+                p.Name, p.Size, p.Position, p.CollisionGroup = name, Vector3.one * side, Vector3.new(0, 50, z), "Ghost"
+                p.Parent = workspace
+                p.AssemblyLinearVelocity = Vector3.new(60, 0, 0)
+            end
+        "#);
+        for frame in 1..=6 {
+            crate::scheduler::step(&vm, &engine, Some(1.0 / 60.0)).unwrap();
+            run(&vm, &engine, &format!(r#"
+                for _, name in {{"Big", "Small"}} do
+                    local x = workspace[name].Position.X
+                    assert(math.abs(x - {frame}) < 1e-4, string.format("frame {frame}: %s at %.6f", name, x))
+                end
+            "#));
         }
     }
 

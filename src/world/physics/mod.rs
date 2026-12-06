@@ -1924,7 +1924,7 @@ impl Physics {
         // Release warm physics workers before free-flight finalization, sleep, and single-threaded DOM write-back.
         drop(parallel_step);
         let b = &mut self.bodies;
-        if next_generation { self.cell_trim.apply(b, schedule.first + schedule.count); }
+        if next_generation { self.cell_trim.apply(b, &self.broad.exclusions, schedule.first + schedule.count); }
         for i in 0..b.awake.len() {
             let id = b.awake[i];
             let solved = b.velocity.linear[id];
