@@ -70,7 +70,10 @@ pub mod prepare;
 pub mod run;
 mod stream;
 
-pub use stream::Streamed;
+pub use stream::{
+    DeltaAction, DeltaCameraKey, DeltaFolder, DeltaInstance, DeltaMotion, DeltaMotionKey, DeltaRef, DeltaTarget, DeltaValue, LiveDeltaFrame, StreamOptions, Streamed,
+    typed_delta_enabled,
+};
 
 #[cfg(test)]
 mod tests;
@@ -998,6 +1001,36 @@ struct Inner {
     stream: Option<Box<stream::Stream>>,
     /// The records changed since the last take, each once ([`Inner::touch`])
     touched: Vec<usize>,
+    /// Streaming option: omit PlayerGui ScreenGuis (host draws screen GUI itself); adorned world GUIs inside them stay recorded
+    skip_screen_gui: bool,
+    /// Shape epoch of the last completed `walk_world`
+    walked_epoch: Option<u32>,
+    /// Cached `Players` direct-child list and each player's `leaderstats` child from the last walk
+    walked_players: Vec<(InstanceId, Option<InstanceId>)>,
+    /// Top-level `PlayerGui` children that held no `SurfaceGuiBase`/`BillboardGui` at the given shape epoch
+    player_gui_no_world: FxHashMap<InstanceId, u32>,
+    /// Top-level `PlayerGui` children that held at least one `SurfaceGuiBase`/`BillboardGui` on the last walk
+    player_gui_world_tops: FxHashSet<InstanceId>,
+    /// Sorted copy of [`Inner::sampled`] maintained lazily so `sample_changes` does not collect + sort every frame
+    sampled_sorted: Vec<usize>,
+    sampled_dirty: bool,
+    /// Cached reflection ids for fast memoized `drawn_cframe_cached`
+    frame_ids: FrameIds,
+    /// Reusable per-frame world CFrame cache for `sampled` attachments/bones
+    cframe_cache: FxHashMap<InstanceId, Affine3A>,
+}
+
+/// Cached reflection ids used by [`drawn_cframe_cached`].
+#[derive(Clone, Copy, Default)]
+struct FrameIds {
+    cframe: Option<NameId>,
+    transform: Option<NameId>,
+    bone: Option<ClassId>,
+    attachment: Option<ClassId>,
+    basepart: Option<ClassId>,
+    model: Option<ClassId>,
+    worldroot: Option<ClassId>,
+    pv: Option<ClassId>,
 }
 
 /// Records the Workspace of one engine (create it before the run builds anything, then call
@@ -1059,6 +1092,16 @@ impl Recorder {
         state.volume = engine.reflection.name_id("Volume");
         state.spot_names = SpotNames::of(&engine.reflection);
         state.game = Some(engine.world().game);
+        state.frame_ids = FrameIds {
+            cframe: Some(world::cframe_name(engine)),
+            transform: engine.reflection.name_id("Transform"),
+            bone: engine.reflection.class_id("Bone"),
+            attachment: engine.reflection.class_id("Attachment"),
+            basepart: engine.reflection.class_id("BasePart"),
+            model: engine.reflection.class_id("Model"),
+            worldroot: engine.reflection.class_id("WorldRoot"),
+            pv: engine.reflection.class_id("PVInstance"),
+        };
         let lighting_id = state.lighting_id;
         let sound_class = state.sound_class;
         let inner = Rc::new(RefCell::new(state));
@@ -1130,6 +1173,15 @@ impl Recorder {
             // (a SoundGroup's Volume: the gain of the voices and copies in it)
             if Some(name) == inner.volume && (!inner.voices.is_empty() || !inner.grouped_copies.is_empty()) && inner.sound_group == Some(state.dom.at(id).class) {
                 inner.regroup(state, &reflection, &weak);
+            }
+            // Skip queueing property writes for instances the recorder does not track (e.g. omitted ScreenGuis, ReplicatedStorage).
+            if inner.sampled_once
+                && Some(id) != lighting_id
+                && !inner.by_id.contains_key(&id)
+                && !inner.viewports.contains_key(&id)
+                && !inner.terrain_clouds.is_some_and(|c| c.holds(state, id))
+            {
+                return;
             }
             if inner.dirty_set.insert((id, name)) {
                 inner.dirty.push((id, name));
@@ -1574,6 +1626,23 @@ impl Inner {
             self.touched.push(index);
         }
         record
+    }
+
+    #[inline]
+    fn mark_touched(&mut self, index: usize) {
+        let record = &mut self.records[index];
+        if !record.touched {
+            record.touched = true;
+            self.touched.push(index);
+        }
+    }
+
+    #[inline]
+    fn mark_sampled(&mut self, index: usize) {
+        if self.sampled.insert(index) {
+            self.sampled_sorted.push(index);
+            self.sampled_dirty = true;
+        }
     }
 
     #[inline]
@@ -2606,16 +2675,17 @@ fn reference_names(inner: &mut Inner, engine: &Engine, class: ClassId) -> Arc<[N
 }
 
 /// Records an instance reference's value at `frame` when it changed (the latest in a frame wins).
-fn change_reference(record: &mut Record, slot: usize, now: Option<InstanceId>, frame: u32) {
+fn change_reference(record: &mut Record, slot: usize, now: Option<InstanceId>, frame: u32) -> bool {
     let (name, last) = record.refs[slot];
     if last == now {
-        return;
+        return false;
     }
     record.refs[slot].1 = now;
     match record.ref_changes.iter_mut().rev().take_while(|change| change.0 == frame).find(|change| change.1 == name) {
         Some(change) => change.2 = now,
         None => record.ref_changes.push((frame, name, now)),
     }
+    true
 }
 
 /// Whether a part is Glass: past Transparency 1 Glass still draws, bending and hiding what is behind
@@ -2645,12 +2715,6 @@ fn visibility_of(engine: &Engine, class: ClassId) -> Visibility {
     } else {
         Visibility::None
     }
-}
-
-/// Whether `id` was in the world at the last walk (and is recorded).
-#[inline]
-fn is_present(inner: &Inner, id: &InstanceId) -> bool {
-    inner.by_id.get(id).is_some_and(|&index| inner.present.get(index).copied().unwrap_or(false))
 }
 
 fn walk_of(inner: &mut Inner, engine: &Engine, class: ClassId) -> Walk {
@@ -2789,10 +2853,89 @@ fn differs(a: &Affine3A, b: &Affine3A) -> bool {
     (a.translation - b.translation).abs().max_element() > 1e-4 || (a.matrix3 - b.matrix3).to_cols_array().iter().any(|v| v.abs() > 1e-5)
 }
 
-/// Where an attachment is drawn: a bone where its Transform puts it (TransformedWorldCFrame), as an
-/// Animator's pose moves the skinned meshes it drives.
-fn drawn_cframe(state: &State, engine: &Engine, id: InstanceId) -> Affine3A {
-    if is_a(engine, state.dom.at(id).class, "Bone") { world::transformed_world_cframe(state, engine, id) } else { world::world_cframe(state, engine, id) }
+/// Memoized world CFrame of an attachment or bone (`world::transformed_world_cframe` for Bones,
+/// `world::world_cframe` for other Attachments), computing ancestor frames once per sample with
+/// identical left-to-right multiplication order.
+fn drawn_cframe_cached(state: &State, engine: &Engine, id: InstanceId, ids: FrameIds, cache: &mut FxHashMap<InstanceId, Affine3A>) -> Affine3A {
+    if let Some(&cached) = cache.get(&id) {
+        return cached;
+    }
+    let reflection = &engine.reflection;
+    let is_cls = |class: ClassId, want: Option<ClassId>| want.is_some_and(|w| class == w || reflection.class(class).is_a(w));
+    let cframe_name = ids.cframe.unwrap_or_else(|| world::cframe_name(engine));
+    let class = state.dom.at(id).class;
+    if !is_cls(class, ids.attachment) {
+        let out = if is_cls(class, ids.basepart) {
+            frame::affine_of(state.dom.raw_get(id, cframe_name))
+        } else {
+            Affine3A::IDENTITY
+        };
+        cache.insert(id, out);
+        return out;
+    }
+    let local_of = |node: InstanceId, node_class: ClassId| {
+        let own = frame::affine_of(state.dom.raw_get(node, cframe_name));
+        if is_cls(node_class, ids.bone) {
+            let transform = ids.transform.map(|t| frame::affine_of(state.dom.raw_get(node, t))).unwrap_or(Affine3A::IDENTITY);
+            own * transform
+        } else {
+            own
+        }
+    };
+    // Fast path: direct parent is already in the per-frame cache (true for most nested bones).
+    if let Some(parent) = state.dom.parent_of(id)
+        && let Some(&parent_world) = cache.get(&parent)
+    {
+        let parent_class = state.dom.at(parent).class;
+        if is_cls(parent_class, ids.attachment) || is_cls(parent_class, ids.basepart) || (is_cls(parent_class, ids.model) && !is_cls(parent_class, ids.worldroot)) {
+            let world = parent_world * local_of(id, class);
+            cache.insert(id, world);
+            return world;
+        }
+    }
+    let mut chain: Vec<(InstanceId, Affine3A)> = Vec::new();
+    let mut cur = id;
+    let mut base = Affine3A::IDENTITY;
+    loop {
+        if let Some(&cached) = cache.get(&cur) {
+            base = cached;
+            break;
+        }
+        let cur_class = state.dom.at(cur).class;
+        chain.push((cur, local_of(cur, cur_class)));
+        let mut at = state.dom.parent_of(cur);
+        let mut next_att = None;
+        while let Some(ancestor) = at {
+            let anc_class = state.dom.at(ancestor).class;
+            if is_cls(anc_class, ids.attachment) {
+                next_att = Some(ancestor);
+                break;
+            }
+            if is_cls(anc_class, ids.basepart) {
+                base = *cache.entry(ancestor).or_insert_with(|| frame::affine_of(state.dom.raw_get(ancestor, cframe_name)));
+                break;
+            }
+            if is_cls(anc_class, ids.model) && !is_cls(anc_class, ids.worldroot) {
+                base = *cache.entry(ancestor).or_insert_with(|| world::model_pivot(state, engine, ancestor));
+                break;
+            }
+            if is_cls(anc_class, ids.pv) {
+                base = Affine3A::IDENTITY;
+                break;
+            }
+            at = state.dom.parent_of(ancestor);
+        }
+        match next_att {
+            Some(att) => cur = att,
+            None => break,
+        }
+    }
+    let mut world = base;
+    for &(node, local) in chain.iter().rev() {
+        world *= local;
+        cache.insert(node, world);
+    }
+    world
 }
 
 /// A bone its own Transform moves off its CFrame.
@@ -3040,10 +3183,10 @@ pub(crate) fn attribute_variant(engine: &Engine, value: &Value) -> Option<Varian
 }
 
 /// Records a change of `name` at the current frame (the latest value in a frame wins).
-fn change(record: &mut Record, name: NameId, track: Track, value: Json, frame: u32) {
+fn change(record: &mut Record, name: NameId, track: Track, value: Json, frame: u32) -> bool {
     let previous = record.last.get(&name).or_else(|| record.file.get(&name));
     if previous == Some(&value) {
-        return;
+        return false;
     }
     record.last.insert(name, value.clone());
     let list = match record.changes.iter_mut().find(|(n, _, _)| *n == name) {
@@ -3057,31 +3200,33 @@ fn change(record: &mut Record, name: NameId, track: Track, value: Json, frame: u
         Some(last) if last.0 == frame => last.1 = value,
         _ => list.push((frame, value)),
     }
+    true
 }
 
-fn add_motion(record: &mut Record, frame: u32, cframe: Affine3A, warnings: &mut Vec<String>) {
+fn add_motion(record: &mut Record, frame: u32, cframe: Affine3A, warnings: &mut Vec<String>) -> bool {
     if !finite_affine(&cframe) {
         let warning = format!("a CFrame with a NaN or an infinity was written to {}: it is drawn where it last was", record.path);
         if !warnings.contains(&warning) {
             warnings.push(warning);
         }
-        return;
+        return false;
     }
-    if let Some(last) = record.motion.last_mut() {
-        if last.0 == frame {
-            last.1 = cframe;
-            return;
-        }
+    if let Some(last) = record.motion.last_mut()
+        && last.0 == frame
+    {
+        last.1 = cframe;
+        return true;
     }
     let previous = record.motion.last().map(|(_, c)| *c).or(record.rest).unwrap_or(Affine3A::IDENTITY);
     if !differs(&previous, &cframe) {
-        return;
+        return false;
     }
     let last_frame = record.motion.last().map(|(f, _)| *f);
     if frame > record.appear && last_frame.is_none_or(|f| f + 1 < frame) {
         record.motion.push((frame - 1, previous));
     }
     record.motion.push((frame, cframe));
+    true
 }
 
 /// Where a carrier was at each frame of `from..to`: its track's last key at or before the frame, else its rest (a
@@ -3150,7 +3295,9 @@ fn backfill_carried(inner: &mut Inner, state: &State, engine: &Engine, index: us
     let keys: Vec<(u32, Affine3A)> = history.into_iter().map(|(f, cframe)| (f, cframe * offset)).collect();
     let mut warnings = std::mem::take(&mut inner.warnings);
     for (f, cframe) in keys {
-        add_motion(inner.touch(index), f, cframe, &mut warnings);
+        if add_motion(&mut inner.records[index], f, cframe, &mut warnings) {
+            inner.mark_touched(index);
+        }
     }
     inner.warnings = warnings;
 }
@@ -3388,11 +3535,11 @@ fn appear(inner: &mut Inner, state: &State, engine: &Engine, id: InstanceId, par
     }
     // an attachment hanging off something that is not a part is not carried by a part's motion
     if is_attachment && !state.dom.parent_of(id).is_some_and(|p| is_a(engine, state.dom.at(p).class, "BasePart") || is_a(engine, state.dom.at(p).class, "Attachment")) {
-        inner.sampled.insert(inner.records.len());
+        inner.mark_sampled(inner.records.len());
     }
     // a bone posed before it appears: the file holds its CFrame without the Transform
     if plan.is_bone && posed_bone(state, engine, id) {
-        inner.sampled.insert(inner.records.len());
+        inner.mark_sampled(inner.records.len());
     }
     let index = inner.records.len();
     inner.records.push(record);
@@ -3435,7 +3582,9 @@ fn hide_in_file(record: &mut Record, engine: &Engine) {
 /// The playback shows the copy as it is now (at its appearance, or coming back).
 fn show(record: &mut Record, state: &State, engine: &Engine, frame: u32) {
     match record.visibility {
-        Visibility::Transparency => change(record, transparency_name(engine), Track::Plain, json!(round(effective_transparency(state, engine, record.id))), frame),
+        Visibility::Transparency => {
+            change(record, transparency_name(engine), Track::Plain, json!(round(effective_transparency(state, engine, record.id))), frame);
+        }
         Visibility::Switch { .. } => {
             let on = state.dom.boolean(record.id, enabled_name(engine)).unwrap_or(true);
             change(record, enabled_name(engine), Track::Enabled, json!(on), frame);
@@ -3460,15 +3609,21 @@ fn show(record: &mut Record, state: &State, engine: &Engine, frame: u32) {
 /// The playback hides the copy (it left the world).
 fn hide(record: &mut Record, engine: &Engine, frame: u32) {
     match record.visibility {
-        Visibility::Transparency => change(record, transparency_name(engine), Track::Plain, json!(1.0), frame),
+        Visibility::Transparency => {
+            change(record, transparency_name(engine), Track::Plain, json!(1.0), frame);
+        }
         Visibility::Switch { clear } => {
             change(record, enabled_name(engine), Track::Enabled, json!(false), frame);
             if clear {
                 record.clears.push(frame);
             }
         }
-        Visibility::Enabled => change(record, enabled_name(engine), Track::Plain, json!(false), frame),
-        Visibility::Visible => change(record, visible_name(), Track::Plain, json!(false), frame),
+        Visibility::Enabled => {
+            change(record, enabled_name(engine), Track::Plain, json!(false), frame);
+        }
+        Visibility::Visible => {
+            change(record, visible_name(), Track::Plain, json!(false), frame);
+        }
         Visibility::Lighting => record.parents.push((frame, None, LIGHTING_FOLDER.into())),
         Visibility::Detach => record.parents.push((frame, None, String::new())),
         Visibility::None => {}
@@ -3483,23 +3638,29 @@ fn resample(inner: &mut Inner, state: &State, engine: &Engine, index: usize) {
     let id = inner.records[index].id;
     for slot in 0..inner.records[index].refs.len() {
         let now = state.dom.raw_get(id, inner.records[index].refs[slot].0).and_then(Value::as_instance);
-        change_reference(inner.touch(index), slot, now, frame);
+        if change_reference(&mut inner.records[index], slot, now, frame) {
+            inner.mark_touched(index);
+        }
     }
     for &(name, track, _) in tracked(inner, engine, class).iter() {
         match track {
             Track::Motion => {
                 let cframe = world::world_cframe(state, engine, id);
                 let mut warnings = std::mem::take(&mut inner.warnings);
-                add_motion(inner.touch(index), frame, cframe, &mut warnings);
+                if add_motion(&mut inner.records[index], frame, cframe, &mut warnings) {
+                    inner.mark_touched(index);
+                }
                 inner.warnings = warnings;
             }
             Track::Attachment => {
-                inner.sampled.insert(index);
+                inner.mark_sampled(index);
             }
             Track::Effective => {}
             _ => {
-                if let Some(value) = current(state, engine, id, name, track) {
-                    change(inner.touch(index), name, track, value, frame);
+                if let Some(value) = current(state, engine, id, name, track)
+                    && change(&mut inner.records[index], name, track, value, frame)
+                {
+                    inner.mark_touched(index);
                 }
             }
         }
@@ -3522,11 +3683,13 @@ fn sample(inner: &mut Inner, engine: &Rc<Engine>) {
     // drawn: the world holds what it held, where it was, so nothing appears, comes back, moves or leaves)
     stage_moves(inner, &state, engine);
     inner.drawn_camera = drawn_camera(&state, engine);
-    let walk = inner.walk_always || inner.adornee_written || inner.walked != Some((state.dom.structure_version, inner.drawn_camera));
+    let walk = needs_walk(inner, &state, engine, lighting);
     if walk {
         crate::timing::time("frames: sample: walk", || walk_world(inner, &state, engine, lighting));
         inner.walked = Some((state.dom.structure_version, inner.drawn_camera));
         inner.adornee_written = false;
+    } else {
+        inner.walked = Some((state.dom.structure_version, inner.drawn_camera));
     }
     crate::timing::time("frames: sample: changes", || sample_changes(inner, &state, engine, lighting));
     // (styled GUI: the pseudo-instances a client draws)
@@ -3716,9 +3879,10 @@ fn walk_world(inner: &mut Inner, state: &State, engine: &Rc<Engine>, lighting: O
     }
     // SurfaceGuis and BillboardGuis in the local player's PlayerGui adorned to something in the world
     // draw there as if parented to it (a portal window can host its SurfaceGui in PlayerGui); its
-    // ScreenGuis, in it or a Folder of it, draw on the screen (a cutscene's fade)
+    // ScreenGuis, in it or a Folder of it, draw on the screen (a cutscene's fade) unless `skip_screen_gui` is set.
     inner.adorned.clear();
     inner.screens.clear();
+    inner.player_gui_world_tops.clear();
     if let Some(player_gui) = world.local_player.and_then(|player| state.dom.children_of(player).iter().copied().find(|&c| is_a(engine, state.dom.at(c).class, "PlayerGui"))) {
         // (what the walk found so far, each instance stamped by slot with its generation and this walk: stamped only once a GUI
         // here names an Adornee)
@@ -3727,51 +3891,74 @@ fn walk_world(inner: &mut Inner, state: &State, engine: &Rc<Engine>, lighting: O
         let stamp = |id: InstanceId| u64::from(id.generation) << 32 | token;
         let mut stamped = false;
         let adornee_name = engine.reflection.name_id("Adornee");
-        // (instance, inside a ScreenGui)
-        let mut guis: Vec<(InstanceId, bool)> = state.dom.children_of(player_gui).iter().rev().map(|&c| (c, false)).collect();
-        while let Some((id, in_screen)) = guis.pop() {
-            let class = state.dom.at(id).class;
-            let adorned = (is_a(engine, class, "SurfaceGuiBase") || is_a(engine, class, "BillboardGui"))
-                .then(|| adornee_name.and_then(|name| state.dom.raw_get(id, name)).and_then(Value::as_instance))
-                .flatten()
-                .filter(|adornee| {
-                    if !stamped {
-                        stamped = true;
-                        for &id in &listed {
-                            let slot = id.index as usize;
-                            if stamps.len() <= slot {
-                                stamps.resize(slot + 1, 0);
-                            }
-                            stamps[slot] = stamp(id);
-                        }
-                    }
-                    stamps.get(adornee.index as usize) == Some(&stamp(*adornee))
-                });
-            let screen = !in_screen && class_name(engine, class) == "ScreenGui";
-            if let Some(adornee) = adorned {
-                inner.adorned.insert(id, adornee);
-            } else if screen {
-                inner.screens.insert(id, player_gui);
-            } else {
-                guis.extend(state.dom.children_of(id).iter().rev().map(|&c| (c, in_screen)));
+        let skip_screen_gui = inner.skip_screen_gui;
+        let mut guis: Vec<(InstanceId, bool)> = Vec::new();
+        for &top in state.dom.children_of(player_gui) {
+            if skip_screen_gui
+                && reuse
+                && inner.player_gui_no_world.get(&top).is_some_and(|&cached| state.dom.shape_mark(top) < cached)
+            {
                 continue;
             }
-            // the GUI's subtree; a world GUI inside a ScreenGui is looked at on its own
-            let mut subtree = vec![id];
-            while let Some(item) = subtree.pop() {
-                let item_class = state.dom.at(item).class;
-                let walk = walk_of(inner, engine, item_class);
-                if walk == Walk::Skip {
+            let mut saw_world_gui = false;
+            guis.clear();
+            guis.push((top, false));
+            while let Some((id, in_screen)) = guis.pop() {
+                let class = state.dom.at(id).class;
+                let is_world_gui = is_a(engine, class, "SurfaceGuiBase") || is_a(engine, class, "BillboardGui");
+                if is_world_gui {
+                    saw_world_gui = true;
+                }
+                let adorned = is_world_gui
+                    .then(|| adornee_name.and_then(|name| state.dom.raw_get(id, name)).and_then(Value::as_instance))
+                    .flatten()
+                    .filter(|adornee| {
+                        if !stamped {
+                            stamped = true;
+                            for &id in &listed {
+                                let slot = id.index as usize;
+                                if stamps.len() <= slot {
+                                    stamps.resize(slot + 1, 0);
+                                }
+                                stamps[slot] = stamp(id);
+                            }
+                        }
+                        stamps.get(adornee.index as usize) == Some(&stamp(*adornee))
+                    });
+                let screen = !skip_screen_gui && !in_screen && class_name(engine, class) == "ScreenGui";
+                if let Some(adornee) = adorned {
+                    inner.adorned.insert(id, adornee);
+                } else if screen {
+                    inner.screens.insert(id, player_gui);
+                } else {
+                    guis.extend(state.dom.children_of(id).iter().rev().map(|&c| (c, in_screen)));
                     continue;
                 }
-                if screen && item != id && (is_a(engine, item_class, "SurfaceGuiBase") || is_a(engine, item_class, "BillboardGui")) {
-                    guis.push((item, true));
-                    continue;
+                // the GUI's subtree; a world GUI inside a ScreenGui is looked at on its own
+                let mut subtree = vec![id];
+                while let Some(item) = subtree.pop() {
+                    let item_class = state.dom.at(item).class;
+                    let walk = walk_of(inner, engine, item_class);
+                    if walk == Walk::Skip {
+                        continue;
+                    }
+                    if screen && item != id && (is_a(engine, item_class, "SurfaceGuiBase") || is_a(engine, item_class, "BillboardGui")) {
+                        guis.push((item, true));
+                        continue;
+                    }
+                    now.push(Listed::Instance(item));
+                    listed.push(item);
+                    if walk == Walk::Open {
+                        subtree.extend(state.dom.children_of(item).iter().rev().copied());
+                    }
                 }
-                now.push(Listed::Instance(item));
-                listed.push(item);
-                if walk == Walk::Open {
-                    subtree.extend(state.dom.children_of(item).iter().rev().copied());
+            }
+            if skip_screen_gui {
+                if saw_world_gui {
+                    inner.player_gui_no_world.remove(&top);
+                    inner.player_gui_world_tops.insert(top);
+                } else {
+                    inner.player_gui_no_world.insert(top, epoch);
                 }
             }
         }
@@ -3894,6 +4081,108 @@ fn walk_world(inner: &mut Inner, state: &State, engine: &Rc<Engine>, lighting: O
     inner.present_list = found;
     inner.walk_buffer = now;
     inner.listed_buffer = listed;
+    inner.walked_epoch = Some(epoch);
+}
+
+/// Whether `walk_world` must run on this sample: returns `false` when `structure_version` bumped only in subtrees
+/// outside what the recorder watches (e.g. ReplicatedStorage or omitted `ScreenGui`s in `PlayerGui`).
+fn needs_walk(inner: &Inner, state: &State, engine: &Engine, lighting: Option<InstanceId>) -> bool {
+    if inner.walk_always || inner.adornee_written {
+        return true;
+    }
+    if inner.walked == Some((state.dom.structure_version, inner.drawn_camera)) {
+        return false;
+    }
+    #[cfg(test)]
+    if inner.whole_walks {
+        return true;
+    }
+    let Some(epoch) = inner.walked_epoch else {
+        return true;
+    };
+    if inner.segment_camera != Some(inner.drawn_camera) || crate::styles::has_pseudo(state) {
+        return true;
+    }
+    let world = engine.world();
+    if state.dom.shape_mark(world.workspace) >= epoch {
+        return true;
+    }
+    if lighting.is_some_and(|id| state.dom.shape_mark(id) >= epoch) {
+        return true;
+    }
+    if inner.drawn_camera.is_some_and(|id| state.dom.shape_mark(id) >= epoch) {
+        return true;
+    }
+    if inner.client {
+        if super::services::find_service(engine, world.game, "Teams").is_some_and(|id| state.dom.shape_mark(id) >= epoch) {
+            return true;
+        }
+        if let Some(players) = super::services::find_service(engine, world.game, "Players")
+            && state.dom.shape_mark(players) >= epoch
+        {
+            // Check whether Player children or any player's `leaderstats` changed (PlayerGui edits bubble up to Players).
+            let mut current_players: Vec<InstanceId> = state.dom.children_of(players).iter().copied().filter(|&child| is_a(engine, state.dom.at(child).class, "Player")).collect();
+            if let Some(at) = world.local_player.and_then(|local| current_players.iter().position(|&player| player == local)) {
+                let local = current_players.remove(at);
+                current_players.insert(0, local);
+            }
+            if current_players.len() != inner.walked_players.len() {
+                return true;
+            }
+            for (player, &(prev_player, prev_stats)) in current_players.into_iter().zip(&inner.walked_players) {
+                if player != prev_player {
+                    return true;
+                }
+                let stats = state.dom.children_of(player).iter().copied().find(|&child| state.dom.at(child).name.as_bytes() == b"leaderstats");
+                if stats != prev_stats {
+                    return true;
+                }
+                if stats.is_some_and(|s| state.dom.shape_mark(s) >= epoch) {
+                    return true;
+                }
+            }
+        }
+    }
+    if let Some(player_gui) = world.local_player.and_then(|player| state.dom.children_of(player).iter().copied().find(|&c| is_a(engine, state.dom.at(c).class, "PlayerGui"))) {
+        if state.dom.shape_mark(player_gui) >= epoch {
+            if !inner.skip_screen_gui {
+                return true;
+            }
+            let children = state.dom.children_of(player_gui);
+            for &top in &inner.player_gui_world_tops {
+                if !children.iter().any(|&c| c == top) || state.dom.shape_mark(top) >= epoch {
+                    return true;
+                }
+            }
+            for &top in children {
+                if inner.player_gui_world_tops.contains(&top) {
+                    continue;
+                }
+                if inner.player_gui_no_world.get(&top).is_some_and(|&cached| state.dom.shape_mark(top) < cached) {
+                    continue;
+                }
+                if subtree_has_world_gui(state, engine, top) {
+                    return true;
+                }
+            }
+        }
+    } else if !inner.player_gui_world_tops.is_empty() || !inner.screens.is_empty() {
+        return true;
+    }
+    false
+}
+
+/// Whether `root` or any descendant is a `SurfaceGuiBase` or `BillboardGui`.
+fn subtree_has_world_gui(state: &State, engine: &Engine, root: InstanceId) -> bool {
+    let mut stack = vec![root];
+    while let Some(id) = stack.pop() {
+        let class = state.dom.at(id).class;
+        if is_a(engine, class, "SurfaceGuiBase") || is_a(engine, class, "BillboardGui") {
+            return true;
+        }
+        stack.extend(state.dom.children_of(id).iter().copied());
+    }
+    false
 }
 
 /// The fewest instances a subtree lists for the walk to keep it as a [`Segment`]
@@ -4081,6 +4370,7 @@ fn check_walk(inner: &mut Inner, state: &State, engine: &Rc<Engine>, lighting: O
 /// The Players service's Players (the local player first), each one's `leaderstats` and the [`STATS`] in it, and the Teams
 /// service's Teams, onto the walk's list; the Players and Teams into [`Inner::held`].
 fn walk_players(inner: &mut Inner, state: &State, engine: &Rc<Engine>, now: &mut Vec<InstanceId>) {
+    inner.walked_players.clear();
     let world = engine.world();
     if let Some(players) = super::services::find_service(engine, world.game, "Players") {
         let mut list: Vec<InstanceId> = state.dom.children_of(players).iter().copied().filter(|&child| is_a(engine, state.dom.at(child).class, "Player")).collect();
@@ -4091,7 +4381,9 @@ fn walk_players(inner: &mut Inner, state: &State, engine: &Rc<Engine>, now: &mut
         for player in list {
             inner.held.insert(player, PLAYERS);
             now.push(player);
-            let Some(stats) = state.dom.children_of(player).iter().copied().find(|&child| state.dom.at(child).name.as_bytes() == b"leaderstats") else { continue };
+            let stats = state.dom.children_of(player).iter().copied().find(|&child| state.dom.at(child).name.as_bytes() == b"leaderstats");
+            inner.walked_players.push((player, stats));
+            let Some(stats) = stats else { continue };
             now.push(stats);
             now.extend(state.dom.children_of(stats).iter().copied().filter(|&child| STATS.contains(&class_name(engine, state.dom.at(child).class))));
         }
@@ -4137,7 +4429,9 @@ fn sample_changes(inner: &mut Inner, state: &State, engine: &Rc<Engine>, lightin
             for index in frames {
                 if inner.present.get(index).copied().unwrap_or(false) {
                     for (property, _, json) in camera_values(state, engine, id) {
-                        change(inner.touch(index), property, Track::Plain, json, frame);
+                        if change(&mut inner.records[index], property, Track::Plain, json, frame) {
+                            inner.mark_touched(index);
+                        }
                     }
                 }
             }
@@ -4150,7 +4444,9 @@ fn sample_changes(inner: &mut Inner, state: &State, engine: &Rc<Engine>, lightin
                     entry.push(index);
                 }
                 for (property, _, json) in camera_values(state, engine, camera) {
-                    change(inner.touch(index), property, Track::Plain, json, frame);
+                    if change(&mut inner.records[index], property, Track::Plain, json, frame) {
+                        inner.mark_touched(index);
+                    }
                 }
             }
             continue;
@@ -4169,7 +4465,9 @@ fn sample_changes(inner: &mut Inner, state: &State, engine: &Rc<Engine>, lightin
                     }
                 } else if let Some(&(_, track, _)) = tracked(inner, engine, record.class).iter().find(|(n, _, _)| *n == name) {
                     match current(&state, engine, id, name, track) {
-                        Some(value) => change(&mut record, name, track, value, frame),
+                        Some(value) => {
+                            change(&mut record, name, track, value, frame);
+                        }
                         None => {
                             inner.unsupported.insert(format!("{}.{}", record.class_name, engine.reflection.name(name)));
                         }
@@ -4187,7 +4485,9 @@ fn sample_changes(inner: &mut Inner, state: &State, engine: &Rc<Engine>, lightin
         // an instance reference written after it appeared (a beam given its attachments once parented)
         if let Some(slot) = inner.records[index].refs.iter().position(|&(reference, _)| reference == name) {
             let now = state.dom.raw_get(id, name).and_then(Value::as_instance);
-            change_reference(inner.touch(index), slot, now, frame);
+            if change_reference(&mut inner.records[index], slot, now, frame) {
+                inner.mark_touched(index);
+            }
             continue;
         }
         if !inner.tracked.contains_key(&class) {
@@ -4209,8 +4509,10 @@ fn sample_changes(inner: &mut Inner, state: &State, engine: &Rc<Engine>, lightin
         };
         if has_views {
             for (view, track) in content_views(inner, engine, class, name) {
-                if let Some(value) = current(state, engine, id, view, track) {
-                    change(inner.touch(index), view, track, value, frame);
+                if let Some(value) = current(state, engine, id, view, track)
+                    && change(&mut inner.records[index], view, track, value, frame)
+                {
+                    inner.mark_touched(index);
                 }
             }
         }
@@ -4220,7 +4522,9 @@ fn sample_changes(inner: &mut Inner, state: &State, engine: &Rc<Engine>, lightin
                 // `Track::Motion` is only ever `BasePart.CFrame`, whose world CFrame is its own `CFrame`.
                 let cframe = frame::affine_of(state.dom.raw_get(id, name));
                 let mut warnings = std::mem::take(&mut inner.warnings);
-                add_motion(inner.touch(index), frame, cframe, &mut warnings);
+                if add_motion(&mut inner.records[index], frame, cframe, &mut warnings) {
+                    inner.mark_touched(index);
+                }
                 inner.warnings = warnings;
                 if inner.records[index].physics_from.is_none() && state.gravity.moved(id) {
                     inner.records[index].physics_from = Some(frame);
@@ -4230,14 +4534,20 @@ fn sample_changes(inner: &mut Inner, state: &State, engine: &Rc<Engine>, lightin
                 }
             }
             Track::Attachment => {
-                inner.sampled.insert(index);
+                inner.mark_sampled(index);
             }
             Track::Effective => {
                 let value = json!(round(effective_transparency(&state, engine, id)));
-                change(inner.touch(index), transparency_name(engine), Track::Plain, value, frame);
+                if change(&mut inner.records[index], transparency_name(engine), Track::Plain, value, frame) {
+                    inner.mark_touched(index);
+                }
             }
             _ => match current(&state, engine, id, name, track) {
-                Some(value) => change(inner.touch(index), name, track, value, frame),
+                Some(value) => {
+                    if change(&mut inner.records[index], name, track, value, frame) {
+                        inner.mark_touched(index);
+                    }
+                }
                 None => {
                     let label = format!("{}.{}", inner.records[index].class_name, engine.reflection.name(name));
                     inner.unsupported.insert(label);
@@ -4249,14 +4559,14 @@ fn sample_changes(inner: &mut Inner, state: &State, engine: &Rc<Engine>, lightin
     // Emits and clears of what is in the world
     for (id, count, from) in std::mem::take(&mut inner.emits) {
         if let Some(&index) = inner.by_id.get(&id)
-            && is_present(inner, &id)
+            && inner.present.get(index).copied().unwrap_or(false)
         {
             inner.touch(index).emits.push((frame, count, from));
         }
     }
     for id in std::mem::take(&mut inner.clears) {
         if let Some(&index) = inner.by_id.get(&id)
-            && is_present(inner, &id)
+            && inner.present.get(index).copied().unwrap_or(false)
         {
             inner.touch(index).clears.push(frame);
         }
@@ -4264,17 +4574,34 @@ fn sample_changes(inner: &mut Inner, state: &State, engine: &Rc<Engine>, lightin
 
     // Attachments that move by their own CFrame (parents first: a track starting late backfills
     // from what carried it, which may itself have just started)
-    let mut sampled: Vec<usize> = inner.sampled.iter().copied().collect();
-    crate::sort::ord(&mut sampled);
-    for index in sampled {
-        let id = inner.records[index].id;
-        if is_present(inner, &id) {
-            backfill_carried(inner, &state, engine, index, frame);
-            let cframe = drawn_cframe(&state, engine, id);
-            let mut warnings = std::mem::take(&mut inner.warnings);
-            add_motion(inner.touch(index), frame, cframe, &mut warnings);
-            inner.warnings = warnings;
+    if !inner.sampled_sorted.is_empty() {
+        if inner.sampled_dirty {
+            crate::sort::ord(&mut inner.sampled_sorted);
+            inner.sampled_dirty = false;
         }
+        let sampled = std::mem::take(&mut inner.sampled_sorted);
+        let mut cache = std::mem::take(&mut inner.cframe_cache);
+        cache.clear();
+        let frame_ids = inner.frame_ids;
+        let mut warnings = std::mem::take(&mut inner.warnings);
+        for &index in &sampled {
+            if !inner.present.get(index).copied().unwrap_or(false) {
+                continue;
+            }
+            let id = inner.records[index].id;
+            if inner.records[index].attachment && inner.records[index].motion.is_empty() && frame > inner.records[index].appear + 1 {
+                inner.warnings = warnings;
+                backfill_carried(inner, state, engine, index, frame);
+                warnings = std::mem::take(&mut inner.warnings);
+            }
+            let cframe = drawn_cframe_cached(state, engine, id, frame_ids, &mut cache);
+            if add_motion(&mut inner.records[index], frame, cframe, &mut warnings) {
+                inner.mark_touched(index);
+            }
+        }
+        inner.warnings = warnings;
+        inner.cframe_cache = cache;
+        inner.sampled_sorted = sampled;
     }
 
     // Sounds: the rows since the last sample were taken at their changes (Inner::hear); this sample seeds, reconciles and dates them
@@ -4386,8 +4713,10 @@ fn pseudo_records(inner: &mut Inner, state: &State, engine: &Engine, owner: Inst
                     if matches!(track, Track::Motion | Track::Attachment | Track::Effective) {
                         continue;
                     }
-                    if let Some(json) = value_of(name).and_then(|value| to_json(engine, value)) {
-                        change(inner.touch(index), name, track, json, frame);
+                    if let Some(json) = value_of(name).and_then(|value| to_json(engine, value))
+                        && change(&mut inner.records[index], name, track, json, frame)
+                    {
+                        inner.mark_touched(index);
                     }
                 }
             }

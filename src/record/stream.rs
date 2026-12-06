@@ -1,15 +1,15 @@
 //! The recording handed over as it is made, for a renderer that draws the world while it runs (roblox-ui-renderer's play
-//! window): [`Recorder::stream`] before the first sample, then [`Recorder::take`] after a sample hands over what the samples
-//! since the last take added, in the recording's own forms.
+//! window): [`Recorder::stream`] or [`Recorder::stream_with`] before the first sample, then [`Recorder::take`] or
+//! [`Recorder::take_typed`] after a sample hands over what the samples since the last take added, in the recording's own forms.
 //!
 //! - **The rule that keeps a live picture honest:** what the takes hand over, applied in order, is the recording a written
 //!   recording of the same run holds ([`Recorder::write`] of a streaming recorder writes exactly that). A renderer that draws
 //!   each frame from the takes so far draws what it draws from the written recording at that frame's moment.
 //! - **The scene:** the instances that came into the scene since the last take, as the scene file holds them (an rbxm file
-//!   whose roots each go under the scene path [`Streamed::parents`] names), and the instance references between them and
-//!   what was already there as paths ([`Streamed::refs`]), to be set as the file's values. A reference to an instance that
-//!   is not in the scene yet is handed over when it comes (a written recording holds it from the start: the one difference,
-//!   while what it names is still hidden).
+//!   whose roots each go under the scene path [`Streamed::parents`] names, or typed [`DeltaInstance`]s in [`LiveDeltaFrame`]),
+//!   and the instance references between them and what was already there. A reference to an instance that is not in the scene
+//!   yet is handed over when it comes (a written recording holds it from the start: the one difference, while what it names is
+//!   still hidden).
 //! - **The playback:** every change as the `set`, `enabled`, `timeScale`, `emit`, `clear` and `parent` actions playback.json
 //!   holds, and every moving target's new keys. A streaming recorder writes no tweens and drops no key a straight line
 //!   reproduces (the written file's reducers look ahead); its motion tracks hold their keys in the order they were handed
@@ -18,9 +18,10 @@
 //!   wall clock), so its playback always lists them.
 
 use std::rc::Rc;
+use std::sync::OnceLock;
 
 use glam::Affine3A;
-use rbx_dom_weak::{InstanceBuilder, WeakDom, types as dom};
+use rbx_dom_weak::{InstanceBuilder, Ustr, WeakDom, types as dom, ustr};
 use rustc_hash::FxHashSet;
 use serde::Serialize;
 use serde_json::{Value as Json, json};
@@ -31,7 +32,21 @@ use super::{
     serialize_element, time_of,
 };
 
-/// What a take hands over ([`Recorder::take`]).
+/// `REE_TYPED_DELTA=0` disables the typed delta bridge and falls back to serialized takes.
+pub fn typed_delta_enabled() -> bool {
+    static ENABLED: OnceLock<bool> = OnceLock::new();
+    *ENABLED.get_or_init(|| std::env::var("REE_TYPED_DELTA").ok().as_deref().map(str::trim) != Some("0"))
+}
+
+/// Options for [`Recorder::stream_with`].
+#[derive(Clone, Copy, Debug, Default)]
+pub struct StreamOptions {
+    /// Omit `PlayerGui` `ScreenGui` instances (and their screen-only updates) from the recording;
+    /// adorned `SurfaceGuiBase` and `BillboardGui` instances remain recorded even when nested inside a `ScreenGui`.
+    pub skip_screen_gui: bool,
+}
+
+/// What a serialized take hands over ([`Recorder::take`]).
 #[derive(Debug, Default)]
 pub struct Streamed {
     /// The last frame sampled and its moment, in seconds after frame 0 (as the recording's playback lists it)
@@ -51,6 +66,205 @@ pub struct Streamed {
     pub playback: Vec<u8>,
     /// The camera's new keys as camera.json holds them (a JSON array, empty when the camera kept still)
     pub camera: Vec<u8>,
+}
+
+/// A scene folder root created on its first appearance in a typed take (`~Lighting`, `PlayerGui`, `Players`, `Teams`).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct DeltaFolder {
+    pub class_name: &'static str,
+    pub name: &'static str,
+}
+
+/// A new instance entering the scene in [`LiveDeltaFrame`].
+#[derive(Debug)]
+pub struct DeltaInstance {
+    /// Stable record id (`0, 1, 2, ...`) in the recorder; never reused.
+    pub record_id: u32,
+    /// Parent record id if parented under another recorded instance.
+    pub parent_record: Option<u32>,
+    /// Scene folder name if parented directly under one of the four scene folders (`parent_record` is `None`).
+    pub parent_folder: Option<&'static str>,
+    /// When `Some`, create this scene folder under root right before inserting this instance (preserving exact root order).
+    pub create_folder: Option<DeltaFolder>,
+    pub class_name: String,
+    pub name: String,
+    pub path: String,
+    pub properties: Vec<(Ustr, dom::Variant)>,
+    /// Instance references whose target record is already present in `0..to` (`(property, target_record_id)`).
+    pub inline_refs: Vec<(Ustr, u32)>,
+}
+
+/// A completed file-level instance reference between records.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct DeltaRef {
+    pub source_record: u32,
+    pub property: Ustr,
+    pub target_record: u32,
+}
+
+/// Target of a [`DeltaAction::Set`].
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum DeltaTarget {
+    Record(u32),
+    Lighting,
+    Clouds,
+    StarterGui,
+}
+
+/// Property value carried by [`DeltaAction::Set`] without intermediate JSON byte serialization.
+#[derive(Clone, Debug, PartialEq)]
+pub enum DeltaValue {
+    Null,
+    Bool(bool),
+    Int(i64),
+    Uint(u64),
+    Float(f64),
+    String(String),
+    Json(Json),
+}
+
+impl DeltaValue {
+    pub(super) fn from_json(value: &Json) -> Self {
+        match value {
+            Json::Null => Self::Null,
+            Json::Bool(b) => Self::Bool(*b),
+            Json::Number(n) => {
+                if let Some(i) = n.as_i64() {
+                    Self::Int(i)
+                } else if let Some(u) = n.as_u64() {
+                    Self::Uint(u)
+                } else if let Some(f) = n.as_f64() {
+                    Self::Float(f)
+                } else {
+                    Self::Json(value.clone())
+                }
+            }
+            Json::String(s) => Self::String(s.clone()),
+            other => Self::Json(other.clone()),
+        }
+    }
+
+    /// Converts back to `serde_json::Value` (for fallback/testing).
+    pub fn to_json(&self) -> Json {
+        match self {
+            Self::Null => Json::Null,
+            Self::Bool(b) => Json::Bool(*b),
+            Self::Int(i) => json!(i),
+            Self::Uint(u) => json!(u),
+            Self::Float(f) => json!(f),
+            Self::String(s) => Json::String(s.clone()),
+            Self::Json(v) => v.clone(),
+        }
+    }
+}
+
+/// A typed playback action emitted in exact [`Streamed`] order.
+#[derive(Clone, Debug, PartialEq)]
+pub enum DeltaAction {
+    Set {
+        at: f64,
+        target: DeltaTarget,
+        property: Ustr,
+        value: DeltaValue,
+    },
+    SetRef {
+        at: f64,
+        record_id: u32,
+        property: Ustr,
+        target_record: Option<u32>,
+    },
+    Enabled {
+        at: f64,
+        record_id: u32,
+        class: Ustr,
+        enabled: bool,
+    },
+    TimeScale {
+        at: f64,
+        record_id: u32,
+        class: Ustr,
+        time_scale: f64,
+    },
+    Emit {
+        at: f64,
+        record_id: u32,
+        class: Ustr,
+        emit: u64,
+        cframe: Option<[f64; 12]>,
+        part_size: Option<[f64; 3]>,
+    },
+    Clear {
+        at: f64,
+        record_id: u32,
+        class: Ustr,
+    },
+    Parent {
+        at: f64,
+        record_id: u32,
+        parent_record: Option<u32>,
+        parent_path: String,
+    },
+    Stage {
+        at: f64,
+        class: Ustr,
+        shown: bool,
+    },
+}
+
+/// One rounded motion key (`at` seconds since frame 0, 12-component CFrame rounded identically to JSON).
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct DeltaMotionKey {
+    pub at: f64,
+    pub cframe: [f64; 12],
+}
+
+/// One target's new motion keys in [`LiveDeltaFrame::motion_keys`]`[keys_start..keys_start + keys_len]`.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct DeltaMotion {
+    pub record_id: u32,
+    pub physics_from: Option<f64>,
+    pub keys_start: u32,
+    pub keys_len: u32,
+}
+
+/// One camera key rounded identically to `camera.json`.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct DeltaCameraKey {
+    pub at: f64,
+    pub cframe: [f64; 12],
+    pub fov: f64,
+}
+
+/// Typed delta handed over by [`Recorder::take_typed`] with zero `.rbxm` or JSON serialization.
+#[derive(Debug, Default)]
+pub struct LiveDeltaFrame {
+    pub frame: u32,
+    pub time: f64,
+    pub instances: Vec<DeltaInstance>,
+    pub file_roots: Vec<InstanceBuilder>,
+    pub refs: Vec<DeltaRef>,
+    pub actions: Vec<DeltaAction>,
+    pub motion: Vec<DeltaMotion>,
+    pub motion_keys: Vec<DeltaMotionKey>,
+    pub camera: Vec<DeltaCameraKey>,
+    pub frames: Vec<f64>,
+}
+
+/// Compact reference to an emitted action so [`Recorder::write`] can serialize exact `playback.json`
+/// bytes lazily without paying steady-state JSON serialization cost on every frame.
+#[derive(Clone, Copy, Debug)]
+enum ActionRef {
+    RecordChange { record: u32, prop: u32, entry: u32 },
+    LightingChange { prop: u32, entry: u32 },
+    CloudsChange { prop: u32, entry: u32 },
+    RecordEmit { record: u32, entry: u32 },
+    RecordRefChange { record: u32, entry: u32, target: Option<u32> },
+    RecordClear { record: u32, entry: u32 },
+    RecordParent { record: u32, entry: u32 },
+    Stage { entry: u32 },
+    PlayerRef { slot: u32, which: u8, entry: u32 },
+    CoreGuiItem { entry: u32, item: u32 },
+    CoreGuiTopbar { entry: u32 },
 }
 
 /// How much of each of a record's lists the takes handed over.
@@ -83,7 +297,7 @@ pub(super) struct Stream {
     /// The scene's own folders (Lighting's, the PlayerGui, the Players and the Teams) already handed over
     folders: [bool; 4],
     /// References the scene file holds to instances not in the scene yet: (record, property, the instance it names)
-    pending: Vec<(usize, rbx_dom_weak::Ustr, crate::InstanceId)>,
+    pending: Vec<(usize, Ustr, crate::InstanceId)>,
     /// The records whose keys were handed over, in the order of their first ones: the written playback's motion order
     pub(super) motion_order: Vec<usize>,
     in_motion: FxHashSet<usize>,
@@ -93,8 +307,8 @@ pub(super) struct Stream {
     /// ([`NONE`] for none), to find what is under a record that starts to move
     first_child: Vec<usize>,
     next_sibling: Vec<usize>,
-    /// Every action handed over, in order: what a written recording's playback holds
-    pub(super) actions: Vec<Box<[u8]>>,
+    /// Every action handed over, in order, as compact references serialized lazily by [`Recorder::write`]
+    action_log: Vec<ActionRef>,
     /// The records of the first take: the scene file's own roots (`~StarterGui`, the run's `Lighting`) come after them
     pub(super) first_take: Option<usize>,
     /// The engine clock at frame 0
@@ -102,25 +316,49 @@ pub(super) struct Stream {
 }
 
 impl Recorder {
-    /// Streams the recording (call before the first sample): [`Recorder::take`] hands over what each sample adds, and
-    /// [`Recorder::write`] writes what the takes handed over (module docs). The frames are at the engine clock's moments.
+    /// Streams the recording (call before the first sample): [`Recorder::take`] / [`Recorder::take_typed`] hands over what
+    /// each sample adds, and [`Recorder::write`] writes what the takes handed over (module docs). The frames are at the
+    /// engine clock's moments.
     pub fn stream(&self) {
+        self.stream_with(StreamOptions::default());
+    }
+
+    /// Streams the recording with explicit [`StreamOptions`] (call before the first sample).
+    pub fn stream_with(&self, options: StreamOptions) {
         let mut inner = self.inner.borrow_mut();
+        inner.skip_screen_gui = options.skip_screen_gui;
         inner.stream.get_or_insert_with(Box::default);
         inner.times.get_or_insert_with(Vec::new);
     }
 
-    /// What the samples since the last take added (None when the recorder is not streaming or has sampled nothing yet).
+    /// What the samples since the last take added, serialized as `.rbxm` + JSON (None when not streaming or nothing sampled).
     pub fn take(&self) -> Option<Streamed> {
         let mut inner = self.inner.borrow_mut();
         let mut stream = inner.stream.take()?;
         let taken = if inner.sampled_once {
-            // (the records changed since the last take, their marks cleared for the next one)
             let touched = std::mem::take(&mut inner.touched);
             for &index in &touched {
                 inner.records[index].touched = false;
             }
             Some(take(&inner, &mut stream, touched))
+        } else {
+            None
+        };
+        inner.stream = Some(stream);
+        taken
+    }
+
+    /// What the samples since the last take added as typed structs with zero `.rbxm` or JSON serialization.
+    /// Produces byte-identical [`Recorder::write`] output to [`Recorder::take`].
+    pub fn take_typed(&self) -> Option<LiveDeltaFrame> {
+        let mut inner = self.inner.borrow_mut();
+        let mut stream = inner.stream.take()?;
+        let taken = if inner.sampled_once {
+            let touched = std::mem::take(&mut inner.touched);
+            for &index in &touched {
+                inner.records[index].touched = false;
+            }
+            Some(take_typed(&inner, &mut stream, touched))
         } else {
             None
         };
@@ -164,6 +402,23 @@ fn grew(record: &Record, cursor: &Cursor) -> bool {
         || record.motion.len() != cursor.motion
 }
 
+/// Prepares the sorted list of grown record indices (`< from` touched + `from..to`).
+fn collect_grown(inner: &Inner, stream: &Stream, from: usize, to: usize, mut touched: Vec<usize>) -> Vec<usize> {
+    touched.retain(|&index| index < from);
+    touched.sort_unstable();
+    if cfg!(any(test, debug_assertions)) {
+        for index in 0..from {
+            assert!(
+                touched.binary_search(&index).is_ok() || !grew(&inner.records[index], &stream.cursors[index]),
+                "the record of {} changed without Inner::touch",
+                inner.records[index].path
+            );
+        }
+    }
+    touched.extend(from..to);
+    touched
+}
+
 /// `touched`: the records changed since the last take ([`super::Inner::touch`]), in any order.
 fn take(inner: &Inner, stream: &mut Stream, touched: Vec<usize>) -> Streamed {
     let from = stream.records;
@@ -180,80 +435,31 @@ fn take(inner: &Inner, stream: &mut Stream, touched: Vec<usize>) -> Streamed {
         }
         _ => true,
     });
-    // the records whose lists grew: those changed since the last take, then the new ones, in the order of the records (the
-    // order every record's actions and keys are handed over in)
-    let mut grown = touched;
-    grown.retain(|&index| index < from);
-    grown.sort_unstable();
-    if cfg!(any(test, debug_assertions)) {
-        for index in 0..from {
-            assert!(
-                grown.binary_search(&index).is_ok() || !grew(&inner.records[index], &stream.cursors[index]),
-                "the record of {} changed without Inner::touch",
-                inner.records[index].path
-            );
-        }
+    let grown = collect_grown(inner, stream, from, to, touched);
+    let log_start = stream.action_log.len();
+    let mut player_first_refs = Vec::new();
+    collect_action_refs(inner, stream, &grown, &mut player_first_refs);
+    for r in player_first_refs {
+        refs.push((inner.records[r.source_record as usize].path.clone(), r.property.to_string(), inner.records[r.target_record as usize].path.clone()));
     }
-    grown.extend(from..to);
-    let mut actions: Vec<Box<[u8]>> = Vec::new();
-    for &index in &grown {
-        record_actions(inner, &inner.records[index], &mut stream.cursors[index], &mut actions);
-    }
-    if let Some(record) = inner.lighting.as_ref() {
-        record_actions(inner, record, &mut stream.lighting, &mut actions);
-    }
-    if let Some(record) = inner.clouds.as_ref() {
-        record_actions(inner, record, &mut stream.clouds, &mut actions);
-    }
-    for (frame, class, shown) in &inner.stage[stream.stage..] {
-        let at = time_of(inner, *frame);
-        actions.push(serialize_element(&StageAction { at, class, parent: if *shown { "Lighting" } else { "" }, target: "Lighting" }));
-    }
-    stream.stage = inner.stage.len();
-    // a player's Character or Team: the first as the file's value, then a set at each change
-    stream.players.resize(inner.players.len(), [0, 0]);
-    for (track, handed) in inner.players.iter().zip(stream.players.iter_mut()) {
-        let target = inner.records[track.record].path.as_str();
-        for (which, property) in PLAYER_REFS.iter().enumerate() {
-            let list = &track.refs[which];
-            for (at_index, &(frame, record)) in list.iter().enumerate().skip(handed[which]) {
-                let named = record.map(|index| inner.records[index].path.as_str());
-                if at_index == 0 {
-                    if let Some(named) = named {
-                        refs.push((target.to_string(), property.to_string(), named.to_string()));
-                    }
-                } else {
-                    let at = time_of(inner, frame);
-                    actions.push(serialize_element(&SetAction { at, set: SingleField(property, &named), target }));
-                }
-            }
-            handed[which] = list.len();
-        }
-    }
-    // a core GUI switch turned: each one that changed (the first switches are the scene's ~StarterGui)
-    let first = stream.core_gui.max(1);
-    if inner.core_gui.len() > first {
-        for at_index in first..inner.core_gui.len() {
-            let ((_, before, topbar_before), (frame, now, topbar)) = (&inner.core_gui[at_index - 1], &inner.core_gui[at_index]);
-            let at = time_of(inner, *frame);
-            for (((_, name), was), is) in inner.core_gui_items.iter().zip(before).zip(now) {
-                if was != is {
-                    actions.push(serialize_element(&SetAction { at, set: SingleField(name, is), target: STARTER_GUI }));
-                }
-            }
-            if topbar_before != topbar {
-                actions.push(serialize_element(&SetAction { at, set: SingleField("TopbarEnabled", topbar), target: STARTER_GUI }));
-            }
-        }
-    }
-    stream.core_gui = inner.core_gui.len();
-    let motion = motion(inner, stream, from, to, &grown);
+    let actions: Vec<Box<[u8]>> = stream.action_log[log_start..].iter().map(|entry| serialize_action_ref(inner, *entry)).collect();
+    let mut typed_motion = Vec::new();
+    let mut typed_keys = Vec::new();
+    collect_motion(inner, stream, from, to, &grown, &mut typed_motion, &mut typed_keys);
+    let motion: Vec<Box<[u8]>> = typed_motion
+        .iter()
+        .map(|entry| {
+            let start = entry.keys_start as usize;
+            let end = start + entry.keys_len as usize;
+            let keys: Vec<MotionKey> = typed_keys[start..end].iter().map(|k| MotionKey { at: k.at, cframe: k.cframe }).collect();
+            serialize_element(&MotionPiece { keys: &keys, physics_from: entry.physics_from, target: &inner.records[entry.record_id as usize].path })
+        })
+        .collect();
     let camera: Vec<Json> = inner.camera[stream.camera..].iter().map(|(frame, cframe, fov)| json!({ "at": time_of(inner, *frame), "cframe": cframe_json(cframe), "fov": round(*fov) })).collect();
     stream.camera = inner.camera.len();
     let frames: Vec<f64> = (stream.frames..=inner.frame).map(|frame| time_of(inner, frame)).collect();
     stream.frames = inner.frame + 1;
     let playback = playback_bytes(&actions, &motion, &frames);
-    stream.actions.extend(actions);
     Streamed {
         frame: inner.frame,
         time: time_of(inner, inner.frame),
@@ -262,6 +468,320 @@ fn take(inner: &Inner, stream: &mut Stream, touched: Vec<usize>) -> Streamed {
         refs,
         playback,
         camera: serde_json::to_vec(&camera).unwrap_or_default(),
+    }
+}
+
+/// Typed take with zero `.rbxm` or JSON serialization.
+fn take_typed(inner: &Inner, stream: &mut Stream, touched: Vec<usize>) -> LiveDeltaFrame {
+    let from = stream.records;
+    let to = inner.records.len();
+    let mut delta = LiveDeltaFrame { frame: inner.frame, time: time_of(inner, inner.frame), ..Default::default() };
+    if to > from || stream.first_take.is_none() {
+        typed_fragment(inner, stream, from, to, &mut delta);
+    }
+    stream.first_take.get_or_insert(to);
+    stream.records = to;
+    stream.cursors.resize_with(to, Cursor::default);
+    stream.pending.retain(|&(index, property, target)| match inner.by_id.get(&target) {
+        Some(&found) if found < to => {
+            delta.refs.push(DeltaRef { source_record: index as u32, property, target_record: found as u32 });
+            false
+        }
+        _ => true,
+    });
+    let grown = collect_grown(inner, stream, from, to, touched);
+    let log_start = stream.action_log.len();
+    collect_action_refs(inner, stream, &grown, &mut delta.refs);
+    delta.actions.reserve(stream.action_log.len() - log_start);
+    for &entry in &stream.action_log[log_start..] {
+        delta.actions.push(decode_action_ref(inner, entry));
+    }
+    collect_motion(inner, stream, from, to, &grown, &mut delta.motion, &mut delta.motion_keys);
+    if stream.camera < inner.camera.len() {
+        delta.camera.reserve(inner.camera.len() - stream.camera);
+        for (frame, cframe, fov) in &inner.camera[stream.camera..] {
+            delta.camera.push(DeltaCameraKey { at: time_of(inner, *frame), cframe: encode::cframe_numbers(cframe), fov: round(*fov) });
+        }
+        stream.camera = inner.camera.len();
+    }
+    if stream.frames <= inner.frame {
+        delta.frames.reserve((inner.frame - stream.frames + 1) as usize);
+        for frame in stream.frames..=inner.frame {
+            delta.frames.push(time_of(inner, frame));
+        }
+    }
+    stream.frames = inner.frame + 1;
+    delta
+}
+
+/// Appends new action references to `stream.action_log` in exact [`Streamed`] order and advances cursors.
+fn collect_action_refs(inner: &Inner, stream: &mut Stream, grown: &[usize], player_first_refs: &mut Vec<DeltaRef>) {
+    for &index in grown {
+        record_action_refs(inner, Some(index as u32), &inner.records[index], &mut stream.cursors[index], &mut stream.action_log, ActionKind::Record);
+    }
+    if let Some(record) = inner.lighting.as_ref() {
+        record_action_refs(inner, None, record, &mut stream.lighting, &mut stream.action_log, ActionKind::Lighting);
+    }
+    if let Some(record) = inner.clouds.as_ref() {
+        record_action_refs(inner, None, record, &mut stream.clouds, &mut stream.action_log, ActionKind::Clouds);
+    }
+    for entry in stream.stage..inner.stage.len() {
+        stream.action_log.push(ActionRef::Stage { entry: entry as u32 });
+    }
+    stream.stage = inner.stage.len();
+    stream.players.resize(inner.players.len(), [0, 0]);
+    for (slot, (track, handed)) in inner.players.iter().zip(stream.players.iter_mut()).enumerate() {
+        for (which, property) in PLAYER_REFS.iter().enumerate() {
+            let list = &track.refs[which];
+            for (at_index, &(_, record)) in list.iter().enumerate().skip(handed[which]) {
+                if at_index == 0 {
+                    if let Some(named) = record {
+                        player_first_refs.push(DeltaRef { source_record: track.record as u32, property: ustr(property), target_record: named as u32 });
+                    }
+                } else {
+                    stream.action_log.push(ActionRef::PlayerRef { slot: slot as u32, which: which as u8, entry: at_index as u32 });
+                }
+            }
+            handed[which] = list.len();
+        }
+    }
+    let first = stream.core_gui.max(1);
+    if inner.core_gui.len() > first {
+        for at_index in first..inner.core_gui.len() {
+            let ((_, before, topbar_before), (_, now, topbar)) = (&inner.core_gui[at_index - 1], &inner.core_gui[at_index]);
+            for (item, (was, is)) in before.iter().zip(now).enumerate() {
+                if was != is {
+                    stream.action_log.push(ActionRef::CoreGuiItem { entry: at_index as u32, item: item as u32 });
+                }
+            }
+            if topbar_before != topbar {
+                stream.action_log.push(ActionRef::CoreGuiTopbar { entry: at_index as u32 });
+            }
+        }
+    }
+    stream.core_gui = inner.core_gui.len();
+}
+
+#[derive(Clone, Copy)]
+enum ActionKind {
+    Record,
+    Lighting,
+    Clouds,
+}
+
+fn record_action_refs(inner: &Inner, record_id: Option<u32>, record: &Record, cursor: &mut Cursor, out: &mut Vec<ActionRef>, kind: ActionKind) {
+    cursor.changes.resize(record.changes.len(), 0);
+    for (prop, ((_, _, list), handed)) in record.changes.iter().zip(cursor.changes.iter_mut()).enumerate() {
+        if *handed == list.len() {
+            continue;
+        }
+        for entry in *handed..list.len() {
+            out.push(match kind {
+                ActionKind::Record => ActionRef::RecordChange { record: record_id.unwrap(), prop: prop as u32, entry: entry as u32 },
+                ActionKind::Lighting => ActionRef::LightingChange { prop: prop as u32, entry: entry as u32 },
+                ActionKind::Clouds => ActionRef::CloudsChange { prop: prop as u32, entry: entry as u32 },
+            });
+        }
+        *handed = list.len();
+    }
+    if let Some(record_id) = record_id {
+        for (offset, (_, count, _)) in record.emits[cursor.emits..].iter().enumerate() {
+            if count.round() > 0.0 {
+                out.push(ActionRef::RecordEmit { record: record_id, entry: (cursor.emits + offset) as u32 });
+            }
+        }
+        cursor.emits = record.emits.len();
+        for (offset, (_, _, named)) in record.ref_changes[cursor.ref_changes..].iter().enumerate() {
+            let target = named.and_then(|named| inner.by_id.get(&named)).map(|&found| found as u32);
+            out.push(ActionRef::RecordRefChange { record: record_id, entry: (cursor.ref_changes + offset) as u32, target });
+        }
+        cursor.ref_changes = record.ref_changes.len();
+        for entry in cursor.clears..record.clears.len() {
+            out.push(ActionRef::RecordClear { record: record_id, entry: entry as u32 });
+        }
+        cursor.clears = record.clears.len();
+        for entry in cursor.parents..record.parents.len() {
+            out.push(ActionRef::RecordParent { record: record_id, entry: entry as u32 });
+        }
+        cursor.parents = record.parents.len();
+    }
+}
+
+/// Decodes a compact [`ActionRef`] into a typed [`DeltaAction`].
+fn decode_action_ref(inner: &Inner, action: ActionRef) -> DeltaAction {
+    match action {
+        ActionRef::RecordChange { record, prop, entry } => {
+            let rec = &inner.records[record as usize];
+            let (name, track, list) = &rec.changes[prop as usize];
+            let (frame, value) = &list[entry as usize];
+            let at = time_of(inner, *frame);
+            match track {
+                Track::Enabled => DeltaAction::Enabled { at, record_id: record, class: ustr(&rec.class_name), enabled: value.as_bool() == Some(true) },
+                Track::TimeScale => DeltaAction::TimeScale { at, record_id: record, class: ustr(&rec.class_name), time_scale: value.as_f64().unwrap_or(1.0) },
+                _ => {
+                    let property = inner.property_names.get(name).map_or("", String::as_str);
+                    DeltaAction::Set { at, target: DeltaTarget::Record(record), property: ustr(property), value: DeltaValue::from_json(value) }
+                }
+            }
+        }
+        ActionRef::LightingChange { prop, entry } => {
+            let rec = inner.lighting.as_ref().expect("lighting record");
+            let (name, _, list) = &rec.changes[prop as usize];
+            let (frame, value) = &list[entry as usize];
+            let property = inner.property_names.get(name).map_or("", String::as_str);
+            DeltaAction::Set { at: time_of(inner, *frame), target: DeltaTarget::Lighting, property: ustr(property), value: DeltaValue::from_json(value) }
+        }
+        ActionRef::CloudsChange { prop, entry } => {
+            let rec = inner.clouds.as_ref().expect("clouds record");
+            let (name, _, list) = &rec.changes[prop as usize];
+            let (frame, value) = &list[entry as usize];
+            let property = inner.property_names.get(name).map_or("", String::as_str);
+            DeltaAction::Set { at: time_of(inner, *frame), target: DeltaTarget::Clouds, property: ustr(property), value: DeltaValue::from_json(value) }
+        }
+        ActionRef::RecordEmit { record, entry } => {
+            let rec = &inner.records[record as usize];
+            let (frame, count, from) = &rec.emits[entry as usize];
+            let (cframe, part_size) = match from.filter(|from| finite_affine(&from.cframe)) {
+                Some(from) => (
+                    Some(encode::cframe_numbers(&from.cframe)),
+                    from.part_size.filter(|size| size.is_finite()).map(|size| [round(size.x as f64), round(size.y as f64), round(size.z as f64)]),
+                ),
+                None => (None, None),
+            };
+            DeltaAction::Emit { at: time_of(inner, *frame), record_id: record, class: ustr(&rec.class_name), emit: count.round() as u64, cframe, part_size }
+        }
+        ActionRef::RecordRefChange { record, entry, target } => {
+            let rec = &inner.records[record as usize];
+            let (frame, name, _) = &rec.ref_changes[entry as usize];
+            let property = inner.property_names.get(name).map_or("", String::as_str);
+            DeltaAction::SetRef { at: time_of(inner, *frame), record_id: record, property: ustr(property), target_record: target }
+        }
+        ActionRef::RecordClear { record, entry } => {
+            let rec = &inner.records[record as usize];
+            let frame = rec.clears[entry as usize];
+            DeltaAction::Clear { at: time_of(inner, frame), record_id: record, class: ustr(&rec.class_name) }
+        }
+        ActionRef::RecordParent { record, entry } => {
+            let rec = &inner.records[record as usize];
+            let (frame, parent, path) = &rec.parents[entry as usize];
+            DeltaAction::Parent { at: time_of(inner, *frame), record_id: record, parent_record: parent.map(|p| p as u32), parent_path: path.clone() }
+        }
+        ActionRef::Stage { entry } => {
+            let (frame, class, shown) = &inner.stage[entry as usize];
+            DeltaAction::Stage { at: time_of(inner, *frame), class: ustr(class), shown: *shown }
+        }
+        ActionRef::PlayerRef { slot, which, entry } => {
+            let track = &inner.players[slot as usize];
+            let (frame, record) = track.refs[which as usize][entry as usize];
+            DeltaAction::SetRef { at: time_of(inner, frame), record_id: track.record as u32, property: ustr(PLAYER_REFS[which as usize]), target_record: record.map(|i| i as u32) }
+        }
+        ActionRef::CoreGuiItem { entry, item } => {
+            let (frame, now, _) = &inner.core_gui[entry as usize];
+            let (_, name) = &inner.core_gui_items[item as usize];
+            DeltaAction::Set { at: time_of(inner, *frame), target: DeltaTarget::StarterGui, property: ustr(name), value: DeltaValue::Bool(now[item as usize]) }
+        }
+        ActionRef::CoreGuiTopbar { entry } => {
+            let (frame, _, topbar) = &inner.core_gui[entry as usize];
+            DeltaAction::Set { at: time_of(inner, *frame), target: DeltaTarget::StarterGui, property: ustr("TopbarEnabled"), value: DeltaValue::Bool(*topbar) }
+        }
+    }
+}
+
+/// Serializes an [`ActionRef`] to exact `playback.json` element bytes.
+fn serialize_action_ref(inner: &Inner, action: ActionRef) -> Box<[u8]> {
+    match action {
+        ActionRef::RecordChange { record, prop, entry } => {
+            let rec = &inner.records[record as usize];
+            let (name, track, list) = &rec.changes[prop as usize];
+            let (frame, value) = &list[entry as usize];
+            let at = time_of(inner, *frame);
+            let target = rec.path.as_str();
+            let property = inner.property_names.get(name).map_or("", String::as_str);
+            match track {
+                Track::Enabled => serialize_element(&EnabledAction { at, class: &rec.class_name, enabled: value.as_bool() == Some(true), target }),
+                Track::TimeScale => serialize_element(&TimeScaleAction { at, class: &rec.class_name, target, time_scale: value }),
+                _ => serialize_element(&SetAction { at, set: SingleField(property, value), target }),
+            }
+        }
+        ActionRef::LightingChange { prop, entry } => {
+            let rec = inner.lighting.as_ref().expect("lighting record");
+            let (name, track, list) = &rec.changes[prop as usize];
+            let (frame, value) = &list[entry as usize];
+            let at = time_of(inner, *frame);
+            let target = rec.path.as_str();
+            let property = inner.property_names.get(name).map_or("", String::as_str);
+            match track {
+                Track::Enabled => serialize_element(&EnabledAction { at, class: &rec.class_name, enabled: value.as_bool() == Some(true), target }),
+                Track::TimeScale => serialize_element(&TimeScaleAction { at, class: &rec.class_name, target, time_scale: value }),
+                _ => serialize_element(&SetAction { at, set: SingleField(property, value), target }),
+            }
+        }
+        ActionRef::CloudsChange { prop, entry } => {
+            let rec = inner.clouds.as_ref().expect("clouds record");
+            let (name, track, list) = &rec.changes[prop as usize];
+            let (frame, value) = &list[entry as usize];
+            let at = time_of(inner, *frame);
+            let target = rec.path.as_str();
+            let property = inner.property_names.get(name).map_or("", String::as_str);
+            match track {
+                Track::Enabled => serialize_element(&EnabledAction { at, class: &rec.class_name, enabled: value.as_bool() == Some(true), target }),
+                Track::TimeScale => serialize_element(&TimeScaleAction { at, class: &rec.class_name, target, time_scale: value }),
+                _ => serialize_element(&SetAction { at, set: SingleField(property, value), target }),
+            }
+        }
+        ActionRef::RecordEmit { record, entry } => {
+            let rec = &inner.records[record as usize];
+            let (frame, count, from) = &rec.emits[entry as usize];
+            let at = time_of(inner, *frame);
+            let (cframe, part_size) = match from.filter(|from| finite_affine(&from.cframe)) {
+                Some(from) => (
+                    Some(encode::cframe_numbers(&from.cframe)),
+                    from.part_size.filter(|size| size.is_finite()).map(|size| [round(size.x as f64), round(size.y as f64), round(size.z as f64)]),
+                ),
+                None => (None, None),
+            };
+            serialize_element(&EmitAction { at, cframe, class: &rec.class_name, emit: count.round() as u64, part_size, target: &rec.path })
+        }
+        ActionRef::RecordRefChange { record, entry, target } => {
+            let rec = &inner.records[record as usize];
+            let (frame, name, _) = &rec.ref_changes[entry as usize];
+            let property = inner.property_names.get(name).map_or("", String::as_str);
+            let target_path: Option<&str> = target.map(|found| inner.records[found as usize].path.as_str());
+            let at = time_of(inner, *frame);
+            serialize_element(&SetAction { at, set: SingleField(property, &target_path), target: &rec.path })
+        }
+        ActionRef::RecordClear { record, entry } => {
+            let rec = &inner.records[record as usize];
+            let frame = rec.clears[entry as usize];
+            serialize_element(&ClearAction { at: time_of(inner, frame), class: &rec.class_name, clear: true, target: &rec.path })
+        }
+        ActionRef::RecordParent { record, entry } => {
+            let rec = &inner.records[record as usize];
+            let (frame, _, path) = &rec.parents[entry as usize];
+            serialize_element(&ParentAction { at: time_of(inner, *frame), parent: path, target: &rec.path })
+        }
+        ActionRef::Stage { entry } => {
+            let (frame, class, shown) = &inner.stage[entry as usize];
+            let at = time_of(inner, *frame);
+            serialize_element(&StageAction { at, class, parent: if *shown { "Lighting" } else { "" }, target: "Lighting" })
+        }
+        ActionRef::PlayerRef { slot, which, entry } => {
+            let track = &inner.players[slot as usize];
+            let target = inner.records[track.record].path.as_str();
+            let property = PLAYER_REFS[which as usize];
+            let (frame, record) = track.refs[which as usize][entry as usize];
+            let named = record.map(|index| inner.records[index].path.as_str());
+            serialize_element(&SetAction { at: time_of(inner, frame), set: SingleField(property, &named), target })
+        }
+        ActionRef::CoreGuiItem { entry, item } => {
+            let (frame, now, _) = &inner.core_gui[entry as usize];
+            let (_, name) = &inner.core_gui_items[item as usize];
+            serialize_element(&SetAction { at: time_of(inner, *frame), set: SingleField(name, &now[item as usize]), target: STARTER_GUI })
+        }
+        ActionRef::CoreGuiTopbar { entry } => {
+            let (frame, _, topbar) = &inner.core_gui[entry as usize];
+            serialize_element(&SetAction { at: time_of(inner, *frame), set: SingleField("TopbarEnabled", topbar), target: STARTER_GUI })
+        }
     }
 }
 
@@ -283,59 +803,6 @@ fn playback_bytes(actions: &[Box<[u8]>], motion: &[Box<[u8]>], frames: &[f64]) -
     bytes
 }
 
-/// A record's actions since its cursor, as [`super::playback`] writes them, but every change of a property a `set`.
-fn record_actions(inner: &Inner, record: &Record, cursor: &mut Cursor, actions: &mut Vec<Box<[u8]>>) {
-    let target = record.path.as_str();
-    cursor.changes.resize(record.changes.len(), 0);
-    for ((name, track, list), handed) in record.changes.iter().zip(cursor.changes.iter_mut()) {
-        if *handed == list.len() {
-            continue;
-        }
-        let property = inner.property_names.get(name).map_or("", String::as_str);
-        for (frame, value) in &list[*handed..] {
-            let at = time_of(inner, *frame);
-            actions.push(match track {
-                Track::Enabled => serialize_element(&EnabledAction { at, class: &record.class_name, enabled: value.as_bool() == Some(true), target }),
-                Track::TimeScale => serialize_element(&TimeScaleAction { at, class: &record.class_name, target, time_scale: value }),
-                _ => serialize_element(&SetAction { at, set: SingleField(property, value), target }),
-            });
-        }
-        *handed = list.len();
-    }
-    for (frame, count, from) in &record.emits[cursor.emits..] {
-        let count = count.round();
-        if count > 0.0 {
-            let at = time_of(inner, *frame);
-            let (cframe, part_size) = match from.filter(|from| finite_affine(&from.cframe)) {
-                Some(from) => (
-                    Some(encode::cframe_numbers(&from.cframe)),
-                    from.part_size.filter(|size| size.is_finite()).map(|size| [round(size.x as f64), round(size.y as f64), round(size.z as f64)]),
-                ),
-                None => (None, None),
-            };
-            actions.push(serialize_element(&EmitAction { at, cframe, class: &record.class_name, emit: count as u64, part_size, target }));
-        }
-    }
-    cursor.emits = record.emits.len();
-    for (frame, name, named) in &record.ref_changes[cursor.ref_changes..] {
-        let property = inner.property_names.get(name).map_or("", String::as_str);
-        let target_path: Option<&str> = named.and_then(|named| inner.by_id.get(&named)).map(|&found| inner.records[found].path.as_str());
-        let at = time_of(inner, *frame);
-        actions.push(serialize_element(&SetAction { at, set: SingleField(property, &target_path), target }));
-    }
-    cursor.ref_changes = record.ref_changes.len();
-    for frame in &record.clears[cursor.clears..] {
-        let at = time_of(inner, *frame);
-        actions.push(serialize_element(&ClearAction { at, class: &record.class_name, clear: true, target }));
-    }
-    cursor.clears = record.clears.len();
-    for (frame, _, path) in &record.parents[cursor.parents..] {
-        let at = time_of(inner, *frame);
-        actions.push(serialize_element(&ParentAction { at, parent: path, target }));
-    }
-    cursor.parents = record.parents.len();
-}
-
 #[derive(Serialize)]
 struct MotionPiece<'a> {
     keys: &'a [MotionKey],
@@ -349,11 +816,16 @@ fn pin_key(rest: &Affine3A) -> MotionKey {
     MotionKey { at: 0.0, cframe: encode::cframe_numbers(rest) }
 }
 
-/// The records' new keys, each moving target's in one entry, and the pins of the parts that stay put under one that moves.
-/// `grown`: the records whose lists grew since the last take, in order (every one with new keys among them).
-fn motion(inner: &Inner, stream: &mut Stream, from: usize, to: usize, grown: &[usize]) -> Vec<Box<[u8]>> {
-    let mut entries: Vec<Box<[u8]>> = Vec::new();
-    // (the records that move for the first time)
+/// Collects new motion keys and pins into flat typed buffers, shared by [`take`] and [`take_typed`].
+fn collect_motion(
+    inner: &Inner,
+    stream: &mut Stream,
+    from: usize,
+    to: usize,
+    grown: &[usize],
+    entries: &mut Vec<DeltaMotion>,
+    keys_out: &mut Vec<DeltaMotionKey>,
+) {
     let mut moved: Vec<usize> = Vec::new();
     for &index in grown {
         let record = &inner.records[index];
@@ -361,13 +833,19 @@ fn motion(inner: &Inner, stream: &mut Stream, from: usize, to: usize, grown: &[u
         if cursor.motion >= record.motion.len() {
             continue;
         }
-        let keys: Vec<MotionKey> = record.motion[cursor.motion..].iter().map(|(frame, cframe)| MotionKey { at: time_of(inner, *frame), cframe: encode::cframe_numbers(cframe) }).collect();
+        let start = keys_out.len() as u32;
+        let slice = &record.motion[cursor.motion..];
+        keys_out.reserve(slice.len());
+        for (frame, cframe) in slice {
+            keys_out.push(DeltaMotionKey { at: time_of(inner, *frame), cframe: encode::cframe_numbers(cframe) });
+        }
+        let len = keys_out.len() as u32 - start;
         cursor.motion = record.motion.len();
         if stream.in_motion.insert(index) {
             stream.motion_order.push(index);
             moved.push(index);
         }
-        entries.push(serialize_element(&MotionPiece { keys: &keys, physics_from: physics_from(inner, record), target: &record.path }));
+        entries.push(DeltaMotion { record_id: index as u32, physics_from: physics_from(inner, record), keys_start: start, keys_len: len });
     }
     // the tree of the records, with the new ones
     stream.first_child.resize(to, NONE);
@@ -378,9 +856,6 @@ fn motion(inner: &Inner, stream: &mut Stream, from: usize, to: usize, grown: &[u
             stream.first_child[parent] = index;
         }
     }
-    // (the records that may be pinned now: the new ones, and what is under a record that moves for the first time. Any other
-    // one was looked at as it came and as each record above it first moved, and a record pinned before that moves now has a
-    // record above it that moved before, so nothing under it is left to pin)
     let mut candidates: Vec<usize> = (from..to).collect();
     if !moved.is_empty() {
         let mut stack = moved;
@@ -402,11 +877,12 @@ fn motion(inner: &Inner, stream: &mut Stream, from: usize, to: usize, grown: &[u
             continue;
         }
         if let Some(rest) = pin_of(inner, index) {
-            let record = &inner.records[index];
             stream.in_motion.insert(index);
             stream.motion_order.push(index);
             stream.pinned.insert(index);
-            entries.push(serialize_element(&MotionPiece { keys: &[pin_key(&rest)], physics_from: None, target: &record.path }));
+            let start = keys_out.len() as u32;
+            keys_out.push(DeltaMotionKey { at: 0.0, cframe: encode::cframe_numbers(&rest) });
+            entries.push(DeltaMotion { record_id: index as u32, physics_from: None, keys_start: start, keys_len: 1 });
         }
     }
     if cfg!(any(test, debug_assertions)) {
@@ -414,7 +890,6 @@ fn motion(inner: &Inner, stream: &mut Stream, from: usize, to: usize, grown: &[u
             assert!(stream.in_motion.contains(&index) || pin_of(inner, index).is_none(), "record {index} was left unpinned");
         }
     }
-    entries
 }
 
 /// The pin of a record that stays put under one that moves: its CFrame at rest, when it has one and no keys of its own (not
@@ -439,7 +914,7 @@ fn physics_from(inner: &Inner, record: &Record) -> Option<f64> {
 
 /// A streaming recorder's playback, as the takes handed it over ([`Recorder::write`]).
 pub(super) fn playback(inner: &Inner, stream: &Stream) -> Playback {
-    let actions = stream.actions.iter().map(|bytes| (0.0, bytes.clone())).collect();
+    let actions = stream.action_log.iter().map(|&entry| (0.0, serialize_action_ref(inner, entry))).collect();
     let motion = stream
         .motion_order
         .iter()
@@ -474,6 +949,74 @@ fn folder_slot(record: &Record) -> Option<usize> {
     }
 }
 
+/// Populates [`LiveDeltaFrame`] with new folders, instances, inline/cross-take references, and first-take file roots.
+fn typed_fragment(inner: &Inner, stream: &mut Stream, from: usize, to: usize, delta: &mut LiveDeltaFrame) {
+    let mut folders_added = [false; 4];
+    let mut unique_ids: FxHashSet<dom::UniqueId> = FxHashSet::default();
+    let mut next_index = 0u32;
+    let unique_id_key = ustr("UniqueId");
+    delta.instances.reserve(to.saturating_sub(from));
+    for (offset, record) in inner.records[from..to].iter().enumerate() {
+        let mut create_folder = None;
+        let parent_folder = if record.parent.is_none() {
+            folder_slot(record).map(|slot| {
+                if !stream.folders[slot] && !folders_added[slot] {
+                    folders_added[slot] = true;
+                    let (class_name, name) = FOLDERS[slot];
+                    create_folder = Some(DeltaFolder { class_name, name });
+                }
+                FOLDERS[slot].1
+            })
+        } else {
+            None
+        };
+        let properties = record
+            .properties
+            .iter()
+            .map(|(property, value)| {
+                let value = match value {
+                    dom::Variant::UniqueId(id) if *property == unique_id_key && !unique_ids.insert(*id) => loop {
+                        let candidate = dom::UniqueId::new(next_index, id.time(), id.random());
+                        next_index = next_index.wrapping_add(1);
+                        if unique_ids.insert(candidate) {
+                            break dom::Variant::UniqueId(candidate);
+                        }
+                    },
+                    other => other.clone(),
+                };
+                (*property, value)
+            })
+            .collect();
+        let mut inline_refs = Vec::new();
+        for &(property, target) in &record.references {
+            match inner.by_id.get(&target).copied() {
+                Some(found) if found >= from && found < to => inline_refs.push((property, found as u32)),
+                Some(found) if found < from => delta.refs.push(DeltaRef { source_record: (from + offset) as u32, property, target_record: found as u32 }),
+                _ => stream.pending.push((from + offset, property, target)),
+            }
+        }
+        delta.instances.push(DeltaInstance {
+            record_id: (from + offset) as u32,
+            parent_record: record.parent.map(|p| p as u32),
+            parent_folder,
+            create_folder,
+            class_name: record.class_name.clone(),
+            name: record.name.clone(),
+            path: record.path.clone(),
+            properties,
+            inline_refs,
+        });
+    }
+    for (slot, added) in folders_added.iter().enumerate() {
+        if *added {
+            stream.folders[slot] = true;
+        }
+    }
+    if stream.first_take.is_none() {
+        delta.file_roots = super::file_roots(inner);
+    }
+}
+
 /// The scene file's copies of records `from..to` (the first take's followed by the file's own roots), where each root goes,
 /// and the references this completes ([`Streamed`]).
 fn fragment(inner: &Inner, stream: &mut Stream, from: usize, to: usize) -> (Option<Vec<u8>>, Vec<String>, Vec<(String, String, String)>) {
@@ -485,7 +1028,7 @@ fn fragment(inner: &Inner, stream: &mut Stream, from: usize, to: usize) -> (Opti
     let mut refs: Vec<dom::Ref> = Vec::with_capacity(to - from);
     let mut unique_ids: FxHashSet<dom::UniqueId> = FxHashSet::default();
     let mut next_index = 0u32;
-    let unique_id_key = rbx_dom_weak::ustr("UniqueId");
+    let unique_id_key = ustr("UniqueId");
     for record in &inner.records[from..to] {
         let parent = match record.parent {
             Some(index) if index >= from => refs[index - from],
