@@ -170,3 +170,24 @@ codegen-units = 256
 opt-level = 2
 debug = 0
 codegen-units = 16
+
+# Filtered unit-test iteration (`cargo test --profile iter-test --locked --lib <filter>`): [profile.iter] with this workspace's
+# crates at opt-level 0, so a one-file edit recompiles its few codegen units without LLVM optimization passes. It inherits
+# release like iter does: debug assertions and overflow checks stay off, the panic strategy is the same, and code under
+# `cfg(debug_assertions)` stays out, so the tests take release's code paths. Dependencies (the Luau VM, glam, the rbx crates)
+# build at opt-level 2 with 16 codegen units, as in iter, in target/iter-test. Float results do not depend on the opt-level
+# (no fast-math), but host-timed code runs slower: full suites, timings and the checks before a push stay on `--release`.
+[profile.iter-test]
+inherits = "release"
+opt-level = 0
+debug = 0
+debug-assertions = false
+overflow-checks = false
+lto = "off"
+incremental = true
+codegen-units = 256
+
+[profile.iter-test.package."*"]
+opt-level = 2
+debug = 0
+codegen-units = 16
