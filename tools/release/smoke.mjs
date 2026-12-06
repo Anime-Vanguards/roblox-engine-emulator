@@ -204,18 +204,24 @@ async function runningServices(ree, pid) {
 // With no `expectedPid`, the one running service (or the one the job starts) is the expected one. `newService` says
 // the job must start a new process, as a changed environment or client folder does; services already running don't count.
 // A job whose run fails exits 1 and the service counts it under `failed`: `run` runs the job instead of `ree` (one that
-// accepts that exit) and `counted` names the count that must rise.
-export async function servedRun(ree, argv, expectedPid, { newService = false, run = ree, counted = "done" } = {}) {
-	const ignoredPids = newService ? new Set((await runningServices(ree)).map((service) => service.pid)) : new Set();
-	const expectedServices = async () => {
+// accepts that exit) and `counted` names the count that must rise. `answered(pid)` is told which service did the job.
+export async function servedRun(ree, argv, expectedPid, { newService = false, run = ree, counted = "done", answered } = {}) {
+	// (one `serve --status` gives both the services already running, which a new service is not, and the expected one among the
+	// rest: a second call right after it would list the same services)
+	const running = await runningServices(ree);
+	const ignoredPids = newService ? new Set(running.map((service) => service.pid)) : new Set();
+	const expectedOf = (services) => services.filter((service) => (expectedPid === undefined || service.pid === expectedPid) && !ignoredPids.has(service.pid));
+	// (`services`: a status already read, asked again only while the expected service is missing from it and its process runs)
+	const expectedServices = async (services = null) => {
 		const deadline = Date.now() + SERVICE_WAIT_MS;
 		for (;;) {
-			const services = (await runningServices(ree, expectedPid)).filter((service) => !ignoredPids.has(service.pid));
-			if (services.length || expectedPid === undefined || !isRunning(expectedPid) || Date.now() >= deadline) return services;
+			const expected = expectedOf(services ?? (await runningServices(ree, expectedPid)));
+			if (expected.length || expectedPid === undefined || !isRunning(expectedPid) || Date.now() >= deadline) return expected;
+			services = null;
 			await sleep(10);
 		}
 	};
-	let before = await expectedServices();
+	let before = await expectedServices(running);
 	assert(before.length <= 1, "name the expected service when more than one is running");
 	expectedPid ??= before[0]?.pid;
 	if (expectedPid !== undefined) assert.equal(before[0]?.pid, expectedPid, "the expected service is running");
@@ -244,6 +250,7 @@ export async function servedRun(ree, argv, expectedPid, { newService = false, ru
 		idlePolls = isBusy(after[0]) ? 0 : idlePolls + 1;
 		if (doneAfter !== doneBefore || idlePolls >= 2 || Date.now() >= deadline) {
 			assert.equal(doneAfter, doneBefore + 1, "the expected service must complete the job without client fallback");
+			answered?.(expectedPid);
 			return printed;
 		}
 		await sleep(10);

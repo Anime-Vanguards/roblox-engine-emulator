@@ -297,14 +297,13 @@ async function fetchAnimationFallback(ree, project, id, args = []) {
 
 // Warms a service, waits until it has finished that job and returns its PID. With no `expectedPid` the warm-up must
 // start a new service, as a changed environment or client folder does; with one, that service must do the job.
+// (servedRun says which service did it: with a new service, the one that was not running when the warm-up began)
 async function warmService(ree, directory, args = [], expectedPid) {
-	const servicesBefore = await serviceJobCounts(ree, directory);
 	const warmUp = ["serve", "--warm", "--roots", "root", ...args];
-	const startsNewService = expectedPid === undefined;
-	const reply = await servedRun(inDirectory(ree, directory), warmUp, expectedPid, { newService: startsNewService });
+	let pid;
+	const reply = await servedRun(inDirectory(ree, directory), warmUp, expectedPid, { newService: expectedPid === undefined, answered: (answered) => { pid = answered; } });
 	assert.equal(JSON.parse(reply).warm, true);
-	if (!startsNewService) return expectedPid;
-	return [...(await serviceJobCounts(ree, directory)).keys()].find((pid) => !servicesBefore.has(pid));
+	return pid;
 }
 
 // The completed-job count of each running service, by process id

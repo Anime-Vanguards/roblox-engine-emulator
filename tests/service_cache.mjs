@@ -52,36 +52,43 @@ assets:CreateSurfaceAppearanceAsync({ColorMap = Content.fromObject(image)})
 print("standalone project ok")
 end`;
 
+// A check's folder: ree installed outside its checkout, an input repo, the client's project and a temporary folder, and the
+// environment that redirects the user folders into it
+function checkFolder() {
+	// the real path of the temp folder: ree reports paths with links resolved, and the checks compare against them
+	const root = realPath(fs.mkdtempSync(path.join(os.tmpdir(), "ree-service-cache-")));
+	const executable = path.join(root, WINDOWS ? "ree.exe" : "ree");
+	// (a hard link to the staged ree: tests/install.mjs)
+	installRee(executable);
+	const inputs = path.join(root, "inputs");
+	const project = path.join(root, "project");
+	for (const dir of [inputs, project, path.join(root, "temp")]) fs.mkdirSync(dir);
+	fs.writeFileSync(path.join(inputs, "Cargo.lock"), "");
+	fs.writeFileSync(path.join(inputs, "Cargo.toml"), '[package]\nname = "another-tool"\n');
+	fs.writeFileSync(path.join(project, "Harness.luau"), HARNESS);
+	fs.writeFileSync(path.join(project, "pixel.png"), pixelPng());
+	// An old snapshot under the input repo must never become a standalone state fallback.
+	const snapshots = path.join(inputs, ".cache", "snapshots", "TESTING");
+	fs.mkdirSync(snapshots, { recursive: true });
+	fs.writeFileSync(path.join(snapshots, "ReplicatedStorage.rbxmx"), '<roblox version="4"><Item class="Folder" referent="RBX0"><Properties><string name="Name">SnapshotMarker</string></Properties></Item></roblox>');
+	const env = Object.fromEntries(Object.entries(process.env).filter(([key]) => !STEERING_VARIABLES.test(key)));
+	Object.assign(env, {
+		LOCALAPPDATA: path.join(root, "local"),
+		HOME: path.join(root, "home"),
+		USERPROFILE: path.join(root, "home"),
+		XDG_CACHE_HOME: path.join(root, "xdg"),
+		TMP: path.join(root, "temp"), TEMP: path.join(root, "temp"), TMPDIR: path.join(root, "temp"),
+		// (a service exits 20 s after its last job; a loaded host spaced a check's jobs further apart than that, and a service the check
+		// counted later was gone: each keeps its services for the check, which stops them at its end)
+		REE_PARENT_WATCH: "0", REE_SERVE_WORKERS: "1", REE_SERVE_IDLE: "300", REE_SERVICE_LINK: "1",
+	});
+	return { root, executable, inputs, project, env };
+}
+
 // Installs ree outside its checkout, redirects user folders, and removes all files after a passing check.
 function check(name, body) {
 	test(name, async () => {
-		// the real path of the temp folder: ree reports paths with links resolved, and the checks compare against them
-		const root = realPath(fs.mkdtempSync(path.join(os.tmpdir(), "ree-service-cache-")));
-		const executable = path.join(root, WINDOWS ? "ree.exe" : "ree");
-		// (a hard link to the staged ree: tests/install.mjs)
-		installRee(executable);
-		const inputs = path.join(root, "inputs");
-		const project = path.join(root, "project");
-		for (const dir of [inputs, project, path.join(root, "temp")]) fs.mkdirSync(dir);
-		fs.writeFileSync(path.join(inputs, "Cargo.lock"), "");
-		fs.writeFileSync(path.join(inputs, "Cargo.toml"), '[package]\nname = "another-tool"\n');
-		fs.writeFileSync(path.join(project, "Harness.luau"), HARNESS);
-		fs.writeFileSync(path.join(project, "pixel.png"), pixelPng());
-		// An old snapshot under the input repo must never become a standalone state fallback.
-		const snapshots = path.join(inputs, ".cache", "snapshots", "TESTING");
-		fs.mkdirSync(snapshots, { recursive: true });
-		fs.writeFileSync(path.join(snapshots, "ReplicatedStorage.rbxmx"), '<roblox version="4"><Item class="Folder" referent="RBX0"><Properties><string name="Name">SnapshotMarker</string></Properties></Item></roblox>');
-		const env = Object.fromEntries(Object.entries(process.env).filter(([key]) => !STEERING_VARIABLES.test(key)));
-		Object.assign(env, {
-			LOCALAPPDATA: path.join(root, "local"),
-			HOME: path.join(root, "home"),
-			USERPROFILE: path.join(root, "home"),
-			XDG_CACHE_HOME: path.join(root, "xdg"),
-			TMP: path.join(root, "temp"), TEMP: path.join(root, "temp"), TMPDIR: path.join(root, "temp"),
-			// (a service exits 20 s after its last job; a loaded host spaced a check's jobs further apart than that, and a service the check
-			// counted later was gone: each keeps its services for the check, which stops them at its end)
-			REE_PARENT_WATCH: "0", REE_SERVE_WORKERS: "1", REE_SERVE_IDLE: "300", REE_SERVICE_LINK: "1",
-		});
+		const { root, executable, inputs, project, env } = checkFolder();
 		const run = async (args, cwd = project, customEnv = env) => {
 			const result = await spawnAsync(executable, args, { cwd, env: customEnv, timeout: 120_000 });
 			assert.ifError(result.error);
@@ -442,11 +449,15 @@ check("an input repo never substitutes for a missing per-user cache", async ({ r
 	assert.match(help, /^usage: ree/);
 	assert.match(serveHelp, /^usage: ree serve/);
 	// Reports and diffs also need state for their unnamed outputs.
-	fs.writeFileSync(path.join(project, "profile.json"), '{"summary":"report without state"}');
-	fs.writeFileSync(path.join(project, "Variants.luau"), VARIANTS);
-	const args = ["--repo", inputs, "--harness", "Harness.luau", "--offline", "--seconds", "0.05"];
+	const prepare = (project) => {
+		fs.writeFileSync(path.join(project, "profile.json"), '{"summary":"report without state"}');
+		fs.writeFileSync(path.join(project, "Variants.luau"), VARIANTS);
+	};
+	prepare(project);
+	const jobArgs = (inputs) => ["--repo", inputs, "--harness", "Harness.luau", "--offline", "--seconds", "0.05"];
+	const args = jobArgs(inputs);
 	// every command that needs state, with and without an explicit output: each fails before it writes anything
-	const commands = [
+	const commandsIn = (project, args) => [
 		["profile", "report", project],
 		["profile", "diff", project, project],
 		["profile", "diff", project, project, "--out", "comparison"],
@@ -467,29 +478,54 @@ check("an input repo never substitutes for a missing per-user cache", async ({ r
 		["serve", "--stop"],
 		["serve", "--warm", ...args],
 	];
-	const before = contentsOf(root);
+	const commandError = new RegExp(`^ree(?: run| record| profile (?:try|diff|report)| serve| serve --warm)?: ${MISSING_CACHE_ERROR}\\r?\\n$`);
+	const cases = commandsIn(project, args).map((_, index) => ({
+		wrote: (command) => `writes before the missing-cache error: ${command.join(" ")}`,
+		command: (folder) => commandsIn(folder.project, jobArgs(folder.inputs))[index],
+		env: (folder) => folder.env,
+		error: (stderr) => assert.match(stderr, commandError),
+	}));
 	// A drive-relative per-user folder is not an absolute cache root, even though Windows can resolve it.
 	if (WINDOWS) {
-		const drive = path.parse(project).root.slice(0, -1);
-		const result = await run(["run", ...args], project, { ...env, LOCALAPPDATA: drive });
-		assert.notEqual(result.status, 0);
-		assert(result.stderr.includes(MISSING_CACHE_ERROR), result.stderr);
-		assert.deepEqual(contentsOf(root), before, "writes before the missing-cache error with drive-relative LOCALAPPDATA");
-	}
-	for (const command of commands) {
-		const result = await run(command);
-		assert.notEqual(result.status, 0, command.join(" "));
-		assert.match(result.stderr, new RegExp(`^ree(?: run| record| profile (?:try|diff|report)| serve| serve --warm)?: ${MISSING_CACHE_ERROR}\\r?\\n$`));
-		assert.deepEqual(contentsOf(root), before, `writes before the missing-cache error: ${command.join(" ")}`);
+		cases.unshift({
+			wrote: () => "writes before the missing-cache error with drive-relative LOCALAPPDATA",
+			command: (folder) => ["run", ...jobArgs(folder.inputs)],
+			env: (folder) => ({ ...folder.env, LOCALAPPDATA: path.parse(folder.project).root.slice(0, -1) }),
+			error: (stderr) => assert(stderr.includes(MISSING_CACHE_ERROR), stderr),
+		});
 	}
 	// profiling that an environment variable switches on must not write before the error either
 	for (const variable of ["REE_PROFILE", "RUR_BOUNDARY_PROFILE", "RUR_LUAU_PROFILE", "RUR_LUAU_ALLOC_PROFILE"]) {
-		const varEnv = { ...env, [variable]: variable === "REE_PROFILE" ? "work" : "profile-from-env" };
-		const result = await run(["run", "--service", ...args], project, varEnv);
-		assert.match(result.stderr, new RegExp(`^ree(?: run)?: ${MISSING_CACHE_ERROR}\\r?\\n$`));
-		assert.notEqual(result.status, 0);
-		assert.deepEqual(contentsOf(root), before, `writes before the missing-cache error with ${variable}`);
+		cases.push({
+			wrote: () => `writes before the missing-cache error with ${variable}`,
+			command: (folder) => ["run", "--service", ...jobArgs(folder.inputs)],
+			env: (folder) => ({ ...folder.env, [variable]: variable === "REE_PROFILE" ? "work" : "profile-from-env" }),
+			error: (stderr) => assert.match(stderr, new RegExp(`^ree(?: run)?: ${MISSING_CACHE_ERROR}\\r?\\n$`)),
+		});
 	}
+	// Each command in a folder of its own, made as this check's is, with no per-user folder: they run at once, and each command
+	// fails before it writes anything in its folder (its input repo too: no editable images there). A folder whose command
+	// wrote is kept for a look.
+	await Promise.all(cases.map(async (one) => {
+		const folder = checkFolder();
+		for (const name of Object.keys(folder.env)) if (/^(LOCALAPPDATA|XDG_CACHE_HOME|HOME|USERPROFILE)$/i.test(name)) delete folder.env[name];
+		prepare(folder.project);
+		const before = contentsOf(folder.root);
+		const command = one.command(folder);
+		let passed = false;
+		try {
+			const result = await spawnAsync(folder.executable, command, { cwd: folder.project, env: one.env(folder), timeout: 120_000 });
+			assert.ifError(result.error);
+			assert.notEqual(result.status, 0, command.join(" "));
+			one.error(result.stderr);
+			assert.deepEqual(contentsOf(folder.root), before, one.wrote(command));
+			assert(!fs.existsSync(path.join(folder.inputs, ".cache", "editable-images")));
+			passed = true;
+		} finally {
+			if (passed) await removeTestFolder(folder.root);
+			else console.error(`service cache check failed (${command.join(" ")}); files kept at ${folder.root}`);
+		}
+	}));
 	assert(!fs.existsSync(path.join(inputs, ".cache", "editable-images")));
 	// An explicit cache also works without any per-user folder, including service startup and warm-up.
 	env.RUR_STATE_DIR = path.join(project, "state");

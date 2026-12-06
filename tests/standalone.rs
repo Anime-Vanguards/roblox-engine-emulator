@@ -171,11 +171,13 @@ fn standalone_checks_accept_linked_and_canonical_temporary_folders() {
     let stage = stage();
     let staged = stage.ree();
     let smoke_args = ["--binary", staged.to_str().unwrap(), "--version", env!("CARGO_PKG_VERSION")];
-    let mut checks: Vec<(&str, &[&str])> = vec![("tests/service_cache.mjs", &[]), ("tools/release/smoke.mjs", &smoke_args)];
-    // the asset worker needs the bundles feature
+    // the longest first (the asset worker checks, then the service cache checks, then the smoke), so the runs that wait for a
+    // free worker are the short ones; the asset worker needs the bundles feature
+    let mut checks: Vec<(&str, &[&str])> = Vec::new();
     if cfg!(feature = "bundles") {
         checks.push(("tests/asset_worker.mjs", &[]));
     }
+    checks.extend([("tests/service_cache.mjs", &[][..]), ("tools/release/smoke.mjs", &smoke_args[..])]);
     let runs: Vec<(&str, &[&str], &Path)> = checks
         .into_iter()
         .flat_map(|(script, args)| [linked.as_path(), canonical.as_path()].into_iter().map(move |temp| (script, args, temp)))
