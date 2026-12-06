@@ -104,3 +104,5 @@ constraint-props/spring-stop-limits-off
 measure-humanoid/client/speed-events
 measure-humanoid/climbing
 measure-humanoid/speed-events
+# 2026-12-06 20261205-232035-9c215cc5
+quasi-games/knockback-ragdoll-chain

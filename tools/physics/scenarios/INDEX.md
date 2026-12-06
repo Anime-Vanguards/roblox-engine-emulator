@@ -190,7 +190,6 @@
 | `filters/sensor-no-listener` | Query an occupied noncolliding sensor without registering a touch listener. | `filters`, `can-touch`, `touched`, `touch-ended`, `query` |
 | `filters/sensor-watched` | Watch a noncolliding sensor's entry and exit and query its overlaps while occupied and after exit. | `filters`, `can-touch`, `touched`, `touch-ended`, `query` |
 | `filters/solid-touch-ended` | Lift a settled box off the floor and compare Touched and TouchEnded with GetTouchingParts. | `filters`, `touched`, `touch-ended`, `query` |
-| `float-probes/tower-levels` | Create ten 2-stud cubes exactly touching on an anchored floor and trace every level for 12 frames to show which box-box contacts wait a tick. | `contact`, `stack`, `float` |
 | `friction/breakaway-one-percent` | Place three boxes within one percent of the predicted static-friction angle and measure downslope travel. | `friction`, `static-friction`, `threshold` |
 | `friction/diagonal-slide` | Launch three identical sliders at equal speed along X, Z and the diagonal and compare tangential velocity loss. | `friction`, `tangent` |
 | `friction/marble-tray-land` | A 1.4-stud marble lands once on an anchored tray moving 18.77 studs/s sideways and 21.86 down, spinning 7.42 rad/s against its travel, then rolls out: the bounce's friction impulse sets its rolling speed. | `friction`, `marble`, `bounce`, `spin` |
