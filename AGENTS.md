@@ -51,7 +51,7 @@ nearly every file.
   `src/boundary.rs`; the hardware counters' Windows service in `tools/hw-counters/`, a crate of its own); the profile
   viewer in `profile-view/`, a crate of its own in the workspace (the engine's crate has no terminal UI).
 - Tests: `src/tests.rs` (script API), `src/scheduler_tests.rs`, `src/lua/datatype_tests.rs`, `src/world/tests.rs`,
-  `src/record/tests.rs`, `src/emulator.rs`, tests beside their modules, `tests/luau_vm.rs` (the patched VM),
+  `src/record/tests.rs`, `src/emulator.rs`, tests beside their modules, `tests/library/luau_vm.rs` (the patched VM),
   `tests/cli.rs` (the built `ree`).
 - `vendor/` (generated: never edit by hand), `patches/`, `tools/vendor.mjs`; `data/` (Studio's API dump and text
   metrics, compiled in); `tools/cost-parity/` (the work clock's calibration: the parity bench, its fits and its kept client

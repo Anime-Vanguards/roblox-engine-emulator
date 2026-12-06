@@ -1,4 +1,4 @@
--- Ported from runtime/tests/native_builtins.luau (Lune host). The Rust harness in native/tests/luau_vm.rs
+-- Ported from runtime/tests/native_builtins.luau (Lune host). The Rust harness in tests/library/luau_vm.rs
 -- provides Luau (compile/load/loadNative with Lune's semantics), Serde (encode 'json') and Process (env)
 -- as globals in place of @lune/luau, @lune/serde and @lune/process. Luau.loadNative is nil when native
 -- codegen is unsupported on this build/CPU; the interpreter run and its assertions still execute.

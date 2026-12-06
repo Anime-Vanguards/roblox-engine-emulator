@@ -27,7 +27,7 @@ src/
   project.rs, project/ Rojo mounting, models, snapshots, Studio placeholders, bundles,
                        ModelPlan & lazy instantiation (plan.rs, plan/codec.rs), JSON models (json_model.rs)
   loopback/            `--run-context loopback`: paired server + client replication and remotes, their C-API copier, lazily
-                       paired Studio-only instances (tests in loopback_tests.rs; tests/alloc_counts.rs, tests/loopback_bench.rs
+                       paired Studio-only instances (tests in loopback_tests.rs; tests/library/alloc_counts.rs, tests/loopback_bench.rs
                        and tools/bench/loopback/ hold its allocation guard and bench)
   serve/               `ree serve` daemon and `--service` client
   timing.rs, files.rs  `--profile` phase timers and cache file stamps
@@ -59,6 +59,7 @@ tools/
   profile-demo/        Intentionally slow demo harness for trying the profiler (see README)
   resources/           Resource budgets: heavy workloads measured for disk writes, disk space, memory and page faults
                        against baseline.json (measure.mjs, history.mjs; AGENTS.md "Resource budgets")
-tests/                 Patched-VM tests (`luau_vm.rs`), parity runner (`parity.rs`), process guards
+tests/                 Library tests in one binary (`library.rs`: the patched VM, allocation counts), parity runner (`parity.rs`),
+                       process guards
 docs/engine.md         Public engine contract: architecture, rules, and formats
 ```

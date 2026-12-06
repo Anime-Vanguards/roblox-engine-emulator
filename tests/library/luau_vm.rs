@@ -6,8 +6,8 @@
 
 use mlua::{chunk::Compiler, Function, Lua, LuaSerdeExt, Result, Table, Value};
 
-const TABLE_FIND: &str = include_str!("luau/table_find.luau");
-const NATIVE_BUILTINS: &str = include_str!("luau/native_builtins.luau");
+const TABLE_FIND: &str = include_str!("../luau/table_find.luau");
+const NATIVE_BUILTINS: &str = include_str!("../luau/native_builtins.luau");
 
 fn codegen_supported() -> bool {
     unsafe { mlua::ffi::luau_codegen_supported() != 0 }

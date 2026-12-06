@@ -63,6 +63,14 @@ fn run_as_library_host() {
     animation::source::stop(&engine);
 }
 
+/// This test's name as libtest knows it in the test binary (its module's path without the crate's name), for the child that
+/// runs it alone
+fn child_test() -> String {
+    match module_path!().split_once("::") {
+        Some((_, module)) => format!("{module}::a_library_host_keeps_relative_worker_paths"),
+        None => "a_library_host_keeps_relative_worker_paths".into(),
+    }
+}
 #[test]
 fn a_library_host_keeps_relative_worker_paths() {
     if std::env::var_os(CHILD_MARKER).is_some() {
@@ -105,7 +113,7 @@ fn a_library_host_keeps_relative_worker_paths() {
                             command.env_remove(name);
                         }
                     }
-                    command.current_dir(&directory).args(["--exact", "a_library_host_keeps_relative_worker_paths", "--nocapture"])
+                    command.current_dir(&directory).args(["--exact", &child_test(), "--nocapture"])
                         .env(CHILD_MARKER, "1")
                         .env("NODE_OPTIONS", format!("--require={}", serde_json::to_string(mock).unwrap()));
                     command.env("REE_ASSET_WORKER", worker);

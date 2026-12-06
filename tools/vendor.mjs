@@ -521,7 +521,7 @@ async function finish(state, series, options) {
 	console.log(`\nLuau ${state.from} -> ${state.target.luau}: ${state.applied.length} topics rebased${state.resolved.length ? ` (${state.resolved.join(", ")} by hand)` : ""}${state.dropped.length ? `, ${state.dropped.length} backports dropped (${state.dropped.join(", ")})` : ""}.`);
 	const steps = [
 		["node tools/luau-flags.mjs", "the live client's flag values for this release (data/luau-flags.json), then vendor/ again"],
-		["cargo build --release && cargo test --release", "the engine's tests and the patched VM's (tests/luau_vm.rs)"],
+		["cargo build --release && cargo test --release", "the engine's tests and the patched VM's (tests/library/luau_vm.rs)"],
 		["node tools/parity/run.mjs --diff", "behaviour against a real client: it holds or improves"],
 		["tools/cost-parity (README)", "prices against a client: refit what the release moved, held-out rows apart"],
 		["a host's own checks", "a crate that pins this one (roblox-ui-renderer) moves both pins and runs its goldens"],

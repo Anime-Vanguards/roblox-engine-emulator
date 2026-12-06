@@ -26,10 +26,6 @@ required-features = ["cli"]
 name = "cli"
 required-features = ["cli"]
 
-[[test]]
-name = "host_worker"
-required-features = ["cli", "bundles"]
-
 [features]
 default = ["jit", "bundles", "meshes", "cli"]
 # Luau native code generation (a WebAssembly build has none: its VM interprets)
