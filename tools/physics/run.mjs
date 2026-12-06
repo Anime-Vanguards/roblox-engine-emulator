@@ -82,6 +82,7 @@ export const optionTable = [
 	{ name: "explained", arity: 1 },
 	{ name: "fg", arity: 0 },
 	{ name: "fluid-forces", arity: 1, leading: true },
+	{ name: "full", arity: 0 },
 	{ name: "help", arity: 0 },
 	{ name: "import-timing", arity: 1 },
 	{ name: "independent-clock", arity: 0 },
@@ -109,6 +110,40 @@ export const optionTable = [
 	{ name: "workers", arity: 1, initial: 4, range: [1, 4] },
 ];
 const optionByName = new Map(optionTable.map(row => [row.name, row]));
+
+// A scoring run's report in at most 30 terminal lines: every line still goes to <out>/board.txt (the whole report as
+// before), the terminal keeps the errors and warnings, the scenario summary, the regression count, the reference and
+// band lines, Next: and the --profile-stages line, then fills up in order and ends with where the rest is. explain prints in full (it is the
+// detail asked for); --full or AV_COMPACT_BOARD=0 prints everything as before.
+function compactReport(file, { full = false, max = 30 } = {}) {
+	if (full || process.env.AV_COMPACT_BOARD === "0") return () => {};
+	const lines = [];
+	const orig = { log: console.log, error: console.error };
+	const take = stream => (...args) => {
+		for (const l of args.map(a => (typeof a === "string" ? a : String(a))).join(" ").split("\n")) lines.push({ stream, l });
+	};
+	console.log = take("log");
+	console.error = take("error");
+	return () => {
+		console.log = orig.log;
+		console.error = orig.error;
+		try {
+			fs.mkdirSync(path.dirname(file), { recursive: true });
+			fs.writeFileSync(file, lines.map(x => x.l).join("\n") + "\n");
+			const dir = path.dirname(file), old = Date.now() - 86_400_000;
+			if (path.basename(dir) === "ree-physics-boards") for (const n of fs.readdirSync(dir)) if (n.endsWith(".txt") && fs.statSync(path.join(dir, n)).mtimeMs < old) fs.unlinkSync(path.join(dir, n));
+		} catch {}
+		const must = x => x.stream === "error" || /^\d+ scenarios: |^\d+ timed with |regressions? against the previous board|^Used \d+ full references|^band-scored: |^Next: |^Canary |^Profile: /.test(x.l);
+		const cut = l => (l.length > 300 ? l.slice(0, 297) + "..." : l);
+		const room = max - 1 - lines.filter(must).length;
+		let extra = 0;
+		const shown = lines.filter(x => must(x) || (x.l.trim() && extra++ < room));
+		const hidden = lines.filter(x => x.l.trim()).length - shown.length;
+		for (const x of shown) (x.stream === "error" ? orig.error : orig.log)(cut(x.l));
+		if (hidden > 0) orig.log(`... ${hidden} more line${hidden === 1 ? "" : "s"} in ${file} (--full prints them here; AV_COMPACT_BOARD=0 always does)`);
+	};
+}
+
 
 export function options(argv) {
 	// Suggested commands can put the solver before the verb.
@@ -2048,6 +2083,9 @@ export async function main(argv) {
 			} else if (opts.solver === "legacy") reference = latestDiagnostic();
 			report.distributions = scoreDistributions(rows, reference);
 		}
+		// (the run's scratch folder goes when it ends: without --out the report waits in the temp folder for a day)
+		const reportDone = compactReport(opts.out ? path.join(path.resolve(opts.out), "board.txt") : path.join(os.tmpdir(), "ree-physics-boards", `${new Date().toISOString().replace(/[:.]/g, "-")}-${process.pid}.txt`), { full: opts.full || Boolean(opts.explain) });
+		try {
 		if (report.regressions?.rows.length) {
 			const lines = regressionLines(report.regressions.rows);
 			console.log(`${lines.length} regression${lines.length === 1 ? "" : "s"} against the previous board:\n  ${lines.slice(0, 20).join("\n  ")}${lines.length > 20 ? `\n  and ${lines.length - 20} more (scoreboard.json regressions)` : ""}`);
@@ -2112,6 +2150,9 @@ export async function main(argv) {
 			const unclocked = rows.find(r => r.error === "incomplete simulated-time coverage" && Object.values(r.sides).some(v => v.alignment.takes.some(t => t.source === "unavailable")));
 			const next = missing ? " capture " + missing.name : timingErrors.length ? " perf " + timingErrors[0].name : unclocked ? " capture " + unclocked.name + " --takes 2" : worst.first && !opts.explain ? " explain " + worst.name : " run";
 			console.log("Next: " + (opts.explain && rows[0].sampling?.needsMoreTakes ? rows[0].sampling.command : command + next));
+		}
+		} finally {
+			reportDone();
 		}
 	} catch (error) {
 		if (opts.capture || opts.clock || (opts.perf && fs.existsSync(path.join(scratch, "capture.json")))) {
