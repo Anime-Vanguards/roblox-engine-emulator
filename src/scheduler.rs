@@ -3664,12 +3664,13 @@ pub fn step(lua: &Lua, engine: &Rc<Engine>, duration: Option<f64>) -> LuaResult<
 /// The two engines of a loopback pair share the real time: a frame of the pair lasts as long as the longer of its two sides' work, so
 /// both sides' clocks (os.clock, GetServerTimeNow) stay together, as in Studio's play solo, where the two share a process and a long
 /// frame on one holds the other's up (Studio 0.748: a client's frame after 0.14 s of work of its own began only once its server's 0.14 s
-/// were over too). `duration`: the frame the pair is about to step.
-pub(crate) fn share_frame(a: &Rc<Engine>, b: &Rc<Engine>, duration: Option<f64>) {
+/// were over too). `durations`: the frame each side is about to step (the same one, but where the server keeps its own rate:
+/// [`crate::loopback::step_sides`]).
+pub(crate) fn share_frame(a: &Rc<Engine>, b: &Rc<Engine>, durations: [Option<f64>; 2]) {
     let (mut a, mut b) = (a.state.borrow_mut(), b.state.borrow_mut());
     let (a, b) = (&mut a.sched, &mut b.sched);
     let mut lead = f64::NEG_INFINITY;
-    for sched in [&mut *a, &mut *b] {
+    for (sched, duration) in [(&mut *a, durations[0]), (&mut *b, durations[1])] {
         sched.begin_frame_work();
         if !sched.runs_on_work() {
             return;
@@ -3677,7 +3678,7 @@ pub(crate) fn share_frame(a: &Rc<Engine>, b: &Rc<Engine>, duration: Option<f64>)
         let target = sched.now + duration.unwrap_or(sched.frame_duration);
         lead = lead.max(sched.stretch).max(sched.carry - target);
     }
-    for sched in [a, b] {
+    for (sched, duration) in [(a, durations[0]), (b, durations[1])] {
         if lead > sched.stretch + 1e-9 {
             let target = sched.now + duration.unwrap_or(sched.frame_duration);
             sched.carry = sched.carry.max(target + lead);

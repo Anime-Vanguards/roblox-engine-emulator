@@ -680,6 +680,20 @@ fn bridge_of(other: &Emulator) -> Option<Rc<Bridge>> {
 /// player joined and while it has not left), each followed by sealing what it sent. What the client sent between frames
 /// (its harness's start) goes out first. A session of several clients steps the server, then each client in roster order.
 pub fn step_pair(lua: &Lua, client: &Rc<Engine>, duration: Option<f64>) -> LuaResult<()> {
+    step_both(lua, client, Some(duration), duration)
+}
+
+/// A frame of the pair in which the client steps `duration` and its server `server`, or stands when that is None. A live
+/// Roblox server steps 60 times a second whatever its client draws at, so a window drawing faster steps its server only once
+/// a 60th of a second has gathered (rur play's fixed server). What the server sent reaches the client in its next frame as in
+/// any frame; what the client sends waits for the server's next one. A session of several clients steps its server in every
+/// frame, by `duration`, as [`step_pair`] does.
+pub fn step_sides(lua: &Lua, client: &Rc<Engine>, server: Option<f64>, duration: f64) -> LuaResult<()> {
+    step_both(lua, client, server.map(Some), Some(duration))
+}
+
+/// [`step_pair`] with the server's own frame: `server` None leaves it standing (one client only)
+fn step_both(lua: &Lua, client: &Rc<Engine>, server: Option<Option<f64>>, duration: Option<f64>) -> LuaResult<()> {
     // (the link borrowed once in the common case: no leave asked costs one RefCell borrow and zero Rc clones)
     let mut peer = client.peer.borrow();
     let Some(link) = peer.as_ref() else {
@@ -709,17 +723,19 @@ pub fn step_pair(lua: &Lua, client: &Rc<Engine>, duration: Option<f64>) -> LuaRe
     let bridge = &link.bridge;
     if link.others.is_empty() {
         bridge.seal(Side::Client);
-        // (a frame of the pair lasts as long as the longer side's work)
-        if stepping(bridge) {
-            crate::scheduler::share_frame(&link.server.engine, client, duration);
-        }
-        crate::scheduler::step_one(&link.server.lua, &link.server.engine, duration)?;
-        if !replicate::flush_and_seal(&link.server.engine, bridge) {
-            bridge.seal(Side::Server);
-        }
-        // (the server took the player out in this frame: the client gets the frame, its own leave in it, then nothing more)
-        if stepping(bridge) && !bridge.cut.get() && player_gone(&link.server.engine, bridge) {
-            cut(&link.server.lua, &link.server.engine, bridge)?;
+        if let Some(server) = server {
+            // (a frame of the pair lasts as long as the longer side's work)
+            if stepping(bridge) {
+                crate::scheduler::share_frame(&link.server.engine, client, [server, duration]);
+            }
+            crate::scheduler::step_one(&link.server.lua, &link.server.engine, server)?;
+            if !replicate::flush_and_seal(&link.server.engine, bridge) {
+                bridge.seal(Side::Server);
+            }
+            // (the server took the player out in this frame: the client gets the frame, its own leave in it, then nothing more)
+            if stepping(bridge) && !bridge.cut.get() && player_gone(&link.server.engine, bridge) {
+                cut(&link.server.lua, &link.server.engine, bridge)?;
+            }
         }
         if stepping(bridge) {
             crate::scheduler::step_one(lua, client, duration)?;

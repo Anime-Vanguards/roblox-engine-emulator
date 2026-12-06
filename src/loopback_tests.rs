@@ -302,6 +302,42 @@ fn a_host_links_its_own_client_and_the_servers_harness_holds_the_join() {
     let _ = std::fs::remove_dir_all(&dir);
 }
 
+/// A server stepped at its own rate (step_sides) stands in the client's frames between its own, and steps its own duration
+#[test]
+fn a_server_at_its_own_rate_stands_between_its_frames() {
+    use crate::{Emulator, Engine, Options, RunContext, loopback, mount::ProjectSpec};
+    let dir = scratch("sides");
+    let harness = dir.join("Sides.luau");
+    std::fs::write(&harness, "return { Server = function(Context) end }").unwrap();
+    let options = Options { mode: "play".into(), run_context: RunContext::Loopback, ..Options::default() };
+    let server = loopback::start_server(&Engine::new, &options, &ProjectSpec::default(), &|_| {}).unwrap();
+    let engine = Engine::new(loopback::side_options(&options, loopback::Side::Client)).unwrap();
+    loopback::ready_client(&engine);
+    let client = Emulator::start(engine, &ProjectSpec::default()).unwrap();
+    loopback::link(server, &client.lua, &client.engine, loopback::Spec::default()).unwrap();
+    run::begin_server(&client.lua, &client.engine, Some(&harness), 1.0 / 60.0, 600).unwrap();
+    let (_, server) = client.engine.peer_server().unwrap();
+    let clock = |engine: &Engine| {
+        let state = engine.state.borrow();
+        (state.sched.frame, state.sched.now)
+    };
+    let (server_frame, server_now) = clock(&server);
+    let (client_frame, client_now) = clock(&client.engine);
+    for _ in 0..3 {
+        loopback::step_sides(&client.lua, &client.engine, None, 0.004).unwrap();
+    }
+    assert_eq!(clock(&server), (server_frame, server_now), "the server stood");
+    let (frame, now) = clock(&client.engine);
+    assert_eq!(frame, client_frame + 3);
+    assert!((now - client_now - 0.012).abs() < 1e-9, "the client stepped its own frames ({now} from {client_now})");
+    loopback::step_sides(&client.lua, &client.engine, Some(1.0 / 60.0), 0.004).unwrap();
+    let (frame, now) = clock(&server);
+    assert_eq!(frame, server_frame + 1);
+    assert!((now - server_now - 1.0 / 60.0).abs() < 1e-9, "the server stepped its own frame ({now} from {server_now})");
+    assert_eq!(clock(&client.engine).0, client_frame + 4);
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
 /// A module both sides require is compiled once in the run: the second side loads the bytecode the first one's compile
 /// made (each side still runs its own copy of it)
 #[test]
