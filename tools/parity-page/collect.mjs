@@ -133,6 +133,7 @@ export const NETWORKING = [
 		'loopback/replicated_properties', 'loopback/replicated_values', 'loopback/replicated_attributes',
 		'loopback/replicated_services', 'loopback/replication_order', 'loopback/replication_batching',
 		'loopback/replication_hierarchy', 'loopback/replication_same_frame_moves', 'loopback/replication_reentry_tree',
+		'loopback/replication_client_moved',
 		'loopback/child_order', 'loopback/constrained_values', 'loopback/starting_replicators', 'loopback/clients_join',
 		'loopback/clients_join_lists', 'loopback/clients_order', 'loopback/clients_private', 'loopback/clients_same_frame',
 		'loopback/clients_wire', 'loopback/humanoid_replication', 'loopback/animation_replication',
