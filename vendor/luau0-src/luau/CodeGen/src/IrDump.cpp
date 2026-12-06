@@ -406,6 +406,10 @@ const char* getCmdName(IrCmd cmd)
         return "CHECK_GC";
     case IrCmd::UPDATE_COUNTERS:
         return "UPDATE_COUNTERS";
+    case IrCmd::ADD_WORK_BLOCK:
+        return "ADD_WORK_BLOCK";
+    case IrCmd::TOUCH_COLD_TABLE:
+        return "TOUCH_COLD_TABLE";
     case IrCmd::BARRIER_OBJ:
         return "BARRIER_OBJ";
     case IrCmd::BARRIER_TABLE_BACK:

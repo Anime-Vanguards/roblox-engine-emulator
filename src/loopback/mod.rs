@@ -212,7 +212,7 @@ fn start_client(new_engine: &dyn Fn(Options) -> Result<Rc<Engine>, String>, opti
         client_options.profile = profile.clone();
     }
     let client_engine = crate::timing::time("loopback: client engine", || new_engine(client_options))?;
-    crate::lua::modules::interpret_all_from_start(&client_engine);
+    crate::lua::modules::interpret_modules(&client_engine);
     ready_client(&client_engine);
     if let Some((place, _)) = other {
         client_engine.state.borrow_mut().sched.random_seed += place as f64;

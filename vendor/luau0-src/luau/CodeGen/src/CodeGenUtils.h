@@ -23,6 +23,16 @@ Udata* newUserdata(lua_State* L, size_t s, int tag);
 LuauVector* newVector(lua_State* L, double x, double y, double z);
 
 void getImport(lua_State* L, StkId res, unsigned id, unsigned pc);
+void coldBlockHit(lua_State* L, uint32_t startPc, uint32_t endPc, uint32_t blkIdx);
+const TString* getTypeofNameStr(lua_State* L, const TValue* o);
+
+void doArithAdd(lua_State* L, StkId ra, const TValue* rb, const TValue* rc);
+void doArithSub(lua_State* L, StkId ra, const TValue* rb, const TValue* rc);
+void doArithMul(lua_State* L, StkId ra, const TValue* rb, const TValue* rc);
+void doArithDiv(lua_State* L, StkId ra, const TValue* rb, const TValue* rc);
+void doArithIdiv(lua_State* L, StkId ra, const TValue* rb, const TValue* rc);
+void doArithUnm(lua_State* L, StkId ra, const TValue* rb, const TValue* rc);
+int equalVal(lua_State* L, const TValue* t1, const TValue* t2);
 
 #define CALL_FALLBACK_YIELD 1
 

@@ -18,9 +18,11 @@
 #include "lfunc.h"
 #include "lgc.h"
 #include "lmem.h"
+#include "lprofile.h"
 #include "ltable.h"
 
 #include <algorithm>
+#include <cstdlib>
 
 #include <stdio.h>
 
@@ -441,6 +443,12 @@ static void onCloseState(lua_State* L)
 
 static void onDestroyFunction(lua_State* L, Proto* proto)
 {
+    if ((proto->execflags & PEF_WORK_CLOCKED) != 0)
+    {
+        luaC_unregistercoldblocks(L, proto);
+        proto->execflags &= ~uint8_t(PEF_WORK_CLOCKED);
+    }
+
     if (FFlag::LuauCodegenRuntimeFeedback)
     {
         BaseCodeGenContext* codeGenContext = getCodeGenContext(L);
@@ -462,8 +470,33 @@ static void onDestroyFunction(lua_State* L, Proto* proto)
     proto->codeentry = proto->code;
 }
 
+static bool envFlagEnabled(const char* name)
+{
+    const char* value = std::getenv(name);
+    return value != nullptr && value[0] != '\0' && (value[0] != '0' || value[1] != '\0');
+}
+
+static int envIntOrDefault(const char* name, int fallback)
+{
+    const char* value = std::getenv(name);
+    return (value != nullptr && value[0] != '\0') ? std::atoi(value) : fallback;
+}
+
 static int onEnter(lua_State* L, Proto* proto)
 {
+    if ((proto->execflags & PEF_WORK_CLOCKED) != 0 &&
+        (L->singlestep || L->global->profilecalls || (luaP_state != nullptr && luaP_stepping(L))))
+    {
+        L->ci->flags &= ~LUA_CALLINFO_NATIVE;
+        return 1;
+    }
+
+    if ((proto->execflags & PEF_WORK_CLOCKED) != 0 && !L->global->workoff)
+    {
+        luaC_touch(L, clvalue(L->ci->func));
+        luaC_touch(L, proto);
+    }
+
     BaseCodeGenContext* codeGenContext = getCodeGenContext(L);
 
     CODEGEN_ASSERT(proto->execdata);
@@ -472,7 +505,53 @@ static int onEnter(lua_State* L, Proto* proto)
     uintptr_t target = proto->exectarget + static_cast<uint32_t*>(proto->execdata)[L->ci->savedpc - proto->code];
 
     // Returns 1 to finish the function in the VM
-    return GateFn(codeGenContext->context.gateEntry)(L, proto, target, &codeGenContext->context);
+    int res = GateFn(codeGenContext->context.gateEntry)(L, proto, target, &codeGenContext->context);
+
+    static const bool kWorkJitTrace = envFlagEnabled("REE_WORK_JIT_TRACE");
+    if (LUAU_UNLIKELY(kWorkJitTrace) && res == 1 && L->ci && L->ci->p && (L->ci->p->execflags & PEF_WORK_CLOCKED) != 0 &&
+        L->ci->savedpc >= L->ci->p->code && L->ci->savedpc < L->ci->p->code + L->ci->p->sizecode)
+    {
+        Proto* ep = L->ci->p;
+        int epc = int(L->ci->savedpc - ep->code);
+        int eop = LUAU_INSN_OP(*L->ci->savedpc);
+        static const Proto* seenProto[64];
+        static int seenPc[64];
+        static uint64_t seenCount[64];
+        static int seenLen = 0;
+        int idx = -1;
+        for (int k = 0; k < seenLen; ++k)
+        {
+            if (seenProto[k] == ep && seenPc[k] == epc)
+            {
+                idx = k;
+                break;
+            }
+        }
+        if (idx < 0 && seenLen < 64)
+        {
+            idx = seenLen++;
+            seenProto[idx] = ep;
+            seenPc[idx] = epc;
+            seenCount[idx] = 0;
+            std::fprintf(
+                stderr,
+                "[work-jit:vmexit] src=%s fn=%s line=%d pc=%d op=%d\n",
+                ep->source ? getstr(ep->source) : "?",
+                ep->debugname ? getstr(ep->debugname) : "?",
+                ep->linedefined,
+                epc,
+                eop
+            );
+        }
+        if (idx >= 0)
+        {
+            seenCount[idx]++;
+            if (seenCount[idx] == 100 || seenCount[idx] == 1000 || seenCount[idx] == 10000)
+                std::fprintf(stderr, "[work-jit:vmexit-count] idx=%d pc=%d count=%llu\n", idx, epc, (unsigned long long)seenCount[idx]);
+        }
+    }
+
+    return res;
 }
 
 static int onEnterDisabled(lua_State* L, Proto* proto)
@@ -812,7 +891,8 @@ static void computeFeedback(lua_State* L, const FunctionBuildHistory& history, B
     const std::vector<Proto*>& protos,
     const CompilationOptions& options,
     CompilationStats* stats,
-    const std::vector<BytecodeFeedback>* feedback
+    const std::vector<BytecodeFeedback>* feedback,
+    bool workClocked = false
 );
 
 static void logEventSimple(VmCodeGenData& vmData, Proto* p, const char* message)
@@ -1134,7 +1214,7 @@ void create(lua_State* L, SharedCodeGenContext* codeGenContext)
     initializeExecutionCallbacks(L, codeGenContext);
 }
 
-[[nodiscard]] static NativeProtoExecDataPtr createNativeProtoExecData(Proto* proto, const IrBuilder& ir)
+[[nodiscard]] static NativeProtoExecDataPtr createNativeProtoExecData(Proto* proto, IrBuilder& ir)
 {
     uint32_t extraDataCount = uint32_t(ir.function.extraNativeData.size());
 
@@ -1168,6 +1248,11 @@ void create(lua_State* L, SharedCodeGenContext* codeGenContext)
     header.bytecodeId = uint32_t(proto->bytecodeid);
     header.bytecodeInstructionCount = proto->sizecode;
     header.extraDataCount = extraDataCount;
+    header.coldBlocks = ir.function.coldBlocks;
+    header.coldBlockCount = ir.function.coldBlockCount;
+    header.workClocked = ir.function.workClocked ? 1u : 0u;
+    ir.function.coldBlocks = nullptr;
+    ir.function.coldBlockCount = 0;
 
     return nativeExecData;
 }
@@ -1183,10 +1268,13 @@ template<typename AssemblyBuilder>
     const CompilationOptions& options,
     CodeGenCompilationResult& result,
     const VmEnvironmentInfo& envInfo,
-    const BytecodeFeedback* feedback
+    const BytecodeFeedback* feedback,
+    bool workClocked = false
 )
 {
     IrBuilder ir(options.hooks, envInfo);
+    ir.function.workClocked = workClocked;
+    ir.function.workNative = (proto->flags & LUAU_PROTO_WORK_NATIVE) != 0;
 
     if (FFlag::LuauCodegenRuntimeFeedback)
     {
@@ -1226,9 +1314,45 @@ template<typename AssemblyBuilder>
     AssemblyOptions assemblyOptions;
     assemblyOptions.compilationOptions = options;
 
+    static const bool kWorkJitDumpIr = envFlagEnabled("REE_WORK_JIT_DUMP_IR");
+    if (LUAU_UNLIKELY(kWorkJitDumpIr) && workClocked)
+    {
+        std::string irText = toString(ir.function, IncludeUseInfo::No);
+        std::fprintf(
+            stderr,
+            "=== WORK_JIT IR_BEFORE %s:%d ===\n%s\n=== WORKBLOCKS (%zu) ===\n",
+            proto->source ? getstr(proto->source) : "?",
+            proto->linedefined,
+            irText.c_str(),
+            ir.function.workBlocks.size()
+        );
+        for (size_t wi = 0; wi < ir.function.workBlocks.size(); ++wi)
+        {
+            const auto& wb = ir.function.workBlocks[wi];
+            std::fprintf(stderr, "wb[%zu] pc=%u..%u:", wi, wb.startPc, wb.endPc);
+            for (const auto& p : wb.pairs)
+                std::fprintf(stderr, " %u:%u", p.op, p.count);
+            std::fprintf(stderr, "\n");
+        }
+    }
+
     if (!lowerFunction(ir, logger, build, helpers, proto, assemblyOptions, /* stats */ nullptr, result))
     {
+        std::free(ir.function.coldBlocks);
+        ir.function.coldBlocks = nullptr;
         return {};
+    }
+
+    if (LUAU_UNLIKELY(kWorkJitDumpIr) && workClocked)
+    {
+        std::string irText = toString(ir.function, IncludeUseInfo::No);
+        std::fprintf(
+            stderr,
+            "=== WORK_JIT IR_AFTER %s:%d ===\n%s\n=== END_IR ===\n",
+            proto->source ? getstr(proto->source) : "?",
+            proto->linedefined,
+            irText.c_str()
+        );
     }
 
     return createNativeProtoExecData(proto, ir);
@@ -1297,7 +1421,8 @@ template<typename AssemblyBuilder>
     const std::vector<Proto*>& protos,
     const CompilationOptions& options,
     CompilationStats* stats,
-    const std::vector<BytecodeFeedback>* feedbacks
+    const std::vector<BytecodeFeedback>* feedbacks,
+    bool workClocked
 )
 {
     CODEGEN_ASSERT(feedbacks == nullptr || feedbacks->size() == protos.size());
@@ -1309,7 +1434,11 @@ template<typename AssemblyBuilder>
     A64::AssemblyBuilderA64 build(/* logger= */ nullptr, cpuFeatures);
 #else
     static unsigned int cpuFeatures = getCpuFeaturesX64();
-    X64::AssemblyBuilderX64 build(/* logger= */ nullptr, cpuFeatures);
+    unsigned int features = cpuFeatures;
+    // Disable FMA3 in exact/work-clocked mode so a * b + c rounds identically to MSVC /fp:precise
+    if (!L->global->workoff || workClocked)
+        features &= ~X64::Feature_FMA3;
+    X64::AssemblyBuilderX64 build(/* logger= */ nullptr, features);
 #endif
 
     ModuleHelpers helpers;
@@ -1341,8 +1470,9 @@ template<typename AssemblyBuilder>
 
         const BytecodeFeedback* feedback = feedbacks ? &(*feedbacks)[i] : nullptr;
 
-        NativeProtoExecDataPtr nativeExecData =
-            createNativeFunction(nullptr, build, helpers, protos[i], irInstCount, totalIrInstCount, options, protoResult, envInfo, feedback);
+        NativeProtoExecDataPtr nativeExecData = createNativeFunction(
+            nullptr, build, helpers, protos[i], irInstCount, totalIrInstCount, options, protoResult, envInfo, feedback, workClocked
+        );
 
         if (nativeExecData != nullptr)
         {
@@ -1424,6 +1554,23 @@ template<typename AssemblyBuilder>
 
     if (bindResult.compilationResult != CodeGenCompilationResult::Success)
         compilationResult.result = bindResult.compilationResult;
+    else if (workClocked)
+    {
+        const std::vector<Proto*>& boundProtos = (!FFlag::LuauCodegenRuntimeFeedback || moduleId) ? protos : compiledProtos;
+        for (Proto* p : boundProtos)
+        {
+            if (p && p->execdata)
+            {
+                NativeProtoExecDataHeader& header = getNativeProtoExecDataHeader(static_cast<uint32_t*>(p->execdata));
+                if (header.workClocked)
+                {
+                    p->execflags |= PEF_WORK_CLOCKED;
+                    if (header.coldBlocks && header.coldBlockCount > 0)
+                        luaC_registercoldblocks(L, p, header.coldBlocks, header.coldBlockCount);
+                }
+            }
+        }
+    }
 
     return compilationResult;
 }
@@ -1469,7 +1616,37 @@ static void compileSingleProto(lua_State* L, Proto* proto)
     CompilationOptions options;
     std::vector<Proto*> protos;
     protos.push_back(proto);
-    (void)compileProtos({}, L, codeGenContext, protos, options, nullptr, nullptr);
+    bool workClocked = L->global->tiered_work_clocked && (proto->flags & LUAU_PROTO_WORK_EXEMPT) == 0;
+#if defined(CODEGEN_TARGET_A64)
+    if (workClocked)
+        return;
+#endif
+    if (workClocked)
+    {
+        static const bool kWorkJitTrace = envFlagEnabled("REE_WORK_JIT_TRACE");
+        static const int kWorkJitMax = envIntOrDefault("REE_WORK_JIT_MAX", -1);
+        static const int kWorkJitOnly = envIntOrDefault("REE_WORK_JIT_ONLY", -1);
+        if (LUAU_UNLIKELY(kWorkJitTrace || kWorkJitMax >= 0 || kWorkJitOnly >= 0))
+        {
+            static int protoCounter = 0;
+            int protoIdx = protoCounter++;
+            if (kWorkJitTrace)
+            {
+                std::fprintf(
+                    stderr,
+                    "[work-jit:proto] idx=%d src=%s fn=%s line=%d size=%d\n",
+                    protoIdx,
+                    proto->source ? getstr(proto->source) : "?",
+                    proto->debugname ? getstr(proto->debugname) : "?",
+                    proto->linedefined,
+                    proto->sizecode
+                );
+            }
+            if ((kWorkJitMax >= 0 && protoIdx >= kWorkJitMax) || (kWorkJitOnly >= 0 && protoIdx != kWorkJitOnly))
+                return;
+        }
+    }
+    (void)compileProtos({}, L, codeGenContext, protos, options, nullptr, nullptr, workClocked);
 }
 
 void setTieredThreshold(lua_State* L, unsigned int threshold)
@@ -1491,6 +1668,11 @@ void setTieredThreshold(lua_State* L, unsigned int threshold)
 void setTieredLoad(lua_State* L, bool enabled)
 {
     L->global->tiered_on_load = enabled && L->global->tiered_threshold > 0;
+}
+
+void setWorkClocked(lua_State* L, bool enabled)
+{
+    L->global->tiered_work_clocked = enabled && getCodeGenContext(L) != nullptr;
 }
 
 static uint8_t userdataRemapperWrap(lua_State* L, const char* str, size_t len)

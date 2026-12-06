@@ -56,6 +56,8 @@ struct NativeContext
     void (*luaC_barrierf)(lua_State* L, GCObject* o, GCObject* v) = nullptr;
     void (*luaC_barrierback)(lua_State* L, GCObject* o, GCObject** gclist) = nullptr;
     size_t (*luaC_step)(lua_State* L, bool assist) = nullptr;
+    void (*luaC_coldtouch)(lua_State* L, GCObject* o) = nullptr;
+    void (*coldBlockHit)(lua_State* L, uint32_t startPc, uint32_t endPc, uint32_t blkIdx) = nullptr;
 
     void (*luaF_close)(lua_State* L, StkId level) = nullptr;
     UpVal* (*luaF_findupval)(lua_State* L, StkId level) = nullptr;

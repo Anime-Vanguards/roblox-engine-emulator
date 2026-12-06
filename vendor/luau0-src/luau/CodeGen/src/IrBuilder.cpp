@@ -143,6 +143,101 @@ static void buildArgumentTypeChecks(IrBuilder& build, IrOp entry)
     }
 }
 
+static bool isPureWorkStraightLineOp(LuauOpcode op, Instruction insn)
+{
+    switch (int(op))
+    {
+    case LOP_NOP:
+    case LOP_LOADNIL:
+    case LOP_LOADN:
+    case LOP_LOADK:
+    case LOP_LOADKX:
+    case LOP_MOVE:
+    case LOP_GETUPVAL:
+    case LOP_SETUPVAL:
+    case LOP_CLOSEUPVALS:
+    case LOP_NOT:
+    case LOP_AND:
+    case LOP_ANDK:
+    case LOP_OR:
+    case LOP_ORK:
+    case LOP_COVERAGE:
+        return true;
+    case LOP_LOADB:
+        return LUAU_INSN_C(insn) == 0;
+    default:
+        return false;
+    }
+}
+
+static bool isPreExitWorkOp(Proto* proto, LuauOpcode op, Instruction insn)
+{
+    switch (int(op))
+    {
+    case LOP_NEWCLASSMEMBER:
+    case LOP_NEWCLASS:
+    case LOP_GETPRIVATEFIELD:
+    case LOP_SETPRIVATEFIELD:
+    case LOP_FORNPREP:
+        return true;
+    case LOP_GETIMPORT:
+        return !ttisnil(&proto->k[LUAU_INSN_D(insn)]);
+    default:
+        return false;
+    }
+}
+
+void IrBuilder::addPendingWorkOp(uint8_t op, uint32_t pcpos, uint32_t nextPc)
+{
+    if (!function.workClocked || op == LOP_CAPTURE)
+        return;
+
+    if (pendingWorkUsed == 0)
+        pendingWorkStartPc = pcpos;
+    pendingWorkEndPc = nextPc;
+
+    if (pendingWorkCounts[op] == 0)
+        pendingWorkOps[pendingWorkUsed++] = op;
+    pendingWorkCounts[op]++;
+}
+
+void IrBuilder::flushPendingWork()
+{
+    if (!function.workClocked || pendingWorkUsed == 0)
+        return;
+
+    IrWorkBlock wb;
+    wb.startPc = pendingWorkStartPc;
+    wb.endPc = pendingWorkEndPc;
+    wb.coldBlockIdx = uint32_t(function.workBlocks.size());
+    wb.pairs.reserve(pendingWorkUsed);
+
+    for (uint32_t k = 0; k < pendingWorkUsed; ++k)
+    {
+        uint8_t op = pendingWorkOps[k];
+        wb.pairs.push_back(IrWorkOpPair{uint16_t(op), pendingWorkCounts[op]});
+        pendingWorkCounts[op] = 0;
+    }
+
+    pendingWorkUsed = 0;
+    pendingWorkStartPc = ~0u;
+    pendingWorkEndPc = ~0u;
+
+    uint32_t idx = uint32_t(function.workBlocks.size());
+    function.workBlocks.push_back(std::move(wb));
+    inst(IrCmd::ADD_WORK_BLOCK, constUint(idx));
+}
+
+void IrBuilder::emitSingleWorkOp(uint8_t op, uint32_t pcpos, uint32_t nextPc)
+{
+    if (!function.workClocked || op == LOP_CAPTURE)
+        return;
+
+    CODEGEN_ASSERT(pendingWorkUsed == 0);
+    addPendingWorkOp(op, pcpos, nextPc);
+    flushPendingWork();
+}
+
 void IrBuilder::buildFunctionIr(Proto* proto)
 {
     function.proto = proto;
@@ -191,6 +286,7 @@ void IrBuilder::buildFunctionIr(Proto* proto)
         // Begin new block at this instruction if it was in the bytecode or requested during translation
         if (instIndexToBlock[i] != kNoAssociatedBlockIndex)
         {
+            CODEGEN_ASSERT(pendingWorkUsed == 0);
             IrOp block = blockAtInst(i);
 
             beginBlock(block);
@@ -212,6 +308,39 @@ void IrBuilder::buildFunctionIr(Proto* proto)
                 inst(IrCmd::INTERRUPT, constUint(i));
             }
 
+            if (function.workClocked)
+            {
+                // Speculative userdata opcodes backpatch to table/namecall forms on first miss;
+                // bake the steady-state opcode into ADD_WORK_BLOCK and adjust once on backpatch.
+                uint8_t workOp = uint8_t(op);
+                if (int(op) == LOP_GETUDATAKS)
+                    workOp = uint8_t(LOP_GETTABLEKS);
+                else if (int(op) == LOP_SETUDATAKS)
+                    workOp = uint8_t(LOP_SETTABLEKS);
+                else if (int(op) == LOP_NAMECALLUDATA)
+                    workOp = uint8_t(LOP_NAMECALL);
+
+                if (int(op) == LOP_CAPTURE)
+                {
+                    // CAPTURE is data consumed by NEWCLOSURE/DUPCLOSURE, never dispatched in VM
+                }
+                else if (isPreExitWorkOp(proto, op, *pc))
+                {
+                    // Flush ops strictly before i so a vmExit(i) does not double-count i;
+                    // FORNPREP and resolved GETIMPORT emit their own work op after vmExit guards.
+                    flushPendingWork();
+                }
+                else if (isPureWorkStraightLineOp(op, *pc))
+                {
+                    addPendingWorkOp(workOp, uint32_t(i), uint32_t(nexti));
+                }
+                else
+                {
+                    addPendingWorkOp(workOp, uint32_t(i), uint32_t(nexti));
+                    flushPendingWork();
+                }
+            }
+
             translateInst(op, pc, i);
 
             if (cmdSkipTarget != -1)
@@ -231,10 +360,15 @@ void IrBuilder::buildFunctionIr(Proto* proto)
         // If we are going into a new block at the next instruction and it's a fallthrough, jump has to be placed to mark block termination
         if (i < int(instIndexToBlock.size()) && instIndexToBlock[i] != kNoAssociatedBlockIndex)
         {
+            if (!inTerminatedBlock)
+                flushPendingWork();
             if (!isBlockTerminator(function.instructions.back().cmd))
                 inst(IrCmd::JUMP, blockAtInst(i));
         }
     }
+
+    if (!inTerminatedBlock)
+        flushPendingWork();
 
     // Now that all has been generated, compute use counts
     updateUseCounts(function);
@@ -392,7 +526,7 @@ void IrBuilder::translateInst(LuauOpcode op, const Instruction* pc, int i)
         translateInstJumpIf(*this, pc, i, /* not_ */ true);
         break;
     case LOP_JUMPIFEQ:
-        if (isDirectCompare(function.proto, pc, i))
+        if (!function.workClocked && isDirectCompare(function.proto, pc, i))
         {
             translateInstJumpIfEqShortcut(*this, pc, i, /* not_ */ false);
 
@@ -411,7 +545,7 @@ void IrBuilder::translateInst(LuauOpcode op, const Instruction* pc, int i)
         translateInstJumpIfCond(*this, pc, i, IrCondition::Less);
         break;
     case LOP_JUMPIFNOTEQ:
-        if (isDirectCompare(function.proto, pc, i))
+        if (!function.workClocked && isDirectCompare(function.proto, pc, i))
         {
             translateInstJumpIfEqShortcut(*this, pc, i, /* not_ */ true);
 
@@ -433,7 +567,7 @@ void IrBuilder::translateInst(LuauOpcode op, const Instruction* pc, int i)
         translateInstJumpX(*this, pc, i);
         break;
     case LOP_JUMPXEQKNIL:
-        if (isDirectCompare(function.proto, pc, i))
+        if (!function.workClocked && isDirectCompare(function.proto, pc, i))
         {
             translateInstJumpxEqNilShortcut(*this, pc, i);
 
@@ -446,7 +580,7 @@ void IrBuilder::translateInst(LuauOpcode op, const Instruction* pc, int i)
         translateInstJumpxEqNil(*this, pc, i);
         break;
     case LOP_JUMPXEQKB:
-        if (isDirectCompare(function.proto, pc, i))
+        if (!function.workClocked && isDirectCompare(function.proto, pc, i))
         {
             translateInstJumpxEqBShortcut(*this, pc, i);
 
@@ -459,7 +593,7 @@ void IrBuilder::translateInst(LuauOpcode op, const Instruction* pc, int i)
         translateInstJumpxEqB(*this, pc, i);
         break;
     case LOP_JUMPXEQKN:
-        if (isDirectCompare(function.proto, pc, i))
+        if (!function.workClocked && isDirectCompare(function.proto, pc, i))
         {
             translateInstJumpxEqNShortcut(*this, pc, i);
 
@@ -472,7 +606,7 @@ void IrBuilder::translateInst(LuauOpcode op, const Instruction* pc, int i)
         translateInstJumpxEqN(*this, pc, i);
         break;
     case LOP_JUMPXEQKS:
-        if (isDirectCompare(function.proto, pc, i))
+        if (!function.workClocked && isDirectCompare(function.proto, pc, i))
         {
             translateInstJumpxEqSShortcut(*this, pc, i);
 
@@ -603,6 +737,12 @@ void IrBuilder::translateInst(LuauOpcode op, const Instruction* pc, int i)
             inst(IrCmd::CHECK_GC);
 
             loadAndCheckTag(vmReg(ra), LUA_TNIL, fallback);
+
+            if (function.workClocked)
+            {
+                IrOp table = inst(IrCmd::LOAD_POINTER, vmReg(ra + 1));
+                inst(IrCmd::TOUCH_COLD_TABLE, table);
+            }
 
             inst(IrCmd::FORGLOOP, vmReg(ra), constInt(aux), loopRepeat, loopExit);
 

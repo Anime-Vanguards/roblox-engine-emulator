@@ -103,9 +103,16 @@ pub struct ModuleRecords {
     interpret_all: bool,
     /// On-demand tiered JIT (`--native`): chunks load without eager codegen and hot Protos compile in place
     tiered_jit: bool,
+    /// A VM that interprets everything still compiles hot script functions to work-clocked native code ([`jit_scripts`])
+    script_jit: bool,
     /// Set once `globals::start` has finished loading engine boot chunks and restored the VM's post-boot JIT mode
     #[cfg_attr(not(feature = "jit"), allow(dead_code))]
     boot_finished: bool,
+    /// The VM's main `lua_State*`, kept by `globals::start` with the VM it belongs to, so the code generator's switches
+    /// ([`set_tiered_load`], [`set_work_clocked`]) are set without `Lua::exec_raw`, whose closure and protected call
+    /// would move the collector's and the C calls' work counts at every module load ([`raw_state`])
+    #[cfg(feature = "jit")]
+    raw_state: Option<(*mut mlua::ffi::lua_State, mlua::WeakLua)>,
     /// Whether stored bytecode loads lazily ([`set_lazy_chunks`]); None: as the VM's mode decides ([`lazy_chunks`])
     lazy: Option<bool>,
     /// The modules whose pinned file lost its text, each warned of once ([`source_lost`])
@@ -978,9 +985,30 @@ pub fn interpret_all(lua: &Lua, engine: &Engine) {
     }
     crate::scheduler::start_cold_tracking(lua, engine);
     #[cfg(feature = "jit")]
-    lua.enable_jit(false);
+    {
+        lua.enable_jit(false);
+        let _ = set_work_clocked(lua, engine, false);
+    }
     #[cfg(not(feature = "jit"))]
     let _ = lua;
+}
+
+/// In a VM that interprets everything ([`interpret_all`]), compiles a script module's functions to x86-64 once they are
+/// hot all the same, as [`interpret_modules`]' VMs do: the work-clocked code counts what the interpreter counts, so the
+/// work clock and every result stay the interpreter's (docs/engine.md "Which VM compiles to native code"). The engine's
+/// own Luau and every other chunk stay interpreted, and nothing compiles when the VM starts. Call after
+/// [`interpret_all`], before Engine.Start; `REE_DISABLE_WORK_JIT=1` leaves the VM as [`interpret_all`] alone has it.
+pub fn jit_scripts(engine: &Engine) {
+    engine.modules.borrow_mut().script_jit = true;
+}
+
+/// Whether this engine's script modules compile to work-clocked native code once hot: [`jit_scripts`], or a VM that
+/// interprets modules but not everything ([`interpret_modules`]), unless `REE_DISABLE_WORK_JIT=1`
+#[cfg(feature = "jit")]
+pub(crate) fn work_jit(engine: &Engine) -> bool {
+    let modules = engine.modules.borrow();
+    modules.interpreted && (!modules.interpret_all || modules.script_jit) && !work_jit_disabled()
+        && unsafe { mlua::ffi::luau_codegen_supported() } != 0
 }
 
 /// [`interpret_all`] for an engine whose VM has not started yet: Engine.Start loads the engine's own Luau interpreted too (a
@@ -1002,14 +1030,90 @@ pub(crate) fn finish_boot(engine: &Engine) {
     engine.modules.borrow_mut().boot_finished = true;
 }
 
+/// Keeps `state`, the main `lua_State*` of `lua`'s VM, for [`raw_state`].
+#[cfg(feature = "jit")]
+pub(crate) fn set_raw_state(engine: &Engine, lua: &Lua, state: *mut mlua::ffi::lua_State) {
+    engine.modules.borrow_mut().raw_state = Some((state, lua.weak()));
+}
+
+/// The kept main `lua_State*` when it is `lua`'s VM's ([`set_raw_state`]); None before `globals::start` or for another
+/// VM, which then goes through `Lua::exec_raw`. (`Engine` is not `Send`, so this runs on the thread that owns both.)
+#[cfg(feature = "jit")]
+fn raw_state(lua: &Lua, engine: &Engine) -> Option<*mut mlua::ffi::lua_State> {
+    let modules = engine.modules.borrow();
+    let (state, owner) = modules.raw_state.as_ref()?;
+    (*owner == lua.weak()).then_some(*state)
+}
+
 /// Sets whether newly loaded Luau protos arm for on-demand tiered native compilation.
 #[cfg(feature = "jit")]
-pub(crate) fn set_tiered_load(lua: &Lua, enabled: bool) -> LuaResult<()> {
+pub(crate) fn set_tiered_load(lua: &Lua, engine: &Engine, enabled: bool) -> LuaResult<()> {
     unsafe extern "C" {
         fn luau_codegen_set_tiered_load(state: *mut mlua::ffi::lua_State, enabled: std::ffi::c_int);
     }
+    let flag = std::ffi::c_int::from(enabled);
+    if let Some(state) = raw_state(lua, engine) {
+        // SAFETY: `state` is the main state of `lua`'s VM, alive while `lua` is (raw_state checked the VM);
+        // tiered_on_load is a plain bool on `global_State`.
+        unsafe { luau_codegen_set_tiered_load(state, flag) };
+        return Ok(());
+    }
     // SAFETY: `state` is the live Luau VM state; tiered_on_load is a plain boolean field on `global_State`.
-    unsafe { lua.exec_raw::<()>((), |state| luau_codegen_set_tiered_load(state, std::ffi::c_int::from(enabled))) }
+    unsafe { lua.exec_raw::<()>((), |state| luau_codegen_set_tiered_load(state, flag)) }
+}
+
+/// Sets whether protos that tier up compile to work-clocked native code (patches/luau/37-work-clocked-codegen.patch):
+/// a script's native code counts what the interpreter counts; the engine's own Luau compiles as before, uncounted.
+#[cfg(feature = "jit")]
+pub(crate) fn set_work_clocked(lua: &Lua, engine: &Engine, enabled: bool) -> LuaResult<()> {
+    unsafe extern "C" {
+        fn luau_codegen_set_work_clocked(state: *mut mlua::ffi::lua_State, enabled: std::ffi::c_int);
+    }
+    let flag = std::ffi::c_int::from(enabled);
+    if let Some(state) = raw_state(lua, engine) {
+        // SAFETY: `state` is the main state of `lua`'s VM, alive while `lua` is (raw_state checked the VM);
+        // tiered_work_clocked is a plain bool on `global_State`.
+        unsafe { luau_codegen_set_work_clocked(state, flag) };
+        return Ok(());
+    }
+    // SAFETY: `state` is the live Luau VM state; tiered_work_clocked is a plain boolean field on `global_State`.
+    unsafe { lua.exec_raw::<()>((), |state| luau_codegen_set_work_clocked(state, flag)) }
+}
+
+/// Arms on-demand tiered compilation after `threshold` calls (patches/luau/24-tiered-jit.patch `luau_codegen_set_tiered`,
+/// which arms load-time tiering too: [`set_tiered_load`] disarms it).
+#[cfg(feature = "jit")]
+pub(crate) fn set_tiered_threshold(lua: &Lua, engine: &Engine, threshold: u32) -> LuaResult<()> {
+    unsafe extern "C" {
+        fn luau_codegen_set_tiered(state: *mut mlua::ffi::lua_State, threshold: u32);
+    }
+    if let Some(state) = raw_state(lua, engine) {
+        // SAFETY: `state` is the main state of `lua`'s VM, alive while `lua` is (raw_state checked the VM); the call
+        // sets the tiered threshold and compile hook on `global_State`.
+        unsafe { luau_codegen_set_tiered(state, threshold) };
+        return Ok(());
+    }
+    // SAFETY: `state` is the live Luau VM state; the call sets fields of `global_State`.
+    unsafe { lua.exec_raw::<()>((), |state| luau_codegen_set_tiered(state, threshold)) }
+}
+
+/// The calls after which a [`work_jit`] VM's script function compiles: 16, or `REE_WORK_JIT_THRESHOLD` (1 compiles every
+/// function at its first call: the proofs' way to run run-once code natively)
+#[cfg(feature = "jit")]
+pub(crate) fn work_jit_threshold() -> u32 {
+    static THRESHOLD: std::sync::OnceLock<u32> = std::sync::OnceLock::new();
+    *THRESHOLD.get_or_init(|| {
+        std::env::var("REE_WORK_JIT_THRESHOLD").ok().and_then(|v| v.trim().parse().ok()).filter(|&n| n > 0).unwrap_or(16)
+    })
+}
+
+/// `REE_DISABLE_WORK_JIT=1`: script modules stay interpreted, as before the work-clocked code generator (the kill switch).
+#[cfg(feature = "jit")]
+pub(crate) fn work_jit_disabled() -> bool {
+    static DISABLED: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    *DISABLED.get_or_init(|| {
+        std::env::var_os("REE_DISABLE_WORK_JIT").is_some_and(|v| !v.is_empty() && v != "0")
+    })
 }
 
 /// Loads a late engine Luau chunk armed for on-demand tiered compilation rather than eager x86-64 codegen
@@ -1025,9 +1129,9 @@ pub(crate) fn with_tiered_load<T>(lua: &Lua, engine: &Engine, load: impl FnOnce(
         return load();
     }
     lua.enable_jit(false);
-    set_tiered_load(lua, true)?;
+    set_tiered_load(lua, engine, true)?;
     let result = load();
-    let restore = set_tiered_load(lua, false);
+    let restore = set_tiered_load(lua, engine, false);
     lua.enable_jit(true);
     restore?;
     result
@@ -2336,11 +2440,22 @@ pub fn load(lua: &Lua, engine: &Rc<Engine>, chunk: LuaChunk) -> LuaResult<LuaFun
         return crate::timing::time("modules: compile + load", || chunk.into_function());
     }
     #[cfg(feature = "jit")]
-    lua.enable_jit(false);
+    let arm_work_tiered = work_jit(engine);
+    #[cfg(feature = "jit")]
+    {
+        lua.enable_jit(false);
+        if arm_work_tiered {
+            set_tiered_load(lua, engine, true)?;
+        }
+    }
     let function = crate::timing::time("modules: compile + load", || chunk.into_function());
     #[cfg(feature = "jit")]
-    if !interpret_all {
-        lua.enable_jit(true);
+    {
+        let restore = if arm_work_tiered { set_tiered_load(lua, engine, false) } else { Ok(()) };
+        if !interpret_all {
+            lua.enable_jit(true);
+        }
+        restore?;
     }
     #[cfg(not(feature = "jit"))]
     let _ = (lua, interpret_all);

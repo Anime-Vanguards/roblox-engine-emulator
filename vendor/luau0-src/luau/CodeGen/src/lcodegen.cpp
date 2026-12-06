@@ -35,3 +35,16 @@ void luau_codegen_set_tiered_load(lua_State* L, int enabled)
 {
     Luau::CodeGen::setTieredLoad(L, enabled != 0);
 }
+
+void luau_codegen_set_work_clocked(lua_State* L, int enabled)
+{
+    Luau::CodeGen::setWorkClocked(L, enabled != 0);
+}
+
+int luau_codegen_is_native(lua_State* L, int idx)
+{
+    const TValue* func = luaA_toobject(L, idx);
+    if (!func || !ttisfunction(func) || clvalue(func)->isC)
+        return 0;
+    return clvalue(func)->l.p->execdata != nullptr;
+}

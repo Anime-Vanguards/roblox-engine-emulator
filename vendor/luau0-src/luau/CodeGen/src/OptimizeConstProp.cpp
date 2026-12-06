@@ -111,7 +111,7 @@ static uint8_t tryGetTagForTypename(std::string_view name, bool forTypeof)
     if (name == "string")
         return LUA_TSTRING;
 
-    if (name == "table")
+    if (name == "table" && !forTypeof)
         return LUA_TTABLE;
 
     if (name == "function")
@@ -2540,8 +2540,8 @@ static void constPropInInst(ConstPropState& state, IrBuilder& build, IrFunction&
         state.forwardBufferStoreToLoad(inst, IrCmd::BUFFER_READF32X4, 16);
         break;
     case IrCmd::CHECK_GC:
-        // It is enough to perform a GC check once in a block
-        if (state.checkedGc)
+        // It is enough to perform a GC check once in a block (in work-clocked mode, keep every GC check for exact pacing)
+        if (!function.workClocked && state.checkedGc)
         {
             kill(function, inst);
         }
@@ -2675,48 +2675,57 @@ static void constPropInInst(ConstPropState& state, IrBuilder& build, IrFunction&
         break;
     case IrCmd::ADD_NUM:
     case IrCmd::SUB_NUM:
-        if (std::optional<double> k = function.asDoubleOp(OP_B(inst).kind == IrOpKind::Constant ? OP_B(inst) : state.tryGetValue(OP_B(inst))))
+        if (!function.workClocked)
         {
-            // a + 0.0 and a - (-0.0) can't be folded since the behavior is different for negative zero
-            // however, a - 0.0 and a + (-0.0) can be folded into a
-            if (*k == 0.0 && bool(signbit(*k)) == (inst.cmd == IrCmd::ADD_NUM))
-                substitute(function, inst, OP_A(inst));
-            else
-                state.substituteOrRecord(inst, index);
+            if (std::optional<double> k = function.asDoubleOp(OP_B(inst).kind == IrOpKind::Constant ? OP_B(inst) : state.tryGetValue(OP_B(inst))))
+            {
+                // a + 0.0 and a - (-0.0) can't be folded since the behavior is different for negative zero
+                // however, a - 0.0 and a + (-0.0) can be folded into a
+                if (*k == 0.0 && bool(signbit(*k)) == (inst.cmd == IrCmd::ADD_NUM))
+                {
+                    substitute(function, inst, OP_A(inst));
+                    break;
+                }
+            }
         }
-        else
-            state.substituteOrRecord(inst, index);
+        state.substituteOrRecord(inst, index);
         break;
     case IrCmd::MUL_NUM:
-        if (std::optional<double> k = function.asDoubleOp(OP_B(inst).kind == IrOpKind::Constant ? OP_B(inst) : state.tryGetValue(OP_B(inst))))
+        if (!function.workClocked)
         {
-            if (*k == 1.0) // a * 1.0 = a
+            if (std::optional<double> k = function.asDoubleOp(OP_B(inst).kind == IrOpKind::Constant ? OP_B(inst) : state.tryGetValue(OP_B(inst))))
             {
-                substitute(function, inst, OP_A(inst));
-                break;
-            }
+                if (*k == 1.0) // a * 1.0 = a
+                {
+                    substitute(function, inst, OP_A(inst));
+                    break;
+                }
 
-            if (*k == 2.0) // a * 2.0 = a + a
-                replace(function, block, index, {IrCmd::ADD_NUM, {OP_A(inst), OP_A(inst)}});
-            else if (*k == -1.0) // a * -1.0 = -a
-                replace(function, block, index, {IrCmd::UNM_NUM, {OP_A(inst)}});
+                if (*k == 2.0) // a * 2.0 = a + a
+                    replace(function, block, index, {IrCmd::ADD_NUM, {OP_A(inst), OP_A(inst)}});
+                else if (*k == -1.0) // a * -1.0 = -a
+                    replace(function, block, index, {IrCmd::UNM_NUM, {OP_A(inst)}});
+            }
         }
 
         state.substituteOrRecord(inst, index);
         break;
     case IrCmd::DIV_NUM:
-        if (std::optional<double> k = function.asDoubleOp(OP_B(inst).kind == IrOpKind::Constant ? OP_B(inst) : state.tryGetValue(OP_B(inst))))
+        if (!function.workClocked)
         {
-            if (*k == 1.0) // a / 1.0 = a
+            if (std::optional<double> k = function.asDoubleOp(OP_B(inst).kind == IrOpKind::Constant ? OP_B(inst) : state.tryGetValue(OP_B(inst))))
             {
-                substitute(function, inst, OP_A(inst));
-                break;
-            }
+                if (*k == 1.0) // a / 1.0 = a
+                {
+                    substitute(function, inst, OP_A(inst));
+                    break;
+                }
 
-            if (*k == -1.0) // a / -1.0 = -a
-                replace(function, block, index, {IrCmd::UNM_NUM, {OP_A(inst)}});
-            else if (int exp = 0; frexp(*k, &exp) == 0.5 && exp >= -1000 && exp <= 1000) // a / 2^k = a * 2^-k
-                replace(function, block, index, {IrCmd::MUL_NUM, {OP_A(inst), build.constDouble(1.0 / *k)}});
+                if (*k == -1.0) // a / -1.0 = -a
+                    replace(function, block, index, {IrCmd::UNM_NUM, {OP_A(inst)}});
+                else if (int exp = 0; frexp(*k, &exp) == 0.5 && exp >= -1000 && exp <= 1000) // a / 2^k = a * 2^-k
+                    replace(function, block, index, {IrCmd::MUL_NUM, {OP_A(inst), build.constDouble(1.0 / *k)}});
+            }
         }
 
         state.substituteOrRecord(inst, index);
@@ -2743,48 +2752,57 @@ static void constPropInInst(ConstPropState& state, IrBuilder& build, IrFunction&
         break;
     case IrCmd::ADD_FLOAT:
     case IrCmd::SUB_FLOAT:
-        if (std::optional<double> k = function.asDoubleOp(OP_B(inst).kind == IrOpKind::Constant ? OP_B(inst) : state.tryGetValue(OP_B(inst))))
+        if (!function.workClocked)
         {
-            // a + 0.0 and a - (-0.0) can't be folded since the behavior is different for negative zero
-            // however, a - 0.0 and a + (-0.0) can be folded into a
-            if (float(*k) == 0.0 && bool(signbit(float(*k))) == (inst.cmd == IrCmd::ADD_FLOAT))
-                substitute(function, inst, OP_A(inst));
-            else
-                state.substituteOrRecord(inst, index);
+            if (std::optional<double> k = function.asDoubleOp(OP_B(inst).kind == IrOpKind::Constant ? OP_B(inst) : state.tryGetValue(OP_B(inst))))
+            {
+                // a + 0.0 and a - (-0.0) can't be folded since the behavior is different for negative zero
+                // however, a - 0.0 and a + (-0.0) can be folded into a
+                if (float(*k) == 0.0 && bool(signbit(float(*k))) == (inst.cmd == IrCmd::ADD_FLOAT))
+                {
+                    substitute(function, inst, OP_A(inst));
+                    break;
+                }
+            }
         }
-        else
-            state.substituteOrRecord(inst, index);
+        state.substituteOrRecord(inst, index);
         break;
     case IrCmd::MUL_FLOAT:
-        if (std::optional<double> k = function.asDoubleOp(OP_B(inst).kind == IrOpKind::Constant ? OP_B(inst) : state.tryGetValue(OP_B(inst))))
+        if (!function.workClocked)
         {
-            if (float(*k) == 1.0f) // a * 1.0 = a
+            if (std::optional<double> k = function.asDoubleOp(OP_B(inst).kind == IrOpKind::Constant ? OP_B(inst) : state.tryGetValue(OP_B(inst))))
             {
-                substitute(function, inst, OP_A(inst));
-                break;
-            }
+                if (float(*k) == 1.0f) // a * 1.0 = a
+                {
+                    substitute(function, inst, OP_A(inst));
+                    break;
+                }
 
-            if (float(*k) == 2.0f) // a * 2.0 = a + a
-                replace(function, block, index, {IrCmd::ADD_FLOAT, {OP_A(inst), OP_A(inst)}});
-            else if (float(*k) == -1.0f) // a * -1.0 = -a
-                replace(function, block, index, {IrCmd::UNM_FLOAT, {OP_A(inst)}});
+                if (float(*k) == 2.0f) // a * 2.0 = a + a
+                    replace(function, block, index, {IrCmd::ADD_FLOAT, {OP_A(inst), OP_A(inst)}});
+                else if (float(*k) == -1.0f) // a * -1.0 = -a
+                    replace(function, block, index, {IrCmd::UNM_FLOAT, {OP_A(inst)}});
+            }
         }
 
         state.substituteOrRecord(inst, index);
         break;
     case IrCmd::DIV_FLOAT:
-        if (std::optional<double> k = function.asDoubleOp(OP_B(inst).kind == IrOpKind::Constant ? OP_B(inst) : state.tryGetValue(OP_B(inst))))
+        if (!function.workClocked)
         {
-            if (float(*k) == 1.0) // a / 1.0 = a
+            if (std::optional<double> k = function.asDoubleOp(OP_B(inst).kind == IrOpKind::Constant ? OP_B(inst) : state.tryGetValue(OP_B(inst))))
             {
-                substitute(function, inst, OP_A(inst));
-                break;
-            }
+                if (float(*k) == 1.0) // a / 1.0 = a
+                {
+                    substitute(function, inst, OP_A(inst));
+                    break;
+                }
 
-            if (float(*k) == -1.0) // a / -1.0 = -a
-                replace(function, block, index, {IrCmd::UNM_FLOAT, {OP_A(inst)}});
-            else if (int exp = 0; frexpf(float(*k), &exp) == 0.5f && exp >= -1000 && exp <= 1000) // a / 2^k = a * 2^-k
-                replace(function, block, index, {IrCmd::MUL_FLOAT, {OP_A(inst), build.constDouble(1.0f / float(*k))}});
+                if (float(*k) == -1.0) // a / -1.0 = -a
+                    replace(function, block, index, {IrCmd::UNM_FLOAT, {OP_A(inst)}});
+                else if (int exp = 0; frexpf(float(*k), &exp) == 0.5f && exp >= -1000 && exp <= 1000) // a / 2^k = a * 2^-k
+                    replace(function, block, index, {IrCmd::MUL_FLOAT, {OP_A(inst), build.constDouble(1.0f / float(*k))}});
+            }
         }
 
         state.substituteOrRecord(inst, index);
@@ -3096,7 +3114,9 @@ static void constPropInInst(ConstPropState& state, IrBuilder& build, IrFunction&
     case IrCmd::NUM_TO_FLOAT:
         if (IrInst* src = function.asInstOp(OP_A(inst)))
         {
-            if (src->cmd == IrCmd::FLOAT_TO_NUM)
+            // (not in work-clocked code: the interpreter's double->float flushes a float32 subnormal to zero in the
+            // engine's float mode, and quiets a signaling NaN)
+            if (src->cmd == IrCmd::FLOAT_TO_NUM && !function.workClocked)
             {
                 substitute(function, inst, OP_A(src)); // Skip float->double->float conversion: NUM_TO_FLOAT(FLOAT_TO_NUM(value)) => value
                 break;
@@ -3359,6 +3379,8 @@ static void constPropInInst(ConstPropState& state, IrBuilder& build, IrFunction&
         // While interrupt can observe state and yield/error, interrupt handlers must never change state
         break;
     case IrCmd::UPDATE_COUNTERS:
+    case IrCmd::ADD_WORK_BLOCK:
+    case IrCmd::TOUCH_COLD_TABLE:
         break;
     case IrCmd::SETLIST:
         // Find array size information through the pointer stored in the 'B' VM register

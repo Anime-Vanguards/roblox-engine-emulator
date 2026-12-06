@@ -774,6 +774,14 @@ enum class IrCmd : uint8_t
     // A: unsigned int (counter set index)
     UPDATE_COUNTERS,
 
+    // Flush exact work-clock opcode counts and check per-block cold code marker
+    // A: unsigned int (work block index in IrFunction::workBlocks)
+    ADD_WORK_BLOCK,
+
+    // Check COLDBIT on a table pointer and call luaC_coldtouch if cold
+    // A: pointer (LuaTable)
+    TOUCH_COLD_TABLE,
+
     // Handle GC write barrier (forward)
     // A: pointer (GCObject)
     // B: Rn (TValue that was written to the object)
@@ -1601,6 +1609,20 @@ struct VmEnvironmentInfo
     bool hasXpcall = false;
 };
 
+struct IrWorkOpPair
+{
+    uint16_t op = 0;
+    uint16_t count = 0;
+};
+
+struct IrWorkBlock
+{
+    SmallVector<IrWorkOpPair, 8> pairs;
+    uint32_t startPc = 0;
+    uint32_t endPc = 0;
+    uint32_t coldBlockIdx = 0;
+};
+
 struct IrFunction
 {
     std::vector<IrBlock> blocks;
@@ -1616,6 +1638,12 @@ struct IrFunction
     uint32_t endLocation = 0;
 
     std::vector<uint32_t> extraNativeData;
+
+    std::vector<IrWorkBlock> workBlocks;
+    uint8_t* coldBlocks = nullptr;
+    uint32_t coldBlockCount = 0;
+    bool workClocked = false;
+    bool workNative = false;
 
     // For each instruction, an operand that can be used to recompute the value
     std::vector<ValueRestoreLocation> valueRestoreOps;

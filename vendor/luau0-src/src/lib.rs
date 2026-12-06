@@ -169,6 +169,10 @@ impl Build {
         } else {
             // this flag allows compiler to lower sqrt() into a single CPU instruction
             config.flag_if_supported("-fno-math-errno");
+            if target.contains("msvc") {
+                config.flag_if_supported("/Ob3");
+                config.flag_if_supported("/Gw");
+            }
         }
 
         config.include(&common_include_dir);

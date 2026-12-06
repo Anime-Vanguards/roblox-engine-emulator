@@ -299,6 +299,7 @@ typedef struct global_State
     uint8_t floatmode; // the float mode the interpreter runs in and native code compiles in (lua_setfloatmode)
     bool floatchanged; // the outermost interpreter entry changed the thread's mode bits, which floatsaved holds
     bool tiered_on_load; // whether newly loaded Protos arm for tiered compilation
+    bool tiered_work_clocked; // whether tiered non-exempt Protos compile with exact work-clock and cold instrumentation
 
     GCStats gcstats;
     uint32_t lastprotoid;

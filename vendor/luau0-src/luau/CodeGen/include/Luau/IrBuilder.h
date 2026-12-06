@@ -36,6 +36,10 @@ struct IrBuilder
     void checkSafeEnv(int pcpos);
     IrCounterSet& addUpdateCounters();
 
+    void addPendingWorkOp(uint8_t op, uint32_t pcpos, uint32_t nextPc);
+    void flushPendingWork();
+    void emitSingleWorkOp(uint8_t op, uint32_t pcpos, uint32_t nextPc);
+
     // Clones all instructions into the current block
     // Source block that is cloned cannot use values coming in from a predecessor
     void clone(std::vector<uint32_t> sourceIdxs, bool removeCurrentTerminator);
@@ -98,6 +102,12 @@ struct IrBuilder
     };
 
     std::vector<LoopInfo> numericLoopStack;
+
+    uint16_t pendingWorkCounts[LOP__COUNT] = {};
+    uint8_t pendingWorkOps[LOP__COUNT] = {};
+    uint32_t pendingWorkUsed = 0;
+    uint32_t pendingWorkStartPc = ~0u;
+    uint32_t pendingWorkEndPc = ~0u;
 
     // Similar to BytecodeBuilder, duplicate constants are removed used the same method
     struct ConstantKey

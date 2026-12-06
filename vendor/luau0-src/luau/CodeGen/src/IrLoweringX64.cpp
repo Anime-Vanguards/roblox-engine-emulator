@@ -2629,6 +2629,81 @@ void IrLoweringX64::lowerInst(IrInst& inst, uint32_t index, const IrBlock& next)
     case IrCmd::CHECK_GC:
         callStepGc(regs, build);
         break;
+    case IrCmd::ADD_WORK_BLOCK:
+    {
+        const IrWorkBlock& wb = function.workBlocks[uintOp(OP_A(inst))];
+        size_t workOpsBaseOffset =
+            offsetof(global_State, work) + (function.workNative ? offsetof(lua_WorkCounters, nativeops) : offsetof(lua_WorkCounters, ops));
+
+        Label skipWork;
+        {
+            ScopedRegX64 globalReg{regs, SizeX64::qword};
+            build.mov(globalReg.reg, qword[rState + offsetof(lua_State, global)]);
+            build.cmp(byte[globalReg.reg + offsetof(global_State, workoff)], 0);
+            build.jcc(ConditionX64::NotZero, skipWork);
+
+            for (const IrWorkOpPair& p : wb.pairs)
+            {
+                int32_t disp = int32_t(workOpsBaseOffset + size_t(p.op) * sizeof(uint64_t));
+                if (p.count == 1)
+                    build.inc(qword[globalReg.reg + disp]);
+                else
+                    build.add(qword[globalReg.reg + disp], int32_t(p.count));
+            }
+        }
+
+        if (function.coldBlocks != nullptr)
+        {
+            Label warm;
+            {
+                ScopedRegX64 coldReg{regs, SizeX64::qword};
+                build.mov64(coldReg.reg, int64_t(uintptr_t(function.coldBlocks)));
+                build.cmp(byte[coldReg.reg + int32_t(wb.coldBlockIdx)], 0);
+                build.jcc(ConditionX64::NotZero, warm);
+            }
+
+            {
+                ScopedSpills spillGuard(regs);
+
+                IrCallWrapperX64 callWrap(regs, build, index);
+                callWrap.addArgument(SizeX64::qword, rState);
+                callWrap.addArgument(SizeX64::dword, int32_t(wb.startPc));
+                callWrap.addArgument(SizeX64::dword, int32_t(wb.endPc));
+                callWrap.addArgument(SizeX64::dword, int32_t(wb.coldBlockIdx));
+                callWrap.call(qword[rNativeContext + offsetof(NativeContext, coldBlockHit)]);
+            }
+
+            build.setLabel(warm);
+        }
+        build.setLabel(skipWork);
+        break;
+    }
+    case IrCmd::TOUCH_COLD_TABLE:
+    {
+        Label warm;
+        RegisterX64 tbl = regOp(OP_A(inst));
+        build.test(byte[tbl + offsetof(GCheader, marked)], bitmask(COLDBIT));
+        build.jcc(ConditionX64::NotZero, warm);
+
+        {
+            ScopedRegX64 globalReg{regs, SizeX64::qword};
+            build.mov(globalReg.reg, qword[rState + offsetof(lua_State, global)]);
+            build.cmp(byte[globalReg.reg + offsetof(global_State, workoff)], 0);
+            build.jcc(ConditionX64::NotZero, warm);
+        }
+
+        {
+            ScopedSpills spillGuard(regs);
+
+            IrCallWrapperX64 callWrap(regs, build, index);
+            callWrap.addArgument(SizeX64::qword, rState);
+            callWrap.addArgument(SizeX64::qword, tbl, OP_A(inst));
+            callWrap.call(qword[rNativeContext + offsetof(NativeContext, luaC_coldtouch)]);
+        }
+
+        build.setLabel(warm);
+        break;
+    }
     case IrCmd::UPDATE_COUNTERS:
     {
         const IrCounterSet& counterSet = function.counterSets[uintOp(OP_A(inst))];

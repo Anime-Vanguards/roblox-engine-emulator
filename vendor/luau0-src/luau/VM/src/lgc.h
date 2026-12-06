@@ -175,3 +175,35 @@ LUAI_FUNC void luaC_coldfree(lua_State* L);
 LUAI_FUNC void luaC_coldprepare(lua_State* L, Proto* p);
 LUAI_FUNC void luaC_coldinstruction(lua_State* L, Closure* cl, const Instruction* pc);
 LUAI_FUNC void luaC_coldfreed(lua_State* L, Proto* p);
+
+// Per-block cold-code tracking for work-clocked native code (shares instruction cold bits with interpreter).
+LUAI_FUNC void luaC_registercoldblocks(lua_State* L, Proto* p, uint8_t* blocks, uint32_t count);
+LUAI_FUNC void luaC_unregistercoldblocks(lua_State* L, Proto* p);
+LUAI_FUNC void luaC_coldblock(lua_State* L, Closure* cl, Proto* p, uint32_t startPc, uint32_t endPc, uint32_t blkIdx);
+
+// Precomputed per-basic-block opcode histograms for deferred workops counting in luau_execute
+// (allocated outside the Luau GC heap inside ColdProtoSlot so sizeof(Proto) and GC pacing stay unchanged).
+struct WorkOpPair
+{
+    uint16_t op;
+    uint16_t count;
+};
+
+struct WorkBlock
+{
+    uint16_t start;
+    uint16_t first;
+    uint16_t npairs;
+    uint16_t _pad;
+};
+
+struct WorkBlockTable
+{
+    uint32_t sizecode; // 0 for ineligible protos (sentinel)
+    int16_t* blockAtEnd;
+    WorkBlock* blocks;
+    WorkOpPair* pairs;
+};
+
+LUAI_FUNC LUAU_NOINLINE const WorkBlockTable* luaC_getblockops(lua_State* L, Proto* p);
+LUAI_FUNC LUAU_NOINLINE void luaC_invalidateblockops(lua_State* L, Proto* p);

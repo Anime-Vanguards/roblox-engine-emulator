@@ -13,11 +13,14 @@
 #include "lgc.h"
 #include "lmem.h"
 #include "lnumutils.h"
+#include "lprofile.h"
 #include "lstate.h"
 #include "lstring.h"
 #include "ltable.h"
 #include "ludata.h"
 
+#include <cstdio>
+#include <cstdlib>
 #include <string.h>
 
 LUAU_FASTFLAG(LuauPromoteProto)
@@ -48,7 +51,7 @@ LUAU_FASTFLAG(DebugLuauUserDefinedClassesRuntime)
 
 #define VM_PATCH_C(pc, slot) *const_cast<Instruction*>(pc) = ((uint8_t(slot) << 24) | (0x00ffffffu & *(pc)))
 #define VM_PATCH_E(pc, slot) *const_cast<Instruction*>(pc) = ((uint32_t(slot) << 8) | (0x000000ffu & *(pc)))
-#define VM_PATCH_OP(pc, op) *const_cast<Instruction*>(pc) = (uint8_t(op) | (0xffffff00u & *(pc)))
+#define VM_PATCH_OP(pc, op) *const_cast<Instruction*>(pc) = (uint8_t(op) | (0xffffff80u & *(pc)))
 #define VM_PATCH_AUX_SLOT(pc, k, slot) *const_cast<Instruction*>(pc) = ((k) | (uint32_t(slot) << 16))
 
 #define VM_INTERRUPT() \
@@ -202,8 +205,19 @@ void forgPrepXnextFallback(lua_State* L, TValue* ra, int pc)
     }
 }
 
+static bool workJitTraceEnabled()
+{
+    static const bool enabled = []() {
+        const char* value = std::getenv("REE_WORK_JIT_TRACE");
+        return value != nullptr && value[0] != '\0' && (value[0] != '0' || value[1] != '\0');
+    }();
+    return enabled;
+}
+
 Closure* callProlog(lua_State* L, TValue* ra, StkId argtop, int nresults)
 {
+    Proto* caller = L->ci->p;
+
     // slow-path: not a function call
     if (LUAU_UNLIKELY(!ttisfunction(ra)))
     {
@@ -215,7 +229,68 @@ Closure* callProlog(lua_State* L, TValue* ra, StkId argtop, int nresults)
 
     // The actual callee owns this tag, so inherited globals, aliases and argument
     // side effects retain ordinary CALL semantics without trusting safeenv.
-    if (ccl->builtin != 0)
+    // Skip when work-counting a work-clocked non-exempt script caller so C-call and cold accounting match the interpreter.
+    bool callerWorkClocked = (caller->execflags & PEF_WORK_CLOCKED) != 0 && !L->global->workoff;
+    if (LUAU_UNLIKELY(workJitTraceEnabled()) && callerWorkClocked && (caller->flags & LUAU_PROTO_WORK_EXEMPT) == 0 &&
+        L->ci->savedpc >= caller->code + 4)
+    {
+        int pcCall = int((L->ci->savedpc - 1) - caller->code);
+        int prevOp = pcCall >= 2 ? LUAU_INSN_OP(caller->code[pcCall - 2]) : -1;
+        if (prevOp == LOP_GETIMPORT)
+        {
+            int fcOp1 = pcCall >= 3 ? LUAU_INSN_OP(caller->code[pcCall - 3]) : -1;
+            int fcOp2 = pcCall >= 4 ? LUAU_INSN_OP(caller->code[pcCall - 4]) : -1;
+            bool isFc = (fcOp1 == LOP_FASTCALL || fcOp1 == LOP_FASTCALL1 || fcOp2 == LOP_FASTCALL2 || fcOp2 == LOP_FASTCALL2K ||
+                         fcOp2 == LOP_FASTCALL3 || fcOp1 == LOP_FASTPCALL);
+            if (isFc)
+            {
+                static const Proto* seenProto[64];
+                static int seenPc[64];
+                static uint64_t seenCount[64];
+                static int seenLen = 0;
+                int idx = -1;
+                for (int k = 0; k < seenLen; ++k)
+                {
+                    if (seenProto[k] == caller && seenPc[k] == pcCall)
+                    {
+                        idx = k;
+                        break;
+                    }
+                }
+                if (idx < 0 && seenLen < 64)
+                {
+                    idx = seenLen++;
+                    seenProto[idx] = caller;
+                    seenPc[idx] = pcCall;
+                    seenCount[idx] = 0;
+                    int bfid = (fcOp1 == LOP_FASTCALL || fcOp1 == LOP_FASTCALL1 || fcOp1 == LOP_FASTPCALL)
+                                   ? LUAU_INSN_A(caller->code[pcCall - 3])
+                                   : LUAU_INSN_A(caller->code[pcCall - 4]);
+                    std::fprintf(
+                        stderr,
+                        "[work-jit:fc-call] src=%s fn=%s line=%d pc=%d fc1=%d fc2=%d bfid=%d safeenv=%d isC=%d builtin=%d\n",
+                        caller->source ? getstr(caller->source) : "?",
+                        caller->debugname ? getstr(caller->debugname) : "?",
+                        caller->linedefined,
+                        pcCall,
+                        fcOp1,
+                        fcOp2,
+                        bfid,
+                        int(clvalue(L->ci->func)->env->safeenv),
+                        int(ccl->isC),
+                        int(ccl->builtin)
+                    );
+                }
+                if (idx >= 0)
+                {
+                    seenCount[idx]++;
+                    if (seenCount[idx] == 100 || seenCount[idx] == 1000 || seenCount[idx] == 10000)
+                        std::fprintf(stderr, "[work-jit:fc-count] idx=%d pc=%d count=%llu\n", idx, pcCall, (unsigned long long)seenCount[idx]);
+                }
+            }
+        }
+    }
+    if (ccl->builtin != 0 && (!callerWorkClocked || (caller->flags & LUAU_PROTO_WORK_EXEMPT) != 0))
     {
         LUAU_ASSERT(ccl->isC && ccl->nupvalues == 0);
         int nparams = int(argtop - ra - 1);
@@ -247,6 +322,76 @@ Closure* callProlog(lua_State* L, TValue* ra, StkId argtop, int nresults)
     // this is because we're going to modify base/savedpc manually anyhow
     // crucially, we can't use ra/argtop after this line
     luaD_checkstackfornewci(L, ccl->stacksize);
+
+    if (!ccl->isC)
+    {
+        Proto* p = ccl->l.p;
+        if (LUAU_UNLIKELY(p->lazychunk != nullptr))
+        {
+            if (callerWorkClocked)
+                luaE_workops(L, ccl)[LOP_NATIVECALL]++;
+            luaV_buildlazyproto(L, p);
+            if (L->global->tiered_on_load || L->global->tiered_work_clocked)
+                p->execcount = 1;
+        }
+
+        if (callerWorkClocked)
+        {
+            if ((caller->flags & LUAU_PROTO_WORK_EXEMPT) == 0 && (p->flags & LUAU_PROTO_WORK_EXEMPT) != 0)
+            {
+                L->global->work.hostcalls++;
+                luaE_workmarkbit(L->global, LUA_WBIT_HOSTCALLS);
+                luaC_coldcall(L, ccl, 1, NULL, caller);
+            }
+            luaC_touch(L, ccl);
+            luaC_touch(L, p);
+        }
+        else if (!L->global->workoff && (p->execflags & PEF_WORK_CLOCKED) != 0)
+        {
+            luaC_touch(L, ccl);
+            luaC_touch(L, p);
+        }
+
+        bool allowWorkClocked = !L->singlestep && !L->global->profilecalls && (!luaP_state || !luaP_stepping(L));
+        if (LUAU_UNLIKELY(
+                allowWorkClocked && !p->execdata && !p->lazychunk && p->codeentry != p->code &&
+                L->global->tiered_threshold > 0 && L->global->tiered_compile != nullptr
+            ))
+        {
+            if (++p->execcount >= L->global->tiered_threshold)
+            {
+                L->global->tiered_compile(L, p);
+                if (!p->execdata)
+                    p->codeentry = p->code;
+            }
+        }
+
+        if (p->exectarget != 0 && p->execdata && (allowWorkClocked || (p->execflags & PEF_WORK_CLOCKED) == 0))
+            ci->flags |= LUA_CALLINFO_NATIVE;
+
+        if (LUAU_UNLIKELY(L->global->profilecalls))
+            luaP_callenter(L);
+    }
+    else if (callerWorkClocked && (caller->flags & LUAU_PROTO_WORK_EXEMPT) == 0)
+    {
+        if (LUAU_UNLIKELY(workJitTraceEnabled()) && L->global->coldon && !testbit(ccl->marked, COLDBIT))
+        {
+            const Instruction* spc = (L->ci - 1)->savedpc;
+            int pcCall = spc > caller->code ? int((spc - 1) - caller->code) : -1;
+            std::fprintf(
+                stderr,
+                "[work-jit:cold-ccall] src=%s line=%d pc=%d name=%s\n",
+                caller->source ? getstr(caller->source) : "?",
+                caller->linedefined,
+                pcCall,
+                ccl->c.debugname ? getstr(ccl->c.debugname) : "?"
+            );
+        }
+        if (luaE_cfunctionkind_fast(ccl) >= LUAE_HOSTCFUNCTION)
+            ci->flags |= LUA_CALLINFO_WORK_CCALL;
+        luaE_workccall(L, ccl);
+        luaC_coldcall(L, ccl, 0, L->base < L->top ? L->base : NULL, caller);
+    }
 
     return ccl;
 }
@@ -300,12 +445,185 @@ void getImport(lua_State* L, StkId res, unsigned id, unsigned pc)
     Proto* p = L->ci->p;
     L->ci->savedpc = p->code + pc;
 
+    if ((p->execflags & PEF_WORK_CLOCKED) != 0 && !L->global->workoff && (p->flags & LUAU_PROTO_WORK_EXEMPT) == 0)
+    {
+        L->global->work.slowimports++;
+        luaE_workmarkbit(L->global, LUA_WBIT_SLOWIMPORTS);
+    }
+
     luaV_getimport(L, clvalue(L->ci->func)->env, p->k, res, id, /*propagatenil*/ false);
+}
+
+void coldBlockHit(lua_State* L, uint32_t startPc, uint32_t endPc, uint32_t blkIdx)
+{
+    if (LUAU_UNLIKELY(workJitTraceEnabled()))
+    {
+        uint64_t before = L->global->work.coldcode;
+        luaC_coldblock(L, clvalue(L->ci->func), L->ci->p, startPc, endPc, blkIdx);
+        if (L->global->work.coldcode != before)
+        {
+            Proto* p = L->ci->p;
+            std::fprintf(
+                stderr,
+                "[work-jit:cold-block] src=%s line=%d pc=%u..%u blk=%u delta=%llu\n",
+                p->source ? getstr(p->source) : "?",
+                p->linedefined,
+                startPc,
+                endPc,
+                blkIdx,
+                (unsigned long long)(L->global->work.coldcode - before)
+            );
+        }
+        return;
+    }
+    luaC_coldblock(L, clvalue(L->ci->func), L->ci->p, startPc, endPc, blkIdx);
+}
+
+const TString* getTypeofNameStr(lua_State* L, const TValue* o)
+{
+    global_State* g = L->global;
+    if (g->typeofnames && (ttistable(o) || ttisuserdata(o)))
+    {
+        const TValue* name = luaH_get(g->typeofnames, o);
+        if (ttisstring(name))
+            return tsvalue(name);
+    }
+    if (g->vectortypename && ttisvector(o))
+        return g->vectortypename;
+    return luaT_objtypenamestr(L, o);
+}
+
+template<TMS tm>
+static void doArithHelper(lua_State* L, StkId ra, const TValue* rb, const TValue* rc)
+{
+    Proto* p = L->ci->p;
+    if ((p->execflags & PEF_WORK_CLOCKED) != 0 && !L->global->workoff && L->ci->savedpc > p->code)
+    {
+        int op = LUAU_INSN_OP(*(L->ci->savedpc - 1));
+        if constexpr (tm == TM_ADD || tm == TM_SUB)
+        {
+            if (op == (tm == TM_ADD ? LOP_ADD : LOP_SUB) && ttisuserdata(rb))
+            {
+                const TValue* fn = luaT_gettmbyobj(L, rb, tm);
+                if (fn && ttisfunction(fn) && clvalue(fn)->isC)
+                {
+                    LUAU_ASSERT(L->top + 3 < L->stack + L->stacksize);
+                    StkId top = L->top;
+                    setobj2s(L, top + 0, fn);
+                    setobj2s(L, top + 1, rb);
+                    setobj2s(L, top + 2, rc);
+                    L->top = top + 3;
+                    luaV_callTM(L, 2, int(ra - L->base));
+                    return;
+                }
+            }
+        }
+        else if constexpr (tm == TM_MUL || tm == TM_DIV || tm == TM_IDIV)
+        {
+            const bool isReg = (op == (tm == TM_MUL ? LOP_MUL : tm == TM_DIV ? LOP_DIV : LOP_IDIV));
+            const bool isK = (op == (tm == TM_MUL ? LOP_MULK : tm == TM_DIV ? LOP_DIVK : LOP_IDIVK));
+            if (isReg || isK)
+            {
+                const TValue* rbc = (isReg && ttisnumber(rb)) ? rc : rb;
+                if (ttisuserdata(rbc))
+                {
+                    const TValue* fn = luaT_gettmbyobj(L, rbc, tm);
+                    if (fn && ttisfunction(fn) && clvalue(fn)->isC)
+                    {
+                        LUAU_ASSERT(L->top + 3 < L->stack + L->stacksize);
+                        StkId top = L->top;
+                        setobj2s(L, top + 0, fn);
+                        setobj2s(L, top + 1, rb);
+                        setobj2s(L, top + 2, rc);
+                        L->top = top + 3;
+                        luaV_callTM(L, 2, int(ra - L->base));
+                        return;
+                    }
+                }
+            }
+        }
+        else if constexpr (tm == TM_UNM)
+        {
+            if (op == LOP_MINUS && ttisuserdata(rb))
+            {
+                const TValue* fn = luaT_gettmbyobj(L, rb, TM_UNM);
+                if (fn && ttisfunction(fn) && clvalue(fn)->isC)
+                {
+                    LUAU_ASSERT(L->top + 2 < L->stack + L->stacksize);
+                    StkId top = L->top;
+                    setobj2s(L, top + 0, fn);
+                    setobj2s(L, top + 1, rb);
+                    L->top = top + 2;
+                    luaV_callTM(L, 1, int(ra - L->base));
+                    return;
+                }
+            }
+        }
+    }
+
+    luaV_doarithimpl<tm>(L, ra, rb, rc);
+}
+
+void doArithAdd(lua_State* L, StkId ra, const TValue* rb, const TValue* rc)
+{
+    doArithHelper<TM_ADD>(L, ra, rb, rc);
+}
+
+void doArithSub(lua_State* L, StkId ra, const TValue* rb, const TValue* rc)
+{
+    doArithHelper<TM_SUB>(L, ra, rb, rc);
+}
+
+void doArithMul(lua_State* L, StkId ra, const TValue* rb, const TValue* rc)
+{
+    doArithHelper<TM_MUL>(L, ra, rb, rc);
+}
+
+void doArithDiv(lua_State* L, StkId ra, const TValue* rb, const TValue* rc)
+{
+    doArithHelper<TM_DIV>(L, ra, rb, rc);
+}
+
+void doArithIdiv(lua_State* L, StkId ra, const TValue* rb, const TValue* rc)
+{
+    doArithHelper<TM_IDIV>(L, ra, rb, rc);
+}
+
+void doArithUnm(lua_State* L, StkId ra, const TValue* rb, const TValue* rc)
+{
+    doArithHelper<TM_UNM>(L, ra, rb, rc);
+}
+
+int equalVal(lua_State* L, const TValue* t1, const TValue* t2)
+{
+    if ((L->ci->p->execflags & PEF_WORK_CLOCKED) != 0 && !L->global->workoff && ttisuserdata(t1) && ttisuserdata(t2) &&
+        uvalue(t1)->metatable == uvalue(t2)->metatable)
+    {
+        const TValue* fn = fasttm(L, uvalue(t1)->metatable, TM_EQ);
+        if (!fn)
+            return uvalue(t1) == uvalue(t2);
+        if (ttisfunction(fn) && clvalue(fn)->isC)
+        {
+            LUAU_ASSERT(L->top + 3 < L->stack + L->stacksize);
+            StkId top = L->top;
+            setobj2s(L, top + 0, fn);
+            setobj2s(L, top + 1, t1);
+            setobj2s(L, top + 2, t2);
+            int res = int(top - L->base);
+            L->top = top + 3;
+            luaV_callTM(L, 2, res);
+            return !l_isfalse(&L->base[res]);
+        }
+    }
+
+    return luaV_equalval(L, t1, t2);
 }
 
 // Extracted as-is from lvmexecute.cpp with the exception of control flow (reentry) and removed interrupts/savedpc
 Closure* callFallback(lua_State* L, StkId ra, StkId argtop, int nresults)
 {
+    Proto* caller = L->ci->p;
+
     // slow-path: not a function call
     if (LUAU_UNLIKELY(!ttisfunction(ra)))
     {
@@ -334,9 +652,20 @@ Closure* callFallback(lua_State* L, StkId ra, StkId argtop, int nresults)
 
     LUAU_ASSERT(ci->top <= L->stack_last);
 
+    bool callerWorkClocked = (caller->execflags & PEF_WORK_CLOCKED) != 0 && !L->global->workoff;
+
     if (!ccl->isC)
     {
         Proto* p = ccl->l.p;
+
+        if (LUAU_UNLIKELY(p->lazychunk != nullptr))
+        {
+            if (callerWorkClocked)
+                luaE_workops(L, ccl)[LOP_NATIVECALL]++;
+            luaV_buildlazyproto(L, p);
+            if (L->global->tiered_on_load || L->global->tiered_work_clocked)
+                p->execcount = 1;
+        }
 
         if (FFlag::LuauRuntimeFeedback)
             p->execcount++;
@@ -348,17 +677,58 @@ Closure* callFallback(lua_State* L, StkId ra, StkId argtop, int nresults)
             setnilvalue(argi++); // complete missing arguments
         L->top = p->is_vararg ? argi : ci->top;
 
+        if (callerWorkClocked)
+        {
+            if ((caller->flags & LUAU_PROTO_WORK_EXEMPT) == 0 && (p->flags & LUAU_PROTO_WORK_EXEMPT) != 0)
+            {
+                L->global->work.hostcalls++;
+                luaE_workmarkbit(L->global, LUA_WBIT_HOSTCALLS);
+                luaC_coldcall(L, ccl, 1, NULL, caller);
+            }
+            luaC_touch(L, ccl);
+            luaC_touch(L, p);
+        }
+        else if (!L->global->workoff && (p->execflags & PEF_WORK_CLOCKED) != 0)
+        {
+            luaC_touch(L, ccl);
+            luaC_touch(L, p);
+        }
+
         // keep executing new function
         ci->savedpc = p->code;
 
-        if (LUAU_LIKELY(p->exectarget != 0))
+        bool allowWorkClocked = !L->singlestep && !L->global->profilecalls && (!luaP_state || !luaP_stepping(L));
+        if (LUAU_UNLIKELY(
+                allowWorkClocked && !p->execdata && !p->lazychunk && p->codeentry != p->code &&
+                L->global->tiered_threshold > 0 && L->global->tiered_compile != nullptr
+            ))
+        {
+            if (++p->execcount >= L->global->tiered_threshold)
+            {
+                L->global->tiered_compile(L, p);
+                if (!p->execdata)
+                    p->codeentry = p->code;
+            }
+        }
+
+        if (LUAU_LIKELY(p->exectarget != 0 && p->execdata) && (allowWorkClocked || (p->execflags & PEF_WORK_CLOCKED) == 0))
             ci->flags = LUA_CALLINFO_NATIVE;
+
+        if (LUAU_UNLIKELY(L->global->profilecalls))
+            luaP_callenter(L);
 
         return ccl;
     }
     else
     {
         lua_CFunction func = ccl->c.f;
+        if (callerWorkClocked && (caller->flags & LUAU_PROTO_WORK_EXEMPT) == 0)
+        {
+            if (luaE_cfunctionkind_fast(ccl) >= LUAE_HOSTCFUNCTION)
+                ci->flags |= LUA_CALLINFO_WORK_CCALL;
+            luaE_workccall(L, ccl);
+            luaC_coldcall(L, ccl, 0, L->base < L->top ? L->base : NULL, caller);
+        }
         int n = func(L);
 
         // yield
@@ -492,12 +862,22 @@ int fastPcallSetup(lua_State* L, StkId ra, int pfid, int nparams, int nresults)
 {
     LUAU_ASSERT(pfid == 0 || pfid == 1);
 
+    Proto* caller = L->ci->p;
+
     if (nparams == LUA_MULTRET)
         nparams = int(L->top - (ra + 1));
 
     setclvalue(L, ra, pfid == 0 ? L->global->builtinPcall : L->global->builtinXpcall);
 
     int errfunc = pfid; // for current supported functions this happens to match
+
+    bool callerWorkClocked = (caller->execflags & PEF_WORK_CLOCKED) != 0 && !L->global->workoff;
+
+    if (callerWorkClocked && (caller->flags & LUAU_PROTO_WORK_EXEMPT) == 0)
+    {
+        L->global->work.ccalls++;
+        luaE_workmarkbit(L->global, LUA_WBIT_CCALLS);
+    }
 
     L->top = ra + 1 + nparams;
 
@@ -510,6 +890,24 @@ int fastPcallSetup(lua_State* L, StkId ra, int pfid, int nparams, int nresults)
     if (pr == PCRLUA)
     {
         L->ci->flags |= LUA_CALLINFO_RETURN;
+        if (callerWorkClocked)
+        {
+            Closure* fcl = clvalue(L->ci->func);
+            Proto* p = L->ci->p;
+            if ((p->flags & LUAU_PROTO_WORK_EXEMPT) != 0 && (caller->flags & LUAU_PROTO_WORK_EXEMPT) == 0)
+            {
+                L->global->work.hostcalls++;
+                luaE_workmarkbit(L->global, LUA_WBIT_HOSTCALLS);
+                luaC_coldcall(L, fcl, 1, NULL, caller);
+            }
+            luaC_touch(L, fcl);
+            luaC_touch(L, p);
+        }
+        else if (!L->global->workoff && (L->ci->p->execflags & PEF_WORK_CLOCKED) != 0)
+        {
+            luaC_touch(L, clvalue(L->ci->func));
+            luaC_touch(L, L->ci->p);
+        }
         return 0;
     }
     else if (pr == PCRC)
@@ -636,6 +1034,14 @@ const Instruction* executeGETTABLEKS(lua_State* L, const Instruction* pc, StkId 
                 // then update top
                 L->top = cip->top;
 
+                if ((cl->l.p->execflags & PEF_WORK_CLOCKED) != 0 && !L->global->workoff)
+                {
+                    uint64_t* workops = luaE_workops(L, cl);
+                    if (workops[LOP_GETTABLEKS] > 0)
+                        workops[LOP_GETTABLEKS]--;
+                    workops[LOP_GETUDATAKS]++;
+                }
+
                 return pc;
             }
         }
@@ -644,6 +1050,13 @@ const Instruction* executeGETTABLEKS(lua_State* L, const Instruction* pc, StkId 
         VM_PATCH_OP(pc - 2, LOP_GETTABLEKS);
         VM_PATCH_AUX_SLOT(pc - 1, kidx, 0);
         aux = kidx;
+        if ((cl->l.p->execflags & PEF_WORK_CLOCKED) != 0 && !L->global->workoff)
+        {
+            uint64_t* workops = luaE_workops(L, cl);
+            if (workops[LOP_GETTABLEKS] > 0)
+                workops[LOP_GETTABLEKS]--;
+            workops[LOP_GETUDATAKS]++;
+        }
     }
 
     TValue* kv = FFlag::LuauCodegenUserdataDirect ? VM_KV(aux) : VM_KV(op == LOP_GETUDATAKS ? LUAU_INSN_AUX_KV16(aux) : aux);
@@ -653,6 +1066,8 @@ const Instruction* executeGETTABLEKS(lua_State* L, const Instruction* pc, StkId 
     if (ttistable(rb))
     {
         LuaTable* h = hvalue(rb);
+        if ((cl->l.p->execflags & PEF_WORK_CLOCKED) != 0 && !L->global->workoff)
+            luaC_touch(L, h);
 
         // we ignore the fast path that checks for the cached slot since IrTranslation already checks for it.
 
@@ -848,6 +1263,14 @@ const Instruction* executeSETTABLEKS(lua_State* L, const Instruction* pc, StkId 
                 L->top = cip->top;
                 --L->nCcalls;
 
+                if ((cl->l.p->execflags & PEF_WORK_CLOCKED) != 0 && !L->global->workoff)
+                {
+                    uint64_t* workops = luaE_workops(L, cl);
+                    if (workops[LOP_SETTABLEKS] > 0)
+                        workops[LOP_SETTABLEKS]--;
+                    workops[LOP_SETUDATAKS]++;
+                }
+
                 return pc;
             }
         }
@@ -856,6 +1279,13 @@ const Instruction* executeSETTABLEKS(lua_State* L, const Instruction* pc, StkId 
         VM_PATCH_OP(pc - 2, LOP_SETTABLEKS);
         VM_PATCH_AUX_SLOT(pc - 1, kidx, 0);
         aux = kidx;
+        if ((cl->l.p->execflags & PEF_WORK_CLOCKED) != 0 && !L->global->workoff)
+        {
+            uint64_t* workops = luaE_workops(L, cl);
+            if (workops[LOP_SETTABLEKS] > 0)
+                workops[LOP_SETTABLEKS]--;
+            workops[LOP_SETUDATAKS]++;
+        }
     }
 
     TValue* kv = FFlag::LuauCodegenUserdataDirect ? VM_KV(aux) : VM_KV(op == LOP_SETUDATAKS ? LUAU_INSN_AUX_KV16(aux) : aux);
@@ -865,6 +1295,8 @@ const Instruction* executeSETTABLEKS(lua_State* L, const Instruction* pc, StkId 
     if (ttistable(rb))
     {
         LuaTable* h = hvalue(rb);
+        if ((cl->l.p->execflags & PEF_WORK_CLOCKED) != 0 && !L->global->workoff)
+            luaC_touch(L, h);
 
         // we ignore the fast path that checks for the cached slot since IrTranslation already checks for it.
 
@@ -929,7 +1361,21 @@ const Instruction* executeNAMECALL(lua_State* L, const Instruction* pc, StkId ba
     StkId ra = VM_REG(LUAU_INSN_A(insn));
     StkId rb = VM_REG(LUAU_INSN_B(insn));
     uint32_t aux = *pc++;
-    TValue* kv = VM_KV(op == LOP_NAMECALLUDATA ? LUAU_INSN_AUX_KV16(aux) : aux);
+    if (FFlag::LuauCodegenUserdataDirect && op == LOP_NAMECALLUDATA)
+    {
+        uint32_t kidx = LUAU_INSN_AUX_KV16(aux);
+        VM_PATCH_OP(pc - 2, LOP_NAMECALL);
+        VM_PATCH_AUX_SLOT(pc - 1, kidx, 0);
+        aux = kidx;
+        if ((cl->l.p->execflags & PEF_WORK_CLOCKED) != 0 && !L->global->workoff)
+        {
+            uint64_t* workops = luaE_workops(L, cl);
+            if (workops[LOP_NAMECALL] > 0)
+                workops[LOP_NAMECALL]--;
+            workops[LOP_NAMECALLUDATA]++;
+        }
+    }
+    TValue* kv = VM_KV((!FFlag::LuauCodegenUserdataDirect && op == LOP_NAMECALLUDATA) ? LUAU_INSN_AUX_KV16(aux) : aux);
     LUAU_ASSERT(ttisstring(kv));
 
     if (ttistable(rb))
@@ -952,6 +1398,12 @@ const Instruction* executeNAMECALL(lua_State* L, const Instruction* pc, StkId ba
     {
         LuaTable* mt = ttisuserdata(rb) ? uvalue(rb)->metatable : L->global->mt[ttype(rb)];
         const TValue* tmi = 0;
+
+        if ((L->ci->p->execflags & PEF_WORK_CLOCKED) != 0 && !L->global->workoff && ttisvector(rb) && luaE_interpretedinsn(L))
+        {
+            L->global->work.vectormethods++;
+            luaE_workmarkbit(L->global, LUA_WBIT_VECTORMETHODS);
+        }
 
         // fast-path: metatable with __namecall
         if (const TValue* fn = fasttm(L, mt, TM_NAMECALL))

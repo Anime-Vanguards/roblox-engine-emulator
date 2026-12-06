@@ -422,6 +422,7 @@ void luaG_breakpoint(lua_State* L, Proto* p, int line, bool enable)
             // lazy copy of the original opcode array; done when the first breakpoint is set
             if (!p->debuginsn)
             {
+                luaC_invalidateblockops(L, p);
                 p->debuginsn = luaM_newarray(L, p->sizecode, uint8_t, p->memcat);
                 for (int j = 0; j < p->sizecode; ++j)
                     p->debuginsn[j] = LUAU_INSN_OP(p->code[j]);

@@ -15,6 +15,7 @@
 #include "lnumutils.h"
 #include "lbytecode.h"
 #include "lprofile.h"
+#include "Luau/BytecodeUtils.h"
 
 #include <string.h>
 
@@ -61,11 +62,14 @@ LUAU_FASTFLAG(LuauRuntimeFeedback)
 // Should only be used on the slow paths.
 #define VM_PROTECT(x) \
     { \
+        VM_FLUSH_RANGE(pc); \
         L->ci->savedpc = pc; \
         { \
             x; \
         }; \
         base = L->base; \
+        if (DeferWork) \
+            blockops = nullptr; \
     }
 
 // To avoid VM_PROTECT(luaC_checkGC(L)) overhead for cases where GC step is not needed
@@ -73,15 +77,23 @@ LUAU_FASTFLAG(LuauRuntimeFeedback)
     { \
         if (luaC_needsGC(L)) \
         { \
+            VM_FLUSH_RANGE(pc); \
             L->ci->savedpc = pc; \
             luaC_step(L, true); \
             base = L->base; \
+            if (DeferWork) \
+                blockops = nullptr; \
         } \
     }
 
 // Some external functions can cause an error, but never reallocate the stack; for these, VM_PROTECT_PC() is
 // a cheaper version of VM_PROTECT that can be called before the external call.
-#define VM_PROTECT_PC() L->ci->savedpc = pc
+#define VM_PROTECT_PC() \
+    do \
+    { \
+        VM_FLUSH_RANGE(pc); \
+        L->ci->savedpc = pc; \
+    } while (0)
 #define VM_ASSERT_PC(pc) LUAU_ASSERT(unsigned(pc - L->ci->p->code) < unsigned(L->ci->p->sizecode));
 
 #define VM_REG(i) (LUAU_ASSERT(unsigned(i) < unsigned(L->top - base)), &base[i])
@@ -146,10 +158,198 @@ LUAU_FASTFLAG(LuauRuntimeFeedback)
  * VM_CONTINUE() Use an opcode override to dispatch with computed goto or
  * switch statement to skip a LOP_BREAK instruction.
  */
-// Counts each instruction the interpreter dispatches (lua_workcounters)
+// Counts each instruction the interpreter dispatches (lua_workcounters).
+// When DeferWork (CountWork && !SingleStep) is true, straight-line opcodes defer counting until basic-block exits.
 static_assert(LOP__COUNT + LUAU_INSN_COLD <= LUA_WORK_FIRSTSLOT, "cold opcode aliases must not overlap scalar work slots");
-#define VM_COUNT_OP(op) (CountWork ? (void)(workops[uint8_t(op)]++) : (void)0)
+#define VM_COUNT_OP(op) ((CountWork && !DeferWork) ? (void)(workops[uint8_t(op)]++) : (void)0)
 #define VM_COLD_TOUCH(L, o) do { if (CountWork) luaC_touch(L, o); } while (0)
+
+struct WorkOpLenTable
+{
+    uint8_t len[128] = {};
+
+    WorkOpLenTable()
+    {
+        for (int i = 0; i < 128; ++i)
+            len[i] = uint8_t(i < LOP__COUNT ? Luau::getOpLength(LuauOpcode(i)) : 1);
+    }
+};
+
+static const WorkOpLenTable kWorkOpLen{};
+
+static LUAU_NOINLINE const Instruction* luau_flushworkops_range(uint64_t* workops, const Instruction* start, const Instruction* end)
+{
+    const Instruction* p = start;
+    while (p < end)
+    {
+        uint8_t op = uint8_t(LUAU_INSN_OP(*p));
+        workops[op]++;
+        p += kWorkOpLen.len[op];
+    }
+    return p;
+}
+
+static LUAU_NOINLINE void luau_flushworkops_slow(
+    lua_State* L, Proto* p, uint64_t* workops, const WorkBlockTable*& blockops, const Instruction* blockStart, const Instruction* endPc)
+{
+    if (blockops == nullptr && (endPc - blockStart) >= 4)
+    {
+        blockops = luaC_getblockops(L, p);
+        if (blockops != nullptr)
+        {
+            unsigned endIdx = unsigned(endPc - p->code);
+            if (endIdx <= blockops->sizecode)
+            {
+                int bi = blockops->blockAtEnd[endIdx];
+                if (bi >= 0)
+                {
+                    const WorkBlock& b = blockops->blocks[bi];
+                    if (unsigned(blockStart - p->code) == b.start)
+                    {
+                        const WorkOpPair* pairs = blockops->pairs + b.first;
+                        uint32_t n = b.npairs;
+                        for (uint32_t i = 0; i < n; ++i)
+                            workops[pairs[i].op] += pairs[i].count;
+                        return;
+                    }
+                }
+            }
+        }
+    }
+    luau_flushworkops_range(workops, blockStart, endPc);
+}
+
+static LUAU_FORCEINLINE void luau_flushworkops_block_inline(
+    lua_State* L, Proto* p, uint64_t* workops, const WorkBlockTable*& blockops, const Instruction* blockStart, const Instruction* endPc)
+{
+    if (LUAU_LIKELY(blockops != nullptr))
+    {
+        unsigned endIdx = unsigned(endPc - p->code);
+        if (LUAU_LIKELY(endIdx <= blockops->sizecode))
+        {
+            int bi = blockops->blockAtEnd[endIdx];
+            if (LUAU_LIKELY(bi >= 0))
+            {
+                const WorkBlock& b = blockops->blocks[bi];
+                if (LUAU_LIKELY(unsigned(blockStart - p->code) == b.start))
+                {
+                    const WorkOpPair* pairs = blockops->pairs + b.first;
+                    uint32_t n = b.npairs;
+                    for (uint32_t i = 0; i < n; ++i)
+                        workops[pairs[i].op] += pairs[i].count;
+                    return;
+                }
+            }
+        }
+    }
+    luau_flushworkops_slow(L, p, workops, blockops, blockStart, endPc);
+}
+
+static LUAU_NOINLINE void luau_flushworkops_block_outlined(
+    lua_State* L, Proto* p, uint64_t* workops, const WorkBlockTable*& blockops, const Instruction* blockStart, const Instruction* endPc)
+{
+    luau_flushworkops_block_inline(L, p, workops, blockops, blockStart, endPc);
+}
+
+#define VM_FLUSH_RANGE(endPc) \
+    do \
+    { \
+        if (DeferWork && blockStart < (endPc)) \
+            blockStart = luau_flushworkops_range(workops, blockStart, (endPc)); \
+    } while (0)
+
+#define VM_FLUSH_BLOCK_HOT(endPc) \
+    do \
+    { \
+        if (DeferWork && blockStart < (endPc)) \
+        { \
+            luau_flushworkops_block_inline(L, cl->l.p, workops, blockops, blockStart, (endPc)); \
+            blockStart = (endPc); \
+        } \
+    } while (0)
+
+#define VM_FLUSH_BLOCK(endPc) \
+    do \
+    { \
+        if (DeferWork && blockStart < (endPc)) \
+        { \
+            luau_flushworkops_block_outlined(L, cl->l.p, workops, blockops, blockStart, (endPc)); \
+            blockStart = (endPc); \
+        } \
+    } while (0)
+
+#define VM_RESET_BLOCK(newPc) \
+    do \
+    { \
+        if (DeferWork) \
+            blockStart = (newPc); \
+    } while (0)
+
+#define VM_RESET_FRAME(newPc) \
+    do \
+    { \
+        if (DeferWork) \
+        { \
+            blockStart = (newPc); \
+            blockops = nullptr; \
+        } \
+    } while (0)
+
+#define VM_JUMP1(delta) \
+    do \
+    { \
+        int d_ = (delta); \
+        if (d_ != 0) \
+        { \
+            VM_FLUSH_BLOCK(pc); \
+            pc += d_; \
+            VM_RESET_BLOCK(pc); \
+        } \
+        VM_ASSERT_PC(pc); \
+        VM_NEXT(); \
+    } while (0)
+
+#define VM_JUMP1_IF(cond, delta) \
+    do \
+    { \
+        if (cond) \
+        { \
+            int d_ = (delta); \
+            if (d_ != 0) \
+            { \
+                VM_FLUSH_BLOCK(pc); \
+                pc += d_; \
+                VM_RESET_BLOCK(pc); \
+            } \
+        } \
+        VM_ASSERT_PC(pc); \
+        VM_NEXT(); \
+    } while (0)
+
+#define VM_JUMP2_IF(cond, insn) \
+    do \
+    { \
+        if (cond) \
+        { \
+            int d_ = LUAU_INSN_D(insn); \
+            if (d_ != 1) \
+            { \
+                VM_FLUSH_BLOCK(pc + 1); \
+                pc += d_; \
+                VM_RESET_BLOCK(pc); \
+            } \
+            else \
+            { \
+                pc += 1; \
+            } \
+        } \
+        else \
+        { \
+            pc += 1; \
+        } \
+        VM_ASSERT_PC(pc); \
+        VM_NEXT(); \
+    } while (0)
 
 #if VM_USE_CGOTO
 #define VM_CASE(op) CASE_##op:
@@ -262,6 +462,80 @@ static void luau_addexeccount(Proto* p, double count)
     }
 }
 
+#if VM_HAS_NATIVE
+static bool luau_can_osr_enter(Proto* p)
+{
+    if (!p->typeinfo)
+        return true;
+
+    const uint8_t* data = p->typeinfo;
+    auto readVarInt = [&]() -> uint32_t
+    {
+        uint32_t result = 0;
+        uint32_t shift = 0;
+        uint8_t byte;
+        do
+        {
+            byte = *data++;
+            result |= uint32_t(byte & 127) << shift;
+            shift += 7;
+        } while (byte & 128);
+        return result;
+    };
+
+    uint32_t typeSize = readVarInt();
+    (void)readVarInt(); // upvalCount
+    (void)readVarInt(); // localCount
+
+    if (typeSize == 0)
+        return true;
+    if (typeSize != uint32_t(2 + p->numparams))
+        return false;
+
+    const uint8_t* args = data + 2;
+    for (int i = 0; i < p->numparams; ++i)
+    {
+        if (args[i] != LBC_TYPE_ANY)
+            return false;
+    }
+    return true;
+}
+
+#define VM_TRY_OSR() \
+    do \
+    { \
+        if (!SingleStep && !ProfileCalls && LUAU_UNLIKELY(L->global->tiered_threshold > 0)) \
+        { \
+            Proto* osrp = L->ci->p; \
+            if (LUAU_UNLIKELY(!osrp->execdata && !osrp->lazychunk && osrp->codeentry != osrp->code && L->global->tiered_compile)) \
+            { \
+                if (++osrp->execcount >= 64) \
+                { \
+                    L->global->tiered_compile(L, osrp); \
+                    if (osrp->execdata && osrp->exectarget != 0) \
+                    { \
+                        if (luau_can_osr_enter(osrp)) \
+                        { \
+                            L->ci->flags |= LUA_CALLINFO_NATIVE; \
+                            L->ci->savedpc = pc; \
+                            if (L->global->ecb.enter(L, osrp) == 1) \
+                                goto reentry; \
+                            else \
+                                goto exit; \
+                        } \
+                    } \
+                    else \
+                    { \
+                        osrp->codeentry = osrp->code; \
+                    } \
+                } \
+            } \
+        } \
+    } while (0)
+#else
+#define VM_TRY_OSR() ((void)0)
+#endif
+
 // (ProfileCalls: a host's profile samples calls, lprofile.cpp; without it the CALL paths do not ask)
 // A cold dispatch returns true after disarming its PC. The outer loop retries it
 // with fresh interpreter registers, without growing the C stack.
@@ -284,6 +558,9 @@ static bool luau_execute(lua_State* L)
     TValue* k;
     const Instruction* pc;
     uint64_t* workops = nullptr; // where cl's instructions are counted (luaE_workops)
+    constexpr bool DeferWork = CountWork && !SingleStep;
+    const Instruction* blockStart = nullptr;
+    const WorkBlockTable* blockops = nullptr;
 
     // In debug builds, compilers will often layout each variable in its own stack slot
     // This can considerably increase the stack frame of the interpreter loop and cause C stack overflows under the LUAI_MAXCCALLS limit
@@ -322,8 +599,10 @@ static bool luau_execute(lua_State* L)
 
 #if VM_HAS_NATIVE
 #if !(defined(_MSC_VER) && _MSC_VER < 1930)
-    // (native code runs natively while a profile steps the rest)
-    if ((L->ci->flags & LUA_CALLINFO_NATIVE) && (!SingleStep || luaP_native(L)))
+    // (native code runs natively while a profile steps the rest; work-clocked native protos bypass under SingleStep/ProfileCalls)
+    if ((L->ci->flags & LUA_CALLINFO_NATIVE) &&
+        (!SingleStep || (luaP_native(L) && (L->ci->p->execflags & PEF_WORK_CLOCKED) == 0)) &&
+        !(ProfileCalls && (L->ci->p->execflags & PEF_WORK_CLOCKED) != 0))
     {
         Proto* p = L->ci->p;
         LUAU_ASSERT(p->execdata);
@@ -332,6 +611,10 @@ static bool luau_execute(lua_State* L)
 
         if (L->global->ecb.enter(L, p) == 0)
             return false;
+    }
+    else if ((L->ci->flags & LUA_CALLINFO_NATIVE) && (L->ci->p->execflags & PEF_WORK_CLOCKED) != 0)
+    {
+        L->ci->flags &= ~LUA_CALLINFO_NATIVE;
     }
 #endif
 
@@ -349,6 +632,7 @@ reentry:
         luaC_touch(L, cl);
         luaC_touch(L, cl->l.p);
     }
+    VM_RESET_FRAME(pc);
     base = L->base;
     k = L->ci->p->k;
 
@@ -414,7 +698,12 @@ reentry:
 
                 setbvalue(ra, LUAU_INSN_B(insn));
 
-                pc += LUAU_INSN_C(insn);
+                if (int c_ = LUAU_INSN_C(insn))
+                {
+                    VM_FLUSH_BLOCK(pc);
+                    pc += c_;
+                    VM_RESET_BLOCK(pc);
+                }
                 VM_ASSERT_PC(pc);
                 VM_NEXT();
             }
@@ -734,7 +1023,10 @@ reentry:
                         {
                             const TValue* offset = luaH_getstr(inst->lclass->memberstooffset, tsvalue(kv));
                             if (ttisnil(offset))
+                            {
+                                VM_FLUSH_RANGE(pc);
                                 luaG_missingmembererror(L, rb, kv);
+                            }
                             const uint32_t offsetnum = uint32_t(nvalue(offset));
                             setobj2s(L, ra, luaR_lookupmemberatoffset(inst, offsetnum));
                             VM_PATCH_C(pc - 2, offsetnum);
@@ -988,6 +1280,7 @@ reentry:
                     }
                 }
 
+                VM_RESET_BLOCK(pc);
                 VM_PROTECT(luaC_checkGC(L));
                 VM_NEXT();
             }
@@ -1104,7 +1397,10 @@ reentry:
                         {
                             const TValue* offset = luaH_getstr(inst->lclass->memberstooffset, tsvalue(kv));
                             if (ttisnil(offset))
+                            {
+                                VM_FLUSH_RANGE(pc);
                                 luaG_missingmembererror(L, rb, kv);
+                            }
                             const uint32_t offsetnum = uint32_t(nvalue(offset));
                             setobj2s(L, ra + 1, rb);
                             setobj2s(L, ra, luaR_lookupmemberatoffset(inst, offsetnum));
@@ -1128,6 +1424,7 @@ reentry:
 
             VM_CASE(LOP_CALL)
             {
+                VM_FLUSH_BLOCK_HOT(pc + 1);
                 VM_INTERRUPT();
                 VM_CASE_INSTRUCTION insn = *pc++;
                 VM_CASE_STKID ra = VM_REG(LUAU_INSN_A(insn));
@@ -1191,7 +1488,10 @@ reentry:
                     // codeentry may point to NATIVECALL instruction when proto is compiled to native code
                     // this will result in execution continuing in native code, and is equivalent to if (p->execdata) but has no additional overhead
                     // note that p->codeentry may point *outside* of p->code..p->code+p->sizecode, but that pointer never gets saved to savedpc.
-                    pc = (SingleStep && !luaP_native(L)) ? p->code : p->codeentry;
+                    pc = ((SingleStep && (!luaP_native(L) || (p->execflags & PEF_WORK_CLOCKED) != 0 || (!p->execdata && !p->lazychunk))) ||
+                          (ProfileCalls && ((p->execflags & PEF_WORK_CLOCKED) != 0 || (!p->execdata && !p->lazychunk))))
+                             ? p->code
+                             : p->codeentry;
                     if (CountWork)
                     {
                         if ((ccl->l.p->flags & LUAU_PROTO_WORK_EXEMPT) && !(cl->l.p->flags & LUAU_PROTO_WORK_EXEMPT))
@@ -1205,6 +1505,7 @@ reentry:
                         luaC_touch(L, p);
                     }
                     cl = ccl;
+                    VM_RESET_FRAME(pc);
                     base = L->base;
                     k = p->k;
                     VM_NEXT();
@@ -1249,12 +1550,15 @@ reentry:
                     L->top = (nresults == LUA_MULTRET) ? res : cip->top;
 
                     base = L->base; // stack may have been reallocated, so we need to refresh base ptr
+                    if (DeferWork)
+                        blockops = nullptr;
                     VM_NEXT();
                 }
             }
 
             VM_CASE(LOP_CALLFB)
             {
+                VM_FLUSH_BLOCK(pc + 2);
                 VM_INTERRUPT();
                 VM_CASE_INSTRUCTION insn = *pc++;
                 Instruction feedback_slot = *pc++;
@@ -1328,7 +1632,10 @@ reentry:
                     // codeentry may point to NATIVECALL instruction when proto is compiled to native code
                     // this will result in execution continuing in native code, and is equivalent to if (p->execdata) but has no additional overhead
                     // note that p->codeentry may point *outside* of p->code..p->code+p->sizecode, but that pointer never gets saved to savedpc.
-                    pc = (SingleStep && !luaP_native(L)) ? p->code : p->codeentry;
+                    pc = ((SingleStep && (!luaP_native(L) || (p->execflags & PEF_WORK_CLOCKED) != 0 || (!p->execdata && !p->lazychunk))) ||
+                          (ProfileCalls && ((p->execflags & PEF_WORK_CLOCKED) != 0 || (!p->execdata && !p->lazychunk))))
+                             ? p->code
+                             : p->codeentry;
                     if (CountWork)
                     {
                         if ((ccl->l.p->flags & LUAU_PROTO_WORK_EXEMPT) && !(cl->l.p->flags & LUAU_PROTO_WORK_EXEMPT))
@@ -1342,6 +1649,7 @@ reentry:
                         luaC_touch(L, p);
                     }
                     cl = ccl;
+                    VM_RESET_FRAME(pc);
                     base = L->base;
                     k = p->k;
                     VM_NEXT();
@@ -1389,12 +1697,15 @@ reentry:
                     L->top = (nresults == LUA_MULTRET) ? res : cip->top;
 
                     base = L->base; // stack may have been reallocated, so we need to refresh base ptr
+                    if (DeferWork)
+                        blockops = nullptr;
                     VM_NEXT();
                 }
             }
 
             VM_CASE(LOP_RETURN)
             {
+                VM_FLUSH_BLOCK(pc + 1);
                 VM_INTERRUPT();
                 VM_CASE_INSTRUCTION insn = *pc++;
                 VM_CASE_STKID ra = &base[LUAU_INSN_A(insn)]; // note: this can point to L->top if b == LUA_MULTRET making VM_REG unsafe to use
@@ -1442,7 +1753,11 @@ reentry:
                 Proto* nextproto = cip->p;
 
 #if VM_HAS_NATIVE
-                if (LUAU_UNLIKELY((cip->flags & LUA_CALLINFO_NATIVE) && (!SingleStep || luaP_native(L))))
+                if (LUAU_UNLIKELY(
+                        (cip->flags & LUA_CALLINFO_NATIVE) &&
+                        (!SingleStep || (luaP_native(L) && (nextproto->execflags & PEF_WORK_CLOCKED) == 0)) &&
+                        !(ProfileCalls && (nextproto->execflags & PEF_WORK_CLOCKED) != 0)
+                    ))
                 {
                     if (SingleStep)
                         luaP_nativeenter(L, nextcl);
@@ -1451,6 +1766,10 @@ reentry:
                     else
                         goto exit;
                 }
+                else if (LUAU_UNLIKELY((cip->flags & LUA_CALLINFO_NATIVE) && (nextproto->execflags & PEF_WORK_CLOCKED) != 0))
+                {
+                    cip->flags &= ~LUA_CALLINFO_NATIVE;
+                }
 #endif
 
                 // reentry
@@ -1458,6 +1777,7 @@ reentry:
                 cl = nextcl;
                 if (CountWork)
                     workops = luaE_workops(L, cl);
+                VM_RESET_FRAME(pc);
                 base = L->base;
                 k = nextproto->k;
                 VM_NEXT();
@@ -1467,9 +1787,7 @@ reentry:
             {
                 VM_CASE_INSTRUCTION insn = *pc++;
 
-                pc += LUAU_INSN_D(insn);
-                VM_ASSERT_PC(pc);
-                VM_NEXT();
+                VM_JUMP1(LUAU_INSN_D(insn));
             }
 
             VM_CASE(LOP_JUMPIF)
@@ -1477,9 +1795,7 @@ reentry:
                 VM_CASE_INSTRUCTION insn = *pc++;
                 VM_CASE_STKID ra = VM_REG(LUAU_INSN_A(insn));
 
-                pc += l_isfalse(ra) ? 0 : LUAU_INSN_D(insn);
-                VM_ASSERT_PC(pc);
-                VM_NEXT();
+                VM_JUMP1_IF(!l_isfalse(ra), LUAU_INSN_D(insn));
             }
 
             VM_CASE(LOP_JUMPIFNOT)
@@ -1487,9 +1803,7 @@ reentry:
                 VM_CASE_INSTRUCTION insn = *pc++;
                 VM_CASE_STKID ra = VM_REG(LUAU_INSN_A(insn));
 
-                pc += l_isfalse(ra) ? LUAU_INSN_D(insn) : 0;
-                VM_ASSERT_PC(pc);
-                VM_NEXT();
+                VM_JUMP1_IF(l_isfalse(ra), LUAU_INSN_D(insn));
             }
 
             VM_CASE(LOP_JUMPIFEQ)
@@ -1505,37 +1819,25 @@ reentry:
                     switch (ttype(ra))
                     {
                     case LUA_TNIL:
-                        pc += LUAU_INSN_D(insn);
-                        VM_ASSERT_PC(pc);
-                        VM_NEXT();
+                        VM_JUMP2_IF(true, insn);
 
                     case LUA_TBOOLEAN:
-                        pc += bvalue(ra) == bvalue(rb) ? LUAU_INSN_D(insn) : 1;
-                        VM_ASSERT_PC(pc);
-                        VM_NEXT();
+                        VM_JUMP2_IF(bvalue(ra) == bvalue(rb), insn);
 
                     case LUA_TLIGHTUSERDATA:
-                        pc += (pvalue(ra) == pvalue(rb) && lightuserdatatag(ra) == lightuserdatatag(rb)) ? LUAU_INSN_D(insn) : 1;
-                        VM_ASSERT_PC(pc);
-                        VM_NEXT();
+                        VM_JUMP2_IF(pvalue(ra) == pvalue(rb) && lightuserdatatag(ra) == lightuserdatatag(rb), insn);
 
                     case LUA_TNUMBER:
-                        pc += nvalue(ra) == nvalue(rb) ? LUAU_INSN_D(insn) : 1;
-                        VM_ASSERT_PC(pc);
-                        VM_NEXT();
+                        VM_JUMP2_IF(nvalue(ra) == nvalue(rb), insn);
 
                     case LUA_TVECTOR:
-                        pc += luai_veceq(vvalue(ra), vvalue(rb)) ? LUAU_INSN_D(insn) : 1;
-                        VM_ASSERT_PC(pc);
-                        VM_NEXT();
+                        VM_JUMP2_IF(luai_veceq(vvalue(ra), vvalue(rb)), insn);
 
                     case LUA_TSTRING:
                     case LUA_TFUNCTION:
                     case LUA_TTHREAD:
                     case LUA_TBUFFER:
-                        pc += gcvalue(ra) == gcvalue(rb) ? LUAU_INSN_D(insn) : 1;
-                        VM_ASSERT_PC(pc);
-                        VM_NEXT();
+                        VM_JUMP2_IF(gcvalue(ra) == gcvalue(rb), insn);
 
                     case LUA_TTABLE:
                         // fast-path: same metatable, no EQ metamethod
@@ -1544,11 +1846,7 @@ reentry:
                             const TValue* fn = fasttm(L, hvalue(ra)->metatable, TM_EQ);
 
                             if (!fn)
-                            {
-                                pc += hvalue(ra) == hvalue(rb) ? LUAU_INSN_D(insn) : 1;
-                                VM_ASSERT_PC(pc);
-                                VM_NEXT();
-                            }
+                                VM_JUMP2_IF(hvalue(ra) == hvalue(rb), insn);
                         }
                         // slow path after switch()
                         break;
@@ -1560,11 +1858,7 @@ reentry:
                             const TValue* fn = fasttm(L, uvalue(ra)->metatable, TM_EQ);
 
                             if (!fn)
-                            {
-                                pc += uvalue(ra) == uvalue(rb) ? LUAU_INSN_D(insn) : 1;
-                                VM_ASSERT_PC(pc);
-                                VM_NEXT();
-                            }
+                                VM_JUMP2_IF(uvalue(ra) == uvalue(rb), insn);
                             else if (ttisfunction(fn) && clvalue(fn)->isC)
                             {
                                 // note: it's safe to push arguments past top for complicated reasons (see top of the file)
@@ -1577,9 +1871,7 @@ reentry:
                                 L->top = top + 3;
 
                                 VM_PROTECT(luaV_callTM(L, 2, res));
-                                pc += !l_isfalse(&base[res]) ? LUAU_INSN_D(insn) : 1;
-                                VM_ASSERT_PC(pc);
-                                VM_NEXT();
+                                VM_JUMP2_IF(!l_isfalse(&base[res]), insn);
                             }
                         }
                         // slow path after switch()
@@ -1588,10 +1880,7 @@ reentry:
                     // Class objects are only ever physically equal, so check
                     // for pointer equality.
                     case LUA_TCLASS:
-                        pc += classvalue(ra) == classvalue(rb) ? LUAU_INSN_D(insn) : 1;
-                        VM_ASSERT_PC(pc);
-                        VM_NEXT();
-                        break;
+                        VM_JUMP2_IF(classvalue(ra) == classvalue(rb), insn);
 
                     case LUA_TOBJECT:
                         // For now, hit the slow path after the switch (we may
@@ -1608,9 +1897,7 @@ reentry:
                     int res;
                     VM_PROTECT(res = luaV_equalval(L, ra, rb));
 
-                    pc += (res == 1) ? LUAU_INSN_D(insn) : 1;
-                    VM_ASSERT_PC(pc);
-                    VM_NEXT();
+                    VM_JUMP2_IF(res == 1, insn);
                 }
                 else
                 {
@@ -1638,32 +1925,22 @@ reentry:
                         VM_NEXT();
 
                     case LUA_TBOOLEAN:
-                        pc += bvalue(ra) != bvalue(rb) ? LUAU_INSN_D(insn) : 1;
-                        VM_ASSERT_PC(pc);
-                        VM_NEXT();
+                        VM_JUMP2_IF(bvalue(ra) != bvalue(rb), insn);
 
                     case LUA_TLIGHTUSERDATA:
-                        pc += (pvalue(ra) != pvalue(rb) || lightuserdatatag(ra) != lightuserdatatag(rb)) ? LUAU_INSN_D(insn) : 1;
-                        VM_ASSERT_PC(pc);
-                        VM_NEXT();
+                        VM_JUMP2_IF(pvalue(ra) != pvalue(rb) || lightuserdatatag(ra) != lightuserdatatag(rb), insn);
 
                     case LUA_TNUMBER:
-                        pc += nvalue(ra) != nvalue(rb) ? LUAU_INSN_D(insn) : 1;
-                        VM_ASSERT_PC(pc);
-                        VM_NEXT();
+                        VM_JUMP2_IF(nvalue(ra) != nvalue(rb), insn);
 
                     case LUA_TVECTOR:
-                        pc += !luai_veceq(vvalue(ra), vvalue(rb)) ? LUAU_INSN_D(insn) : 1;
-                        VM_ASSERT_PC(pc);
-                        VM_NEXT();
+                        VM_JUMP2_IF(!luai_veceq(vvalue(ra), vvalue(rb)), insn);
 
                     case LUA_TSTRING:
                     case LUA_TFUNCTION:
                     case LUA_TTHREAD:
                     case LUA_TBUFFER:
-                        pc += gcvalue(ra) != gcvalue(rb) ? LUAU_INSN_D(insn) : 1;
-                        VM_ASSERT_PC(pc);
-                        VM_NEXT();
+                        VM_JUMP2_IF(gcvalue(ra) != gcvalue(rb), insn);
 
                     case LUA_TTABLE:
                         // fast-path: same metatable, no EQ metamethod
@@ -1672,11 +1949,7 @@ reentry:
                             const TValue* fn = fasttm(L, hvalue(ra)->metatable, TM_EQ);
 
                             if (!fn)
-                            {
-                                pc += hvalue(ra) != hvalue(rb) ? LUAU_INSN_D(insn) : 1;
-                                VM_ASSERT_PC(pc);
-                                VM_NEXT();
-                            }
+                                VM_JUMP2_IF(hvalue(ra) != hvalue(rb), insn);
                         }
                         // slow path after switch()
                         break;
@@ -1688,11 +1961,7 @@ reentry:
                             const TValue* fn = fasttm(L, uvalue(ra)->metatable, TM_EQ);
 
                             if (!fn)
-                            {
-                                pc += uvalue(ra) != uvalue(rb) ? LUAU_INSN_D(insn) : 1;
-                                VM_ASSERT_PC(pc);
-                                VM_NEXT();
-                            }
+                                VM_JUMP2_IF(uvalue(ra) != uvalue(rb), insn);
                             else if (ttisfunction(fn) && clvalue(fn)->isC)
                             {
                                 // note: it's safe to push arguments past top for complicated reasons (see top of the file)
@@ -1705,9 +1974,7 @@ reentry:
                                 L->top = top + 3;
 
                                 VM_PROTECT(luaV_callTM(L, 2, res));
-                                pc += l_isfalse(&base[res]) ? LUAU_INSN_D(insn) : 1;
-                                VM_ASSERT_PC(pc);
-                                VM_NEXT();
+                                VM_JUMP2_IF(l_isfalse(&base[res]), insn);
                             }
                         }
                         // slow path after switch()
@@ -1716,10 +1983,7 @@ reentry:
                     // Class objects are only ever physically equal, so check
                     // for pointer inequality.
                     case LUA_TCLASS:
-                        pc += classvalue(ra) != classvalue(rb) ? LUAU_INSN_D(insn) : 1;
-                        VM_ASSERT_PC(pc);
-                        VM_NEXT();
-                        break;
+                        VM_JUMP2_IF(classvalue(ra) != classvalue(rb), insn);
 
                     case LUA_TOBJECT:
                         // For now, hit the slow path after the switch (we may
@@ -1736,15 +2000,11 @@ reentry:
                     int res;
                     VM_PROTECT(res = luaV_equalval(L, ra, rb));
 
-                    pc += (res == 0) ? LUAU_INSN_D(insn) : 1;
-                    VM_ASSERT_PC(pc);
-                    VM_NEXT();
+                    VM_JUMP2_IF(res == 0, insn);
                 }
                 else
                 {
-                    pc += LUAU_INSN_D(insn);
-                    VM_ASSERT_PC(pc);
-                    VM_NEXT();
+                    VM_JUMP2_IF(true, insn);
                 }
             }
 
@@ -1758,26 +2018,15 @@ reentry:
                 // fast-path: number
                 // Note that all jumps below jump by 1 in the "false" case to skip over aux
                 if (LUAU_LIKELY(ttisnumber(ra) && ttisnumber(rb)))
-                {
-                    pc += nvalue(ra) <= nvalue(rb) ? LUAU_INSN_D(insn) : 1;
-                    VM_ASSERT_PC(pc);
-                    VM_NEXT();
-                }
+                    VM_JUMP2_IF(nvalue(ra) <= nvalue(rb), insn);
                 // fast-path: string
                 else if (ttisstring(ra) && ttisstring(rb))
-                {
-                    pc += luaV_strcmp(tsvalue(ra), tsvalue(rb)) <= 0 ? LUAU_INSN_D(insn) : 1;
-                    VM_ASSERT_PC(pc);
-                    VM_NEXT();
-                }
+                    VM_JUMP2_IF(luaV_strcmp(tsvalue(ra), tsvalue(rb)) <= 0, insn);
                 else
                 {
                     int res;
                     VM_PROTECT(res = luaV_lessequal(L, ra, rb));
-
-                    pc += (res == 1) ? LUAU_INSN_D(insn) : 1;
-                    VM_ASSERT_PC(pc);
-                    VM_NEXT();
+                    VM_JUMP2_IF(res == 1, insn);
                 }
             }
 
@@ -1791,26 +2040,15 @@ reentry:
                 // fast-path: number
                 // Note that all jumps below jump by 1 in the "true" case to skip over aux
                 if (LUAU_LIKELY(ttisnumber(ra) && ttisnumber(rb)))
-                {
-                    pc += !(nvalue(ra) <= nvalue(rb)) ? LUAU_INSN_D(insn) : 1;
-                    VM_ASSERT_PC(pc);
-                    VM_NEXT();
-                }
+                    VM_JUMP2_IF(!(nvalue(ra) <= nvalue(rb)), insn);
                 // fast-path: string
                 else if (ttisstring(ra) && ttisstring(rb))
-                {
-                    pc += !(luaV_strcmp(tsvalue(ra), tsvalue(rb)) <= 0) ? LUAU_INSN_D(insn) : 1;
-                    VM_ASSERT_PC(pc);
-                    VM_NEXT();
-                }
+                    VM_JUMP2_IF(!(luaV_strcmp(tsvalue(ra), tsvalue(rb)) <= 0), insn);
                 else
                 {
                     int res;
                     VM_PROTECT(res = luaV_lessequal(L, ra, rb));
-
-                    pc += (res == 0) ? LUAU_INSN_D(insn) : 1;
-                    VM_ASSERT_PC(pc);
-                    VM_NEXT();
+                    VM_JUMP2_IF(res == 0, insn);
                 }
             }
 
@@ -1824,26 +2062,15 @@ reentry:
                 // fast-path: number
                 // Note that all jumps below jump by 1 in the "false" case to skip over aux
                 if (LUAU_LIKELY(ttisnumber(ra) && ttisnumber(rb)))
-                {
-                    pc += nvalue(ra) < nvalue(rb) ? LUAU_INSN_D(insn) : 1;
-                    VM_ASSERT_PC(pc);
-                    VM_NEXT();
-                }
+                    VM_JUMP2_IF(nvalue(ra) < nvalue(rb), insn);
                 // fast-path: string
                 else if (ttisstring(ra) && ttisstring(rb))
-                {
-                    pc += luaV_strcmp(tsvalue(ra), tsvalue(rb)) < 0 ? LUAU_INSN_D(insn) : 1;
-                    VM_ASSERT_PC(pc);
-                    VM_NEXT();
-                }
+                    VM_JUMP2_IF(luaV_strcmp(tsvalue(ra), tsvalue(rb)) < 0, insn);
                 else
                 {
                     int res;
                     VM_PROTECT(res = luaV_lessthan(L, ra, rb));
-
-                    pc += (res == 1) ? LUAU_INSN_D(insn) : 1;
-                    VM_ASSERT_PC(pc);
-                    VM_NEXT();
+                    VM_JUMP2_IF(res == 1, insn);
                 }
             }
 
@@ -1857,26 +2084,15 @@ reentry:
                 // fast-path: number
                 // Note that all jumps below jump by 1 in the "true" case to skip over aux
                 if (LUAU_LIKELY(ttisnumber(ra) && ttisnumber(rb)))
-                {
-                    pc += !(nvalue(ra) < nvalue(rb)) ? LUAU_INSN_D(insn) : 1;
-                    VM_ASSERT_PC(pc);
-                    VM_NEXT();
-                }
+                    VM_JUMP2_IF(!(nvalue(ra) < nvalue(rb)), insn);
                 // fast-path: string
                 else if (ttisstring(ra) && ttisstring(rb))
-                {
-                    pc += !(luaV_strcmp(tsvalue(ra), tsvalue(rb)) < 0) ? LUAU_INSN_D(insn) : 1;
-                    VM_ASSERT_PC(pc);
-                    VM_NEXT();
-                }
+                    VM_JUMP2_IF(!(luaV_strcmp(tsvalue(ra), tsvalue(rb)) < 0), insn);
                 else
                 {
                     int res;
                     VM_PROTECT(res = luaV_lessthan(L, ra, rb));
-
-                    pc += (res == 0) ? LUAU_INSN_D(insn) : 1;
-                    VM_ASSERT_PC(pc);
-                    VM_NEXT();
+                    VM_JUMP2_IF(res == 0, insn);
                 }
             }
 
@@ -2627,7 +2843,10 @@ reentry:
 
                 // TODO: we really don't need this anymore
                 if (!ttistable(ra))
+                {
+                    VM_FLUSH_RANGE(pc);
                     return false; // temporary workaround to weaken a rather powerful exploitation primitive in case of a MITM attack on bytecode
+                }
 
                 int last = index + c - 1;
                 if (last > h->sizearray)
@@ -2670,11 +2889,11 @@ reentry:
                     if (step > 0 ? idx <= limit : limit <= idx)
                         luau_addexeccount(L->ci->p, (limit - idx) / step + 1);
                     else
-                        pc += LUAU_INSN_D(insn);
+                        VM_JUMP1(LUAU_INSN_D(insn));
                 }
                 else
                 {
-                    pc += (step > 0 ? idx <= limit : limit <= idx) ? 0 : LUAU_INSN_D(insn);
+                    VM_JUMP1_IF(!(step > 0 ? idx <= limit : limit <= idx), LUAU_INSN_D(insn));
                 }
 
                 VM_ASSERT_PC(pc);
@@ -2683,6 +2902,7 @@ reentry:
 
             VM_CASE(LOP_FORNLOOP)
             {
+                VM_FLUSH_BLOCK_HOT(pc + 1);
                 VM_INTERRUPT();
                 VM_CHECK_GC(L);
                 VM_CASE_INSTRUCTION insn = *pc++;
@@ -2699,7 +2919,9 @@ reentry:
                 if (step > 0 ? idx <= limit : limit <= idx)
                 {
                     pc += LUAU_INSN_D(insn);
+                    VM_RESET_BLOCK(pc);
                     VM_ASSERT_PC(pc);
+                    VM_TRY_OSR();
                     VM_NEXT();
                 }
                 else
@@ -2832,13 +3054,12 @@ reentry:
                     }
                 }
 
-                pc += LUAU_INSN_D(insn);
-                VM_ASSERT_PC(pc);
-                VM_NEXT();
+                VM_JUMP1(LUAU_INSN_D(insn));
             }
 
             VM_CASE(LOP_FORGLOOP)
             {
+                VM_FLUSH_BLOCK_HOT(pc + 2);
                 VM_INTERRUPT();
                 VM_CHECK_GC(L);
                 VM_CASE_INSTRUCTION insn = *pc++;
@@ -2881,7 +3102,9 @@ reentry:
                             setobj2s(L, ra + 4, e);
 
                             pc += LUAU_INSN_D(insn);
+                            VM_RESET_BLOCK(pc);
                             VM_ASSERT_PC(pc);
+                            VM_TRY_OSR();
                             VM_NEXT();
                         }
 
@@ -2902,7 +3125,9 @@ reentry:
                             setobj2s(L, ra + 4, gval(n));
 
                             pc += LUAU_INSN_D(insn);
+                            VM_RESET_BLOCK(pc);
                             VM_ASSERT_PC(pc);
+                            VM_TRY_OSR();
                             VM_NEXT();
                         }
 
@@ -2944,6 +3169,7 @@ reentry:
 
                     // note that we need to increment pc by 1 to exit the loop since we need to skip over aux
                     pc += ttisnil(ra + 3) ? 1 : LUAU_INSN_D(insn);
+                    VM_RESET_BLOCK(pc);
                     VM_ASSERT_PC(pc);
                     VM_NEXT();
                 }
@@ -2970,9 +3196,7 @@ reentry:
                     luaG_typeerror(L, ra, "iterate over");
                 }
 
-                pc += LUAU_INSN_D(insn);
-                VM_ASSERT_PC(pc);
-                VM_NEXT();
+                VM_JUMP1(LUAU_INSN_D(insn));
             }
 
             VM_CASE(LOP_FORGPREP_NEXT)
@@ -2996,14 +3220,18 @@ reentry:
                     luaG_typeerror(L, ra, "iterate over");
                 }
 
-                pc += LUAU_INSN_D(insn);
-                VM_ASSERT_PC(pc);
-                VM_NEXT();
+                VM_JUMP1(LUAU_INSN_D(insn));
             }
 
             VM_CASE(LOP_NATIVECALL)
             {
                 Proto* p = L->ci->p;
+                if (DeferWork)
+                {
+                    if (p->lazychunk)
+                        workops[LOP_NATIVECALL]++;
+                    blockStart = pc;
+                }
 
                 // a lazy-load stub (luau_loadlazy) or a tiered-JIT proto waiting to warm up
                 if (LUAU_UNLIKELY(!p->execdata))
@@ -3012,20 +3240,22 @@ reentry:
                     {
                         VM_PROTECT(luaV_buildlazyproto(L, p));
 
-                        if (L->global->tiered_on_load)
+                        if (L->global->tiered_on_load || L->global->tiered_work_clocked)
                             p->execcount = 1;
                         L->ci->savedpc = p->code;
                         pc = p->code;
+                        VM_RESET_FRAME(pc);
                         k = p->k;
                         VM_NEXT();
                     }
 
-                    if (L->global->tiered_threshold > 0 && L->global->tiered_compile)
+                    if (!SingleStep && !ProfileCalls && L->global->tiered_threshold > 0 && L->global->tiered_compile)
                     {
                         if (++p->execcount < L->global->tiered_threshold)
                         {
                             L->ci->savedpc = p->code;
                             pc = p->code;
+                            VM_RESET_FRAME(pc);
                             VM_NEXT();
                         }
 
@@ -3035,16 +3265,27 @@ reentry:
                             p->codeentry = p->code;
                             L->ci->savedpc = p->code;
                             pc = p->code;
+                            VM_RESET_FRAME(pc);
                             VM_NEXT();
                         }
                     }
                     else
                     {
-                        p->codeentry = p->code;
+                        if (!SingleStep && !ProfileCalls)
+                            p->codeentry = p->code;
                         L->ci->savedpc = p->code;
                         pc = p->code;
+                        VM_RESET_FRAME(pc);
                         VM_NEXT();
                     }
+                }
+
+                if (LUAU_UNLIKELY((SingleStep || ProfileCalls) && (p->execflags & PEF_WORK_CLOCKED) != 0))
+                {
+                    L->ci->savedpc = p->code;
+                    pc = p->code;
+                    VM_RESET_FRAME(pc);
+                    VM_NEXT();
                 }
 
                 LUAU_ASSERT(p->execdata);
@@ -3148,6 +3389,7 @@ reentry:
                     VM_PROTECT(luaC_checkGC(L));
 
                 pc += kcl->nupvalues;
+                VM_RESET_BLOCK(pc);
                 VM_NEXT();
             }
 
@@ -3182,6 +3424,7 @@ reentry:
             }
             VM_CASE(LOP_JUMPBACK)
             {
+                VM_FLUSH_BLOCK_HOT(pc + 1);
                 VM_INTERRUPT();
                 VM_CHECK_GC(L);
                 VM_CASE_INSTRUCTION insn = *pc++;
@@ -3190,7 +3433,9 @@ reentry:
                     L->ci->p->execcount++;
 
                 pc += LUAU_INSN_D(insn);
+                VM_RESET_BLOCK(pc);
                 VM_ASSERT_PC(pc);
+                VM_TRY_OSR();
                 VM_NEXT();
             }
 
@@ -3207,11 +3452,13 @@ reentry:
 
             VM_CASE(LOP_JUMPX)
             {
+                VM_FLUSH_BLOCK(pc + 1);
                 VM_INTERRUPT();
                 VM_CHECK_GC(L);
                 VM_CASE_INSTRUCTION insn = *pc++;
 
                 pc += LUAU_INSN_E(insn);
+                VM_RESET_BLOCK(pc);
                 VM_ASSERT_PC(pc);
                 VM_NEXT();
             }
@@ -3238,6 +3485,7 @@ reentry:
 
                 if (cl->env->safeenv)
                 {
+                    VM_FLUSH_BLOCK(pc);
                     VM_PROTECT_PC(); // f may fail due to OOM
 
                     int n = f(L, ra, ra + 1, nresults, ra + 2, nparams);
@@ -3249,6 +3497,7 @@ reentry:
                         L->top = (nresults == LUA_MULTRET) ? ra + n : L->ci->top;
 
                         pc += skip + 1; // skip instructions that compute function as well as CALL
+                        VM_RESET_BLOCK(pc);
                         VM_ASSERT_PC(pc);
                         VM_NEXT();
                     }
@@ -3353,6 +3602,7 @@ reentry:
 
                 if (cl->env->safeenv)
                 {
+                    VM_FLUSH_BLOCK_HOT(pc);
                     VM_PROTECT_PC(); // f may fail due to OOM
 
                     int n = f(L, ra, arg, nresults, NULL, nparams);
@@ -3363,6 +3613,7 @@ reentry:
                             L->top = ra + n;
 
                         pc += skip + 1; // skip instructions that compute function as well as CALL
+                        VM_RESET_BLOCK(pc);
                         VM_ASSERT_PC(pc);
                         VM_NEXT();
                     }
@@ -3403,6 +3654,7 @@ reentry:
 
                 if (cl->env->safeenv)
                 {
+                    VM_FLUSH_BLOCK_HOT(pc);
                     VM_PROTECT_PC(); // f may fail due to OOM
 
                     int n = f(L, ra, arg1, nresults, arg2, nparams);
@@ -3413,6 +3665,7 @@ reentry:
                             L->top = ra + n;
 
                         pc += skip + 1; // skip instructions that compute function as well as CALL
+                        VM_RESET_BLOCK(pc);
                         VM_ASSERT_PC(pc);
                         VM_NEXT();
                     }
@@ -3453,6 +3706,7 @@ reentry:
 
                 if (cl->env->safeenv)
                 {
+                    VM_FLUSH_BLOCK_HOT(pc);
                     VM_PROTECT_PC(); // f may fail due to OOM
 
                     int n = f(L, ra, arg1, nresults, arg2, nparams);
@@ -3463,6 +3717,7 @@ reentry:
                             L->top = ra + n;
 
                         pc += skip + 1; // skip instructions that compute function as well as CALL
+                        VM_RESET_BLOCK(pc);
                         VM_ASSERT_PC(pc);
                         VM_NEXT();
                     }
@@ -3504,6 +3759,7 @@ reentry:
 
                 if (cl->env->safeenv)
                 {
+                    VM_FLUSH_BLOCK_HOT(pc);
                     VM_PROTECT_PC(); // f may fail due to OOM
 
                     // note: it's safe to push arguments past top for complicated reasons (see top of the file)
@@ -3520,6 +3776,7 @@ reentry:
                             L->top = ra + n;
 
                         pc += skip + 1; // skip instructions that compute function as well as CALL
+                        VM_RESET_BLOCK(pc);
                         VM_ASSERT_PC(pc);
                         VM_NEXT();
                     }
@@ -3543,6 +3800,15 @@ reentry:
                 uint8_t op = L->ci->p->debuginsn[unsigned(pc - L->ci->p->code)];
                 LUAU_ASSERT(op != LOP_BREAK);
 
+                if (DeferWork)
+                {
+                    if (blockStart < pc)
+                        luau_flushworkops_range(workops, blockStart, pc);
+                    workops[LOP_BREAK]++;
+                    blockStart = pc + kWorkOpLen.len[op];
+                    blockops = nullptr;
+                }
+
                 if (L->global->cb.debugbreak)
                 {
                     VM_PROTECT(luau_callhook(L, L->global->cb.debugbreak, NULL));
@@ -3563,9 +3829,7 @@ reentry:
 
                 static_assert(LUA_TNIL == 0, "we expect type-1 to be negative iff type is nil");
                 // condition is equivalent to: int(ttisnil(ra)) != LUAU_INSN_AUX_NOT(aux)
-                pc += int((ttype(ra) - 1) ^ aux) < 0 ? LUAU_INSN_D(insn) : 1;
-                VM_ASSERT_PC(pc);
-                VM_NEXT();
+                VM_JUMP2_IF(int((ttype(ra) - 1) ^ aux) < 0, insn);
             }
 
             VM_CASE(LOP_JUMPXEQKB)
@@ -3574,9 +3838,7 @@ reentry:
                 uint32_t aux = *pc;
                 VM_CASE_STKID ra = VM_REG(LUAU_INSN_A(insn));
 
-                pc += int(ttisboolean(ra) && bvalue(ra) == int(LUAU_INSN_AUX_KB(aux))) != LUAU_INSN_AUX_NOT(aux) ? LUAU_INSN_D(insn) : 1;
-                VM_ASSERT_PC(pc);
-                VM_NEXT();
+                VM_JUMP2_IF(int(ttisboolean(ra) && bvalue(ra) == int(LUAU_INSN_AUX_KB(aux))) != LUAU_INSN_AUX_NOT(aux), insn);
             }
 
             VM_CASE(LOP_JUMPXEQKN)
@@ -3587,18 +3849,7 @@ reentry:
                 TValue* kv = VM_KV(LUAU_INSN_AUX_KV(aux));
                 LUAU_ASSERT(ttisnumber(kv));
 
-#if defined(__aarch64__)
-                // On several ARM chips (Apple M1/M2, Neoverse N1), comparing the result of a floating-point comparison is expensive, and a branch
-                // is much cheaper; on some 32-bit ARM chips (Cortex A53) the performance is about the same so we prefer less branchy variant there
-                if (LUAU_INSN_AUX_NOT(aux))
-                    pc += !(ttisnumber(ra) && nvalue(ra) == nvalue(kv)) ? LUAU_INSN_D(insn) : 1;
-                else
-                    pc += (ttisnumber(ra) && nvalue(ra) == nvalue(kv)) ? LUAU_INSN_D(insn) : 1;
-#else
-                pc += int(ttisnumber(ra) && nvalue(ra) == nvalue(kv)) != LUAU_INSN_AUX_NOT(aux) ? LUAU_INSN_D(insn) : 1;
-#endif
-                VM_ASSERT_PC(pc);
-                VM_NEXT();
+                VM_JUMP2_IF(int(ttisnumber(ra) && nvalue(ra) == nvalue(kv)) != LUAU_INSN_AUX_NOT(aux), insn);
             }
 
             VM_CASE(LOP_JUMPXEQKS)
@@ -3609,9 +3860,7 @@ reentry:
                 TValue* kv = VM_KV(LUAU_INSN_AUX_KV(aux));
                 LUAU_ASSERT(ttisstring(kv));
 
-                pc += int(ttisstring(ra) && gcvalue(ra) == gcvalue(kv)) != LUAU_INSN_AUX_NOT(aux) ? LUAU_INSN_D(insn) : 1;
-                VM_ASSERT_PC(pc);
-                VM_NEXT();
+                VM_JUMP2_IF(int(ttisstring(ra) && gcvalue(ra) == gcvalue(kv)) != LUAU_INSN_AUX_NOT(aux), insn);
             }
 
             VM_CASE(LOP_GETUDATAKS)
@@ -3620,6 +3869,7 @@ reentry:
                 VM_CASE_STKID ra = VM_REG(LUAU_INSN_A(insn));
                 VM_CASE_STKID rb = VM_REG(LUAU_INSN_B(insn));
                 uint32_t aux = *pc++;
+                VM_FLUSH_RANGE(pc);
                 uint32_t kidx = LUAU_INSN_AUX_KV16(aux);
                 TValue* kv = VM_KV(kidx);
 
@@ -3675,12 +3925,19 @@ reentry:
 
                         // then update top
                         L->top = cip->top;
+                        if (DeferWork)
+                            blockops = nullptr;
 
                         VM_NEXT();
                     }
                 }
 
                 // Slow path - backpatch and dispatch to regular table access
+                if (DeferWork)
+                {
+                    luaC_invalidateblockops(L, cl->l.p);
+                    blockops = nullptr;
+                }
                 VM_PATCH_OP(pc - 2, LOP_GETTABLEKS);
                 VM_PATCH_AUX_SLOT(pc - 1, kidx, 0);
 
@@ -3694,6 +3951,7 @@ reentry:
                 VM_CASE_STKID ra = VM_REG(LUAU_INSN_A(insn));
                 VM_CASE_STKID rb = VM_REG(LUAU_INSN_B(insn));
                 uint32_t aux = *pc++;
+                VM_FLUSH_RANGE(pc);
                 uint32_t kidx = LUAU_INSN_AUX_KV16(aux);
                 TValue* kv = VM_KV(kidx);
 
@@ -3744,12 +4002,19 @@ reentry:
 
                         // stack may have been reallocated, so we need to refresh base ptr
                         base = L->base;
+                        if (DeferWork)
+                            blockops = nullptr;
 
                         VM_NEXT();
                     }
                 }
 
                 // Slow path - backpatch and dispatch to regular table access
+                if (DeferWork)
+                {
+                    luaC_invalidateblockops(L, cl->l.p);
+                    blockops = nullptr;
+                }
                 VM_PATCH_OP(pc - 2, LOP_SETTABLEKS);
                 VM_PATCH_AUX_SLOT(pc - 1, kidx, 0);
 
@@ -3763,6 +4028,7 @@ reentry:
                 VM_CASE_STKID ra = VM_REG(LUAU_INSN_A(insn));
                 VM_CASE_STKID rb = VM_REG(LUAU_INSN_B(insn));
                 uint32_t aux = *pc++;
+                VM_FLUSH_RANGE(pc);
                 uint32_t kidx = LUAU_INSN_AUX_KV16(aux);
                 TValue* kv = VM_KV(kidx);
 
@@ -3786,6 +4052,7 @@ reentry:
                         insn = *pc++;
                         if (LUAU_INSN_OP(insn) == LOP_CALLFB)
                             pc++;
+                        VM_RESET_BLOCK(pc);
 
                         StkId callRa = VM_REG(LUAU_INSN_A(insn));
                         LUAU_ASSERT(callRa == ra);
@@ -3835,12 +4102,19 @@ reentry:
 
                         // stack may have been reallocated, so we need to refresh base ptr
                         base = L->base;
+                        if (DeferWork)
+                            blockops = nullptr;
 
                         VM_NEXT();
                     }
                 }
 
                 // Slow path - backpatch and dispatch to regular namecall
+                if (DeferWork)
+                {
+                    luaC_invalidateblockops(L, cl->l.p);
+                    blockops = nullptr;
+                }
                 VM_PATCH_OP(pc - 2, LOP_NAMECALL);
                 VM_PATCH_AUX_SLOT(pc - 1, kidx, 0);
 
@@ -3879,14 +4153,14 @@ reentry:
 
                 if (LUAU_UNLIKELY(!ttisfunction(ra)))
                 {
-                    pc += LUAU_INSN_D(insn) - 1;
-                    VM_ASSERT_PC(pc);
-                    VM_NEXT();
+                    VM_JUMP1(LUAU_INSN_D(insn) - 1);
                 }
 
                 Closure* ccl = clvalue(ra);
                 if (ccl->isC || ccl->l.p->funid != funid)
-                    pc += LUAU_INSN_D(insn) - 1;
+                {
+                    VM_JUMP1(LUAU_INSN_D(insn) - 1);
+                }
 
                 VM_ASSERT_PC(pc);
                 VM_NEXT();
@@ -3895,6 +4169,7 @@ reentry:
             VM_CASE(LOP_FASTPCALL)
             {
                 VM_CASE_INSTRUCTION insn = *pc++;
+                VM_FLUSH_BLOCK(pc);
                 VM_INTERRUPT();
 
                 int pfid = LUAU_INSN_A(insn);
@@ -3949,7 +4224,10 @@ reentry:
                     Proto* p = L->ci->p;
 
                     // reentry into the call (see LOP_CALL for description of how native calls are handled with 'codeentry')
-                    pc = (SingleStep && !luaP_native(L)) ? p->code : p->codeentry;
+                    pc = ((SingleStep && (!luaP_native(L) || (p->execflags & PEF_WORK_CLOCKED) != 0 || (!p->execdata && !p->lazychunk))) ||
+                          (ProfileCalls && ((p->execflags & PEF_WORK_CLOCKED) != 0 || (!p->execdata && !p->lazychunk))))
+                             ? p->code
+                             : p->codeentry;
                     if (CountWork)
                     {
                         if ((fcl->l.p->flags & LUAU_PROTO_WORK_EXEMPT) && !(cl->l.p->flags & LUAU_PROTO_WORK_EXEMPT))
@@ -3963,6 +4241,7 @@ reentry:
                         luaC_touch(L, p);
                     }
                     cl = fcl;
+                    VM_RESET_FRAME(pc);
                     base = L->base;
                     k = p->k;
                     VM_NEXT();
@@ -3973,6 +4252,9 @@ reentry:
                     base = L->base;
 
                     pc += skip + 1; // skip instructions that compute function as well as CALL
+                    VM_RESET_BLOCK(pc);
+                    if (DeferWork)
+                        blockops = nullptr;
                     VM_ASSERT_PC(pc);
                     VM_NEXT();
                 }
@@ -4048,7 +4330,9 @@ reentry:
                         setnilvalue(res++);
 
                     L->top = nresults == LUA_MULTRET ? ra + 1 : L->ci->top;
+                    VM_FLUSH_BLOCK(pc);
                     pc += skip + 1;
+                    VM_RESET_BLOCK(pc);
                     VM_ASSERT_PC(pc);
                 }
 
@@ -4165,8 +4449,15 @@ reentry:
             // Only armed instructions take this path. Warm code uses the usual dispatch table.
             uint8_t op = uint8_t(*pc);
             LUAU_ASSERT((op & LUAU_INSN_COLD) && LUAU_INSN_OP(*pc) < LOP__COUNT);
-            if (CountWork)
+            if (DeferWork)
+            {
+                if (blockStart < pc)
+                    luau_flushworkops_range(workops, blockStart, pc);
+            }
+            else if (CountWork)
+            {
                 workops[op]--;
+            }
             if (!SingleStep)
             {
                 luaC_coldinstruction(L, cl, pc);
@@ -4323,9 +4614,10 @@ int luau_precall(lua_State* L, StkId func, int nresults)
         ci->savedpc = p->code;
 
 #if VM_HAS_NATIVE
-        if (p->exectarget != 0 && p->execdata)
+        bool allowWorkClocked = !L->singlestep && !L->global->profilecalls && (!luaP_state || !luaP_stepping(L));
+        if (p->exectarget != 0 && p->execdata && (allowWorkClocked || (p->execflags & PEF_WORK_CLOCKED) == 0))
             ci->flags = LUA_CALLINFO_NATIVE;
-        else if (LUAU_UNLIKELY(L->global->tiered_threshold > 0 && !p->execdata && !p->lazychunk && p->codeentry != p->code && L->global->tiered_compile))
+        else if (LUAU_UNLIKELY(allowWorkClocked && L->global->tiered_threshold > 0 && !p->execdata && !p->lazychunk && p->codeentry != p->code && L->global->tiered_compile))
         {
             if (++p->execcount >= L->global->tiered_threshold)
             {

@@ -588,7 +588,9 @@ static void loadProto(
     for (int j = 0; j < p->sizecode; ++j)
         p->code[j] = read<uint32_t>(data, size, offset);
 
-    p->codeentry = (L->global->tiered_on_load && (p->flags & LPF_NATIVE_COLD) == 0) ? &kLazyEntryInsn : p->code;
+    p->codeentry = ((L->global->tiered_on_load || (strings.chunk && L->global->tiered_work_clocked)) && (p->flags & LPF_NATIVE_COLD) == 0)
+                       ? &kLazyEntryInsn
+                       : p->code;
 
     const int sizek = readVarInt(data, size, offset);
     luaP_allockind = LUA_ALLOC_PROTO;
@@ -1253,7 +1255,13 @@ int luau_loadlazy(lua_State* L, const char* chunkname, const char* data, size_t 
     LUAU_ASSERT(status == LUA_OK || status == LUA_ERRMEM);
 
     if (status == LUA_OK && ctx.result == 2)
+    {
+        bool prevTiered = L->global->tiered_on_load;
+        if (L->global->tiered_work_clocked)
+            L->global->tiered_on_load = true;
         ctx.result = luau_load(L, chunkname, data, size, env);
+        L->global->tiered_on_load = prevTiered;
+    }
 
     // drop the load's reference: the stubs keep the chunk and the bytecode alive
     if (ctx.chunk)

@@ -1103,7 +1103,7 @@ static BuiltinImplResult translateBuiltinVectorMagnitude(
         IrOp xx = build.inst(IrCmd::MUL_NUM, ax, ax);
         IrOp yy = build.inst(IrCmd::MUL_NUM, ay, ay);
         IrOp zz = build.inst(IrCmd::MUL_NUM, az, az);
-        IrOp sum = build.inst(IrCmd::ADD_NUM, xx, build.inst(IrCmd::ADD_NUM, yy, zz));
+        IrOp sum = build.inst(IrCmd::ADD_NUM, build.inst(IrCmd::ADD_NUM, xx, yy), zz);
 
         IrOp mag = build.inst(IrCmd::SQRT_NUM, sum);
 
@@ -1154,7 +1154,7 @@ static BuiltinImplResult translateBuiltinVectorNormalize(
         IrOp xx = build.inst(IrCmd::MUL_NUM, ax, ax);
         IrOp yy = build.inst(IrCmd::MUL_NUM, ay, ay);
         IrOp zz = build.inst(IrCmd::MUL_NUM, az, az);
-        IrOp sum = build.inst(IrCmd::ADD_NUM, xx, build.inst(IrCmd::ADD_NUM, yy, zz));
+        IrOp sum = build.inst(IrCmd::ADD_NUM, build.inst(IrCmd::ADD_NUM, xx, yy), zz);
 
         IrOp mag = build.inst(IrCmd::SQRT_NUM, sum);
         IrOp inv = build.inst(IrCmd::DIV_NUM, build.constDouble(1.0), mag);
@@ -1280,7 +1280,7 @@ static BuiltinImplResult translateBuiltinVectorDot(IrBuilder& build, int nparams
         IrOp yy = build.inst(IrCmd::MUL_NUM, ay, by);
         IrOp zz = build.inst(IrCmd::MUL_NUM, az, bz);
 
-        IrOp sum = build.inst(IrCmd::ADD_NUM, xx, build.inst(IrCmd::ADD_NUM, yy, zz));
+        IrOp sum = build.inst(IrCmd::ADD_NUM, build.inst(IrCmd::ADD_NUM, xx, yy), zz);
 
         build.inst(IrCmd::STORE_DOUBLE, build.vmReg(ra), sum);
         build.inst(IrCmd::STORE_TAG, build.vmReg(ra), build.constTag(LUA_TNUMBER));

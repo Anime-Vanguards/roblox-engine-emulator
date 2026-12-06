@@ -102,14 +102,12 @@ void emitInstCall(IrRegAllocX64& regs, AssemblyBuilderX64& build, ModuleHelpers&
         // Switch current constants
         build.mov(rConstants, qword[proto + offsetof(Proto, k)]);
 
-        // Get native function entry
-        build.mov(rax, qword[proto + offsetof(Proto, exectarget)]);
-        build.test(rax, rax);
+        // Check if callProlog permitted native execution for this call frame
+        build.test(dword[ci + offsetof(CallInfo, flags)], LUA_CALLINFO_NATIVE);
         build.jcc(ConditionX64::Zero, helpers.exitContinueVm);
 
-        // Mark call frame as native
-        build.mov(dword[ci + offsetof(CallInfo, flags)], LUA_CALLINFO_NATIVE);
-
+        // Jump to native function entry
+        build.mov(rax, qword[proto + offsetof(Proto, exectarget)]);
         build.jmp(rax);
     }
 

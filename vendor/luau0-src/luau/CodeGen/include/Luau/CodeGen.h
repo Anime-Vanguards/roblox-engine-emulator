@@ -129,6 +129,7 @@ void create(lua_State* L, SharedCodeGenContext* codeGenContext);
 void setNativeExecutionEnabled(lua_State* L, bool enabled);
 void setTieredThreshold(lua_State* L, unsigned int threshold);
 void setTieredLoad(lua_State* L, bool enabled);
+void setWorkClocked(lua_State* L, bool enabled);
 
 // Given a name, this function must return the index of the type which matches the type array used all CompilationOptions and AssemblyOptions
 // If the type is unknown, 0xff has to be returned

@@ -27,16 +27,16 @@ void initFunctions(NativeContext& context)
 
     context.luaV_lessthan = luaV_lessthan;
     context.luaV_lessequal = luaV_lessequal;
-    context.luaV_equalval = luaV_equalval;
+    context.luaV_equalval = equalVal;
 
-    context.luaV_doarithadd = luaV_doarithimpl<TM_ADD>;
-    context.luaV_doarithsub = luaV_doarithimpl<TM_SUB>;
-    context.luaV_doarithmul = luaV_doarithimpl<TM_MUL>;
-    context.luaV_doarithdiv = luaV_doarithimpl<TM_DIV>;
-    context.luaV_doarithidiv = luaV_doarithimpl<TM_IDIV>;
+    context.luaV_doarithadd = doArithAdd;
+    context.luaV_doarithsub = doArithSub;
+    context.luaV_doarithmul = doArithMul;
+    context.luaV_doarithdiv = doArithDiv;
+    context.luaV_doarithidiv = doArithIdiv;
     context.luaV_doarithmod = luaV_doarithimpl<TM_MOD>;
     context.luaV_doarithpow = luaV_doarithimpl<TM_POW>;
-    context.luaV_doarithunm = luaV_doarithimpl<TM_UNM>;
+    context.luaV_doarithunm = doArithUnm;
 
     context.luaV_dolen = luaV_dolen;
     context.luaV_gettable = luaV_gettable;
@@ -53,13 +53,15 @@ void initFunctions(NativeContext& context)
     context.luaC_barrierf = luaC_barrierf;
     context.luaC_barrierback = luaC_barrierback;
     context.luaC_step = luaC_step;
+    context.luaC_coldtouch = luaC_coldtouch;
+    context.coldBlockHit = coldBlockHit;
 
     context.luaF_close = luaF_close;
     context.luaF_findupval = luaF_findupval;
     context.luaF_newLclosure = luaF_newLclosure;
 
     context.luaT_gettm = luaT_gettm;
-    context.luaT_objtypenamestr = luaT_objtypenamestr;
+    context.luaT_objtypenamestr = getTypeofNameStr;
 
     context.luaR_tryconstructobject = luaR_tryconstructobject;
 

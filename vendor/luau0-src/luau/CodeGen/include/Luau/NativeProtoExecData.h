@@ -39,6 +39,13 @@ struct NativeProtoExecDataHeader
 
     // The size of the native code for this NativeProto, in bytes.
     size_t nativeCodeSize = 0;
+
+    // Per-block cold-code warm flags for work-clocked native protos (allocated outside the Luau GC heap).
+    uint8_t* coldBlocks = nullptr;
+    uint32_t coldBlockCount = 0;
+    uint32_t workClocked = 0;
+
+    ~NativeProtoExecDataHeader() noexcept;
 };
 
 // Make sure that the instruction offsets array following the header will be

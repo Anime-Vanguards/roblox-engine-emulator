@@ -126,7 +126,7 @@ static void checkArithOperandTag(IrBuilder& build, IrOp& fallback, int reg, uint
 
     IrOp tagOp = build.inst(IrCmd::LOAD_TAG, build.vmReg(reg));
 
-    if (type == (tag == LUA_TNUMBER ? LBC_TYPE_NUMBER : LBC_TYPE_VECTOR))
+    if (!build.function.workClocked && type == (tag == LUA_TNUMBER ? LBC_TYPE_NUMBER : LBC_TYPE_VECTOR))
     {
         build.inst(IrCmd::CHECK_TAG, tagOp, build.constTag(tag), build.vmExit(pcpos));
     }
@@ -312,7 +312,7 @@ void translateInstJumpIfEqShortcut(IrBuilder& build, const Instruction* pc, int 
             IrCmd::CHECK_TAG,
             ta,
             build.constTag(LUA_TNUMBER),
-            bcTypes.a == LBC_TYPE_NUMBER ? build.vmExit(pcpos) : getInitializedFallback(build, fallback, pcpos)
+            (!build.function.workClocked && bcTypes.a == LBC_TYPE_NUMBER) ? build.vmExit(pcpos) : getInitializedFallback(build, fallback, pcpos)
         );
 
         IrOp tb = build.inst(IrCmd::LOAD_TAG, build.vmReg(rb));
@@ -320,7 +320,7 @@ void translateInstJumpIfEqShortcut(IrBuilder& build, const Instruction* pc, int 
             IrCmd::CHECK_TAG,
             tb,
             build.constTag(LUA_TNUMBER),
-            bcTypes.b == LBC_TYPE_NUMBER ? build.vmExit(pcpos) : getInitializedFallback(build, fallback, pcpos)
+            (!build.function.workClocked && bcTypes.b == LBC_TYPE_NUMBER) ? build.vmExit(pcpos) : getInitializedFallback(build, fallback, pcpos)
         );
 
         IrOp va = build.inst(IrCmd::LOAD_DOUBLE, build.vmReg(ra));
@@ -1270,10 +1270,12 @@ void translateInstLength(IrBuilder& build, const Instruction* pc, int pcpos)
     IrOp fallback = build.fallbackBlock(pcpos);
 
     IrOp tb = build.inst(IrCmd::LOAD_TAG, build.vmReg(rb));
-    build.inst(IrCmd::CHECK_TAG, tb, build.constTag(LUA_TTABLE), bcTypes.a == LBC_TYPE_TABLE ? build.vmExit(pcpos) : fallback);
+    build.inst(IrCmd::CHECK_TAG, tb, build.constTag(LUA_TTABLE), (!build.function.workClocked && bcTypes.a == LBC_TYPE_TABLE) ? build.vmExit(pcpos) : fallback);
 
     // fast-path: table without __len
     IrOp vb = build.inst(IrCmd::LOAD_POINTER, build.vmReg(rb));
+    if (build.function.workClocked)
+        build.inst(IrCmd::TOUCH_COLD_TABLE, vb);
     build.inst(IrCmd::CHECK_NO_METATABLE, vb, fallback);
 
     IrOp va = build.inst(IrCmd::TABLE_LEN, vb);
@@ -1456,7 +1458,10 @@ std::optional<IrOp> translateFastPcall(IrBuilder& build, const Instruction* pc, 
     build.inst(IrCmd::INTERRUPT, build.constUint(pcpos));
 
     // In unsafe environment, instead of retrying fastcall at 'pcpos' we side-exit directly to fallback sequence
-    build.checkSafeEnv(pcpos + getOpLength(opcode));
+    if (build.function.workClocked)
+        build.inst(IrCmd::CHECK_SAFE_ENV, fallback);
+    else
+        build.checkSafeEnv(pcpos + getOpLength(opcode));
 
     build.inst(IrCmd::CHECK_YIELDABLE, fallback);
 
@@ -1547,12 +1552,18 @@ void translateInstForNPrep(IrBuilder& build, const Instruction* pc, int pcpos)
         IrOp tagStep = build.inst(IrCmd::LOAD_TAG, build.vmReg(ra + 1));
         build.inst(IrCmd::CHECK_TAG, tagStep, build.constTag(LUA_TNUMBER), build.vmExit(pcpos));
 
+        if (build.function.workClocked)
+            build.emitSingleWorkOp(LOP_FORNPREP, uint32_t(pcpos), uint32_t(pcpos + 1));
+
         IrOp step = build.inst(IrCmd::LOAD_DOUBLE, build.vmReg(ra + 1));
 
         build.inst(IrCmd::JUMP_FORN_LOOP_COND, idx, limit, step, loopStart, loopExit);
     }
     else
     {
+        if (build.function.workClocked)
+            build.emitSingleWorkOp(LOP_FORNPREP, uint32_t(pcpos), uint32_t(pcpos + 1));
+
         double stepN = build.function.doubleOp(stepK);
 
         // Condition to start the loop: step > 0 ? idx <= limit : limit <= idx
@@ -1570,7 +1581,8 @@ void translateInstForNPrep(IrBuilder& build, const Instruction* pc, int pcpos)
     // VM places interrupt in FORNLOOP, but that creates a likely spill point for short loops that use loop index as INTERRUPT always spills
     // We place the interrupt at the beginning of the loop body instead; VM uses FORNLOOP because it doesn't want to waste an extra instruction.
     // Because loop block may not have been started yet (as it's started when lowering the first instruction!), we need to defer INTERRUPT placement.
-    build.interruptRequested = true;
+    if (!build.function.workClocked)
+        build.interruptRequested = true;
 }
 
 void translateInstForNLoop(IrBuilder& build, const Instruction* pc, int pcpos)
@@ -1587,7 +1599,7 @@ void translateInstForNLoop(IrBuilder& build, const Instruction* pc, int pcpos)
     // normally, the interrupt is placed at the beginning of the loop body by FORNPREP translation
     // however, there are rare cases where FORNLOOP might not jump directly to the first loop instruction
     // we detect this by checking the starting instruction of the loop body from loop information stack
-    if (repeatJumpTarget != loopInfo.startpc)
+    if (build.function.workClocked || repeatJumpTarget != loopInfo.startpc)
         build.inst(IrCmd::INTERRUPT, build.constUint(pcpos));
 
     build.inst(IrCmd::CHECK_GC);
@@ -1705,6 +1717,8 @@ void translateInstForGLoopIpairs(IrBuilder& build, const Instruction* pc, int pc
     build.inst(IrCmd::CHECK_TAG, tagA, build.constTag(LUA_TNIL), fallback);
 
     IrOp table = build.inst(IrCmd::LOAD_POINTER, build.vmReg(ra + 1));
+    if (build.function.workClocked)
+        build.inst(IrCmd::TOUCH_COLD_TABLE, table);
     IrOp index = build.inst(IrCmd::LOAD_INT, build.vmReg(ra + 2));
 
     IrOp elemPtr = build.inst(IrCmd::GET_ARR_ADDR, table, index);
@@ -1761,9 +1775,11 @@ void translateInstGetTableN(IrBuilder& build, const Instruction* pc, int pcpos)
     IrOp fallback = build.fallbackBlock(pcpos);
 
     IrOp tb = build.inst(IrCmd::LOAD_TAG, build.vmReg(rb));
-    build.inst(IrCmd::CHECK_TAG, tb, build.constTag(LUA_TTABLE), bcTypes.a == LBC_TYPE_TABLE ? build.vmExit(pcpos) : fallback);
+    build.inst(IrCmd::CHECK_TAG, tb, build.constTag(LUA_TTABLE), (!build.function.workClocked && bcTypes.a == LBC_TYPE_TABLE) ? build.vmExit(pcpos) : fallback);
 
     IrOp vb = build.inst(IrCmd::LOAD_POINTER, build.vmReg(rb));
+    if (build.function.workClocked)
+        build.inst(IrCmd::TOUCH_COLD_TABLE, vb);
 
     build.inst(IrCmd::CHECK_ARRAY_SIZE, vb, build.constInt(c), fallback);
     build.inst(IrCmd::CHECK_NO_METATABLE, vb, fallback);
@@ -1799,9 +1815,11 @@ void translateInstSetTableN(IrBuilder& build, const Instruction* pc, int pcpos)
     IrOp fallback = build.fallbackBlock(pcpos);
 
     IrOp tb = build.inst(IrCmd::LOAD_TAG, build.vmReg(rb));
-    build.inst(IrCmd::CHECK_TAG, tb, build.constTag(LUA_TTABLE), bcTypes.a == LBC_TYPE_TABLE ? build.vmExit(pcpos) : fallback);
+    build.inst(IrCmd::CHECK_TAG, tb, build.constTag(LUA_TTABLE), (!build.function.workClocked && bcTypes.a == LBC_TYPE_TABLE) ? build.vmExit(pcpos) : fallback);
 
     IrOp vb = build.inst(IrCmd::LOAD_POINTER, build.vmReg(rb));
+    if (build.function.workClocked)
+        build.inst(IrCmd::TOUCH_COLD_TABLE, vb);
 
     build.inst(IrCmd::CHECK_ARRAY_SIZE, vb, build.constInt(c), fallback);
     build.inst(IrCmd::CHECK_NO_METATABLE, vb, fallback);
@@ -1840,12 +1858,14 @@ void translateInstGetTable(IrBuilder& build, const Instruction* pc, int pcpos)
     IrOp fallback = build.fallbackBlock(pcpos);
 
     IrOp tb = build.inst(IrCmd::LOAD_TAG, build.vmReg(rb));
-    build.inst(IrCmd::CHECK_TAG, tb, build.constTag(LUA_TTABLE), bcTypes.a == LBC_TYPE_TABLE ? build.vmExit(pcpos) : fallback);
+    build.inst(IrCmd::CHECK_TAG, tb, build.constTag(LUA_TTABLE), (!build.function.workClocked && bcTypes.a == LBC_TYPE_TABLE) ? build.vmExit(pcpos) : fallback);
     IrOp tc = build.inst(IrCmd::LOAD_TAG, build.vmReg(rc));
-    build.inst(IrCmd::CHECK_TAG, tc, build.constTag(LUA_TNUMBER), bcTypes.b == LBC_TYPE_NUMBER ? build.vmExit(pcpos) : fallback);
+    build.inst(IrCmd::CHECK_TAG, tc, build.constTag(LUA_TNUMBER), (!build.function.workClocked && bcTypes.b == LBC_TYPE_NUMBER) ? build.vmExit(pcpos) : fallback);
 
     // fast-path: table with a number index
     IrOp vb = build.inst(IrCmd::LOAD_POINTER, build.vmReg(rb));
+    if (build.function.workClocked)
+        build.inst(IrCmd::TOUCH_COLD_TABLE, vb);
     IrOp vc = build.inst(IrCmd::LOAD_DOUBLE, build.vmReg(rc));
 
     IrOp index = build.inst(IrCmd::TRY_NUM_TO_INDEX, vc, fallback);
@@ -1886,12 +1906,14 @@ void translateInstSetTable(IrBuilder& build, const Instruction* pc, int pcpos)
     IrOp fallback = build.fallbackBlock(pcpos);
 
     IrOp tb = build.inst(IrCmd::LOAD_TAG, build.vmReg(rb));
-    build.inst(IrCmd::CHECK_TAG, tb, build.constTag(LUA_TTABLE), bcTypes.a == LBC_TYPE_TABLE ? build.vmExit(pcpos) : fallback);
+    build.inst(IrCmd::CHECK_TAG, tb, build.constTag(LUA_TTABLE), (!build.function.workClocked && bcTypes.a == LBC_TYPE_TABLE) ? build.vmExit(pcpos) : fallback);
     IrOp tc = build.inst(IrCmd::LOAD_TAG, build.vmReg(rc));
-    build.inst(IrCmd::CHECK_TAG, tc, build.constTag(LUA_TNUMBER), bcTypes.b == LBC_TYPE_NUMBER ? build.vmExit(pcpos) : fallback);
+    build.inst(IrCmd::CHECK_TAG, tc, build.constTag(LUA_TNUMBER), (!build.function.workClocked && bcTypes.b == LBC_TYPE_NUMBER) ? build.vmExit(pcpos) : fallback);
 
     // fast-path: table with a number index
     IrOp vb = build.inst(IrCmd::LOAD_POINTER, build.vmReg(rb));
+    if (build.function.workClocked)
+        build.inst(IrCmd::TOUCH_COLD_TABLE, vb);
     IrOp vc = build.inst(IrCmd::LOAD_DOUBLE, build.vmReg(rc));
 
     IrOp index = build.inst(IrCmd::TRY_NUM_TO_INDEX, vc, fallback);
@@ -1928,7 +1950,11 @@ void translateInstGetImport(IrBuilder& build, const Instruction* pc, int pcpos)
     // GET_CACHED_IMPORT, as the interpreter does, safe or not: native code no longer has to leave
     CODEGEN_ASSERT(build.function.proto);
     if (!ttisnil(&build.function.proto->k[k]))
+    {
         build.checkSafeEnv(pcpos);
+        if (build.function.workClocked)
+            build.emitSingleWorkOp(LOP_GETIMPORT, uint32_t(pcpos), uint32_t(pcpos + 2));
+    }
 
     build.inst(IrCmd::GET_CACHED_IMPORT, build.vmReg(ra), build.vmConst(k), build.constImport(aux), build.constUint(pcpos + 1));
 }
@@ -1939,7 +1965,15 @@ void translateInstGetTableKS(IrBuilder& build, const Instruction* pc, int pcpos)
     int rb = LUAU_INSN_B(*pc);
 
     // TODO: we keep the table access lowering for speculative userdata access instructions until a later date
-    uint32_t aux = LUAU_INSN_OP(*pc) == LOP_GETUDATAKS ? LUAU_INSN_AUX_KV16(pc[1]) : pc[1];
+    bool isUdata = LUAU_INSN_OP(*pc) == LOP_GETUDATAKS;
+    uint32_t aux = isUdata ? LUAU_INSN_AUX_KV16(pc[1]) : pc[1];
+
+    // Unpatched speculative userdata ops must run executeGETTABLEKS on first hit so backpatch and opcode swap happen even on a table slot-0 hit.
+    if (build.function.workClocked && isUdata)
+    {
+        build.inst(IrCmd::FALLBACK_GETTABLEKS, build.constUint(pcpos), build.vmReg(ra), build.vmReg(rb), build.vmConst(aux));
+        return;
+    }
 
     BytecodeTypes bcTypes = build.function.getBytecodeTypesAt(pcpos);
     LuauBytecodeType recordedType = FFlag::LuauCodegenRuntimeFeedback ? getRecordedVmRegType(build, bcTypes.a, pcpos, rb) : LBC_TYPE_ANY;
@@ -1980,15 +2014,25 @@ void translateInstGetTableKS(IrBuilder& build, const Instruction* pc, int pcpos)
         return;
     }
 
+    bool vectorAccess = bcTypes.a == LBC_TYPE_VECTOR || (FFlag::LuauCodegenRuntimeFeedback && recordedType == LBC_TYPE_VECTOR);
+
+    // Work-clocked userdata access with no host fast path runs the VM's lookup; it comes before the tag load, which
+    // nothing would use (a GETUDATAKS the interpreter backpatched to GETTABLEKS still has the userdata type).
+    if (build.function.workClocked && !vectorAccess && isUserdataBytecodeType(bcTypes.a) && !build.hostHooks.userdataAccess)
+    {
+        build.inst(IrCmd::FALLBACK_GETTABLEKS, build.constUint(pcpos), build.vmReg(ra), build.vmReg(rb), build.vmConst(aux));
+        return;
+    }
+
     IrOp tb = build.inst(IrCmd::LOAD_TAG, build.vmReg(rb));
 
-    if (bcTypes.a == LBC_TYPE_VECTOR || (FFlag::LuauCodegenRuntimeFeedback && recordedType == LBC_TYPE_VECTOR))
+    if (vectorAccess)
     {
         IrOp fallback;
 
         if (FFlag::LuauCodegenRuntimeFeedback)
         {
-            if (bcTypes.a == LBC_TYPE_VECTOR)
+            if (!build.function.workClocked && bcTypes.a == LBC_TYPE_VECTOR)
             {
                 build.inst(IrCmd::CHECK_TAG, tb, build.constTag(LUA_TVECTOR), build.vmExit(pcpos));
             }
@@ -1999,6 +2043,11 @@ void translateInstGetTableKS(IrBuilder& build, const Instruction* pc, int pcpos)
                 build.inst(IrCmd::CHECK_TAG, tb, build.constTag(LUA_TVECTOR), fallback);
                 recordFallbackTagMismatch(build, fallback, build.vmReg(rb), pcpos, LUA_TVECTOR);
             }
+        }
+        else if (build.function.workClocked)
+        {
+            fallback = build.fallbackBlock(pcpos);
+            build.inst(IrCmd::CHECK_TAG, tb, build.constTag(LUA_TVECTOR), fallback);
         }
         else
         {
@@ -2076,7 +2125,7 @@ void translateInstGetTableKS(IrBuilder& build, const Instruction* pc, int pcpos)
             }
         }
 
-        if (FFlag::LuauCodegenRuntimeFeedback && fallback.kind != IrOpKind::None)
+        if ((FFlag::LuauCodegenRuntimeFeedback || build.function.workClocked) && fallback.kind != IrOpKind::None)
         {
             IrOp next = build.blockAtInst(pcpos + 2);
             FallbackStreamScope scope(build, fallback, next);
@@ -2107,12 +2156,14 @@ void translateInstGetTableKS(IrBuilder& build, const Instruction* pc, int pcpos)
 
     IrOp fallback = build.fallbackBlock(pcpos);
 
-    build.inst(IrCmd::CHECK_TAG, tb, build.constTag(LUA_TTABLE), bcTypes.a == LBC_TYPE_TABLE ? build.vmExit(pcpos) : fallback);
+    build.inst(IrCmd::CHECK_TAG, tb, build.constTag(LUA_TTABLE), (!build.function.workClocked && bcTypes.a == LBC_TYPE_TABLE) ? build.vmExit(pcpos) : fallback);
 
     if (FFlag::LuauCodegenRuntimeFeedback && bcTypes.a != LBC_TYPE_TABLE)
         recordFallbackTagMismatch(build, fallback, build.vmReg(rb), pcpos, LUA_TTABLE);
 
     IrOp vb = build.inst(IrCmd::LOAD_POINTER, build.vmReg(rb));
+    if (build.function.workClocked)
+        build.inst(IrCmd::TOUCH_COLD_TABLE, vb);
 
     IrOp addrSlotEl = build.inst(IrCmd::GET_SLOT_NODE_ADDR, vb, build.constUint(pcpos), build.vmConst(aux));
 
@@ -2134,13 +2185,27 @@ void translateInstSetTableKS(IrBuilder& build, const Instruction* pc, int pcpos)
     int rb = LUAU_INSN_B(*pc);
 
     // TODO: we keep the table access lowering for speculative userdata access instructions until a later date
-    uint32_t aux = LUAU_INSN_OP(*pc) == LOP_SETUDATAKS ? LUAU_INSN_AUX_KV16(pc[1]) : pc[1];
+    bool isUdata = LUAU_INSN_OP(*pc) == LOP_SETUDATAKS;
+    uint32_t aux = isUdata ? LUAU_INSN_AUX_KV16(pc[1]) : pc[1];
+
+    if (build.function.workClocked && isUdata)
+    {
+        build.inst(IrCmd::FALLBACK_SETTABLEKS, build.constUint(pcpos), build.vmReg(ra), build.vmReg(rb), build.vmConst(aux));
+        return;
+    }
 
     BytecodeTypes bcTypes = build.function.getBytecodeTypesAt(pcpos);
     LuauBytecodeType recordedType = FFlag::LuauCodegenRuntimeFeedback ? getRecordedVmRegType(build, bcTypes.a, pcpos, rb) : LBC_TYPE_ANY;
 
     if ((FFlag::DebugLuauUserDefinedClassesRuntime && bcTypes.a == LBC_TYPE_OBJECT) ||
         (FFlag::LuauCodegenRuntimeFeedback && recordedType != LBC_TYPE_ANY && recordedType != LBC_TYPE_TABLE))
+    {
+        build.inst(IrCmd::FALLBACK_SETTABLEKS, build.constUint(pcpos), build.vmReg(ra), build.vmReg(rb), build.vmConst(aux));
+        return;
+    }
+
+    // Work-clocked userdata access runs the VM's lookup, with no tag load or entry guard (see translateInstGetTableKS).
+    if (build.function.workClocked && isUserdataBytecodeType(bcTypes.a))
     {
         build.inst(IrCmd::FALLBACK_SETTABLEKS, build.constUint(pcpos), build.vmReg(ra), build.vmReg(rb), build.vmConst(aux));
         return;
@@ -2158,12 +2223,14 @@ void translateInstSetTableKS(IrBuilder& build, const Instruction* pc, int pcpos)
 
     IrOp fallback = build.fallbackBlock(pcpos);
 
-    build.inst(IrCmd::CHECK_TAG, tb, build.constTag(LUA_TTABLE), bcTypes.a == LBC_TYPE_TABLE ? build.vmExit(pcpos) : fallback);
+    build.inst(IrCmd::CHECK_TAG, tb, build.constTag(LUA_TTABLE), (!build.function.workClocked && bcTypes.a == LBC_TYPE_TABLE) ? build.vmExit(pcpos) : fallback);
 
     if (FFlag::LuauCodegenRuntimeFeedback && bcTypes.a != LBC_TYPE_TABLE)
         recordFallbackTagMismatch(build, fallback, build.vmReg(rb), pcpos, LUA_TTABLE);
 
     IrOp vb = build.inst(IrCmd::LOAD_POINTER, build.vmReg(rb));
+    if (build.function.workClocked)
+        build.inst(IrCmd::TOUCH_COLD_TABLE, vb);
 
     IrOp addrSlotEl = build.inst(IrCmd::GET_SLOT_NODE_ADDR, vb, build.constUint(pcpos), build.vmConst(aux));
 
@@ -2374,7 +2441,14 @@ bool translateInstNamecall(IrBuilder& build, const Instruction* pc, int pcpos)
     int rb = LUAU_INSN_B(*pc);
 
     bool isUdata = LUAU_INSN_OP(*pc) == LOP_NAMECALLUDATA;
+    bool fuseUdata = isUdata && !build.function.workClocked;
     uint32_t aux = isUdata ? LUAU_INSN_AUX_KV16(pc[1]) : pc[1];
+
+    if (build.function.workClocked && isUdata)
+    {
+        build.inst(IrCmd::FALLBACK_NAMECALL, build.constUint(pcpos), build.vmReg(ra), build.vmReg(rb), build.vmConst(aux));
+        return false;
+    }
 
     Instruction call = pc[2];
     CODEGEN_ASSERT(LUAU_INSN_OP(call) == LOP_CALLFB || LUAU_INSN_OP(call) == LOP_CALL);
@@ -2405,7 +2479,7 @@ bool translateInstNamecall(IrBuilder& build, const Instruction* pc, int pcpos)
             if (build.hostHooks.userdataNamecall(build, feedback->type, field, str->len, callra, rb, nparams, nresults, pcpos))
             {
                 if (FFlag::LuauCodegenUserdataDirect)
-                    emitNamecallFallbackFull(build, isUdata, callpc, nextpc, pcpos, callra, ra, rb, aux, nparams, nresults, fallback);
+                    emitNamecallFallbackFull(build, fuseUdata, callpc, nextpc, pcpos, callra, ra, rb, aux, nparams, nresults, fallback);
                 else
                     translateNamecallFallbackWithCall_DEPRECATED(build, pc, pcpos, aux, fallback);
                 return true;
@@ -2413,8 +2487,8 @@ bool translateInstNamecall(IrBuilder& build, const Instruction* pc, int pcpos)
 
             if (FFlag::LuauCodegenUserdataDirect)
             {
-                bool full = emitNamecallSequence(build, isUdata, pcpos, ra, rb, aux, nparams, nresults);
-                emitNamecallFallback(build, isUdata, callpc, nextpc, pcpos, ra, rb, aux, nparams, nresults, fallback);
+                bool full = emitNamecallSequence(build, fuseUdata, pcpos, ra, rb, aux, nparams, nresults);
+                emitNamecallFallback(build, fuseUdata, callpc, nextpc, pcpos, ra, rb, aux, nparams, nresults, fallback);
                 return full;
             }
             else
@@ -2434,7 +2508,7 @@ bool translateInstNamecall(IrBuilder& build, const Instruction* pc, int pcpos)
     {
         if (FFlag::LuauCodegenUserdataDirect)
         {
-            return emitNamecallSequence(build, isUdata, pcpos, ra, rb, aux, nparams, nresults);
+            return emitNamecallSequence(build, fuseUdata, pcpos, ra, rb, aux, nparams, nresults);
         }
         else
         {
@@ -2447,11 +2521,11 @@ bool translateInstNamecall(IrBuilder& build, const Instruction* pc, int pcpos)
     {
         IrOp fallback;
 
-        if (bcTypes.a == LBC_TYPE_VECTOR)
+        if (!build.function.workClocked && bcTypes.a == LBC_TYPE_VECTOR)
         {
             build.loadAndCheckTag(build.vmReg(rb), LUA_TVECTOR, build.vmExit(pcpos));
         }
-        else if (FFlag::LuauCodegenRuntimeFeedback)
+        else if (FFlag::LuauCodegenRuntimeFeedback || build.function.workClocked)
         {
             fallback = build.fallbackBlock(pcpos);
 
@@ -2476,7 +2550,7 @@ bool translateInstNamecall(IrBuilder& build, const Instruction* pc, int pcpos)
                 if (FFlag::LuauCodegenRuntimeFeedback && fallback.kind != IrOpKind::None)
                 {
                     if (FFlag::LuauCodegenUserdataDirect)
-                        emitNamecallFallbackFull(build, isUdata, callpc, nextpc, pcpos, callra, ra, rb, aux, nparams, nresults, fallback);
+                        emitNamecallFallbackFull(build, fuseUdata, callpc, nextpc, pcpos, callra, ra, rb, aux, nparams, nresults, fallback);
                     else
                         translateNamecallFallbackWithCall_DEPRECATED(build, pc, pcpos, aux, fallback);
                 }
@@ -2487,10 +2561,10 @@ bool translateInstNamecall(IrBuilder& build, const Instruction* pc, int pcpos)
 
         if (FFlag::LuauCodegenUserdataDirect)
         {
-            bool full = emitNamecallSequence(build, isUdata, pcpos, ra, rb, aux, nparams, nresults);
+            bool full = emitNamecallSequence(build, fuseUdata, pcpos, ra, rb, aux, nparams, nresults);
 
-            if (FFlag::LuauCodegenRuntimeFeedback && fallback.kind != IrOpKind::None)
-                emitNamecallFallback(build, isUdata, callpc, nextpc, pcpos, ra, rb, aux, nparams, nresults, fallback);
+            if ((FFlag::LuauCodegenRuntimeFeedback || build.function.workClocked) && fallback.kind != IrOpKind::None)
+                emitNamecallFallback(build, fuseUdata, callpc, nextpc, pcpos, ra, rb, aux, nparams, nresults, fallback);
 
             return full;
         }
@@ -2498,7 +2572,7 @@ bool translateInstNamecall(IrBuilder& build, const Instruction* pc, int pcpos)
         {
             build.inst(IrCmd::FALLBACK_NAMECALL, build.constUint(pcpos), build.vmReg(ra), build.vmReg(rb), build.vmConst(aux));
 
-            if (FFlag::LuauCodegenRuntimeFeedback && fallback.kind != IrOpKind::None)
+            if ((FFlag::LuauCodegenRuntimeFeedback || build.function.workClocked) && fallback.kind != IrOpKind::None)
                 translateNamecallFallback_DEPRECATED(build, pc, pcpos, aux, fallback);
 
             return false;
@@ -2507,7 +2581,8 @@ bool translateInstNamecall(IrBuilder& build, const Instruction* pc, int pcpos)
 
     if (isUserdataBytecodeType(bcTypes.a))
     {
-        build.loadAndCheckTag(build.vmReg(rb), LUA_TUSERDATA, build.vmExit(pcpos));
+        if (!build.function.workClocked || build.hostHooks.userdataNamecall)
+            build.loadAndCheckTag(build.vmReg(rb), LUA_TUSERDATA, build.vmExit(pcpos));
 
         if (build.hostHooks.userdataNamecall)
         {
@@ -2527,7 +2602,7 @@ bool translateInstNamecall(IrBuilder& build, const Instruction* pc, int pcpos)
 
         if (FFlag::LuauCodegenUserdataDirect)
         {
-            return emitNamecallSequence(build, isUdata, pcpos, ra, rb, aux, nparams, nresults);
+            return emitNamecallSequence(build, fuseUdata, pcpos, ra, rb, aux, nparams, nresults);
         }
         else
         {
@@ -2544,14 +2619,14 @@ bool translateInstNamecall(IrBuilder& build, const Instruction* pc, int pcpos)
 
     if (FFlag::LuauCodegenUserdataDirect)
     {
-        if (bcTypes.a == LBC_TYPE_TABLE)
+        if (!build.function.workClocked && bcTypes.a == LBC_TYPE_TABLE)
         {
             build.loadAndCheckTag(build.vmReg(rb), LUA_TTABLE, build.vmExit(pcpos));
         }
         else
         {
             // If we are lowering LOP_NAMECALLUDATA, generate a separate fallback block on a tag miss
-            if (isUdata)
+            if (fuseUdata)
                 nonTableFallback = build.fallbackBlock(pcpos);
 
             build.loadAndCheckTag(build.vmReg(rb), LUA_TTABLE, nonTableFallback);
@@ -2562,13 +2637,15 @@ bool translateInstNamecall(IrBuilder& build, const Instruction* pc, int pcpos)
     }
     else
     {
-        build.loadAndCheckTag(build.vmReg(rb), LUA_TTABLE, bcTypes.a == LBC_TYPE_TABLE ? build.vmExit(pcpos) : fallback);
+        build.loadAndCheckTag(build.vmReg(rb), LUA_TTABLE, (!build.function.workClocked && bcTypes.a == LBC_TYPE_TABLE) ? build.vmExit(pcpos) : fallback);
 
         if (FFlag::LuauCodegenRuntimeFeedback && bcTypes.a != LBC_TYPE_TABLE)
             recordFallbackTagMismatch(build, fallback, build.vmReg(rb), pcpos, LUA_TTABLE);
     }
 
     IrOp table = build.inst(IrCmd::LOAD_POINTER, build.vmReg(rb));
+    if (build.function.workClocked)
+        build.inst(IrCmd::TOUCH_COLD_TABLE, table);
 
     CODEGEN_ASSERT(build.function.proto);
     IrOp addrNodeEl = build.inst(IrCmd::GET_HASH_NODE_ADDR, table, build.constUint(tsvalue(&build.function.proto->k[aux])->hash));
@@ -2614,7 +2691,7 @@ bool translateInstNamecall(IrBuilder& build, const Instruction* pc, int pcpos)
 
     build.beginBlock(next);
 
-    if (FFlag::LuauCodegenUserdataDirect)
+    if (FFlag::LuauCodegenUserdataDirect && !build.function.workClocked)
     {
         build.inst(IrCmd::INTERRUPT, build.constUint(callpc));
         build.inst(IrCmd::SET_SAVEDPC, build.constUint(nextpc));
@@ -2622,7 +2699,7 @@ bool translateInstNamecall(IrBuilder& build, const Instruction* pc, int pcpos)
 
         // If we have a separate fallback for non-table path, generate a second fallback with a full namecall invoke
         if (fallback != nonTableFallback)
-            emitNamecallFallbackFull(build, isUdata, callpc, nextpc, pcpos, callra, ra, rb, aux, nparams, nresults, nonTableFallback);
+            emitNamecallFallbackFull(build, fuseUdata, callpc, nextpc, pcpos, callra, ra, rb, aux, nparams, nresults, nonTableFallback);
 
         return true;
     }

@@ -365,8 +365,9 @@ struct FeedbackVectorSlot
 
 enum ProtoExecFlag
 {
-    PEF_EXECLOCKED = 1 << 0,  // function will no longer be examined by custom execution
-    PEF_DEBUGLOCKED = 1 << 1, // bytecode can have breakpoints in it
+    PEF_EXECLOCKED = 1 << 0,   // function will no longer be examined by custom execution
+    PEF_DEBUGLOCKED = 1 << 1,  // bytecode can have breakpoints in it
+    PEF_WORK_CLOCKED = 1 << 2, // native code is instrumented for exact work/cold/FP parity
 };
 
 /*

@@ -2909,6 +2909,10 @@ void IrLoweringA64::lowerInst(IrInst& inst, uint32_t index, const IrBlock& next)
         build.setLabel(skip);
         break;
     }
+    case IrCmd::ADD_WORK_BLOCK:
+    case IrCmd::TOUCH_COLD_TABLE:
+        CODEGEN_ASSERT(!"work-clocked codegen is not implemented for A64");
+        break;
     case IrCmd::UPDATE_COUNTERS:
     {
         const IrCounterSet& counterSet = function.counterSets[uintOp(OP_A(inst))];

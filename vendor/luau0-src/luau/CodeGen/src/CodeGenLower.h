@@ -22,6 +22,7 @@
 #include "lstate.h"
 
 #include <algorithm>
+#include <cstdlib>
 #include <vector>
 
 LUAU_FASTFLAG(DebugCodegenOptSize)
@@ -349,6 +350,213 @@ inline bool lowerIr(
     return lowerImpl(logger, build, lowering, ir.function, sortedBlocks, proto ? proto->bytecodeid : 0, options);
 }
 
+inline bool canMoveAcrossWorkBlock(IrCmd cmd)
+{
+    switch (cmd)
+    {
+    case IrCmd::NOP:
+    case IrCmd::SUBSTITUTE:
+    case IrCmd::MARK_USED:
+    case IrCmd::MARK_DEAD:
+    case IrCmd::LOAD_TAG:
+    case IrCmd::LOAD_POINTER:
+    case IrCmd::LOAD_DOUBLE:
+    case IrCmd::LOAD_INT:
+    case IrCmd::LOAD_FLOAT:
+    case IrCmd::LOAD_TVALUE:
+    case IrCmd::LOAD_ENV:
+    case IrCmd::GET_ARR_ADDR:
+    case IrCmd::GET_SLOT_NODE_ADDR:
+    case IrCmd::GET_HASH_NODE_ADDR:
+    case IrCmd::GET_CLOSURE_UPVAL_ADDR:
+    case IrCmd::STORE_TAG:
+    case IrCmd::STORE_EXTRA:
+    case IrCmd::STORE_POINTER:
+    case IrCmd::STORE_DOUBLE:
+    case IrCmd::STORE_INT:
+    case IrCmd::STORE_VECTOR:
+    case IrCmd::STORE_TVALUE:
+    case IrCmd::STORE_SPLIT_TVALUE:
+    case IrCmd::ADD_INT:
+    case IrCmd::SUB_INT:
+    case IrCmd::SEXTI8_INT:
+    case IrCmd::SEXTI16_INT:
+    case IrCmd::ADD_NUM:
+    case IrCmd::SUB_NUM:
+    case IrCmd::MUL_NUM:
+    case IrCmd::DIV_NUM:
+    case IrCmd::IDIV_NUM:
+    case IrCmd::MOD_NUM:
+    case IrCmd::MIN_NUM:
+    case IrCmd::MAX_NUM:
+    case IrCmd::UNM_NUM:
+    case IrCmd::FLOOR_NUM:
+    case IrCmd::CEIL_NUM:
+    case IrCmd::ROUND_NUM:
+    case IrCmd::SQRT_NUM:
+    case IrCmd::ABS_NUM:
+    case IrCmd::SIGN_NUM:
+    case IrCmd::MULADD_NUM:
+    case IrCmd::SELECT_NUM:
+    case IrCmd::SELECT_INT64:
+    case IrCmd::SELECT_VEC:
+    case IrCmd::SELECT_IF_TRUTHY:
+    case IrCmd::ADD_FLOAT:
+    case IrCmd::SUB_FLOAT:
+    case IrCmd::MUL_FLOAT:
+    case IrCmd::DIV_FLOAT:
+    case IrCmd::MIN_FLOAT:
+    case IrCmd::MAX_FLOAT:
+    case IrCmd::UNM_FLOAT:
+    case IrCmd::FLOOR_FLOAT:
+    case IrCmd::CEIL_FLOAT:
+    case IrCmd::SQRT_FLOAT:
+    case IrCmd::ABS_FLOAT:
+    case IrCmd::SIGN_FLOAT:
+    case IrCmd::ADD_VEC:
+    case IrCmd::SUB_VEC:
+    case IrCmd::MUL_VEC:
+    case IrCmd::DIV_VEC:
+    case IrCmd::IDIV_VEC:
+    case IrCmd::UNM_VEC:
+    case IrCmd::MIN_VEC:
+    case IrCmd::MAX_VEC:
+    case IrCmd::FLOOR_VEC:
+    case IrCmd::CEIL_VEC:
+    case IrCmd::ABS_VEC:
+    case IrCmd::DOT_VEC:
+    case IrCmd::EXTRACT_VEC:
+    case IrCmd::TAG_VECTOR:
+    case IrCmd::FLOAT_TO_VEC:
+    case IrCmd::MULADD_VEC:
+    case IrCmd::NOT_ANY:
+    case IrCmd::CMP_ANY: // excluded below (kept explicit by omitting)
+        return cmd != IrCmd::CMP_ANY;
+    case IrCmd::CMP_INT:
+    case IrCmd::CMP_INT64:
+    case IrCmd::CMP_SPLIT_TVALUE:
+    case IrCmd::INT_TO_NUM:
+    case IrCmd::INT64_TO_NUM:
+    case IrCmd::UINT_TO_NUM:
+    case IrCmd::UINT_TO_FLOAT:
+    case IrCmd::NUM_TO_INT:
+    case IrCmd::NUM_TO_INT64:
+    case IrCmd::NUM_TO_UINT:
+    case IrCmd::FLOAT_TO_NUM:
+    case IrCmd::NUM_TO_FLOAT:
+    case IrCmd::GET_UPVALUE:
+    case IrCmd::SET_UPVALUE:
+    case IrCmd::TABLE_LEN:
+    case IrCmd::STRING_LEN:
+    case IrCmd::GET_TYPE:
+    case IrCmd::BARRIER_OBJ:
+    case IrCmd::BARRIER_TABLE_BACK:
+    case IrCmd::BARRIER_TABLE_FORWARD:
+    case IrCmd::SET_SAVEDPC:
+    case IrCmd::BITAND_UINT:
+    case IrCmd::BITXOR_UINT:
+    case IrCmd::BITOR_UINT:
+    case IrCmd::BITNOT_UINT:
+    case IrCmd::BITLSHIFT_UINT:
+    case IrCmd::BITRSHIFT_UINT:
+    case IrCmd::BITARSHIFT_UINT:
+    case IrCmd::BITLROTATE_UINT:
+    case IrCmd::BITRROTATE_UINT:
+    case IrCmd::BITCOUNTLZ_UINT:
+    case IrCmd::BITCOUNTRZ_UINT:
+    case IrCmd::BYTESWAP_UINT:
+    case IrCmd::BITAND_INT64:
+    case IrCmd::BITXOR_INT64:
+    case IrCmd::BITOR_INT64:
+    case IrCmd::BITNOT_INT64:
+    case IrCmd::BITLSHIFT_INT64:
+    case IrCmd::BITRSHIFT_INT64:
+    case IrCmd::BITARSHIFT_INT64:
+    case IrCmd::BITLROTATE_INT64:
+    case IrCmd::BITRROTATE_INT64:
+    case IrCmd::BITCOUNTLZ_INT64:
+    case IrCmd::BITCOUNTRZ_INT64:
+    case IrCmd::BYTESWAP_INT64:
+        return true;
+    default:
+        return false;
+    }
+}
+
+inline void coalesceAndPrepareWorkBlocks(IrBuilder& ir, const std::vector<uint32_t>& sortedBlocks)
+{
+    IrFunction& function = ir.function;
+    if (!function.workClocked)
+        return;
+
+    std::vector<IrWorkBlock> compacted;
+    compacted.reserve(function.workBlocks.size());
+
+    for (uint32_t blockIdx : sortedBlocks)
+    {
+        IrBlock& block = function.blocks[blockIdx];
+        if (block.kind == IrBlockKind::Dead)
+            continue;
+
+        uint32_t prevInstIdx = kInvalidInstIdx;
+        uint32_t prevCompactIdx = ~0u;
+
+        for (uint32_t index = block.start; index <= block.finish; ++index)
+        {
+            IrInst& inst = function.instructions[index];
+            if (inst.cmd == IrCmd::ADD_WORK_BLOCK)
+            {
+                const IrWorkBlock& cur = function.workBlocks[function.uintOp(OP_A(inst))];
+
+                if (prevInstIdx != kInvalidInstIdx && compacted[prevCompactIdx].endPc == cur.startPc)
+                {
+                    // Coalesce previous ADD_WORK_BLOCK forward into current one
+                    IrWorkBlock& merged = compacted[prevCompactIdx];
+                    merged.endPc = cur.endPc;
+                    for (const IrWorkOpPair& p : cur.pairs)
+                    {
+                        bool found = false;
+                        for (IrWorkOpPair& mp : merged.pairs)
+                        {
+                            if (mp.op == p.op)
+                            {
+                                mp.count += p.count;
+                                found = true;
+                                break;
+                            }
+                        }
+                        if (!found)
+                            merged.pairs.push_back(p);
+                    }
+                    kill(function, function.instructions[prevInstIdx]);
+                    OP_A(inst) = ir.constUint(prevCompactIdx);
+                    prevInstIdx = index;
+                }
+                else
+                {
+                    uint32_t newIdx = uint32_t(compacted.size());
+                    IrWorkBlock copy = cur;
+                    copy.coldBlockIdx = newIdx;
+                    compacted.push_back(std::move(copy));
+                    OP_A(inst) = ir.constUint(newIdx);
+                    prevInstIdx = index;
+                    prevCompactIdx = newIdx;
+                }
+            }
+            else if (prevInstIdx != kInvalidInstIdx && !canMoveAcrossWorkBlock(inst.cmd))
+            {
+                prevInstIdx = kInvalidInstIdx;
+                prevCompactIdx = ~0u;
+            }
+        }
+    }
+
+    function.workBlocks = std::move(compacted);
+    function.coldBlockCount = uint32_t(function.workBlocks.size());
+    if (function.coldBlockCount > 0)
+        function.coldBlocks = static_cast<uint8_t*>(std::calloc(function.coldBlockCount, 1));
+}
+
 template<typename AssemblyBuilder>
 inline bool lowerFunction(
     IrBuilder& ir,
@@ -430,6 +638,8 @@ inline bool lowerFunction(
     computeCfgBlockEdges(ir.function);
 
     std::vector<uint32_t> sortedBlocks = getSortedBlockOrder(ir.function);
+
+    coalesceAndPrepareWorkBlocks(ir, sortedBlocks);
 
     // In order to allocate registers during lowering, we need to know where instruction results are last used
     updateLastUseLocations(ir.function, sortedBlocks);

@@ -1022,6 +1022,8 @@ pub fn start(lua: &Lua, engine: &Rc<Engine>) -> LuaResult<()> {
     // Set directly via the C API to avoid compiling and JITing a one-shot Luau chunk on every VM start.
     unsafe {
         lua.exec_raw::<()>((), |state| {
+            #[cfg(feature = "jit")]
+            modules::set_raw_state(engine, lua, state);
             mlua::ffi::lua_pushlstring(state, c"".as_ptr(), 0);
             if mlua::ffi::lua_getmetatable(state, -1) != 0 {
                 let key = b"__metatable";
@@ -1046,11 +1048,17 @@ pub fn start(lua: &Lua, engine: &Rc<Engine>) -> LuaResult<()> {
             unsafe extern "C" {
                 fn luau_codegen_set_tiered(state: *mut mlua::ffi::lua_State, threshold: u32);
             }
+            let threshold = if modules::work_jit(engine) { modules::work_jit_threshold() } else { 16 };
             unsafe {
                 lua.exec_raw::<()>((), |state| {
-                    luau_codegen_set_tiered(state, 16);
+                    luau_codegen_set_tiered(state, threshold);
                 })?;
             }
+        } else if modules::work_jit(engine) {
+            // (a VM that interprets everything but its hot script functions, modules::jit_scripts: the engine's own
+            // chunks stay interpreted, so load-time tiering is off again at once)
+            modules::set_tiered_threshold(lua, engine, modules::work_jit_threshold())?;
+            modules::set_tiered_load(lua, engine, false)?;
         }
     }
     // getfenv and setfenv keep the harness's own environments from game code (lua/builtins.rs install_environment_guard)
@@ -1179,13 +1187,18 @@ pub fn start(lua: &Lua, engine: &Rc<Engine>) -> LuaResult<()> {
             })?;
         }
     } else {
-        // Stop arming newly loaded chunks for tiered JIT so default-mode user scripts under
-        // interpret_modules remain interpreted for the work clock, while keeping already-armed
-        // engine Luau protos compiling natively once hot.
+        // Stop arming arbitrary chunks by default, and enable work-clocked tiered codegen so hot
+        // script protos loaded via modules::load compile natively in place with exact work-clock,
+        // cold-tracking, GC and FP parity while already-armed engine Luau protos stay unclocked.
         #[cfg(feature = "jit")]
         {
             if !modules::interprets_all(engine) && unsafe { mlua::ffi::luau_codegen_supported() } != 0 {
-                modules::set_tiered_load(lua, false)?;
+                modules::set_tiered_load(lua, engine, false)?;
+                if !modules::work_jit_disabled() {
+                    modules::set_work_clocked(lua, engine, true)?;
+                }
+            } else if modules::work_jit(engine) {
+                modules::set_work_clocked(lua, engine, true)?;
             }
             lua.enable_jit(!modules::interprets_all(engine));
         }
@@ -2058,5 +2071,276 @@ mod tests {
         let u0 = read_user();
         assert_eq!(direct.call::<i64>(()).unwrap(), 125250);
         assert_eq!(read_user().saturating_sub(u0), 0, "direct chunk after late engine load must still compile eagerly");
+    }
+
+    #[cfg(feature = "jit")]
+    #[test]
+    fn work_clocked_tiered_jit_and_osr_match_interpreter_counters_and_fp_bits() {
+        if unsafe { mlua::ffi::luau_codegen_supported() } == 0 {
+            return;
+        }
+        // Synthetic workload covering:
+        // - hot function calls (> 16 calls, triggering call-entry work-clocked compilation)
+        // - a single-call long loop (> 64 iterations, triggering loop-backedge OSR)
+        // - table reads/writes (cold tables, GETTABLEKS/SETTABLEKS), closures/protos, C calls,
+        //   pcall (LOP_FASTPCALL), userdata arithmetic/equality (CFrame), Vector3 .Magnitude/.Unit/:Dot/:Lerp
+        // - IEEE-754 a * b + c (zero-FMA3: (1 + 2^-27)^2 - 1 rounds differently under FMA3)
+        // - field reads and writes on userdata-typed parameters (the lobby's CameraInput: a work-clocked compile left a
+        //   tag load unused there, which Luau's IR checks reject)
+        let workload = r#"
+            local eps = 2 ^ -27
+            local a_fp = 1 + eps
+            local b_fp = 1 + eps
+            local c_fp = -1 - 2 * eps
+
+            local function hot_step(i, tbl, cf_a, cf_b)
+                local v1 = Vector3.new(i * 0.25, 1.5, -0.5)
+                local v2 = Vector3.new(0.5, i * 0.125, 2.0)
+                local m = v1.Magnitude
+                local u = v1.Unit
+                local d = u:Dot(v2)
+                local lv = v1:Lerp(v2, 0.375)
+                local cf_c = cf_a * cf_b
+                local same = (cf_a == cf_b)
+                tbl.sum = tbl.sum + d + m + lv.X + cf_c.Position.X + (if same then 1 else 0)
+                local fma_probe = a_fp * b_fp + c_fp
+                local ok, res = pcall(function(x)
+                    return math.abs(x) + #tostring(i)
+                end, fma_probe)
+                return (if ok then res else 0) + fma_probe
+            end
+
+            -- 1) Hot calls past the 16-call tier threshold
+            local state = { sum = 0, label = "ok" }
+            local cf1 = CFrame.new(1, 2, 3)
+            local cf2 = CFrame.new(4, 5, 6)
+            local acc = 0
+            for i = 1, 24 do
+                acc += hot_step(i, state, cf1, cf2)
+            end
+
+            -- 2) Single-call long loop past the 64-iteration loop-backedge OSR threshold
+            local osr_acc = 0
+            local osr_tbl = { x = 1.25, y = 2.5 }
+            for i = 1, 200 do
+                local t = (i % 7) * 0.125
+                local p = a_fp * b_fp + c_fp
+                osr_tbl.x = osr_tbl.x + p + t
+                local v = Vector3.new(t, 1.0, 2.0)
+                local mag = v.Magnitude
+                local ok, val = pcall(function(k)
+                    return k * 0.5
+                end, mag)
+                osr_acc += (if ok then val else 0) + osr_tbl.x + p
+            end
+
+            -- 3) Hot functions with userdata-typed parameters: the loader makes their field read and write speculative
+            -- userdata ops, which the first interpreted call patches back to table ops before the functions compile. (They
+            -- and part 4's function are called through `calls`: called directly, the compiler would inline them.)
+            local calls = {}
+            local function typed_read(v: Vector2): number
+                return v.Y * 2 + v.X
+            end
+            local function typed_write(p: Instance, i: number)
+                p.Name = "n" .. i
+            end
+            calls.typed_read, calls.typed_write = typed_read, typed_write
+            local folder = Instance.new("Folder")
+            local typed_acc = 0
+            for i = 1, 24 do
+                typed_acc += calls.typed_read(Vector2.new(i, -i))
+                calls.typed_write(folder, i)
+            end
+
+            -- 4) A float32 subnormal through float32 -> number -> float32: the engine's float mode flushes it to zero, so
+            -- the round trip writes 0 (buffer.writef32 of a readf32, and vector.create of readf32s: the reference
+            -- readvectorf32x3 the buffer_vector_f32 parity probe runs where the engine has none)
+            local special = buffer.create(8)
+            buffer.writeu32(special, 0, 0x00000001)
+            local function float_round_trip(b: buffer): number
+                buffer.writef32(b, 4, buffer.readf32(b, 0))
+                local v = vector.create(buffer.readf32(b, 0), 0, 0)
+                return buffer.readu32(b, 4) + (if v.X == 0 then 0 else 2)
+            end
+            calls.float_round_trip = float_round_trip
+            local float_acc = 0
+            for _ = 1, 24 do
+                float_acc += calls.float_round_trip(special)
+            end
+
+            return acc + osr_acc + state.sum + typed_acc + #folder.Name, hot_step, typed_read, typed_write, float_round_trip,
+                float_acc
+        "#;
+
+        #[derive(Debug, PartialEq, Eq)]
+        struct Snapshot {
+            result_bits: u64,
+            round_trip_bits: u64,
+            luau_cost_bits: u64,
+            ops: Vec<u64>,
+            nativeops: Vec<u64>,
+            lib_hostops: Vec<u64>,
+            ccalls: u64,
+            tmcalls: u64,
+            hostcalls: u64,
+            hostnanos: i64,
+            slowimports: u64,
+            vectormagnitudes: u64,
+            vectorunits: u64,
+            vectormethods: u64,
+            coldtables: u64,
+            coldclosures: u64,
+            coldprotos: u64,
+            coldcode: u64,
+        }
+
+        // How the VM runs its modules: interpreted alone, interpret_modules (the work-clocked JIT), or interpret_all with
+        // modules::jit_scripts (the JIT for script functions in a VM that interprets everything else)
+        #[derive(Clone, Copy, Debug, PartialEq)]
+        enum Vm {
+            Interpreter,
+            Modules,
+            AllButScripts,
+        }
+        // Whether `function` runs native code (patches/luau/37-work-clocked-codegen.patch luau_codegen_is_native), read
+        // after the counters
+        fn is_native(lua: &mlua::Lua, function: &mlua::Function) -> bool {
+            unsafe extern "C" {
+                fn luau_codegen_is_native(state: *mut mlua::ffi::lua_State, idx: std::ffi::c_int) -> std::ffi::c_int;
+            }
+            let mut native = false;
+            // SAFETY: the function is the one argument exec_raw pushed, on top of the stack
+            unsafe { lua.exec_raw::<()>(function.clone(), |state| native = luau_codegen_is_native(state, -1) != 0).unwrap() };
+            native
+        }
+        let run_mode = |vm: Vm| -> (Snapshot, [bool; 5]) {
+            let options = Options {
+                mode: "play".into(),
+                run_context: RunContext::Client,
+                native: false,
+                ..Options::default()
+            };
+            let engine = Engine::new(options).unwrap();
+            match vm {
+                Vm::Interpreter => crate::lua::modules::interpret_all_from_start(&engine),
+                Vm::Modules => crate::lua::modules::interpret_modules(&engine),
+                Vm::AllButScripts => {
+                    crate::lua::modules::interpret_all_from_start(&engine);
+                    crate::lua::modules::jit_scripts(&engine);
+                }
+            }
+            let emulator = Emulator::start(engine, &ProjectSpec::default()).unwrap();
+            let script = {
+                let mut state = emulator.engine.state.borrow_mut();
+                let class = emulator.engine.reflection.class_id("ModuleScript").unwrap();
+                let id = crate::instance::create_named(&mut state, &emulator.engine.reflection, class, "WorkClockParityMod");
+                state.dom.at_mut(id).set_source(Some(std::rc::Rc::from(workload.as_bytes())));
+                id
+            };
+            let func = crate::lua::modules::compile(&emulator.lua, &emulator.engine, script, workload.as_bytes()).unwrap();
+            crate::cost::set_work_counting(&emulator.lua, true);
+            crate::scheduler::start_cold_tracking(&emulator.lua, &emulator.engine);
+            let before = unsafe {
+                let mut snap = None;
+                emulator
+                    .lua
+                    .exec_raw::<()>((), |state| {
+                        let c = &*crate::cost::lua_workcounters(state);
+                        snap = Some((
+                            c.ops.to_vec(),
+                            c.nativeops.to_vec(),
+                            c.hostops[230..256].to_vec(),
+                            c.ccalls,
+                            c.tmcalls,
+                            c.hostcalls,
+                            c.hostnanos,
+                            c.slowimports,
+                            c.vectormagnitudes,
+                            c.vectorunits,
+                            c.vectormethods,
+                            c.coldtables,
+                            c.coldclosures,
+                            c.coldprotos,
+                            c.coldcode,
+                            crate::cost::luau(c),
+                        ));
+                    })
+                    .unwrap();
+                snap.unwrap()
+            };
+            let chunk = func.clone();
+            let call = crate::lua::globals::call(&emulator.lua, &emulator.engine, func, mlua::MultiValue::new()).unwrap();
+            let (res, functions, round_trips): (f64, [mlua::Function; 4], f64) = match call.outcome().unwrap() {
+                crate::lua::globals::CallOutcome::Finished(vals) => {
+                    let mut vals = vals.into_iter();
+                    // (mlua returns an integral number as Value::Integer, which as_number refuses: float_acc is 0 when
+                    // the round trip flushes)
+                    let number = |v: Option<mlua::Value>| match v {
+                        Some(mlua::Value::Number(n)) => Some(n),
+                        Some(mlua::Value::Integer(i)) => Some(i as f64),
+                        _ => None,
+                    };
+                    let res = number(vals.next()).expect("workload must return a number");
+                    let functions = ["hot_step", "typed_read", "typed_write", "float_round_trip"].map(|name| {
+                        let function = vals.next().and_then(|v| v.as_function().cloned());
+                        function.unwrap_or_else(|| panic!("workload must return {name}"))
+                    });
+                    let round_trips = number(vals.next()).expect("workload must return float_acc");
+                    (res, functions, round_trips)
+                }
+                other => panic!("expected Finished outcome for {vm:?}, got {}", match other {
+                    crate::lua::globals::CallOutcome::Pending => "Pending".to_string(),
+                    crate::lua::globals::CallOutcome::Failed(msg, _) => format!("Failed({msg})"),
+                    crate::lua::globals::CallOutcome::Finished(_) => unreachable!(),
+                }),
+            };
+            let errors: Vec<_> = emulator.output().into_iter().filter(|l| l.kind == "error").collect();
+            assert!(errors.is_empty(), "errors for {vm:?}: {errors:?}");
+            unsafe {
+                let mut out = None;
+                emulator
+                    .lua
+                    .exec_raw::<()>((), |state| {
+                        let c = &*crate::cost::lua_workcounters(state);
+                        out = Some(Snapshot {
+                            result_bits: res.to_bits(),
+                            round_trip_bits: round_trips.to_bits(),
+                            luau_cost_bits: (crate::cost::luau(c) - before.15).to_bits(),
+                            ops: c.ops.iter().zip(&before.0).map(|(a, b)| a - b).collect(),
+                            nativeops: c.nativeops.iter().zip(&before.1).map(|(a, b)| a - b).collect(),
+                            lib_hostops: c.hostops[230..256].iter().zip(&before.2).map(|(a, b)| a - b).collect(),
+                            ccalls: c.ccalls - before.3,
+                            tmcalls: c.tmcalls - before.4,
+                            hostcalls: c.hostcalls - before.5,
+                            hostnanos: c.hostnanos - before.6,
+                            slowimports: c.slowimports - before.7,
+                            vectormagnitudes: c.vectormagnitudes - before.8,
+                            vectorunits: c.vectorunits - before.9,
+                            vectormethods: c.vectormethods - before.10,
+                            coldtables: c.coldtables - before.11,
+                            coldclosures: c.coldclosures - before.12,
+                            coldprotos: c.coldprotos - before.13,
+                            coldcode: c.coldcode - before.14,
+                        });
+                    })
+                    .unwrap();
+                let [hot_step, typed_read, typed_write, float_round_trip] = &functions;
+                let native = [hot_step, &chunk, typed_read, typed_write, float_round_trip].map(|f| is_native(&emulator.lua, f));
+                (out.unwrap(), native)
+            }
+        };
+
+        let (interp, interp_native) = run_mode(Vm::Interpreter);
+        assert!(interp.ops.iter().sum::<u64>() > 3_000, "expected substantial script instruction count");
+        assert!(interp.coldcode > 20, "expected cold code tracking to be active");
+        assert_eq!(interp_native, [false; 5], "an interpreting VM compiles nothing");
+        assert_eq!(interp.round_trip_bits, 0f64.to_bits(), "the float mode flushes the float32 subnormal in the round trip");
+        for vm in [Vm::Modules, Vm::AllButScripts] {
+            let (jit, native) = run_mode(vm);
+            // hot_step and the typed functions past their 16 calls, the chunk's 200-turn loop past 64 backedges (OSR)
+            assert_eq!(native, [true; 5], "{vm:?}: the hot functions and the looping chunk run native code");
+            assert_eq!(jit.result_bits, interp.result_bits, "{vm:?}: FP result bits must match (zero FMA3 divergence)");
+            assert_eq!(jit, interp, "{vm:?}: work-clocked tiered JIT + OSR must match pure interpreter on every work and cold counter");
+        }
     }
 }

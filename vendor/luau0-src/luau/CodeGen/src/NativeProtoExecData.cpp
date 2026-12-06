@@ -3,12 +3,18 @@
 
 #include "Luau/Common.h"
 
+#include <cstdlib>
 #include <new>
 
 namespace Luau
 {
 namespace CodeGen
 {
+
+NativeProtoExecDataHeader::~NativeProtoExecDataHeader() noexcept
+{
+    std::free(coldBlocks);
+}
 
 [[nodiscard]] static size_t computeNativeExecDataSize(uint32_t bytecodeInstructionCount, uint32_t extraDataCount) noexcept
 {
