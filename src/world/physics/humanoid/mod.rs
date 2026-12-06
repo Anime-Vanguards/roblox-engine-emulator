@@ -177,6 +177,8 @@ struct Rig {
     steps: u32,
     stepped: bool,
     next_generation: bool,
+    /// The rig had a floor material at its latest Humanoid step.
+    floor_at_step: bool,
 }
 
 impl Rig {
@@ -310,6 +312,7 @@ impl Controllers {
         r.feedback.ladder_due = !(r.next_generation && motion::climb_cadence_enabled()) || r.steps % 3 == 2
             || !r.stepped && motion::climb_first_step_enabled();
         r.steps += 1;
+        r.floor_at_step = r.floor.is_some();
         r.stepped = true;
         Some(r.feedback)
     }
@@ -421,6 +424,7 @@ impl Controllers {
                     binding: activity::Binding::default(), first_observation: None,
                     own_parts: Vec::new(), held_parts: Vec::new(), parts_frame: None,
                     steps: 0, stepped: false, next_generation: false,
+                    floor_at_step: false,
                     support_speed: None, impulse_lift: None, lowering: None, onset: false, pair_speed: None, turning: motion::Turning::default(),
                     settings_dirty: false, input_frame: state.sched.frame });
                 self.translation.added(self.rigs.len());
@@ -645,7 +649,12 @@ impl rows::Source for Motors {
                 // In both climbing/away takes the first return to Concrete turned
                 // the rig and drove it outward at WalkSpeed while still Climbing.
                 // The next sample retained 0.375 of its vertical error per tick.
-                walking_off = sensed && along < 0.0;
+                // NextGen (HUMANOID-O, Studio 0.749, with the climb cadence): the walk-off starts in the frame whose
+                // Humanoid step already reports the floor. measure-humanoid/climbing away: FloorMaterial turned Concrete
+                // at h114 in all four residues and the rig turned and drove outward from f114, not in f113's physics,
+                // where ree first senses the floor.
+                walking_off = sensed && along < 0.0
+                    && (r.floor_at_step || !(step.next_generation && motion::climb_cadence_enabled()));
                 let wanted = if walking_off { 0.0 } else { 0.7 * drive.speed * along };
                 let speed = relative.y + (wanted - relative.y) * (150.0 * step.dt).min(1.0);
                 // In climbing/ladder-2 the head hit an anchored rung. A free
