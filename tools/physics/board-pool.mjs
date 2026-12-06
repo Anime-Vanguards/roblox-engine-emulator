@@ -120,9 +120,10 @@ export function joinPool({ env = process.env, budget = machineBudget, label = ""
 // Heaviest-first job queue over a worker budget. A job: { weight, threads (workers it can use: a heavy scene's physics
 // steps spread over up to that many; its results are the same with any number), group (jobs with one group may share
 // a process), run(jobs, threads) -> Promise<results[]> }. submit() resolves with the job's result. Up to maxPerProcess
-// light jobs of one group go to one process, while their total weight stays under a share of what is queued, so the
-// last processes stay short. A process counts its threads against the budget.
-export function jobQueue(share, { maxPerProcess = 32, trace = process.env.AV_BOARD_POOL_TRACE } = {}) {
+// light jobs of one group go to one process, while their total weight stays under a share of what is queued (so the
+// last processes stay short) or under minPacket seconds (a ree process takes about 0.14 s to start, a light job about
+// 0.01 s: a full NextGen board started 1,130 processes for 4,540 jobs). A process counts its threads against the budget.
+export function jobQueue(share, { maxPerProcess = 64, minPacket = 2, trace = process.env.AV_BOARD_POOL_TRACE } = {}) {
 	const queued = [];
 	let running = 0, peak = 0;
 	// (AV_BOARD_POOL_TRACE=<folder>: each change in the workers running, as "<ms since epoch> <running>" lines in
@@ -133,7 +134,7 @@ export function jobQueue(share, { maxPerProcess = 32, trace = process.env.AV_BOA
 			queued.sort((a, b) => b.job.weight - a.job.weight || a.seq - b.seq);
 			const first = queued.shift();
 			const total = queued.reduce((n, q) => n + q.job.weight, first.job.weight);
-			const cap = Math.max(first.job.weight, total / Math.max(1, budget * 3));
+			const cap = Math.max(first.job.weight, minPacket, total / Math.max(1, budget * 3));
 			const packet = [first];
 			let weight = first.job.weight;
 			for (let i = 0; i < queued.length && packet.length < maxPerProcess;) {

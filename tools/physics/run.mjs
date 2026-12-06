@@ -1862,7 +1862,9 @@ export async function main(argv) {
 		const startChunk = chunk => {
 			if (chunk === DEFERRED) return startDeferred();
 			const start = startRegular(chunk);
-			regularStarts.push(start);
+			// (only that it settled: a promise keeps what it resolved with, and a chunk's truths and traces must go once it
+			// is scored)
+			regularStarts.push(start.then(() => {}, () => {}));
 			return start;
 		};
 		const startRegular = async chunk => {
