@@ -103,7 +103,8 @@ export function close(a, b, tol = 1e-6) {
 
 // The first stage where ree's solve leaves Studio's, or null when every logged quantity agrees.
 export function compareSolve(studio, ree, tol = 1e-6) {
-	const diff = (stage, what, a, b) => ({ stage, what, studio: a, ree: b });
+	// (ree's trace writes a value that is not finite as null)
+	const diff = (stage, what, a, b) => ({ stage, what: b === null && a != null ? `${what} (ree's is not finite)` : what, studio: a, ree: b });
 	if (!close(studio.dt, ree.dt, tol)) return diff("rate", "dt", studio.dt, ree.dt);
 	for (const k of ["al", "linear"]) if (studio.budgets && ree.budgets && studio.budgets[k] !== ree.budgets[k]) return diff("rate", `velocity budget ${k}`, studio.budgets[k], ree.budgets[k]);
 	for (const k of ["bodies", "constraints"]) if (studio[k] !== ree[k]) return diff("row set", k, studio[k], ree[k]);
@@ -199,6 +200,30 @@ export function solveDiff(studioSolves, reeSolves, { tol = 1e-6, from = -Infinit
 	const byStage = {};
 	for (const d of differing) byStage[d.stage] = (byStage[d.stage] ?? 0) + 1;
 	return { solves: [studio.length, ree.length], anchored, matched, differing, first: differing[0] ?? null, byStage };
+}
+
+// --record: the scene's first differing stage goes into a stages file (results/stages.json beside CLUSTERS.md), which
+// clusters.mjs reads for its Stage column. One entry per scene, the newest run winning. A take whose trace moved its
+// physics (traceAgreement: it left every untraced take) from a PH at or before the first difference is kept but marked
+// `moved`, and clusters.mjs leaves it out.
+export function stageEntry(result, { take = null, agreement = null, ree = null, at = new Date().toISOString() } = {}) {
+	const first = result.first;
+	const left = agreement?.firstDifference?.frame;
+	return {
+		stage: first?.stage ?? "none", what: first?.what ?? null, frame: first?.frame ?? null, studio: first?.studio ?? null, ree: first?.ree ?? null,
+		byStage: result.byStage, solves: result.solves, matched: result.matched, differing: result.differing.length,
+		moved: left != null && first?.frame != null && left <= first.frame, agreement, take, exe: ree, at,
+	};
+}
+
+export function recordStage(file, scene, result, info) {
+	const stages = fs.existsSync(file) ? JSON.parse(fs.readFileSync(file, "utf8")) : {};
+	stages[scene] = stageEntry(result, info);
+	const sorted = Object.fromEntries(Object.keys(stages).sort().map(k => [k, stages[k]]));
+	fs.mkdirSync(path.dirname(file), { recursive: true });
+	const tmp = `${file}.${process.pid}.tmp`;
+	fs.writeFileSync(tmp, JSON.stringify(sorted, null, 1) + "\n");
+	fs.renameSync(tmp, file);
 }
 
 export function diffText(result, { all = false } = {}) {
@@ -308,7 +333,7 @@ export function parseArgs(argv) {
 	const opts = { tol: 1e-6, take: 0 }, rest = [];
 	for (let i = 0; i < argv.length; i++) {
 		const a = argv[i];
-		if (["--frames", "--tol", "--json", "--studio", "--take", "--ree", "--keep"].includes(a)) {
+		if (["--frames", "--tol", "--json", "--studio", "--take", "--ree", "--keep", "--record"].includes(a)) {
 			if (i + 1 >= argv.length) throw new Error(`${a} needs a value`);
 			opts[a.slice(2)] = argv[++i];
 		} else if (a === "--all") opts.all = true;
@@ -331,8 +356,8 @@ export function parseArgs(argv) {
 
 if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
 	const usage = "usage: node tools/physics/solve-diff.mjs <studio.flog> <ree-trace.jsonl> [--frames a-b] [--tol 1e-6] [--all] [--json <file>]\n" +
-		"       node tools/physics/solve-diff.mjs <group/name> --ree <exe> [--studio <trace dir>] [--take 0] [--keep <trace.jsonl>]";
-	let opts, studioText, reeText, result;
+		"       node tools/physics/solve-diff.mjs <group/name> --ree <exe> [--studio <trace dir>] [--take 0] [--keep <trace.jsonl>] [--record <stages.json>]";
+	let opts, studioText, reeText, result, found;
 	try {
 		opts = parseArgs(process.argv.slice(2));
 		if (opts.help) { console.log(usage); process.exit(0); }
@@ -341,7 +366,7 @@ if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.me
 			const scene = opts.rest[0];
 			if (!opts.ree) throw new Error("--ree <exe> runs the scene for ree's side");
 			if (!fs.existsSync(opts.ree)) throw new Error(`no executable ${opts.ree}`);
-			const found = await studioTake(scene, opts.studio, opts.take, await sceneHash(scene));
+			found = await studioTake(scene, opts.studio, opts.take, await sceneHash(scene));
 			studioText = found.flog;
 			console.log(`Studio take: ${found.file}`);
 			reeText = await traceRee(scene, path.resolve(opts.ree), found.take, opts.keep && path.resolve(opts.keep));
@@ -351,6 +376,10 @@ if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.me
 			reeText = fs.readFileSync(opts.rest[1], "utf8");
 		}
 		result = solveDiff(parseStudioTrace(studioText), parseReeTrace(reeText), { tol: opts.tol, from: opts.from, to: opts.to });
+		if (opts.record) {
+			if (!found) throw new Error("--record needs a scene: <group/name> --ree <exe>");
+			recordStage(path.resolve(opts.record), opts.rest[0], result, { take: found.file, agreement: found.take.traceAgreement ?? null, ree: path.resolve(opts.ree) });
+		}
 	} catch (error) {
 		console.error(`solve-diff: ${error.message}\n${usage}`);
 		process.exit(2);

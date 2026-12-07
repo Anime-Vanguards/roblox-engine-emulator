@@ -3,7 +3,7 @@
 // that many rows share instead of one scene's peak error.
 //
 //   node tools/physics/clusters.mjs <scoreboard.json | board folder> [--md <file>] [--json <file>] [--top <n>]
-//     [--previous <scoreboard.json | board folder>] [--solver nextgen|legacy]
+//     [--previous <scoreboard.json | board folder>] [--solver nextgen|legacy] [--stages <stages.json>]
 //
 // For every diverged row it reads the board's first departure (frame, body, component, ree's value and every Studio
 // take's value) and measures it: the distance to the nearest take in studs (or stud/s, rad/s, quaternion units) and in
@@ -13,7 +13,8 @@
 //      creep written back as vy = -0.00327 at frame 1.
 //   2. shape clusters, for the rest: frame class x component x size class.
 // Clusters are ranked by row count. Each one names the lane that owns most of its rows (PLAN-SCALE lanes L1-L8).
-// The solver stage column stays empty until a Studio solver trace is compared (solve-diff.mjs).
+// The Stage column: the first differing solver stage solve-diff.mjs --record found for the cluster's scenes that have a
+// Studio solver trace, from --stages, or by default stages.json beside the --md file.
 import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
@@ -222,14 +223,40 @@ export function readBoard(target, solver = "nextgen") {
 
 const cell = s => String(s).replace(/\\/g, "\\\\").replace(/\|/g, "\\|");
 
-export function clustersMarkdown({ file, board, clusters, metrics, top = 40 }) {
+// A cluster's Stage cell: its scenes' recorded first stages by count, e.g. "row set 2, position stage 1 (3 of 41 scenes
+// traced)". Takes whose trace moved their physics before the first difference are left out and counted.
+export function stageCell(cluster, stages) {
+	if (!stages) return "-";
+	const counts = new Map();
+	let traced = 0, moved = 0;
+	const names = [...new Set(cluster.rows.map(e => e.name))];
+	for (const name of names) {
+		const s = stages[name];
+		if (!s) continue;
+		if (s.moved) { moved++; continue; }
+		traced++;
+		counts.set(s.stage, (counts.get(s.stage) ?? 0) + 1);
+	}
+	if (!traced && !moved) return "-";
+	const list = [...counts].sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0])).map(([k, n]) => `${k} ${n}`).join(", ");
+	return `${list || "none usable"} (${traced} of ${names.length} scenes traced${moved ? `; ${moved} trace moved the physics` : ""})`;
+}
+
+export function readStages(file) {
+	if (!file || !fs.existsSync(file)) return null;
+	return JSON.parse(fs.readFileSync(file, "utf8"));
+}
+
+export function clustersMarkdown({ file, board, clusters, metrics, top = 40, stages = null }) {
 	const lines = [];
 	lines.push(`# Clusters by first departure`, "");
 	lines.push(`Board \`${file.replace(/\\/g, "/")}\` (${board.solver ?? "?"} solver, ree build ${typeof board.build === "string" ? board.build.slice(0, 12) : "?"}).`);
 	lines.push(`Made by \`node tools/physics/clusters.mjs\`. V = value cluster (same frame, component and wrong amount across`);
 	lines.push(`scenes), S = shape cluster (frame class x component x size). Sizes: ulps are float32 ulps at the value's`);
 	lines.push(`magnitude; d is ree minus the nearest Studio take. Lane: the lane owning most rows (L1 = peak < 1e-3).`);
-	lines.push(`Solver stage: from solve-diff.mjs where a Studio solver trace exists (none on this board yet).`, "");
+	lines.push(stages
+		? `Stage: the first solver stage where ree's solve leaves Studio's, by \`solve-diff.mjs --record\` on the cluster's scenes with a Studio solver trace (${Object.keys(stages).length} scenes recorded). "row set": the island's bodies, constraints or rows differ; "missing in ree" / "missing in Studio": a solve on one side only.`
+		: `Stage: from \`solve-diff.mjs --record\` where a Studio solver trace exists (no stages file).`, "");
 	lines.push(`## Metrics`, "");
 	const s = metrics.status;
 	lines.push(`- Rows ${metrics.rows}: ${Object.entries(s).map(([k, v]) => `${v} ${k}`).join(", ")}.`);
@@ -250,7 +277,7 @@ export function clustersMarkdown({ file, board, clusters, metrics, top = 40 }) {
 		const lane = `${c.lanes[0][0]} ${c.lanes[0][1]}/${c.rows.length}`;
 		const groups = c.groups.slice(0, 3).map(([g, n]) => `${g} ${n}`).join(", ");
 		const bodies = c.bodies.slice(0, 3).map(([b, n]) => `${b} ${n}`).join(", ");
-		lines.push(`| ${c.id} | ${c.rows.length} | ${cell(c.signature)} | ${cell(bodies)} | ${cell(examples.join("; "))} | ${cell(lane)} | ${cell(groups)} | - |`);
+		lines.push(`| ${c.id} | ${c.rows.length} | ${cell(c.signature)} | ${cell(bodies)} | ${cell(examples.join("; "))} | ${cell(lane)} | ${cell(groups)} | ${cell(stageCell(c, stages))} |`);
 	}
 	return lines.join("\n") + "\n";
 }
@@ -260,7 +287,7 @@ function parseArgs(argv) {
 	const rest = [];
 	for (let i = 0; i < argv.length; i++) {
 		const a = argv[i];
-		if (a === "--md" || a === "--json" || a === "--top" || a === "--previous" || a === "--solver") opts[a.slice(2)] = argv[++i];
+		if (a === "--md" || a === "--json" || a === "--top" || a === "--previous" || a === "--solver" || a === "--stages") opts[a.slice(2)] = argv[++i];
 		else if (a === "--help" || a === "-h") opts.help = true;
 		else rest.push(a);
 	}
@@ -272,16 +299,17 @@ function parseArgs(argv) {
 if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
 	const opts = parseArgs(process.argv.slice(2));
 	if (opts.help || !opts.board) {
-		console.log("usage: node tools/physics/clusters.mjs <scoreboard.json | board folder> [--md <file>] [--json <file>] [--top <n>] [--previous <board>] [--solver nextgen|legacy]");
+		console.log("usage: node tools/physics/clusters.mjs <scoreboard.json | board folder> [--md <file>] [--json <file>] [--top <n>] [--previous <board>] [--solver nextgen|legacy] [--stages <stages.json>]");
 		process.exit(opts.help ? 0 : 2);
 	}
 	const { file, board } = readBoard(opts.board, opts.solver);
 	const previous = opts.previous ? readBoard(opts.previous, opts.solver).board.rows : null;
 	const { clusters, entries } = clusterBoard(board.rows);
 	const metrics = boardMetrics(board.rows, previous);
-	const md = clustersMarkdown({ file, board, clusters, metrics, top: opts.top });
+	const stages = readStages(opts.stages ? path.resolve(opts.stages) : opts.md ? path.join(path.dirname(path.resolve(opts.md)), "stages.json") : null);
+	const md = clustersMarkdown({ file, board, clusters, metrics, top: opts.top, stages });
 	if (opts.md) fs.writeFileSync(opts.md, md);
 	else process.stdout.write(md);
-	if (opts.json) fs.writeFileSync(opts.json, JSON.stringify({ board: file, metrics, clusters: clusters.map(({ rows, ...c }) => ({ ...c, rows: rows.map(e => ({ ...e })) })), unclustered: entries.length - clusters.reduce((n, c) => n + c.rows.length, 0) }, null, 1));
+	if (opts.json) fs.writeFileSync(opts.json, JSON.stringify({ board: file, metrics, clusters: clusters.map(({ rows, ...c }) => ({ ...c, stage: stageCell({ rows }, stages), rows: rows.map(e => ({ ...e, ...(stages?.[e.name] ? { stage: stages[e.name].stage } : {}) })) })), unclustered: entries.length - clusters.reduce((n, c) => n + c.rows.length, 0) }, null, 1));
 	if (opts.md) console.log(`clusters: ${clusters.length} clusters over ${entries.length} diverged rows -> ${opts.md}`);
 }

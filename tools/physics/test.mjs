@@ -26,8 +26,8 @@ import path from "node:path";
 import { atomic, coldFirst, keepAcceptedTakes, residueKey, resumeTakes } from "./truth.mjs";
 import { rowFile } from "./row-file.mjs";
 import { clusterMove, distanceToStudio, killSwitchDiff, landCheckText, missingGoodRows, verdictOf } from "./land-check.mjs";
-import { close, diffText, parseArgs, parseReeTrace, parseStudioTrace, solveDiff, studioTake, takeReplay } from "./solve-diff.mjs";
-import { boardMetrics, clusterBoard, clustersMarkdown, firstDeparture, sizeClass, ulp32, valueKey } from "./clusters.mjs";
+import { close, diffText, parseArgs, parseReeTrace, parseStudioTrace, recordStage, solveDiff, stageEntry, studioTake, takeReplay } from "./solve-diff.mjs";
+import { boardMetrics, clusterBoard, clustersMarkdown, firstDeparture, sizeClass, stageCell, ulp32, valueKey } from "./clusters.mjs";
 
 const s = { name: "test/cube", context: "server", frames: 2, tags: new Set(), hash: "fixture" };
 
@@ -2130,6 +2130,38 @@ test("clusters group diverged rows by their first departure and count the plan's
 	const md = clustersMarkdown({ file: "board/scoreboard.json", board: { solver: "nextgen" }, clusters, metrics: fresh, top: 2 });
 	assert.match(md, /\| V1 \| 3 \| frame 1 · vy · d -0.00327 \|/);
 	assert.match(md, /Top 2 of \d+ clusters/);
+	assert.match(md, /\| V1 \| 3 \|.*\| - \|$/m, "no stages file: the Stage cell is a dash");
+	const stages = {
+		"drop/a": { stage: "row set" },
+		"friction/b": { stage: "row set" },
+		"fuzz/c": { stage: "position stage", moved: true },
+	};
+	assert.equal(stageCell(clusters[0], stages), "row set 2 (2 of 3 scenes traced; 1 trace moved the physics)");
+	assert.equal(stageCell(clusters[0], { "fuzz/c": { stage: "x", moved: true } }), "none usable (0 of 3 scenes traced; 1 trace moved the physics)");
+	assert.equal(stageCell(clusters[0], {}), "-");
+	const staged = clustersMarkdown({ file: "board/scoreboard.json", board: { solver: "nextgen" }, clusters, metrics: fresh, top: 2, stages });
+	assert.match(staged, /\| V1 \| 3 \|.*\| row set 2 \(2 of 3 scenes traced; 1 trace moved the physics\) \|$/m);
+	assert.match(staged, /3 scenes recorded/);
+});
+
+test("solve-diff --record keeps each scene's first differing stage, newest run winning, and marks a take its trace moved", () => {
+	const result = { first: { stage: "row set", what: "constraints", frame: 3, studio: 1, ree: 2 }, byStage: { "row set": 1 }, solves: [4, 4], matched: 4, differing: [{}] };
+	const plain = stageEntry(result, { agreement: { compared: 2, residue: 0 }, at: "t" });
+	assert.equal(plain.stage, "row set");
+	assert.equal(plain.moved, false);
+	assert.equal(stageEntry(result, { agreement: { firstDifference: { frame: 3 } } }).moved, true, "moved at the first difference's frame");
+	assert.equal(stageEntry(result, { agreement: { firstDifference: { frame: 4 } } }).moved, false, "moved only after it: the first difference stands");
+	assert.equal(stageEntry({ first: null, byStage: {}, solves: [2, 2], matched: 2, differing: [] }).stage, "none");
+	const dir = fs.mkdtempSync(path.join(os.tmpdir(), "stages-"));
+	const file = path.join(dir, "results", "stages.json");
+	recordStage(file, "b/two", result, {});
+	recordStage(file, "a/one", result, {});
+	recordStage(file, "b/two", { ...result, first: { ...result.first, stage: "iteration 0" } }, {});
+	const read = JSON.parse(fs.readFileSync(file, "utf8"));
+	assert.deepEqual(Object.keys(read), ["a/one", "b/two"]);
+	assert.equal(read["b/two"].stage, "iteration 0");
+	assert.deepEqual(fs.readdirSync(path.dirname(file)), ["stages.json"], "no temp file left");
+	fs.rmSync(dir, { recursive: true, force: true });
 });
 
 test("solve-diff aligns Studio's and ree's solver traces and names the first stage where a solve differs", () => {
