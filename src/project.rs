@@ -1008,6 +1008,9 @@ fn parent_path(path: &str) -> String {
 
 fn batch_read_json(path: &str) -> Option<std::sync::Arc<serde_json::Value>> {
     use std::sync::{Arc, Mutex, OnceLock};
+    if let Some(raw) = crate::boot_pack::lookup_raw(path) {
+        return data_files::read_json(&raw).ok().map(Arc::new);
+    }
     static CACHE: OnceLock<Mutex<FxHashMap<String, Option<Arc<serde_json::Value>>>>> = OnceLock::new();
     let map = CACHE.get_or_init(|| crate::alloc::long_lived(Default::default));
     if let Some(found) = map.lock().unwrap_or_else(|e| e.into_inner()).get(path) {
@@ -1071,6 +1074,10 @@ fn read_json(path: &str) -> Option<std::sync::Arc<serde_json::Value>> {
 
 /// [`read_json`], of the file as it is now
 fn read_json_now(path: &str) -> Option<std::sync::Arc<serde_json::Value>> {
+    if let Some(raw) = crate::boot_pack::lookup_raw(path) {
+        crate::files::note(Path::new(path));
+        return data_files::read_json(&raw).ok().map(std::sync::Arc::new);
+    }
     if crate::lua::modules::is_batch_frozen() {
         crate::files::note(Path::new(path));
         return batch_read_json(path);
@@ -1525,26 +1532,26 @@ pub fn project_setting(roots: &[String], key: &str) -> Option<serde_json::Value>
 // Filesystem scan (same listing order and directory checks as the Luau scan)
 
 #[derive(Clone)]
-struct ScanNode {
-    path: String,
+pub(crate) struct ScanNode {
+    pub(crate) path: String,
     /// In Rojo's order ([`sort_listing`]); shared with what a mount keeps of it ([`RootListings`])
-    entries: std::sync::Arc<[String]>,
+    pub(crate) entries: std::sync::Arc<[String]>,
     /// The entries' stamps from the listing, when a process keeps compiled modules (they check
     /// a module file is unchanged without a query per file)
-    stamps: Vec<Option<crate::files::Stamp>>,
-    dirs: FxHashMap<String, ScanNode>,
+    pub(crate) stamps: Vec<Option<crate::files::Stamp>>,
+    pub(crate) dirs: FxHashMap<String, ScanNode>,
     /// Entries that are links back to a directory on the way down to them (the entry, that directory's
     /// path): not listed, since the directory would hold itself without end
-    loops: Vec<(String, String)>,
+    pub(crate) loops: Vec<(String, String)>,
     /// A file or directory below was listed through a link, whose target a watch on this tree does not see
-    linked: bool,
+    pub(crate) linked: bool,
     /// A [`GIT_DIRECTORY`] below a listed one, left unlisted: it mounts as an empty Folder
-    unlisted: bool,
+    pub(crate) unlisted: bool,
     /// Approximate instance count in this subtree (used to pre-reserve the DOM slot arena).
-    approx_instances: usize,
+    pub(crate) approx_instances: usize,
     /// Whether an entry is named as a meta file (`*.meta.json`, in any case): only then does a file entry look for the meta
     /// file beside it ([`adjacent_meta_file`])
-    meta_files: bool,
+    pub(crate) meta_files: bool,
 }
 
 /// Whether a directory's entries name a meta file ([`ScanNode::meta_files`])
@@ -1613,6 +1620,11 @@ fn may_be_directory(entry: &str) -> bool {
 }
 
 /// Lists a directory tree (directories checked and scanned in parallel; listing order kept).
+pub(crate) fn scan_dir_tree(path: String) -> ScanNode {
+    scan(path)
+}
+
+/// Lists a directory tree (directories checked and scanned in parallel; listing order kept).
 fn scan(path: String) -> ScanNode {
     scan_below(path, None)
 }
@@ -1632,12 +1644,22 @@ fn scan_below(path: String, up: Option<&Above>) -> ScanNode {
     #[cfg(not(windows))]
     let listed: Option<Vec<crate::files::Listed>> = None;
     if let Some(listed) = listed {
+        let remember_strict = crate::lua::modules::is_batch_frozen() && !crate::boot_pack::is_active();
+        let mut strict_stamps: Vec<(String, crate::files::FileStamp)> = Vec::new();
         for entry in listed {
             kinds.push(Some(entry.kind));
             if stamped {
                 stamps.push(entry.plain);
             }
+            if remember_strict
+                && let Some(st) = entry.stamp
+            {
+                strict_stamps.push((format!("{path}/{}", entry.name), st));
+            }
             entries.push(entry.name);
+        }
+        if !strict_stamps.is_empty() {
+            crate::files::remember_listed_stamps(strict_stamps);
         }
     } else if let Ok(read) = std::fs::read_dir(&path) {
         let mut valid = true;
@@ -1953,6 +1975,9 @@ fn template_files() -> Option<std::sync::Arc<TemplateFiles>> {
 
 /// A file a mount reads whole (a meta file, a text, TOML, YAML or CSV file): a template's copy, for a mount of one
 fn read_mounted(path: &str) -> std::io::Result<Vec<u8>> {
+    if let Some(raw) = crate::boot_pack::lookup_raw(path) {
+        return Ok(raw.as_slice().to_vec());
+    }
     match template_files() {
         Some(files) => files.file(path),
         None => std::fs::read(path),
@@ -2068,6 +2093,9 @@ fn listed(path: String) -> std::sync::Arc<ScanNode> {
 
 /// [`listed`], of the file system as it is now
 fn listed_now(path: String) -> std::sync::Arc<ScanNode> {
+    if let Some(packed) = crate::boot_pack::lookup_dir(&path) {
+        return packed;
+    }
     if crate::lua::modules::is_batch_frozen() {
         return batch_listed(path);
     }
@@ -3940,6 +3968,9 @@ fn batch_layout_root(root: &str, reflection: &Reflection) -> Vec<(String, std::s
 /// Layout root `root`'s service directories, listed: what [`mount_layout_root`] mounts, in its order.
 fn scan_layout_root(root: &str, reflection: &Reflection) -> Vec<(String, std::sync::Arc<ScanNode>)> {
     crate::files::note_listing(Path::new(root));
+    if let Some(packed) = crate::boot_pack::lookup_layout_root(root, reflection) {
+        return packed;
+    }
     if let Some(files) = template_files() {
         return files.layout_root(root, reflection);
     }
@@ -4045,6 +4076,18 @@ enum EarlyEntry {
 
 fn scan_layout_root_early(root: &str) -> Vec<EarlyEntry> {
     crate::files::note_listing(Path::new(root));
+    if let Some(packed) = crate::boot_pack::lookup_layout_root_dirs(root) {
+        return packed
+            .into_iter()
+            .map(|(name, node)| {
+                if is_common_service_name(&name) {
+                    EarlyEntry::Scanned(name, node)
+                } else {
+                    EarlyEntry::Deferred(name)
+                }
+            })
+            .collect();
+    }
     let mut dirs: Vec<(String, bool)> = Vec::new();
     if let Ok(read) = std::fs::read_dir(root) {
         for entry in read.flatten() {
@@ -4252,13 +4295,20 @@ fn listing<T: Send + 'static>(receive: crate::sort::channel::Receiver<T>) -> Opt
 }
 
 #[derive(Clone)]
-struct CachedDataRoot {
-    entries: Vec<(String, Vec<String>)>,
-    external_dir: Option<String>,
-    noted_paths: Vec<String>,
+pub(crate) struct CachedDataRoot {
+    pub(crate) entries: Vec<(String, Vec<String>)>,
+    pub(crate) external_dir: Option<String>,
+    pub(crate) noted_paths: Vec<String>,
+}
+
+pub(crate) fn discover_data_roots(project_root: &str) -> CachedDataRoot {
+    project_data_roots(project_root)
 }
 
 fn project_data_roots(project_root: &str) -> CachedDataRoot {
+    if let Some(packed) = crate::boot_pack::lookup_data_roots(project_root) {
+        return packed;
+    }
     let manifest = read_json(&format!("{project_root}/{DATA_ROOTS_FILE}"));
     let Some(paths) = manifest.as_ref().and_then(|m| m.get(DATA_ROOTS_KEY)).and_then(|p| p.as_array()) else {
         return CachedDataRoot { entries: Vec::new(), external_dir: None, noted_paths: Vec::new() };

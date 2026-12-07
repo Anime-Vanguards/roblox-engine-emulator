@@ -128,7 +128,7 @@ pub(crate) enum PackBacking {
 
 impl PackBacking {
     #[inline]
-    fn bytes(&self) -> &[u8] {
+    pub(crate) fn bytes(&self) -> &[u8] {
         match self {
             PackBacking::Mapped(mapping) => mapping.bytes(),
             PackBacking::Owned(bytes) => bytes,
@@ -149,6 +149,11 @@ impl StoredBytes {
     pub(crate) fn owned(bytes: Arc<[u8]>) -> Self {
         let end = bytes.len();
         Self { backing: Arc::new(PackBacking::Owned(bytes)), start: 0, end }
+    }
+
+    pub(crate) fn mapped(backing: Arc<PackBacking>, start: usize, end: usize) -> Self {
+        debug_assert!(start <= end && end <= backing.bytes().len());
+        Self { backing, start, end }
     }
 
     pub(crate) fn from_vec(bytes: Vec<u8>) -> Self {
@@ -199,7 +204,7 @@ pub(crate) fn damaged_reads() -> u64 {
 /// A payload's checksum, kept in its record: 64 bits over its bytes, word by word (a payload that reads otherwise, such as a
 /// zero-filled run of pages, fails it). Fixed here rather than borrowed from a hasher crate, so a dependency update never
 /// changes what a pack on disk means.
-fn payload_check(bytes: &[u8]) -> u64 {
+pub(crate) fn payload_check(bytes: &[u8]) -> u64 {
     const MUL: u64 = 0x9e37_79b9_7f4a_7c15;
     let mut hash = (bytes.len() as u64).wrapping_mul(MUL) ^ 0x243f_6a88_85a3_08d3;
     let mut words = bytes.chunks_exact(8);

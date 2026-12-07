@@ -186,8 +186,9 @@ pub fn mount(engine: &Engine, roots: &[String], chosen: &ModelAssetsOverride) {
     };
     let Some(project) = roots.iter().map(Path::new).filter_map(Path::parent)
         .find(|root| {
-            crate::files::note(&root.join(MANIFEST));
-            root.join(MANIFEST).is_file()
+            let manifest = root.join(MANIFEST);
+            crate::files::note(&manifest);
+            crate::boot_pack::has_file(&manifest.to_string_lossy()).unwrap_or_else(|| manifest.is_file())
         }) else {
         engine.warn(NO_MANIFEST);
         return;
@@ -279,7 +280,10 @@ pub fn warm(repo: &Path, roots: &[String], chosen: &ModelAssetsOverride, reflect
         Some(prefixes) => prefixes.clone(),
         None => config["prefixes"].as_array().into_iter().flatten().filter_map(|v| v.as_str().map(str::to_string)).collect(),
     };
-    let Some(project) = roots.iter().map(Path::new).filter_map(Path::parent).find(|root| root.join(MANIFEST).is_file()) else { return (0, 0) };
+    let Some(project) = roots.iter().map(Path::new).filter_map(Path::parent).find(|root| {
+        let manifest = root.join(MANIFEST);
+        crate::boot_pack::has_file(&manifest.to_string_lossy()).unwrap_or_else(|| manifest.is_file())
+    }) else { return (0, 0) };
     let Some(recent) = recent_file(repo, project, mount, &prefixes, None) else { return (0, 0) };
     let keys: Vec<String> = std::fs::read_to_string(&recent).map(|text| text.lines().filter(|line| !line.is_empty()).map(str::to_string).collect()).unwrap_or_default();
     let mut source = AssetWorker::new(repo, true);
@@ -2116,7 +2120,10 @@ impl Manifest {
     fn read(project: &Path) -> Result<Manifest, String> {
         let path = project.join(MANIFEST);
         crate::files::note(&path);
-        let bytes = std::fs::read(&path).map_err(|error| format!("{}: {error}", path.display()))?;
+        let bytes = match crate::boot_pack::lookup_raw(&path.to_string_lossy()) {
+            Some(raw) => raw.as_slice().to_vec(),
+            None => std::fs::read(&path).map_err(|error| format!("{}: {error}", path.display()))?,
+        };
         let text = String::from_utf8_lossy(&bytes);
         let mut entries = FxHashMap::default();
         // ["Visuals/Hazards"] = { AssetId = 1, Version = 2, AssetVersionId = 3, Hash = "...", ... },
@@ -2146,7 +2153,10 @@ impl Manifest {
     /// The tables of the manifest's lines (`["key"] = { ... },`), none when it cannot be read
     fn lines(project: &Path) -> impl Iterator<Item = String> {
         let path = project.join(MANIFEST);
-        let text = std::fs::read(&path).map(|bytes| String::from_utf8_lossy(&bytes).into_owned()).unwrap_or_default();
+        let text = match crate::boot_pack::lookup_raw(&path.to_string_lossy()) {
+            Some(raw) => String::from_utf8_lossy(raw.as_slice()).into_owned(),
+            None => std::fs::read(&path).map(|bytes| String::from_utf8_lossy(&bytes).into_owned()).unwrap_or_default(),
+        };
         text.lines()
             .filter_map(|line| line.trim().strip_prefix("[\"").and_then(|rest| rest.split_once("\"] = ")).map(|(_, table)| table.to_string()))
             .collect::<Vec<_>>()
@@ -2217,7 +2227,14 @@ fn string_field(table: &str, name: &str) -> Option<String> {
 /// as the game's installer copies it. Each key comes with the path its aliases end at: an alias of an alias is followed,
 /// and a loop stops where it closes.
 fn aliases_in(project: &Path) -> FxHashMap<String, String> {
-    let Ok(text) = std::fs::read_to_string(project.join(MANIFEST)) else { return FxHashMap::default() };
+    let manifest_path = project.join(MANIFEST);
+    let text = match crate::boot_pack::lookup_raw(&manifest_path.to_string_lossy()) {
+        Some(raw) => String::from_utf8_lossy(raw.as_slice()).into_owned(),
+        None => match std::fs::read_to_string(&manifest_path) {
+            Ok(text) => text,
+            Err(_) => return FxHashMap::default(),
+        },
+    };
     let direct: FxHashMap<String, String> = text
         .lines()
         .filter_map(|line| {

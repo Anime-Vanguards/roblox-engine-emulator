@@ -262,22 +262,38 @@ pub fn stamp_loads() -> u64 {
 fn load_file(path: &str, lua_source: bool, compile_bytecode: bool, compile_now: bool, hold_text: bool, disk: Option<&store::Store>) -> std::io::Result<FileRead> {
     let file = std::path::Path::new(path);
     if !(lua_source && compile_bytecode) {
+        if let Some(raw) = crate::boot_pack::lookup_raw(path) {
+            return Ok(FileRead {
+                text: Text::Held(std::sync::Arc::from(raw.as_slice())),
+                bytecode: None,
+                hash: None,
+                stamp: None,
+                settled: false,
+            });
+        }
         let read = crate::files::read_stamped(file)?;
         let (stamp, settled) = (read.stamp, read.settled());
         return Ok(FileRead { text: Text::Held(std::sync::Arc::from(read.bytes.into_boxed_slice())), bytecode: None, hash: None, stamp, settled });
     }
+    if !hold_text
+        && let Some((source_len, digest, bytecode)) = crate::boot_pack::lookup_luau(path)
+    {
+        crate::profiler::caches::hit(crate::profiler::caches::Cache::Bytecode);
+        STAMP_LOADS.with(|count| count.set(count.get() + 1));
+        let text = Text::File(crate::files::FileText::deferred(path, source_len, digest));
+        return Ok(FileRead { text, bytecode: Some(bytecode), hash: Some(digest_hash(&digest)), stamp: None, settled: true });
+    }
     if let (Some(disk), false) = (disk, hold_text) {
-        if let Some(stamp) = crate::files::file_stamp(file).filter(crate::files::FileStamp::strict) {
-            if let Some(digest) = disk.source_digest(path, &stamp) {
-                let key = store::EntryKey { kind: store::KIND_STD_BYTECODE, hash: digest, source_len: stamp.len };
-                if let Some(bytecode) = disk.get(&key) {
-                    crate::profiler::caches::hit(crate::profiler::caches::Cache::Bytecode);
-                    STAMP_LOADS.with(|count| count.set(count.get() + 1));
-                    let text = Text::File(crate::files::FileText::deferred(path, stamp.len, digest));
-                    // (the store keeps settled stamps only)
-                    return Ok(FileRead { text, bytecode: Some(bytecode), hash: Some(digest_hash(&digest)), stamp: Some(stamp), settled: true });
-                }
-            }
+        let stamp_opt = crate::files::remembered_stamp(path).or_else(|| crate::files::file_stamp(file));
+        if let Some(stamp) = stamp_opt.filter(crate::files::FileStamp::strict)
+            && let Some(digest) = disk.source_digest(path, &stamp)
+            && let Some(bytecode) = disk.get(&store::EntryKey { kind: store::KIND_STD_BYTECODE, hash: digest, source_len: stamp.len })
+        {
+            crate::profiler::caches::hit(crate::profiler::caches::Cache::Bytecode);
+            STAMP_LOADS.with(|count| count.set(count.get() + 1));
+            let text = Text::File(crate::files::FileText::deferred(path, stamp.len, digest));
+            // (the store keeps settled stamps only)
+            return Ok(FileRead { text, bytecode: Some(bytecode), hash: Some(digest_hash(&digest)), stamp: Some(stamp), settled: true });
         }
     }
     let read = crate::files::read_stamped(file)?;
@@ -467,6 +483,18 @@ fn read_bytes(path: &str, read: FileRead) -> std::io::Result<(std::sync::Arc<[u8
 /// the process's kept sources keep it with the text. `want_text`: the caller takes the text's bytes ([`read_bytes`]);
 /// a require does not, and a Luau file with bytecode is then not held, or not even read.
 fn read_file_hashed(engine: &Engine, path: &str, compile_bytecode: bool, want_text: bool) -> std::io::Result<FileRead> {
+    let lua_source = path.ends_with(".lua") || path.ends_with(".luau");
+    if lua_source
+        && compile_bytecode
+        && !holds_text(want_text)
+        && let Some((source_len, digest, bytecode)) = crate::boot_pack::lookup_luau(path)
+    {
+        crate::files::note(std::path::Path::new(path));
+        crate::profiler::caches::hit(crate::profiler::caches::Cache::Bytecode);
+        STAMP_LOADS.with(|count| count.set(count.get() + 1));
+        let text = Text::File(crate::files::FileText::deferred(path, source_len, digest));
+        return Ok(FileRead { text, bytecode: Some(bytecode), hash: Some(digest_hash(&digest)), stamp: None, settled: true });
+    }
     let prefetch = engine.modules.borrow().prefetch.clone();
     if let Some(taken) = prefetch.and_then(|prefetch| prefetch.take(path)) {
         let file_path = std::path::Path::new(path);
@@ -1308,7 +1336,7 @@ fn keep_stored_engine_bytecode(key: EngineKey, found: &StoredBytes) {
 /// What the engine's compiler makes of a probe, hashed together with the pinned Luau compiler/patch
 /// identity and explicit compiler options: part of an engine chunk's key in the module store
 /// ([`engine_store_key`]), so any compiler, patch, or option change invalidates cached kind-5 bytecode.
-fn engine_compiler_digest() -> &'static [u8; 32] {
+pub(crate) fn engine_compiler_digest() -> &'static [u8; 32] {
     static DIGEST: std::sync::OnceLock<[u8; 32]> = std::sync::OnceLock::new();
     DIGEST.get_or_init(|| {
         // (what the engine compiler's options change: the builtin it disables, its mutable global, an import, a folded constant)
@@ -1413,9 +1441,25 @@ pub fn engine_compiles_here() -> usize {
 
 /// [`ensure_engine_bytecode_with`] and the engine's compiler. `disk` names the module store, and is asked only for a chunk
 /// this process does not keep yet: the store of the engine that first needs the chunk, where its scripts' bytecode is.
+pub(crate) fn engine_luau_sources() -> [&'static str; 6] {
+    [
+        super::stubs::SERVICES,
+        super::globals::PRELUDE,
+        super::globals::VECTOR3,
+        super::stubs::SERVER,
+        super::stubs::RIGS_SOURCE,
+        crate::loopback::remotes::LOOPBACK,
+    ]
+}
+
 fn ensure_engine_bytecode(source: &'static str, count_here: bool, disk: impl FnOnce() -> Option<std::sync::Arc<store::Store>>) -> Result<(StoredBytes, bool), String> {
-    if let Some(kept) = kept_engine_bytecode(engine_key(source)) {
+    let key = engine_key(source);
+    if let Some(kept) = kept_engine_bytecode(key) {
         return Ok(kept);
+    }
+    if let Some(found) = crate::boot_pack::lookup_engine_bytecode(source) {
+        keep_stored_engine_bytecode(key, &found);
+        return Ok((found, true));
     }
     let disk = disk();
     ensure_engine_bytecode_with(source, count_here, disk.as_deref(), |src| engine_compiler().compile(src).map_err(|e| e.to_string()))
@@ -1512,6 +1556,10 @@ pub(crate) fn warm_engine_luau(repo: &std::path::Path, server: bool, loopback: b
     for &source in &chunks[..len] {
         let key = engine_key(source);
         if kept_engine_bytecode(key).is_some() {
+            continue;
+        }
+        if let Some(found) = crate::boot_pack::lookup_engine_bytecode(source) {
+            keep_stored_engine_bytecode(key, &found);
             continue;
         }
         // (the store is asked for with the first chunk this process does not keep: a service's later runs ask for none)
@@ -2679,6 +2727,16 @@ pub(crate) fn parse_bjson(engine: &Engine, path: &str) -> Result<StoredBytes, St
         return Ok(cached);
     }
     note_read(engine, path);
+    if let Some(packed) = crate::boot_pack::lookup_bjson(path) {
+        crate::files::note(std::path::Path::new(path));
+        return match packed {
+            crate::boot_pack::PackedBjsonResult::Payload(bjson) => {
+                engine.modules.borrow_mut().bjson_cache.insert(path.to_string(), bjson.clone());
+                Ok(bjson)
+            }
+            crate::boot_pack::PackedBjsonResult::RunsSource => Err(JSON_RUNS_SOURCE.to_string()),
+        };
+    }
     let disk = store::for_engine(engine);
     if let Some(global_cache) = BJSON_CACHE.get() {
         if is_batch_frozen() || !keeping_between_runs() {
@@ -2687,8 +2745,38 @@ pub(crate) fn parse_bjson(engine: &Engine, path: &str) -> Result<StoredBytes, St
                 engine.modules.borrow_mut().bjson_cache.insert(path.to_string(), found.clone());
                 return Ok(found);
             }
-            let bytes = read_file_opts(engine, path, false).map(|(b, _)| b).map_err(|error| error.to_string())?;
+            // Fast path for frozen loose-tree runs: look up BJSON directly by FileStamp without opening the JSON file.
+            if is_batch_frozen()
+                && let Some(disk_store) = disk.as_deref()
+            {
+                let file_path = std::path::Path::new(path);
+                let stamp_opt = crate::files::remembered_stamp(path).or_else(|| crate::files::file_stamp(file_path));
+                if let Some(stamp) = stamp_opt.filter(crate::files::FileStamp::strict)
+                    && let Some(digest) = disk_store.source_digest(path, &stamp)
+                    && let Some(bjson) = disk_store
+                        .get(&store::EntryKey { kind: store::KIND_BINARY_JSON, hash: digest, source_len: stamp.len })
+                        .filter(|b| store::validate_bjson(b))
+                {
+                    crate::files::note(file_path);
+                    let plain = crate::files::Stamp { len: stamp.len, modified: stamp.modified, directory: false };
+                    if let Ok(mut entries) = global_cache.write() {
+                        entries.insert(path.to_string(), (plain, bjson.clone()));
+                    }
+                    engine.modules.borrow_mut().bjson_cache.insert(path.to_string(), bjson.clone());
+                    return Ok(bjson);
+                }
+            }
+            let read = read_file_hashed(engine, path, false, true).map_err(|error| error.to_string())?;
+            let (read_stamp, read_settled) = (read.stamp, read.settled);
+            let (bytes, _) = read_bytes(path, read).map_err(|error| error.to_string())?;
             let bjson = parse_bjson_cached(disk.as_deref(), &bytes)?;
+            if let (Some(disk_store), Some(stamp)) = (disk.as_deref(), read_stamp)
+                && stamp.strict()
+                && read_settled
+            {
+                let digest = store::sha256(&bytes);
+                disk_store.note_source(path, &stamp, &digest);
+            }
             let stamp = crate::files::Stamp { len: bytes.len() as u64, modified: 0, directory: false };
             if let Ok(mut entries) = global_cache.write() {
                 if keeping_between_runs() {

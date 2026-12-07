@@ -662,6 +662,60 @@ fn file_id(path: &Path) -> Option<std::path::PathBuf> {
     std::fs::canonicalize(path).ok()
 }
 
+/// The volume serial and 128-bit file identifier of directory `path` (links followed): changes if
+/// the directory is replaced with a fresh copy (e.g. atomic rename of a newly unpacked tree).
+#[cfg(windows)]
+pub fn dir_id(path: &Path) -> Option<(u64, [u64; 2])> {
+    use std::os::windows::{fs::OpenOptionsExt, io::AsRawHandle};
+    const NO_ACCESS: u32 = 0;
+    const SHARE_READ_WRITE_DELETE: u32 = 0b111;
+    const BACKUP_SEMANTICS: u32 = 0x0200_0000;
+    let dir = std::fs::OpenOptions::new().access_mode(NO_ACCESS).share_mode(SHARE_READ_WRITE_DELETE).custom_flags(BACKUP_SEMANTICS).open(path).ok()?;
+    let id: windows::IdInfo = windows::query(dir.as_raw_handle() as windows::Handle, windows::FILE_ID_INFO)?;
+    let fid = windows::id(&id.file);
+    (fid != [0, 0]).then_some((id.volume, fid))
+}
+
+#[cfg(unix)]
+pub fn dir_id(path: &Path) -> Option<(u64, [u64; 2])> {
+    use std::os::unix::fs::MetadataExt;
+    let metadata = std::fs::metadata(path).ok()?;
+    metadata.is_dir().then_some((metadata.dev(), [metadata.ino(), 0]))
+}
+
+#[cfg(not(any(unix, windows)))]
+pub fn dir_id(_path: &Path) -> Option<(u64, [u64; 2])> {
+    None
+}
+
+/// Strict file stamps captured by directory enumeration (`FILE_ID_EXTD_DIRECTORY_INFO`) during a
+/// frozen batch/play run, so module and JSON loaders reuse them without opening each file handle.
+static LISTED_STAMPS: std::sync::OnceLock<std::sync::RwLock<rustc_hash::FxHashMap<String, FileStamp>>> = std::sync::OnceLock::new();
+
+pub(crate) fn remember_listed_stamps(stamps: impl IntoIterator<Item = (String, FileStamp)>) {
+    let cache = LISTED_STAMPS.get_or_init(|| crate::alloc::long_lived(Default::default));
+    if let Ok(mut map) = cache.write() {
+        crate::alloc::long_lived(|| {
+            for (path, stamp) in stamps {
+                map.insert(path, stamp);
+            }
+        });
+    }
+}
+
+pub(crate) fn remembered_stamp(path: &str) -> Option<FileStamp> {
+    let cache = LISTED_STAMPS.get()?;
+    let map = cache.read().ok()?;
+    if let Some(&stamp) = map.get(path) {
+        return Some(stamp);
+    }
+    if path.contains('\\') {
+        let normalized = path.replace('\\', "/");
+        return map.get(&normalized).copied();
+    }
+    None
+}
+
 /// What a thread's engine read from disk while it was noted (record/prepare.rs runs a recording up to
 /// its harness's checkpoint ahead of the job and checks, when the job comes, that what it read then
 /// is as it is now): each path's stamp when it was read (None: it was missing), each listing's names,

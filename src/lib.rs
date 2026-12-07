@@ -16,6 +16,7 @@
 
 pub mod alloc;
 pub mod animation;
+pub mod boot_pack;
 pub mod boundary;
 pub mod census;
 pub mod client_profile;
