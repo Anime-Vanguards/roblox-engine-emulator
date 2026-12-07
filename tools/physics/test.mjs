@@ -2742,6 +2742,7 @@ test("a board waits for an exclusive timing session running or next in the queue
 	assert.equal(yieldOff({}, {}), null);
 	assert.equal(yieldOff({ "ignore-exclusive": true }, {}), "--ignore-exclusive");
 	assert.equal(yieldOff({}, { AV_BOARD_YIELD: "0" }), "AV_BOARD_YIELD=0");
+	assert.equal(yieldOff({}, { NODE_TEST_CONTEXT: "child-v8" }), "under node --test", "a test's board never waits, even with the train's variables stripped");
 	assert.equal(yieldOff({}, { AV_SESSION_LEASE_SIM: "12:lock" }), "inside a session-queue session", "a board inside a session never waits on the queue it holds");
 	assert.equal(yieldOff({}, { AV_MERGETRAIN: "1" }), "merge train or gate", "exclusive sessions wait for train work");
 	assert.equal(yieldOff({}, { CI: "true" }), "CI");

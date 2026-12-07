@@ -10,6 +10,9 @@
 // - merge-train and gate runs, --ci, runs cargo started (tests/physics.rs in the train's land) and CI: an exclusive
 //   session waits for train work and builds, so such a board waiting for it would never go on (the train holds its next
 //   batch for exclusive sessions instead: session-queue.mjs train-hold);
+// - under `node --test` (NODE_TEST_CONTEXT): a test's board is a few scenes, and a test can strip the train's
+//   variables to isolate its board (test.mjs's score-cache board did, and held a train batch 1.5 h behind an
+//   exclusive session that was waiting for that batch);
 // - when no session-queue.mjs is found (REE_PHYSICS_QUEUE, else .tools/*/tools/session-queue.mjs above this folder).
 // A status that cannot be read counts as no exclusive session, so a broken queue never stops boards.
 import fs from "node:fs";
@@ -38,6 +41,7 @@ export function sessionQueuePath(env = process.env) {
 export function yieldOff(opts = {}, env = process.env) {
 	if (opts["ignore-exclusive"]) return "--ignore-exclusive";
 	if (env.AV_BOARD_YIELD === "0") return "AV_BOARD_YIELD=0";
+	if (env.NODE_TEST_CONTEXT) return "under node --test";
 	if (Object.keys(env).some(k => k.startsWith("AV_SESSION_LEASE_") && env[k])) return "inside a session-queue session";
 	if (env.AV_MERGETRAIN === "1" || env.GATE_WT || env.GATE_OUT || env.GATE_PHYSICS_WT) return "merge train or gate";
 	if (opts.ci) return "--ci";
