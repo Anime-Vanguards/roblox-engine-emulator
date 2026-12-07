@@ -1829,6 +1829,7 @@ impl Physics {
         self.sources.next_generation = next_generation;
         self.bodies.next_generation = next_generation;
         self.nextgen.frame = state.sched.frame;
+        self.nextgen.frame_first = schedule.first;
         self.nextgen.world_phase = self.clock.origin;
         let h: f32 = 1.0 / 240.0;
         let air = self.names.fluid.air(state, workspace);

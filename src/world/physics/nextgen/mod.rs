@@ -466,6 +466,9 @@ pub(super) struct NextGen {
     /// The float32 path's recorded iterates per solved body, for the solver trace (`float32::Iterate`).
     iterates32: Vec<Vec<float32::Iterate>>,
     pub frame: u64,
+    /// The frame's first fine step, and the current step's offset from it: the solver trace's clock for free flight.
+    pub frame_first: usize,
+    substep: usize,
     /// The world's creation phase (REE_PHYSICS_WORLD_PHASE), recorded in the trace.
     pub world_phase: u8,
     solves: u64,
@@ -741,6 +744,7 @@ impl NextGen {
 
     pub fn step(&mut self, bodies: &mut Bodies, contacts: &mut Contacts, islands: &mut Islands, rows: &mut [Row], distances: &[(usize, DistanceGeometry)], tick: Substep) {
         self.eqs.clear();
+        self.substep = tick.index.wrapping_sub(self.frame_first);
         for id in self.folded.drain(..) {
             if let Some(meta) = bodies.meta.get_mut(id) { meta.unfolded = None; }
         }
@@ -1587,7 +1591,24 @@ impl NextGen {
                 Write::None => {}
             }
         }
-        if let Some(log) = log && let Some(trace) = &mut self.trace { trace.write(log.finish(local, &position, dt), self.solves + solve as u64); }
+        if let Some(log) = log && let Some(trace) = &mut self.trace {
+            // A body with no pair, row or connection (not `near`) rides in the block-diagonal island at its velocity from
+            // the frame's start: ree gives it the frame's gravity at the free-flight finish, while Studio integrates it on
+            // every step. The step's end logs it as Studio does, with gravity through this step (logging only). Studio
+            // 0.749 fuzz/block-contact-221, the harness's birth witness at 15 stud/s and g 10: step end max_speed
+            // 15.0000579 on the frame's first 240 Hz solve and 15.0009259 on its fourth, where ree logged 15. Only a body
+            // prepared at the frame's start whose clock starts a step there: its frame-start velocity is then the velocity
+            // at the frame's first step. A coarse body off its grid at the frame's start already carries gravity through
+            // its first start in the frame (free flight gives a straddling step's gravity to the earlier frame), and one
+            // prepared mid-frame starts later, so neither is adjusted.
+            let flown = (self.substep + stride) as f64 / FINE;
+            for (l, &id) in local.id.iter().enumerate() {
+                let meta = &bodies.meta[id];
+                if meta.near || meta.through != 0 || meta.clock().starting(self.frame_first).is_none() { continue; }
+                for (v, g) in local.v[l].iter_mut().zip(gravity64) { *v += g * flown; }
+            }
+            trace.write(log.finish(local, &position, dt), self.solves + solve as u64);
+        }
     }
 
     /// The force a contact row's start penalty is sized by: max(m·g, F), F its lagged force once it has one. A cold
