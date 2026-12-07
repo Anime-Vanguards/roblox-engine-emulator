@@ -612,15 +612,19 @@ impl Broad {
         }
     }
 
-    pub fn include_retained(&mut self, bodies: &Bodies, contacts: &mut super::contact::Contacts) {
+    pub fn include_retained(&mut self, bodies: &Bodies, sleep: &Sleep, contacts: &mut super::contact::Contacts) {
         if contacts.retained.is_empty() { return; }
         contacts.retained.retain(|entry| {
             let pair = entry.pair;
             let (Some(a), Some(b)) = (bodies.shapes.get(pair.0), bodies.shapes.get(pair.1)) else { return false; };
             let (support, load) = if entry.fixed == pair.0 { (a.body, b.body) } else { (b.body, a.body) };
-            // A moved load (`entry.moved`) is the `fixed` end, and its support is anchored or asleep.
-            let kept = if entry.moved { bodies.inv_mass[support] > 0.0 && !bodies.meta[support].held }
-                else { bodies.inv_mass[support] == 0.0 && bodies.inv_mass[load] > 0.0 && !bodies.meta[load].held };
+            let kept = if entry.moved {
+                // A moved load is the `fixed` end. Its support was anchored or asleep at the write; a strike, a cell wake
+                // or another moved body can wake it in the same frame, and then the old contact goes.
+                let (load, support) = (support, load);
+                bodies.inv_mass[load] > 0.0 && !bodies.meta[load].held
+                    && (bodies.inv_mass[support] == 0.0 || sleep.sleeping(support))
+            } else { bodies.inv_mass[support] == 0.0 && bodies.inv_mass[load] > 0.0 && !bodies.meta[load].held };
             [a.part,b.part] == entry.parts && bodies.live(a.body) && bodies.live(b.body) && kept
                 && bodies.meta[support].world == bodies.meta[load].world
                 && a.collidable && b.collidable && a.allows(b) && !self.exclusions.contains(a.part,b.part)

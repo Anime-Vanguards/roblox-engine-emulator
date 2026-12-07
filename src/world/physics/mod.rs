@@ -1479,7 +1479,7 @@ impl Physics {
             if self.next_generation() { self.prepare(state, setup, frame, true); }
         }
         let b = &mut self.bodies;
-        if next_generation { self.broad.include_retained(b, &mut self.contacts); }
+        if next_generation { self.broad.include_retained(b, &self.sleep, &mut self.contacts); }
         self.contacts.pairs(&self.broad.pairs);
         self.sources.world_clock.reset(frame.fixed);
         b.pair_epoch += 1;

@@ -561,6 +561,41 @@ mod tests {
         "#);
     }
 
+    // A sleeping support that a striker wakes in the write frame doesn't keep the lifted load's old contact: the load falls
+    // freely on its first step (−3.2831, as with the rule off; with the old contact kept it reads −0.0131). The striker is
+    // launched a frame earlier, so its impact wake reads last frame's velocity; its contact with the support starts a
+    // frame later, so the struck support hasn't moved yet.
+    #[test]
+    fn nextgen_sleep_a_lifted_load_drops_its_old_contact_when_its_support_is_struck() {
+        let (vm, engine) = test_world(0);
+        run(&vm, &engine, r#"
+            local floor = Instance.new("Part")
+            floor.Name, floor.Size, floor.Anchored = "Floor", Vector3.new(40, 2, 10), true
+            floor.Position, floor.Parent = Vector3.new(0, -1, 0), workspace
+            for _, spec in {{"Support", 10, 1}, {"Load", 10, 3}, {"Striker", 12.6, 1}} do
+                local p = Instance.new("Part")
+                p.Name, p.Size, p.Position, p.Parent = spec[1], Vector3.one * 2, Vector3.new(spec[2], spec[3], 0), workspace
+            end
+        "#);
+        for _ in 0..90 { scheduler::step(&vm, &engine, Some(1.0 / 60.0)).unwrap(); }
+        run(&vm, &engine, r#"
+            assert(workspace:GetNumAwakeParts() == 0)
+            workspace.Striker.AssemblyLinearVelocity = Vector3.new(-30, 0, 0)
+        "#);
+        scheduler::step(&vm, &engine, Some(1.0 / 60.0)).unwrap();
+        run(&vm, &engine, r#"
+            assert(workspace:GetNumAwakeParts() == 1, "only the striker is awake before the write")
+            workspace.Load.CFrame += Vector3.yAxis * 0.5
+        "#);
+        scheduler::step(&vm, &engine, Some(1.0 / 60.0)).unwrap();
+        run(&vm, &engine, r#"
+            local awake = workspace:GetNumAwakeParts()
+            assert(awake == 3, "the strike didn't wake the support in the write frame: " .. awake .. " awake")
+            local vy = workspace.Load.AssemblyLinearVelocity.Y
+            assert(vy < -3, "Load kept its old contact: " .. vy)
+        "#);
+    }
+
     #[test]
     fn nextgen_sleep_wakes_on_the_first_and_last_touch_listener() {
         let (vm, engine) = test_world(1);
