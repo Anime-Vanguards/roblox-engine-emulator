@@ -1570,7 +1570,22 @@ impl Physics {
                 if !frame.fixed && body != partner && self.bodies.live(partner) && self.bodies.inv_mass[partner] == 0.0 {
                     self.bodies.drive_samples.anchored_support(body, frame.schedule.first);
                 }
-                self.sources.requested_rates.push((connection.bodies, 1));
+                // NextGen (L4-HUMANOID, Studio 0.749): a supported rig steps 2-tick pairs, after single ticks up to the next
+                // even tick from its birth (HUMANOID-C's newborn pairing). walking-rate-endpoints r6-turn-1, spawned 0.1 stud
+                // high: r0 f1 is 1+1+2 ticks and r1 f1 1+2+2, both exact through f2 with the pair support law; at 240 Hz the
+                // root sat g·h² high at f1 (cluster V14, 23 rows). standing-onset settles in pairs from f48 once the HipHeight
+                // hold ends. A rig in the air (its connection is to itself) keeps single ticks: upright-response r6-air-pitch
+                // and freefall-contact are exact at 240 Hz and gained a tick of gravity at f0 with pairs. Off with
+                // REE_HUMANOID_PAIRS=0.
+                let paired = body != partner && humanoid::pairs_enabled();
+                self.sources.requested_rates.push((connection.bodies, if paired { 2 } else { 1 }));
+                if paired && self.bodies.live(body) {
+                    let first = frame.schedule.first;
+                    let m = &mut self.bodies.meta[body];
+                    if m.first && let Some(c) = &mut m.rate_change && c.before == 1 && c.tick > first {
+                        c.tick = c.tick.min((first + 2) & !1);
+                    }
+                }
             }
             for &id in &self.sources.correction_rates.inputs.awake {
                 if self.bodies.live(id) { self.bodies.meta[id].driven_awake = true; }

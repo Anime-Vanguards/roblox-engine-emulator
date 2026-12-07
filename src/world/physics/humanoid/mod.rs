@@ -161,6 +161,8 @@ struct Rig {
     lowering: Option<InstanceId>,
     onset: bool,
     pair_speed: Option<f32>,
+    /// The HipHeight the controller last read (NextGen pairs: only a changed value holds 240 Hz).
+    hip: f32,
     turning: motion::Turning,
     settings_dirty: bool,
     input_frame: u64,
@@ -348,6 +350,7 @@ impl Controllers {
         rig.onset = false;
         rig.pair_speed = None;
         if rig.drive.state != machine || rig.drive.walk != walk || rig.drive.can_support != can_support {
+            let before = rig.drive.state;
             if rig.drive.state != machine {
                 rig.change_state(machine);
             }
@@ -356,6 +359,7 @@ impl Controllers {
             rig.drive.walk = walk;
             rig.input_frame = state.sched.frame;
             rows::wake(state, root);
+            hold_on_release(state, root, before, machine);
         }
         true
     }
@@ -379,6 +383,7 @@ impl Controllers {
             size: root_size, clearance: motion::clearance(root_size.y, number(n.hip, 0.0), legs),
             rotates: state.dom.boolean(input.id, n.auto_rotate) != Some(false), slope_cos: number(n.slope, 89.0).clamp(0.0, 89.0).to_radians().cos(),
             launch: motion::launch_speed(input.power_mode, input.jump, gravity), is_r15: input.is_r15, gravity };
+        let hip = number(n.hip, 0.0);
         let idx = self.index(input.id);
         let group = super::group_index(state, input.root, n.group).map_or(0, |g| 1 << g);
         let sensor = Sensor { pair_margin: self.translation.enabled, group, material_name: n.material, truss: n.truss };
@@ -402,11 +407,13 @@ impl Controllers {
                     r.change_state(drive.state);
                 }
                 r.drive = drive;
+                r.hip = hip;
                 r.sensor = sensor;
                 r.settings_dirty = false;
                 r.input_frame = state.sched.frame;
                 if previous.root != drive.root { self.watch_root(i, Some(previous.root)); }
                 if previous != drive { rows::wake(state, input.root); }
+                hold_on_release(state, input.root, previous.state, drive.state);
             }
             None => {
                 scale::placed(state, input.id);
@@ -426,7 +433,9 @@ impl Controllers {
                     steps: 0, stepped: false, next_generation: false,
                     floor_at_step: false,
                     support_speed: None, impulse_lift: None, lowering: None, onset: false, pair_speed: None, turning: motion::Turning::default(),
-                    settings_dirty: false, input_frame: state.sched.frame });
+                    settings_dirty: false, input_frame: state.sched.frame,
+                    hip,
+                });
                 self.translation.added(self.rigs.len());
                 self.watch_root(self.rigs.len() - 1, None);
                 if drive.walk.direction != Vec3::ZERO || drive.state == JUMPING { rows::wake(state, input.root); }
@@ -489,7 +498,18 @@ impl rows::Source for Motors {
     }
 
     fn nextgen_connections(&mut self, step: &Step<'_>, out: &mut Vec<rows::Connection>, rates: &mut Vec<([BodyId; 2], usize)>) {
+        let start = out.len();
         self.connections(step, out);
+        // NextGen (L4-HUMANOID): a climbing rig stays at 240 Hz under the pair cadence (physics/mod.rs mechanism_rates
+        // asks 2 for every supported rig; the smaller request wins). The climbing laws below are single-tick laws, and no
+        // Studio capture shows a climb in pairs.
+        if motion::pairs_enabled() {
+            let controls = self.controls.borrow();
+            for connection in &out[start..] {
+                let climbing = controls.index(connection.owner).is_some_and(|i| controls.rigs[i].drive.state == CLIMBING);
+                if climbing && connection.bodies[0] != connection.bodies[1] { rates.push((connection.bodies, 1)); }
+            }
+        }
         // Studio 0.749 state-transitions sit, stand, ask-Seated and ask-PlatformStanding: a rig its controller has let
         // go of still steps at 240 Hz. It falls 10, 36 and 78 g·h² over the first three frames, where its free
         // assembly would take 60 Hz (16, 48, 96).
@@ -639,6 +659,8 @@ impl rows::Source for Motors {
             let mass = step.inverse_mass(body).recip();
             if !mass.is_finite() { continue; }
             let contact = step.has_contact_candidate(body);
+            // NextGen (L4-HUMANOID): a supported rig steps 2-tick pairs (physics/mod.rs mechanism_rates).
+            let paired_step = step.next_generation && motion::pairs_enabled() && (step.cadence(body).dt * 240.0).round() == 2.0;
             let mut walking_off = false;
             if drive.state == CLIMBING && let Some(ladder) = ladder {
                 // climbing: 5.6, 11.2 and 16.8 at WalkSpeed 8, 16 and 24. Across four
@@ -707,16 +729,16 @@ impl rows::Source for Motors {
                 // NextGen (L4-HUMANOID): the support speed is Studio's force law (motion::support_force_speed).
                 let force_law = step.next_generation && motion::support_force_enabled();
                 let support_mass = if force_law { step.grouped_mass(body) } else { mass };
+                let support_acceleration = |v: f32| if lowering {
+                    motion::lowering_acceleration(lift, v, drive.clearance, drive.gravity)
+                } else if r.touchdown_brake && lift >= 0.0 {
+                    motion::touchdown_acceleration(lift, v)
+                } else {
+                    let a = motion::spring_acceleration(lift, v);
+                    if isolated_floor && lift >= 0.0 { a.max(-drive.gravity) } else { a }
+                };
                 let next_speed = |v: f32| if force_law {
-                    let acceleration = if lowering {
-                        motion::lowering_acceleration(lift, v, drive.clearance, drive.gravity)
-                    } else if r.touchdown_brake && lift >= 0.0 {
-                        motion::touchdown_acceleration(lift, v)
-                    } else {
-                        let a = motion::spring_acceleration(lift, v);
-                        if isolated_floor && lift >= 0.0 { a.max(-drive.gravity) } else { a }
-                    };
-                    motion::support_force_speed(acceleration, v, support_mass, drive.gravity, step.dt)
+                    motion::support_force_speed(support_acceleration(v), v, support_mass, drive.gravity, step.dt)
                 } else if lowering {
                     motion::lowering_speed(lift, v, drive.clearance, drive.gravity, step.dt)
                 } else if r.touchdown_brake && lift >= 0.0 {
@@ -727,7 +749,13 @@ impl rows::Source for Motors {
                     // lost at most 0.4 per four ticks, even while the floor was sensed.
                     if isolated_floor && lift >= 0.0 { speed.max(v - drive.gravity * step.dt) } else { speed }
                 };
-                let target = if r.onset && !isolated_floor {
+                let target = if paired_step && force_law {
+                    // A 2-tick step takes the mean of both ticks' support forces, from the error at its start.
+                    motion::support_force_pair_speed(support_acceleration, drive_relative.y, support_mass, drive.gravity, step.dt)
+                } else if paired_step {
+                    // HUMANOID-C seeds 1234/1256: both ticks of a 2-tick step update the speed from the error at its start.
+                    next_speed(next_speed(drive_relative.y))
+                } else if r.onset && !isolated_floor {
                     // standing-onset: hold position for two velocity ticks and integrate
                     // their final speed over both intervals, on the first moving frame only.
                     r.pair_speed.take().unwrap_or_else(|| {
@@ -745,7 +773,8 @@ impl rows::Source for Motors {
                     // still balanced gravity during that first physical group.
                     let change = target - drive_relative.y;
                     if step.inverse_mass(s.body) == 0.0 {
-                        let effort = mass * (change + drive.gravity * step.dt);
+                        // On a 2-tick step gravity has integrated over both ticks (CORE-O review, L4-HUMANOID).
+                        let effort = mass * (change + drive.gravity * if paired_step { 2.0 * step.dt } else { step.dt });
                         limits = [effort, effort];
                     }
                     r.relative.y + change
@@ -818,8 +847,9 @@ impl rows::Source for Motors {
             // traction-inertia: horizontal acceleration scales with assembly mass and
             // mixed friction, with the same coefficient at all three Workspace gravities.
             let acceleration = traction.map_or(motion::AIR_ACCELERATION, |s| s.friction * mass * 196.2);
-            let target = motion::drive_speed(current, flat, acceleration, step.dt);
-            let cap = mass * acceleration * step.dt;
+            let once = motion::drive_speed(current, flat, acceleration, step.dt);
+            let target = if paired_step { motion::drive_speed(once, flat, acceleration, step.dt) } else { once };
+            let cap = mass * acceleration * step.dt * if paired_step { 2.0 } else { 1.0 };
             // Both the three- and four-tick truss releases retained their full
             // outward speed until Freefall resumed planar braking.
             // NextGen (HUMANOID-O, Studio 0.749): the launch frame keeps its planar speed (platforms belt-jump and
@@ -864,7 +894,9 @@ impl rows::Source for Motors {
             let tilt = pose.rot.y_axis.cross(Vec3::Y);
             // Removing the truss left the measured climbing gain in effect until
             // the state changed, even when the climbing drive no longer had a face.
-            let restore = motion::upright_speed(tilt, drive_spin, ground.is_some() || drive.state == CLIMBING, step.dt, decay[0]);
+            let supported = ground.is_some() || drive.state == CLIMBING;
+            let restore = motion::upright_speed(tilt, drive_spin, supported, step.dt, decay[0]);
+            let restore = if paired_step { motion::upright_speed(tilt, restore, supported, step.dt, decay[0]) } else { restore };
             let upright = isolated && tilt == Vec3::ZERO && spin.x == 0.0 && spin.z == 0.0 && step.upright_principal_axis(body);
             let heading = flat.normalize_or_zero();
             let (yaw, yaw_rest) = if drive.state == JUMPING {
@@ -876,8 +908,14 @@ impl rows::Source for Motors {
                 // speed-change-and-height-return: with no further heading request,
                 // yaw decayed from -2.566746 to -0.296766 over four fine ticks.
                 let angle = if heading == Vec3::ZERO { 0.0 } else { forward.cross(heading).y.atan2(forward.dot(heading)) };
-                let paired = walk_pairs.unwrap_or(drive.state == RUNNING && level && r.relative.y.abs() <= 0.0001 && !r.onset);
-                let target = r.turning.speed(step.state.sched.frame, angle, drive_spin.y, step.dt, paired, decay);
+                // NextGen (L4-HUMANOID): on the pair cadence the turn takes the rig's own rate (walking-rate-endpoints
+                // r6-turn-1 f3: two 2-tick pairs give Studio's -3.6048269 rad/s; four single ticks gave -3.2786462).
+                let paired = if step.next_generation && motion::pairs_enabled() { paired_step }
+                    else { walk_pairs.unwrap_or(drive.state == RUNNING && level && r.relative.y.abs() <= 0.0001 && !r.onset) };
+                let once = r.turning.speed(step.state.sched.frame, angle, drive_spin.y, step.dt, paired, decay);
+                // On a paired turn the second call returns the held 2·dt speed (Turning::paired_speed), so a pair gets one
+                // update; a sharp (fine) turn gets two single updates.
+                let target = if paired_step { r.turning.speed(step.state.sched.frame, angle, once, step.dt, paired, decay) } else { once };
                 (Some(target), angle == 0.0 && r.turning.can_skip_straight())
             } else {
                 r.turning.reset();
@@ -987,6 +1025,7 @@ pub(in crate::world) fn install(engine: &Rc<Engine>) -> Option<Handle> {
     let properties: Vec<_> = ["RigType", "HipHeight", "WalkSpeed", "AutoRotate", "MaxSlopeAngle",
         "UseJumpPower", "JumpPower", "JumpHeight", "Gravity"].iter().filter_map(|s| engine.reflection.name_id(s)).collect();
     let gravity = controls.borrow().names.gravity;
+    let hip_height = engine.reflection.name_id("HipHeight");
     let cache = controls.clone();
     let watched = properties.clone();
     engine.hooks.borrow_mut().add_property_hook_for(&properties, Box::new(move |state, id, name| {
@@ -996,6 +1035,18 @@ pub(in crate::world) fn install(engine: &Rc<Engine>) -> Option<Handle> {
             for rig in &mut drivers.rigs { rig.settings_dirty = true; }
         } else if let Some(i) = drivers.index(id) {
             drivers.rigs[i].settings_dirty = true;
+            let root = drivers.rigs[i].drive.root;
+            let held_hip = drivers.rigs[i].hip;
+            drop(drivers);
+            // NextGen (L4-HUMANOID, Studio 0.749): a HipHeight write holds the rig at 240 Hz for 60 ticks. standing-onset
+            // r6-0.25 (HipHeight written at PH31) takes single ticks through f47 and 2-tick pairs from f48 (fit/tail5.cjs:
+            // f48-f53 exact). Against pairs without the hold, hipheight-change 0.109 -> 4.2e-5 and standing-onset
+            // 0.0142 -> 7.6e-5. A WalkSpeed write does not hold (speed-change-and-height-return moved away with it).
+            // A write of the same value does not hold (a script setting HipHeight every frame would pin the rig at 240 Hz).
+            let changed = state.dom.number(id, name).unwrap_or(0.0) as f32 != held_hip;
+            if Some(name) == hip_height && changed && motion::pairs_enabled() && state.physics.as_ref().is_some_and(|scene| scene.next_generation()) {
+                rows::hold_fine_after_edit(state, root);
+            }
         }
     }));
     let reflection = engine.reflection.clone();
@@ -1024,6 +1075,19 @@ pub(in crate::world) fn install(engine: &Rc<Engine>) -> Option<Handle> {
     }));
     Some(controls)
 }
+
+/// NextGen (L4-HUMANOID, Studio 0.749 state-transitions sit and stand): a standing rig told to sit or platform-stand falls
+/// 10 g·h² in its first frame, four single ticks. Under pairs a lower source rate only takes effect after one more 2-tick
+/// step (rate.rs promote_after_start: 14 g·h²), so the release holds the rig at 240 Hz at once.
+fn hold_on_release(state: &mut State, root: InstanceId, before: u8, after: u8) {
+    let let_go = |s| matches!(s, SEATED | PLATFORM_STANDING);
+    if let_go(after) && !let_go(before) && motion::pairs_enabled() && state.physics.as_ref().is_some_and(|scene| scene.next_generation()) {
+        rows::hold_fine_after_edit(state, root);
+    }
+}
+
+/// NextGen (L4-HUMANOID): a supported rig steps 2-tick pairs (`REE_HUMANOID_PAIRS=0` keeps every rig at 240 Hz).
+pub(in crate::world) fn pairs_enabled() -> bool { motion::pairs_enabled() }
 
 pub(in crate::world) enum SpeedReport { Change, EnterDrive, State(u8) }
 

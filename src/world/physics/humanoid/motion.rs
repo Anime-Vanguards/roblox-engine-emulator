@@ -154,6 +154,24 @@ pub(super) fn support_force_speed(acceleration: f32, v: f32, mass: f32, gravity:
     v + ((force - gravity * mass) * h) * (1.0 / mass)
 }
 
+/// NextGen support over a 2-tick step (L4-HUMANOID, Studio 0.749): the mean of the two ticks' forces over both ticks,
+/// the second tick's force taken at the speed one tick of [`support_force_speed`] gives:
+/// `v + (((F1 + F2)·0.5 - g·m)·2h)·(1/m)`. Exact on standing-onset r6-0.25 f48-f53 (2+2 pairs once the edit hold ends)
+/// and on walking-rate-endpoints r6-turn-1 f1-f2 at both residues (fit/tail5.cjs, fit/v14g.mjs). Updating the speed
+/// tick by tick misses r1 f2 by 1 ulp and f48 and f50 of the tail.
+pub(super) fn support_force_pair_speed(acceleration: impl Fn(f32) -> f32, v: f32, mass: f32, gravity: f32, h: f32) -> f32 {
+    let first = (acceleration(v) + gravity) * mass;
+    let middle = v + ((first - gravity * mass) * h) * (1.0 / mass);
+    let second = (acceleration(middle) + gravity) * mass;
+    v + (((first + second) * 0.5 - gravity * mass) * (2.0 * h)) * (1.0 / mass)
+}
+
+/// `REE_HUMANOID_PAIRS=0` keeps every NextGen Humanoid rig at 240 Hz, as before L4-HUMANOID (read once).
+pub(super) fn pairs_enabled() -> bool {
+    static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    *ON.get_or_init(|| std::env::var("REE_HUMANOID_PAIRS").as_deref() != Ok("0"))
+}
+
 /// `REE_HUMANOID_SUPPORT_FORCE=0` keeps the NextGen support as a solved row with ree's `v + a·h` target (read once).
 pub(super) fn support_force_enabled() -> bool {
     static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
@@ -272,6 +290,28 @@ mod tests {
             y += v * h;
         }
         assert_eq!((y, v), (35.156_612, 3.517_607_7));
+    }
+
+    #[test]
+    fn nextgen_support_pairs_replay_the_settling_tail_and_the_newborn_catch() {
+        let (h, g, mass) = (1.0 / 240.0, 196.2_f32, 12.6_f32);
+        // standing-onset r6-0.25 (Studio 0.749): two 2-tick pairs from f47's state end f48 exactly.
+        let (mut y, mut v) = (35.249_98_f32, 0.000_769_186_4_f32);
+        for _ in 0..2 {
+            let error = 35.25 - y;
+            v = support_force_pair_speed(|v| spring_acceleration(error, v), v, mass, g, h);
+            y += v * (2.0 * h);
+        }
+        assert_eq!((y, v), (35.249_99, 0.000_468_208_8));
+        // walking-rate-endpoints r6-turn-1 r1: a lowering pair, then the pair where the support catches, end f2 exactly.
+        let (mut y, mut v) = (3.033_083_4_f32, -4.519_998_6_f32);
+        for _ in 0..2 {
+            let error = 3.0 - y;
+            let acceleration = |v| if error < 0.0 { lowering_acceleration(error, v, 3.0, g) } else { spring_acceleration(error, v) };
+            v = support_force_pair_speed(acceleration, v, mass, g, h);
+            y += v * (2.0 * h);
+        }
+        assert_eq!((y, v), (2.969_666_7, -1.455_005_2));
     }
 
     #[test]
