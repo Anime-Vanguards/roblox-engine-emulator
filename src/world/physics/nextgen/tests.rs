@@ -661,7 +661,8 @@ fn nextgen_spin_damping_comes_before_an_angular_impulse() {
 fn nextgen_first_contact_tolerance_by_pair() {
     // FRICTION-O rule 1 (shapes/*-on-* frame 1, all four residues): a pair created exactly touching waits one 240 Hz
     // tick for overlap, except a ball on a box, wedge, corner wedge or hull. Box on box is strict too, its depth read in
-    // float32 in each box's frame (collide/framed.rs; which co-falling pairs wait is `box_admission`).
+    // float32 in each box's frame (collide/framed.rs), and only box on box re-tests overlap on every solve
+    // (measure-contact/box-cofall-admit).
     use super::super::collide::Shape;
     use glam::Vec3;
     let touch = super::NextGen::first_contact_tolerance;
@@ -670,6 +671,9 @@ fn nextgen_first_contact_tolerance_by_pair() {
         assert_eq!((touch(&ball, &faced), touch(&faced, &ball)), (None, None), "{faced:?}");
     }
     assert_eq!(touch(&Shape::Box { half }, &Shape::Box { half }), Some(0.0));
+    let recheck = super::NextGen::box_rows_need_overlap;
+    assert!(recheck(&Shape::Box { half }, &Shape::Box { half }));
+    assert!(!recheck(&Shape::Wedge { half }, &Shape::Box { half }) && !recheck(&ball, &Shape::Box { half }));
     assert_eq!(touch(&Shape::Wedge { half }, &Shape::Box { half }), Some(0.0));
     assert_eq!(touch(&Shape::CornerWedge { half }, &Shape::Wedge { half }), Some(0.0));
     let cylinder = Shape::Cylinder { r: 1.0, half_len: 1.0 };

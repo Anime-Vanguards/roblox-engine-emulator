@@ -579,6 +579,14 @@ fn pin_penalty(scale: f32, block: f32, rigid: bool, dt: f64) -> [f32; 3] {
 /// (far-origin/cutscene-props-50k, Debris4 at f10: vx 14.6 and 7.2 rad/s, Studio 30.0 and none). `Assembly::unkicked`
 /// is recorded either way, because the damp-then-add of an angular impulse reads its written spin.
 /// REE_UNKICKED_START=1 turns the rule on.
+/// Box on box's strict first contact and per-solve overlap test (`NextGen::box_rows_need_overlap`), on C7's framed depth.
+/// REE_BOX_OVERLAP=0 gives C7 as landed: `box_admission`'s closing and seed waiting for new pairs, then kept rows. The
+/// 1e-4 first-contact tolerance comes back only with C7 off too.
+fn box_overlap_rule() -> bool {
+    static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    *ON.get_or_init(|| std::env::var("REE_BOX_OVERLAP").as_deref() != Ok("0"))
+}
+
 fn unkicked_start() -> bool {
     #[cfg(test)]
     if let Some(on) = UNKICKED_START.with(std::cell::Cell::get) { return on; }
@@ -749,13 +757,16 @@ impl NextGen {
                 cache.len = 0;
                 continue;
             }
-            // A new contact may have to wait for overlap first (`first_contact_tolerance`); a new box–box pair follows
-            // `box_admission` instead.
-            if cache.len == 0 && !held && match admission.get(pair_index).copied().flatten() {
+            // A new contact may have to wait for overlap first (`first_contact_tolerance`), and box on box keeps its rows
+            // only while it overlaps (`box_rows_need_overlap`). With REE_BOX_OVERLAP=0 a new box–box pair follows
+            // `box_admission` instead and a kept one keeps its rows.
+            let recheck = cache.len != 0 && Self::box_rows_need_overlap(&a.shape, &b.shape);
+            if (cache.len == 0 || recheck) && !held && match admission.get(pair_index).copied().flatten() {
                 Some(admit) => !admit,
                 None => Self::first_contact_tolerance(&a.shape, &b.shape)
                     .is_some_and(|touch| manifold.points[..manifold.len as usize].iter().all(|p| p.depth <= touch)),
             } {
+                cache.len = 0;
                 continue;
             }
             let prior = (cache.len == 1).then(|| cache.points[0]);
@@ -1000,7 +1011,10 @@ impl NextGen {
     /// - Every other pair needs strict overlap, so one created exactly touching gets its contact one 240 Hz tick
     ///   late: a wedge set on a floor first falls 0.8175/240 (shapes/wedge-on-*, drop/wedge-flat-low).
     /// - Box on box is strict too, with its depth read in float32 in each box's frame (collide/framed.rs
-    ///   `round_to_faces`); which new box–box pairs then wait is `box_admission`.
+    ///   `round_to_faces`): boxes at y = 0.5, 1.5, 2.5, 3.5 falling together leave L3 1.19e-7 into L2, which Studio
+    ///   admits on tick 3 (nextgen-triage/stack-touching-three and -four), and measure-contact/incline's 48 lanes all
+    ///   match Studio at frame 1 with it. `box_rows_need_overlap` is the other half of the rule. With REE_BOX_OVERLAP=0
+    ///   which new box–box pairs wait is `box_admission`.
     fn first_contact_tolerance(a: &super::collide::Shape, b: &super::collide::Shape) -> Option<f32> {
         use super::collide::Shape::{self, Ball, Box, CornerWedge, Hull, Wedge};
         let faced = |s: &Shape| matches!(s, Box { .. } | Wedge { .. } | CornerWedge { .. } | Hull { .. });
@@ -1027,17 +1041,22 @@ impl NextGen {
     /// substep (read before this substep's narrowphase, so a kept pair that separates now still seeds; not measured) or
     /// of a pair admitted by the tests above. Only solved ends seed, so an anchored floor's other contacts seed nothing,
     /// and only box–box pairs are decided here, so a new box-on-wedge or box-on-ball contact seeds nothing until kept.
-    /// Studio 0.749 float-probes/tower-levels: one level held per frame, the co-fall overlaps {L4,L5} 4.77e-7 and {L8,L9}
-    /// 9.54e-7 between free boxes wait; nextgen-triage/stack-touching-* r0: L2–L3 at 1.19e-7 is admitted on tick 3, with
-    /// L1–L2. Pair order does not matter: waiting pairs are decided after every seed, and an admitted waiting pair seeds
-    /// both its ends in turn, to a fixpoint (`seed_waiting`). One pass instead leaves tower-levels' third birth phase
-    /// 0.33 stud off where the fixpoint is 1.9e-6; the rest of the NextGen board is the same either way.
+    /// Studio 0.749 float-probes/tower-levels (untraced, poses only): one level held per frame, the co-fall overlaps
+    /// {L4,L5} 4.77e-7 and {L8,L9} 9.54e-7 between free boxes move neither box; Studio's solver traces (measure-contact/
+    /// box-cofall-admit lanes 4 and 8, perf-baseline/tower-ten-high solve 5260) admit such a pair and drop it on the next
+    /// solve without overlap, which is the default rule (`box_rows_need_overlap`), so this waiting is
+    /// REE_BOX_OVERLAP=0's. tower-levels' poses match either way (its pin test passes with the rule on).
+    /// nextgen-triage/stack-touching-* r0: L2–L3 at 1.19e-7 is admitted on tick 3, with L1–L2. Pair order does not
+    /// matter: waiting pairs are decided after every seed, and an admitted waiting pair seeds both its ends in turn, to a
+    /// fixpoint (`seed_waiting`). One pass instead leaves tower-levels' third birth phase 0.33 stud off where the
+    /// fixpoint is 1.9e-6; the rest of the NextGen board is the same either way.
     fn box_admission(bodies: &Bodies, contacts: &Contacts, tick: Substep) -> Vec<Option<bool>> {
         use super::collide::Shape::Box;
         let gravity = tick.gravity;
         let mut seeded = vec![false; bodies.meta.len()];
         let mut out = vec![None; contacts.current.len()];
-        if !super::collide::c7_on() { return out; }
+        // The default rule admits every overlap and drops it once gone (`box_rows_need_overlap`): nothing waits.
+        if !super::collide::c7_on() || box_overlap_rule() { return out; }
         let mut waiting = Vec::new();
         let mut manifold = Manifold::default();
         for (index, (pair, cache)) in contacts.current.iter().enumerate() {
@@ -1086,6 +1105,19 @@ impl NextGen {
         }
         seed_waiting(&waiting, &mut seeded, &mut out);
         out
+    }
+
+    /// Whether a kept contact must still overlap to keep its rows: box on box, which Studio 0.749 re-tests every solve.
+    /// measure-contact/box-cofall-admit (pairs of boxes falling together, Studio solver trace): a pair gets rows on the
+    /// solves where float32 rounding leaves the top box inside the lower one and loses them on the next solve that leaves
+    /// a gap of 0 or more, e.g. the pair meeting at y = 8 has rows on frame 1's second solve, none on frames 2 to 4, and
+    /// rows on every solve from frame 5; ree matches every lane's solves with this rule.
+    /// In perf-baseline/tower-ten-high the same rule gives Studio's islands solve for solve on frames 1 to 6; kept rows
+    /// would chain the co-falling pairs a tick early (top 0.754 against 6.2e-4). Matches measure-contact/lift-margin's
+    /// awake lanes, which lose their rows at any gap, 0 included. A held contact keeps `HELD_MARGIN`.
+    fn box_rows_need_overlap(a: &super::collide::Shape, b: &super::collide::Shape) -> bool {
+        use super::collide::Shape::Box;
+        box_overlap_rule() && super::collide::c7_on() && matches!((a, b), (Box { .. }, Box { .. }))
     }
 
     /// The mass a row's penalty is scaled by: its solved end's, the lighter of two solved ends'.
