@@ -8,7 +8,7 @@ use super::{Inputs, Pair, Rows, geometry::Soft};
 /// REE_ANIMCON_PHYS=0: a non-kinematic AnimationConstraint holds nothing, as before: no rows and no island link.
 pub(super) fn animcon_phys() -> bool {
     static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
-    *ON.get_or_init(|| std::env::var("REE_ANIMCON_PHYS").as_deref() != Ok("0"))
+    crate::env_track::cached(crate::env_track::Key::REE_ANIMCON_PHYS, &ON, |value| value != Some("0"))
 }
 
 /// The angular frequency of Strength 1: Studio 0.749 measure-constraints/animation-joint's elastic arm (Strength 0.02,
