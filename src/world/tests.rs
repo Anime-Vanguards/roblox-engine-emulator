@@ -9020,6 +9020,59 @@ fn nextgen_bulk_move_files_a_welded_assembly_at_the_next_settle() {
     "#, 0.3);
 }
 
+/// Studio 0.749 NextGen events/touch-inline-bulk-settle (world/broadphase.rs Spatial::held_place): a property write of another
+/// part, a box query or a read of the block between BulkMoveTo out and back keeps a welded block's touch; a lone block's ends,
+/// and so does a welded block's moved by CFrame writes in between (Spatial::release_hold: a CFrame write of the assembly ends
+/// it inline, events/touch-inline-welded-cells PH9).
+#[test]
+fn nextgen_bulk_move_keeps_a_welded_assemblys_touch_cells_until_the_step() {
+    let options = Options { physics: true, physics_solver: Some(crate::PhysicsSolver::NextGeneration),
+        mode: "play".into(), run_context: crate::RunContext::Server, ..Options::default() };
+    check_with(options, r#"
+        workspace.Gravity = 0
+        local post = game:GetService("RunService").PostSimulation
+        local other = Instance.new("Part")
+        other.Size, other.Position, other.Anchored, other.Parent = Vector3.one, Vector3.new(0, 300, 0), true, workspace
+        local lanes = {}
+        for i, label in {"write", "query", "read", "lone", "cframe"} do
+            local frame = CFrame.new(0, 100, i * 96)
+            local wall, body = Instance.new("Part"), Instance.new("Part")
+            wall.Size, wall.CFrame, wall.Anchored = Vector3.one * 2, frame, true
+            body.Size, body.CFrame, body.CanCollide = Vector3.one * 2, frame * CFrame.new(1.5, 0, 0), false
+            wall.Parent, body.Parent = workspace, workspace
+            if label ~= "lone" then
+                local marker = Instance.new("Part")
+                marker.Size, marker.CFrame = Vector3.one * 2, body.CFrame * CFrame.new(-32, 0, 0)
+                marker.CanCollide, marker.CanQuery, marker.Parent = false, false, workspace
+                local weld = Instance.new("WeldConstraint")
+                weld.Part0, weld.Part1, weld.Parent = body, marker, body
+            end
+            body:SetNetworkOwner(nil)
+            local lane = {label = label, body = body, frame = frame, home = body.CFrame, events = {}}
+            wall.Touched:Connect(function(p) if p == body then table.insert(lane.events, "B") end end)
+            wall.TouchEnded:Connect(function(p) if p == body then table.insert(lane.events, "E") end end)
+            lanes[i] = lane
+        end
+        local function counts()
+            local out = {}
+            for i, r in lanes do out[i] = #r.events end
+            return table.concat(out, " ")
+        end
+        for _ = 1, 3 do post:Wait() end
+        assert(counts() == "1 1 1 1 1", counts())
+        for _, r in lanes do
+            workspace:BulkMoveTo({r.body}, {r.frame * CFrame.new(65, 0, 0)})
+            if r.label == "write" or r.label == "lone" then other.Transparency = 0.5 - other.Transparency end
+            if r.label == "query" then workspace:GetPartBoundsInBox(CFrame.new(0, 300, 0), Vector3.one) end
+            if r.label == "read" then local _ = r.body.CFrame end
+            if r.label == "cframe" then r.body.CFrame = r.frame * CFrame.new(130, 0, 0); r.body.CFrame = r.home end
+            workspace:BulkMoveTo({r.body}, {r.home})
+        end
+        post:Wait()
+        assert(counts() == "1 1 1 3 3", counts())
+    "#, 0.3);
+}
+
 #[test]
 fn rigid_physics_listener_rechecks_a_sleeping_contact_in_an_idle_world() {
     check_with(Options { physics: true, mode: "play".into(), ..Options::default() }, r#"

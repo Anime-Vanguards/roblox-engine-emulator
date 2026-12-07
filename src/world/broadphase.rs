@@ -369,6 +369,9 @@ pub struct Spatial {
     nested: Vec<InstanceId>,
     /// What the writes since the last settle left for it ([`settle`])
     pending: Pending,
+    /// The units a NextGen BulkMoveTo left marked since the last physics step ([`finish_bulk_touch_placement`]), by world and unit,
+    /// each with its generation and where it was filed before the first such call: their touches see them there until the step
+    bulk_held: FxHashMap<(u32, u32), (u32, Place)>,
     /// The settle's pieces whose root had no unit yet (a part coming in later in the write), each with that root: joined at its end
     orphans: Vec<(InstanceId, InstanceId)>,
     /// While the settle splits units, the joins the splits ask for wait (a join could take in a unit not split yet): the parts to put in
@@ -721,6 +724,9 @@ pub fn stored(state: &mut State, reflection: &crate::Reflection, id: InstanceId,
     }
     let several = index.units[unit as usize].len() > 1;
     let frame = state.sched.frame;
+    if matches!(change, Change::Geometry | Change::Size) && !state.joints.bulk_moving_to() {
+        state.spatial.release_hold(world, unit);
+    }
     match change {
         Change::Anchored => anchored_write(state, reflection, world, unit, entry, id),
         Change::Rank | Change::Size if several => {
@@ -1861,8 +1867,8 @@ fn finish_touch_edits(state: &mut State) {
     super::physics::events::finish_placements(scene, |[a, b]| {
         let (Some((wa, a)), Some((wb, b))) = (spatial.unit_of(a), spatial.unit_of(b)) else { return false };
         if wa != wb { return false; }
-        let units = &spatial.index(wa).units;
-        matches!((units[a as usize].place, units[b as usize].place), (Place::Filed(left), Place::Filed(right)) if !left.shares_cell(&right))
+        let place = |unit: u32| spatial.held_place(wa, unit).unwrap_or(spatial.index(wa).units[unit as usize].place);
+        matches!((place(a), place(b)), (Place::Filed(left), Place::Filed(right)) if !left.shares_cell(&right))
     });
 }
 
@@ -1872,9 +1878,12 @@ fn finish_touch_edits(state: &mut State) {
 /// in a 2-stud wall: BulkMoveTo of the block welded to a marker 32 studs away, 65 studs out and back (PH13), keeps its touch, where
 /// a lone block's ends and begins again; BulkMoveTo of the wall and that block together, 64 studs out and back (PH15), ends and
 /// begins it, and the lone block's not. CFrame writes of the same assembly end it inline (PH9, PH10), and a wall welded to a
-/// marker (anchored) is filed at the end like a lone part (PH13, PH15). Any later write or query settles it (whether Studio waits
-/// for the step instead is not measured: capture-queue). Legacy scenes keep the old path: the legacy solver stays as it was,
-/// though its 0.747 takes show the same. `REE_BULK_DEFERS_ASSEMBLIES=0` files every unit there.
+/// marker (anchored) is filed at the end like a lone part (PH13, PH15). A later write or query files it, but its touches see the
+/// cells it held before the first such call until the physics step ([`Spatial::held_place`]): Studio 0.749 NextGen
+/// events/touch-inline-bulk-settle, two takes, the same welded block out and back with a property write of another part, a
+/// GetPartBoundsInBox or a read of its CFrame between the two calls, keeps its touch in each (PH5), where a lone block's ends
+/// and begins again. Legacy scenes keep the old path: the legacy solver stays as it was, though its 0.747 takes show the same.
+/// `REE_BULK_DEFERS_ASSEMBLIES=0` files every unit there; `REE_BULK_HOLDS_TOUCH_CELLS=0` lets a settle between the calls end it.
 pub(super) fn finish_bulk_touch_placement(state: &mut State) {
     if !bulk_defers_assemblies() || !state.physics.as_deref().is_some_and(super::physics::events::has_next_generation_placements) {
         finish_touch_placement(state);
@@ -1887,6 +1896,9 @@ pub(super) fn finish_bulk_touch_placement(state: &mut State) {
     let mut dirty = std::mem::take(&mut state.spatial.pending.dirty);
     dirty.retain(|&(world, unit, generation)| {
         if loose_assembly(&state.spatial, world, unit, generation) {
+            if bulk_holds_touch_cells() {
+                state.spatial.hold_place(world, unit, generation);
+            }
             return true;
         }
         refile_dirty(state, world, unit, generation, frame);
@@ -1910,6 +1922,51 @@ fn loose_assembly(spatial: &Spatial, world: u32, unit: u32, generation: u32) -> 
 fn bulk_defers_assemblies() -> bool {
     static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
     *ON.get_or_init(|| std::env::var_os("REE_BULK_DEFERS_ASSEMBLIES").is_none_or(|v| v != "0"))
+}
+
+/// [`Spatial::held_place`]: `REE_BULK_HOLDS_TOUCH_CELLS=0` turns it off
+fn bulk_holds_touch_cells() -> bool {
+    static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    *ON.get_or_init(|| std::env::var_os("REE_BULK_HOLDS_TOUCH_CELLS").is_none_or(|v| v != "0"))
+}
+
+impl Spatial {
+    /// Keeps where `unit` of `world`, marked at `generation` by a NextGen BulkMoveTo, is filed now, unless an earlier call since
+    /// the last physics step kept it ([`finish_bulk_touch_placement`])
+    fn hold_place(&mut self, world: u32, unit: u32, generation: u32) {
+        if self.bulk_held.get(&(world, unit)).is_some_and(|&(held, _)| held == generation) {
+            return;
+        }
+        let place = self.index(world).units[unit as usize].place;
+        self.bulk_held.insert((world, unit), (generation, place));
+    }
+
+    /// Where a touch placed since the last physics step sees `unit` of `world`: the cells it held before a NextGen BulkMoveTo
+    /// left it marked, while it is still the unit marked ([`finish_bulk_touch_placement`]); none for any other unit
+    fn held_place(&self, world: u32, unit: u32) -> Option<Place> {
+        if self.bulk_held.is_empty() {
+            return None;
+        }
+        let generation = self.index(world).units[unit as usize].generation;
+        self.bulk_held.get(&(world, unit)).filter(|&&(held, _)| held == generation).map(|&(_, place)| place)
+    }
+
+    /// A move of `unit` of `world` outside a BulkMoveTo call (a CFrame or Size write, PivotTo, ScaleTo): its touches see where it
+    /// is again, as a CFrame write of the assembly ends a touch inline (events/touch-inline-welded-cells PH9, PH10)
+    fn release_hold(&mut self, world: u32, unit: u32) {
+        if !self.bulk_held.is_empty() {
+            self.bulk_held.remove(&(world, unit));
+        }
+    }
+}
+
+/// The physics step (services/mod.rs) has checked the touches of the units a BulkMoveTo left marked
+/// ([`finish_bulk_touch_placement`]): from now on their touches see where they are
+pub fn stepped(engine: &Engine) {
+    let mut state = engine.state.borrow_mut();
+    if !state.spatial.bulk_held.is_empty() {
+        state.spatial.bulk_held.clear();
+    }
 }
 
 /// Commit both ends of a bulk placement before the next script instruction can move them again.

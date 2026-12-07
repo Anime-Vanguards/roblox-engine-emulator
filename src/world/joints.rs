@@ -1381,6 +1381,11 @@ impl Joints {
         self.batch > 0 || self.bulk > 0
     }
 
+    /// Whether a BulkMoveTo call is placing parts (world/broadphase.rs Spatial::release_hold)
+    pub(crate) fn bulk_moving_to(&self) -> bool {
+        self.bulk > 0
+    }
+
     /// Whether the assembly code is placing parts where their joints put them ([`settle`]): each side of a loopback pair works
     /// those out for itself (loopback/replicate.rs)
     #[inline]
