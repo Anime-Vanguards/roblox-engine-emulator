@@ -26,19 +26,22 @@ impl Solver {
 pub(super) struct Trace {
     out: std::io::BufWriter<std::fs::File>,
     rows_left: u64,
+    rows_from: u64,
 }
 
 impl Trace {
     pub fn from_environment() -> Option<Self> {
         let path = crate::env_track::var_os(crate::env_track::Key::REE_PHYSICS_SOLVER_TRACE)?;
         let file = std::fs::OpenOptions::new().create(true).append(true).open(path).ok()?;
-        let rows_left = crate::env_track::var(crate::env_track::Key::REE_PHYSICS_SOLVER_TRACE_ROWS).and_then(|n| n.trim().parse().ok()).unwrap_or(0);
-        Some(Self { out: std::io::BufWriter::new(file), rows_left })
+        let number = |key| crate::env_track::var(key).and_then(|n| n.trim().parse().ok()).unwrap_or(0);
+        Some(Self { out: std::io::BufWriter::new(file), rows_left: number(crate::env_track::Key::REE_PHYSICS_SOLVER_TRACE_ROWS),
+            rows_from: number(crate::env_track::Key::REE_PHYSICS_SOLVER_TRACE_ROWS_FROM) })
     }
 
-    /// Whether this island step lists its rows (the first `REE_PHYSICS_SOLVER_TRACE_ROWS` steps).
-    pub fn take_rows(&mut self) -> bool {
-        if self.rows_left == 0 { return false; }
+    /// Whether this island step lists its rows: the first `REE_PHYSICS_SOLVER_TRACE_ROWS` steps from frame
+    /// `REE_PHYSICS_SOLVER_TRACE_ROWS_FROM` (default 0) on.
+    pub fn take_rows(&mut self, frame: u64) -> bool {
+        if self.rows_left == 0 || frame < self.rows_from { return false; }
         self.rows_left -= 1;
         true
     }
@@ -59,6 +62,13 @@ pub(super) struct Step {
 
 fn json(x: f64) -> serde_json::Value {
     serde_json::Number::from_f64(x).map_or(serde_json::Value::Null, serde_json::Value::Number)
+}
+
+/// A number for the replay input: finite ones as JSON numbers, the rest as "Infinity", "-Infinity" or "NaN" (JavaScript's
+/// `Number()` reads all three back).
+pub(super) fn exact(x: f64) -> serde_json::Value {
+    serde_json::Number::from_f64(x).map_or_else(|| serde_json::Value::String(if x.is_nan() { "NaN".into() } else if x > 0.0 { "Infinity".into() } else { "-Infinity".into() }),
+        serde_json::Value::Number)
 }
 
 /// Studio's count of a solve's constraints and rows (linear, angular, unilateral), and the constraint each row counts
@@ -138,6 +148,41 @@ impl Step {
         Self { value, its: Vec::with_capacity(al), rows: rows_listed }
     }
 
+    /// When this step lists its rows: everything its velocity stage starts from, for tools/physics/replay.mjs to repeat it
+    /// offline. Each body's masses and velocities (v the first iterate, v0 before gravity, vt the target), each row as
+    /// the solve sees it after its penalties and pivot linearization, the pivots and distance rows that relinearize every
+    /// iterate, and the switches the stage reads. A float32 block-diagonal solve (`float32`) is not repeated by the
+    /// replay, so it records only that. Numbers are exact (shortest round trip); ±∞ and NaN are strings.
+    pub fn replay(&mut self, local: &Local, eqs: &[Eq], pivots: &[super::point::Pivot], distances: &[super::distance::ActiveDistance],
+        float32: bool) {
+        if !self.rows { return; }
+        if float32 { self.value["replay"] = serde_json::json!({ "float32": true }); return; }
+        let six = |v: &[f64]| v.iter().map(|&x| exact(x)).collect::<Vec<_>>();
+        let local_index = |l: u32| if l == FIXED { serde_json::Value::Null } else { l.into() };
+        self.value["replay"] = serde_json::json!({
+            "float32": false,
+            "switches": { "distanceProjector": super::distance::projector_rows(), "forceFlat": !super::force_flat_off(),
+                "dualAfterCut": super::point::dual_after_cut(), "slackExitIterate": super::SLACK_EXIT_ITERATE,
+                "penaltyMax": super::PENALTY_MAX, "linearRelative": super::LINEAR_RELATIVE, "linearAbsolute": super::LINEAR_ABSOLUTE },
+            "bodies": (0..local.id.len()).map(|l| serde_json::json!({
+                "m": exact(local.m[l]), "invM": exact(local.inv_m[l]), "inertia": six(&local.inertia[l]),
+                "invInertia": six(&local.inv_inertia[l]), "v": six(&local.v[l]), "v0": six(&local.v0[l]), "vt": six(&local.vt[l]),
+            })).collect::<Vec<_>>(),
+            "rows": eqs.iter().map(|eq| serde_json::json!({
+                "kind": format!("{:?}", eq.kind), "local": eq.local.map(local_index), "j": eq.j.map(|j| six(&j)),
+                "target": exact(eq.target), "lo": exact(eq.lo), "hi": exact(eq.hi), "alpha": exact(eq.alpha), "rho": exact(eq.rho),
+                "k": exact(eq.k), "mu": exact(eq.mu), "friction": exact(eq.friction), "joint": eq.joint, "exits": eq.exits,
+                "left": eq.left, "axes": eq.magnitude_axes, "curved": eq.curved, "mass": exact(eq.mass), "force": exact(eq.force),
+                "lagged": exact(eq.lagged), "boundary": exact(eq.boundary), "sign": exact(eq.sign), "active": eq.active,
+                "angular": eq.angular, "rigid": eq.rigid, "scale": exact(eq.scale), "p": exact(eq.p), "h": eq.h.map(exact),
+                "body": eq.body.map(local_index), "owner": eq.owner.map(|o| format!("{o:?}")), "block": eq.block,
+                "distance": matches!(eq.write, super::Write::Distance { .. }), "logged": format!("{:?}", eq.logged),
+            })).collect::<Vec<_>>(),
+            "pivots": pivots.iter().map(|p| p.dump()).collect::<Vec<_>>(),
+            "distances": distances.iter().map(|d| d.dump()).collect::<Vec<_>>(),
+        });
+    }
+
     /// After a dual iteration: every row's signed residual and multiplier, when this step lists its rows.
     pub fn row_state(&mut self, local: &Local, eqs: &[Eq]) {
         if !self.rows { return; }
@@ -215,6 +260,8 @@ impl Step {
         }
         self.value["stages"]["velocity"]["its"] = serde_json::Value::Array(self.its);
         self.value["end"] = serde_json::json!({ "maxSpeed": json(speed), "maxCorr": json(correction), "maxDisp": json(displacement) });
+        // A row-listed step also logs each body's velocity-stage result, the replay's end check.
+        if self.rows { self.value["end"]["v"] = local.v.iter().map(|v| v.map(exact)).collect::<Vec<_>>().into(); }
         self.value
     }
 }

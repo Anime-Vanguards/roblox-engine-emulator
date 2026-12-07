@@ -16,6 +16,21 @@ pub(super) struct ActiveDistance {
 }
 
 impl ActiveDistance {
+    /// The solver trace's replay input: every field, the geometry as the solve read it.
+    pub(super) fn dump(&self) -> serde_json::Value {
+        use super::trace::exact;
+        let d = |d: DVec3| [d.x, d.y, d.z].map(exact);
+        let f = |v: glam::Vec3| d(v.as_dvec3());
+        let g = &self.geometry;
+        let six = |j: &[f64; 6]| j.map(exact);
+        serde_json::json!({
+            "at": self.at, "axis": d(self.axis), "inverseRadius": exact(self.inverse_radius), "sign": exact(self.sign),
+            "transverse": self.transverse.map(|t| t.each_ref().map(six)), "rows": self.rows, "curvature": exact(self.curvature),
+            "startJ": self.start_j.each_ref().map(six), "startTarget": exact(self.start_target),
+            "geometry": { "gap": f(g.gap), "arms": g.arms.map(f), "motion": g.motion.map(|(l, a)| [f(l), f(a)]), "target": exact(f64::from(g.target)) },
+        })
+    }
+
     pub(super) fn new(at: usize, geometry: &DistanceGeometry, eq: &Eq, dt: f64) -> Self {
         let gap = geometry.gap.as_dvec3();
         let inverse_radius = gap.length_recip();

@@ -1431,7 +1431,7 @@ impl NextGen {
         let coupled = eqs.iter().any(|eq| eq.local[0] != FIXED && eq.local[1] != FIXED && eq.local[0] != eq.local[1]);
         let solver = match n { _ if !coupled => trace::Solver::BlockDiagonal, 2 => trace::Solver::TwoBody, 3 => trace::Solver::Pcr, _ => trace::Solver::PcrSimd };
         let mut log = self.trace.as_mut().map(|trace| {
-            let rows_listed = trace.take_rows();
+            let rows_listed = trace.take_rows(self.frame);
             trace::Step::new(self.frame, self.world_phase, index as usize, dt, n, eqs, &local.m, iterations, cap, rows_listed)
         });
         // An island with no body-body row (Direct_BlockDiagonal) solves each body alone; when every body is on contacts
@@ -1442,6 +1442,7 @@ impl NextGen {
             && !eqs.iter().any(|eq| eq.exits)
             && float32::split(eqs, n, &mut self.rows32)
             && self.rows32.iter().zip(&local.id).all(|(rows, &id)| rows.is_empty() || float32::qualifies(eqs, rows, bodies.local_inertia(id)));
+        if let Some(step) = log.as_mut() { step.replay(local, eqs, &self.pivots, &self.distances, in_float32); }
         if in_float32 {
             self.forces32.clear();
             self.forces32.resize(eqs.len(), 0.0);

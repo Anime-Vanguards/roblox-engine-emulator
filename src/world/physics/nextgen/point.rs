@@ -59,6 +59,12 @@ pub(super) struct Pivot {
 }
 
 impl Pivot {
+    /// The solver trace's replay input: the first row's index, each end's lever and the target.
+    pub(super) fn dump(&self) -> serde_json::Value {
+        let v = |d: DVec3| [d.x, d.y, d.z].map(super::trace::exact);
+        serde_json::json!({ "at": self.at, "levers": self.levers.map(v), "target": self.target.map(super::trace::exact) })
+    }
+
     pub(super) fn collect(out: &mut Vec<Self>, eqs: &mut [Eq], rows: &[Row]) {
         let mut at = 0;
         while at < eqs.len() {
