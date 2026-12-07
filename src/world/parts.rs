@@ -741,6 +741,56 @@ pub fn install(engine: &Rc<Engine>) {
             }));
         }
     }
+    // AnimationConstraint.Part0 / Part1 / C0 / C1, kinematic or not (Studio 0.747, measure-constraints/attachment-reads, four
+    // takes): each end's part is the BasePart its attachment hangs in, through any Bones between them, and its C the attachment's
+    // frame in that part's space (an attachment at -1 in a Bone at 4 reads C1.X 3); with no attachment there, nil and the
+    // identity ([`attachment_end`]).
+    if let (Some(animation), Some(cframe), true) = (class("AnimationConstraint"), name("CFrame"), animation_reads()) {
+        for (part, offset, attachment) in [("Part0", "C0", "Attachment0"), ("Part1", "C1", "Attachment1")] {
+            let (Some(part), Some(offset), Some(attachment)) = (name(part), name(offset), name(attachment)) else { continue };
+            behaviors.add_getter(animation, part, getter(move |lua, engine, id| {
+                let found = attachment_end(&engine.state.borrow(), &engine.reflection, cframe, id, attachment);
+                Ok(match found {
+                    Some((part, _)) => instance_value(lua, engine, part)?,
+                    None => LuaValue::Nil,
+                })
+            }));
+            behaviors.add_getter(animation, offset, getter(move |lua, engine, id| {
+                let found = attachment_end(&engine.state.borrow(), &engine.reflection, cframe, id, attachment);
+                let local = found.map_or(Affine3A::IDENTITY, |(_, local)| local);
+                Ok(crate::lua::convert::to_lua(lua, engine, &frame::cframe_value(&local))?)
+            }));
+        }
+    }
+}
+
+/// REE_ANIM_CONSTRAINT_READS=0: an AnimationConstraint's Part0 / Part1 / C0 / C1 read what is stored (nil and the identity), as
+/// before.
+fn animation_reads() -> bool {
+    static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    *ON.get_or_init(|| std::env::var("REE_ANIM_CONSTRAINT_READS").as_deref() != Ok("0"))
+}
+
+/// One end of an AnimationConstraint: the part its attachment (`end`) hangs in and the attachment's frame in that part's space, the
+/// stored CFrames of the attachment and the Attachments (Bones) above it up to the first BasePart, composed. None with no
+/// attachment there, or with another kind of instance above it before a part.
+fn attachment_end(state: &State, reflection: &Reflection, cframe: NameId, joint: InstanceId, end: NameId) -> Option<(InstanceId, Affine3A)> {
+    let Some(Value::Instance(attachment)) = state.dom.raw_get(joint, end) else { return None };
+    let attachment = *attachment;
+    state.dom.get(attachment)?;
+    let mut local = frame::affine_of(state.dom.raw_get(attachment, cframe));
+    let mut parent = state.dom.parent_of(attachment)?;
+    loop {
+        let class = state.dom.at(parent).class;
+        if reflection.is_a(class, "BasePart") {
+            return Some((parent, local));
+        }
+        if !reflection.is_a(class, "Attachment") {
+            return None;
+        }
+        local = frame::affine_of(state.dom.raw_get(parent, cframe)) * local;
+        parent = state.dom.parent_of(parent)?;
+    }
 }
 
 /// Model:BreakJoints: [`break_joints`] of each part under it (a Humanoid's death breaks its model's: humanoid.rs).

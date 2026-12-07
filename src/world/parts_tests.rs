@@ -52,6 +52,36 @@ fn check_play(source: &str) {
     run(&lua, &engine, &format!("{HELPERS}\n{source}"));
 }
 
+/// An AnimationConstraint reads each end's part and frame from its attachment, through a Bone, kinematic or not; nil and the
+/// identity with no attachment (Studio 0.747, measure-constraints/attachment-reads: "A B 2 -1", "A B 3 -1", "A nil 3 0",
+/// "A B 3 3").
+#[test]
+fn an_animation_constraint_reads_its_ends_from_its_attachments() {
+    check_play(r#"
+        local A, B = Part("A", true), Part("B", true)
+        local U, V = Instance.new("Attachment"), Instance.new("Attachment")
+        U.Position, U.Parent = Vector3.xAxis * 2, A
+        V.Position, V.Parent = Vector3.xAxis * -1, B
+        local Drive = Instance.new("AnimationConstraint")
+        Drive.Attachment0, Drive.Attachment1, Drive.Parent = U, V, workspace
+        local function Read()
+            return string.format("%s %s %.6g %.6g", tostring(Drive.Part0), tostring(Drive.Part1), Drive.C0.X, Drive.C1.X)
+        end
+        Is(Read(), "A B 2 -1", "made")
+        U.Position = Vector3.xAxis * 3
+        Is(Read(), "A B 3 -1", "edited")
+        Drive.Attachment1 = nil
+        Is(Read(), "A nil 3 0", "one end")
+        local Bone = Instance.new("Bone", B)
+        Bone.Position = Vector3.xAxis * 4
+        V.Parent = Bone
+        Drive.Attachment1 = V
+        Is(Read(), "A B 3 3", "nested")
+        Drive.IsKinematic = true
+        Is(Read(), "A B 3 3", "kinematic")
+    "#);
+}
+
 /// A playing client keeps a part's constraints and Rotate joints in its one list with its joints, in the order they became active
 /// (the one-attachment ones in a front section), the solver on or off (part_joint_lists.luau, part_tree_kinds.luau).
 #[test]
