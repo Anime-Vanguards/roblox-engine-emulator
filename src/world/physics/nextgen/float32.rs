@@ -140,7 +140,12 @@ fn tangent_rho(mass: f64, g: f32, carried: Option<f32>, cold_cap: bool, mu: f32,
 /// One body's velocity-stage solve over its rows `body_rows` (normal, then the two tangents, per contact point). Returns
 /// the final velocity (before write-back) and leaves each row's force in `forces[e]`, with `eqs[e].mu` set to the
 /// matching impulse for later stages.
-pub(super) fn solve(eqs: &mut [Eq], body_rows: &[usize], body: &Body32, stride: usize, forces: &mut [f32]) -> [f32; 6] {
+/// One recorded state of a float32 solve, for the solver trace: the body's velocity and its rows' forces (in `body_rows`
+/// order), at the start and after each dual iteration.
+pub(super) type Iterate = ([f32; 6], Vec<f32>);
+
+pub(super) fn solve(eqs: &mut [Eq], body_rows: &[usize], body: &Body32, stride: usize, forces: &mut [f32],
+    mut record: Option<&mut Vec<Iterate>>) -> [f32; 6] {
     let h = stride as f32 / 240.0;
     let h2 = h * h;
     let rate = FINE as f32 / stride as f32;
@@ -199,6 +204,7 @@ pub(super) fn solve(eqs: &mut [Eq], body_rows: &[usize], body: &Body32, stride: 
     let (m, vt) = (body.m, body.vt);
     let mut v = body.v0;
     let mut hess = [[0.0f32; 6]; 6];
+    if let Some(record) = record.as_deref_mut() { record.push((v, rows.iter().map(|row| row.lam).collect())); }
     for _ in 0..DUAL_ITERATIONS * stride {
         for t in rows.as_chunks_mut::<3>().0 { project(t, &v, false); }
         let mut grad = [0.0f32; 6];
@@ -226,6 +232,7 @@ pub(super) fn solve(eqs: &mut [Eq], body_rows: &[usize], body: &Body32, stride: 
         let Some(x) = ldlt(&hess, rhs) else { break };
         for c in 0..6 { v[c] += x[c]; }
         for t in rows.as_chunks_mut::<3>().0 { project(t, &v, true); }
+        if let Some(record) = record.as_deref_mut() { record.push((v, rows.iter().map(|row| row.lam).collect())); }
     }
     for (&e, row) in body_rows.iter().zip(&rows) {
         forces[e] = row.lam;
@@ -335,7 +342,7 @@ mod tests {
             let body = Body32 { m, inv_m: 1.0 / m, inertia: Mat3::from_diagonal(principal), principal, rot: Mat3::IDENTITY,
                 vt: [0.0, vt, 0.0, 0.0, 0.0, 0.0], v0: [0.0, out, 0.0, 0.0, 0.0, 0.0], g: 196.2, cold: true,
                 warm: true, cold_cap: true };
-            let v = solve(&mut eqs, &rows[0], &body, 4, &mut forces);
+            let v = solve(&mut eqs, &rows[0], &body, 4, &mut forces, None);
             out = write_back(f64::from(vt), f64::from(v[1]));
             force = forces[0];
             assert_eq!((out / u, force), (vy, lam), "step {}", step + 3);
