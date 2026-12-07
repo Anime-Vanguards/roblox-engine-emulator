@@ -241,6 +241,44 @@ mod tests {
     }
 
     #[test]
+    fn grouped_tension_matches_the_per_row_hessian_between_two_free_bodies() {
+        // A rope between two dynamic bodies, both ends off their centres: the grouped blocks must equal the
+        // per-row outer products in the diagonal and the off-diagonal block, with the ends in either local
+        // order, on the block path and on the dense path. A transposed off block would break the symmetry.
+        let (ra, rb) = (DVec3::new(0.3, -0.45, 0.2), DVec3::new(-0.25, 0.4, 0.35));
+        let (tangents, n) = transverse_basis(DVec3::new(0.62, -0.71, 0.33).normalize());
+        let rows: Vec<[[f64; 6]; 2]> = tangents[..n].iter().map(|t| {
+            let (wa, wb) = (ra.cross(*t), rb.cross(*t));
+            [[-t.x, -t.y, -t.z, -wa.x, -wa.y, -wa.z], [t.x, t.y, t.z, wb.x, wb.y, wb.z]]
+        }).collect();
+        let weight = 0.37;
+        let sums = tension_sums(&rows, weight);
+        let close = |a: &[f64], b: &[f64], what: &str| for (k, (x, y)) in a.iter().zip(b).enumerate() {
+            assert!((x - y).abs() <= 1e-15 * x.abs().max(1.0), "{what}[{k}]: {x} vs {y}");
+        };
+        for local in [[0, 1], [1, 0]] {
+            let mut row = Eq { body: local, local, ..super::super::tests::equation(Kind::Bounded, true, 1.0) };
+            let blank = || super::super::Blocks { diag: vec![[0.0; 36]; 2], off: vec![[0.0; 36]; 1], ..Default::default() };
+            let (mut grouped, mut by_row) = (blank(), blank());
+            grouped.add_sums(0, &row, &sums);
+            let (mut dense, mut dense_by_row) = (vec![0.0; 144], vec![0.0; 144]);
+            NextGen::add_sums(&mut dense, 12, &row, &sums);
+            for j in &rows {
+                row.j = *j;
+                by_row.add(0, &row, &row, weight);
+                NextGen::add_outer(&mut dense_by_row, 12, &row, &row, weight);
+            }
+            let off = &by_row.off[0];
+            assert!((0..36).any(|k| (off[k] - off[6 * (k % 6) + k / 6]).abs() > 1e-3), "the off block should not be symmetric");
+            for b in 0..2 { close(&grouped.diag[b], &by_row.diag[b], &format!("{local:?} diag {b}")); }
+            close(&grouped.off[0], off, &format!("{local:?} off"));
+            close(&dense, &dense_by_row, &format!("{local:?} dense"));
+            let transposed: Vec<f64> = (0..144).map(|k| dense[12 * (k % 12) + k / 12]).collect();
+            close(&dense, &transposed, &format!("{local:?} dense symmetry"));
+        }
+    }
+
+    #[test]
     fn swinging_bob_uses_the_second_order_distance_derivative() {
         // The centre-hanger and paired-hanger controls each have one coarse
         // start at PH2. Positions are relative to the pin at (0, 15, 0).
