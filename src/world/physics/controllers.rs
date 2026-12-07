@@ -131,6 +131,10 @@ struct Switches {
     /// A box face's edge HitNormal leans by the footprint's sample ahead when it reaches further back over the face than the
     /// corners ([`edge_reach`]; `REE_CONTROLLER_LEAN_AHEAD=0` keeps the corners' reach).
     lean_ahead: bool,
+    /// The AccelerationTime/DecelerationTime ramp steps by BaseMoveSpeed·MoveSpeedFactor/time times one float32 ulp under
+    /// the cadence dt: Studio's ground-walk-accel and c07walkacc move vx by k·0.533333302 = k·32·0.0166666657 for f5-f17 at
+    /// 60 Hz, other rates unmeasured (`REE_CONTROLLER_RAMP_DT=0` steps by the cadence dt).
+    ramp_dt: bool,
 }
 
 impl Switches {
@@ -145,6 +149,7 @@ impl Switches {
             fresh: flag(Key::REE_CONTROLLER_FRESH_STAND) != Some(0),
             along: flag(Key::REE_CONTROLLER_EDGE_ALONG) != Some(0),
             lean_ahead: flag(Key::REE_CONTROLLER_LEAN_AHEAD) != Some(0),
+            ramp_dt: flag(Key::REE_CONTROLLER_RAMP_DT) != Some(0),
         }
     }
 }
@@ -538,6 +543,7 @@ impl Controllers {
             let ladder_on = self.switches.ladder;
             let disc = self.switches.disc;
             let fresh_rule = self.switches.fresh;
+            let ramp_dt_rule = self.switches.ramp_dt;
             let along = self.switches.along;
             let lean_ahead = self.switches.lean_ahead;
             let first = rows.len();
@@ -614,7 +620,8 @@ impl Controllers {
                     // the command is zero), from the previous ramp value.
                     let from = memory.ramp.unwrap_or(planar_velocity);
                     let time = if goal == Vec3::ZERO { decelerate } else { accelerate };
-                    let next = if time > 0.0 { from + (goal - from).clamp_length_max(speed.abs() / time * dt) } else { goal };
+                    let ramp_dt = if ramp_dt_rule && dt > 0.0 { dt.next_down() } else { dt };
+                    let next = if time > 0.0 { from + (goal - from).clamp_length_max(speed.abs() / time * ramp_dt) } else { goal };
                     memory.ramp = Some(next);
                     next
                 } else { memory.ramp = None; goal };
