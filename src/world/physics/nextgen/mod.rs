@@ -572,6 +572,13 @@ fn plane_by_rank() -> bool {
     crate::env_track::cached(crate::env_track::Key::REE_TWO_BODY_PLANE, &ON, |v| v == Some("1"))
 }
 
+/// REE_CONTROLLER_DISC_F32=0: a ControllerManager walk's friction disc is μ·p_n in float64, as before Studio's float32
+/// stand force (see Kind::Tangent in NextGen::evaluate).
+fn controller_disc_f32() -> bool {
+    static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    *ON.get_or_init(|| std::env::var("REE_CONTROLLER_DISC_F32").as_deref() != Ok("0"))
+}
+
 /// Studio's float32 penalty chain for a pin's Direct_TwoBody, as [K, ρh, sc], for a row of PenaltyScaling `scale` on a
 /// block of mean mass `block` at the step `dt` (CONSTRAINTS-A-O, zz-probe/pin-gap-lanes and pin-fixed-arm: the
 /// worst body's exact u at 26 first solves). P = scale·μ̄, ρ = (P/h²)/(N²·h²) with N the step rate (240 or 60),
@@ -1755,7 +1762,7 @@ impl NextGen {
     }
 
     /// Evaluate each row at the current velocities: its impulse and its Hessian weight, for the active set.
-    fn evaluate(local: &Local, eqs: &mut [Eq]) {
+    fn evaluate(local: &Local, eqs: &mut [Eq], dt: f64) {
         let mut e = 0;
         while e < eqs.len() {
             let width = usize::from(eqs[e].magnitude_axes);
@@ -1797,7 +1804,15 @@ impl NextGen {
                     // 240 Hz (7 iterations) leaves its first step at speed 19.5916595 and spin 1.02070749 against Roblox's
                     // 19.5916596 and 1.02070761; the multiplier's disc gives 19.5916576 and 1.02070916.
                     let normal = if e > 0 && eqs[e - 1].kind == Kind::Normal { Some(eqs[e - 1]) } else { None };
-                    let bound = normal.map_or(0.0, |n| n.friction * n.p);
+                    // A ControllerManager walk's disc carries the stand force as Studio stores it, float32 over the
+                    // float32 step: f32(p_n/h32)·h32 with h32 = f32(dt), 549.3599854 for ground-walk-stop's 2.8-mass
+                    // root at 60 Hz, where float64 p_n/dt gives 549.3600464. Offline this gives ground-walk-stop and
+                    // sensor-step-walk f5 vx 4.32457495 as Studio does (4.32457542 in float64). Fitted at 60 Hz only.
+                    // Off with REE_CONTROLLER_DISC_F32=0.
+                    let h32 = f64::from(dt as f32);
+                    let bound = normal.map_or(0.0, |n| if n.joint && controller_disc_f32() {
+                        n.friction * (f64::from((n.p / h32) as f32) * h32)
+                    } else { n.friction * n.p });
                     let (c1, c2) = (Self::jv(local, &eqs[e], &local.v) - eqs[e].target + eqs[e].alpha * eqs[e].mu,
                         Self::jv(local, &eqs[e + 1], &local.v) - eqs[e + 1].target + eqs[e + 1].alpha * eqs[e + 1].mu);
                     let k = [eqs[e].k, eqs[e + 1].k];
@@ -1857,7 +1872,7 @@ impl NextGen {
     #[allow(clippy::too_many_arguments)]
     fn newton(local: &Local, eqs: &mut [Eq], distances: &[distance::ActiveDistance], grad: &mut Vec<f64>, delta: &mut Vec<f64>, dense: &mut Vec<f64>, diag: &mut Vec<f64>,
         pcr: &mut linear::Pcr, blocks: &mut Blocks, n: usize, cap: usize, pivots: &[point::Pivot], dt: f64, extra: &[(usize, [f64; 6])]) -> (usize, f64, f64) {
-        Self::evaluate(local, eqs);
+        Self::evaluate(local, eqs, dt);
         let dof = 6 * n;
         grad.clear();
         grad.resize(dof, 0.0);

@@ -1217,7 +1217,7 @@ fn nextgen_projects_plane_and_vector_impulses_in_both_stages_of_the_velocity_sol
         }
         let group = &mut eqs[..width];
         NextGen::mark_magnitude_groups(group, &rows);
-        NextGen::evaluate(&local, group);
+        NextGen::evaluate(&local, group, 1.0 / 60.0);
         NextGen::dual_update(&local, group, f64::INFINITY);
         let weight = f64::min(1.0, radius / length);
         for (eq, request) in group.iter().zip(demand) {
@@ -1616,12 +1616,12 @@ fn nextgen_an_unloaded_contact_at_rest_keeps_its_friction_stiffness() {
     // A cold contact under a body at rest: no normal impulse yet and no trial friction impulse. The pair sticks with
     // its stiffness and no force (Roblox's first solve of a box born resting on a slope, FRICTION-O t10/t11).
     let mut eqs = [row(Kind::Normal, 5.0), row(Kind::Tangent, 4.0), row(Kind::TangentSecond, 2.0)];
-    super::NextGen::evaluate(&Local::default(), &mut eqs);
+    super::NextGen::evaluate(&Local::default(), &mut eqs, 1.0 / 60.0);
     assert_eq!(eqs.map(|eq| eq.p), [0.0; 3]);
     assert_eq!(eqs[1].h, [4.0, 0.0, 2.0]);
     // Slipping with no load, the pair is free.
     eqs[1].target = 1.0;
-    super::NextGen::evaluate(&Local::default(), &mut eqs);
+    super::NextGen::evaluate(&Local::default(), &mut eqs, 1.0 / 60.0);
     assert_eq!(eqs.map(|eq| eq.p), [0.0; 3]);
     assert_eq!(eqs[1].h, [0.0; 3]);
 }
@@ -1641,21 +1641,25 @@ fn nextgen_a_controller_walk_disc_keeps_its_own_penalty_and_has_no_stick_test() 
     assert_eq!(eqs.map(|eq| eq.rho), [5.0, 5.0, 5.0, 20.0, 7.0, 7.0]);
     assert_eq!(eqs.map(|eq| eq.k), [5.0, 4.0, 2.0, 20.0, 7.0, 7.0]);
     // No load and no trial impulse: the contact pair sticks with its stiffness, the walk has no stick test and is free.
-    super::NextGen::evaluate(&Local::default(), &mut eqs);
+    super::NextGen::evaluate(&Local::default(), &mut eqs, 1.0 / 60.0);
     assert_eq!(eqs.map(|eq| eq.p), [0.0; 6]);
     assert_eq!(eqs[1].h, [4.0, 0.0, 2.0]);
     assert_eq!(eqs[4].h, [0.0; 3]);
     // A slack stand row with a walk that wants to move: still no force.
     eqs[4].target = 100.0;
-    super::NextGen::evaluate(&Local::default(), &mut eqs);
+    super::NextGen::evaluate(&Local::default(), &mut eqs, 1.0 / 60.0);
     assert_eq!([eqs[4].p, eqs[5].p], [0.0; 2]);
-    // Loaded: each pair is bounded by 0.5 of its own normal's impulse, the stand row's 40 for the walk (20) and the
-    // contact normal's 10 for the contact (5).
+    // Loaded: each pair is bounded by 0.5 of its own normal's impulse, the stand row's 40 for the walk and the contact
+    // normal's 10 for the contact (5). The walk's stand force is float32 over the float32 step as Studio stores it,
+    // f32(40/h32)·h32 = 39.9999980 at 60 Hz, so its disc is 19.9999990; the contact's stays float64.
     for (e, target) in [(0, 2.0), (1, 100.0), (2, 100.0), (3, 2.0), (4, 100.0), (5, 100.0)] { eqs[e].target = target; }
-    super::NextGen::evaluate(&Local::default(), &mut eqs);
+    super::NextGen::evaluate(&Local::default(), &mut eqs, 1.0 / 60.0);
     assert_eq!([eqs[0].p, eqs[3].p], [10.0, 40.0]);
     assert!((eqs[1].p.hypot(eqs[2].p) - 5.0).abs() < 1e-12, "{:?}", eqs.map(|eq| eq.p));
-    assert!((eqs[4].p.hypot(eqs[5].p) - 20.0).abs() < 1e-12, "{:?}", eqs.map(|eq| eq.p));
+    let h32 = f64::from((1.0f64 / 60.0) as f32);
+    let walk_disc = 0.5 * (f64::from((40.0 / h32) as f32) * h32);
+    assert!((walk_disc - 19.99999900857597).abs() < 1e-12, "{walk_disc}");
+    assert!((eqs[4].p.hypot(eqs[5].p) - walk_disc).abs() < 1e-12, "{:?}", eqs.map(|eq| eq.p));
 }
 
 #[test]
