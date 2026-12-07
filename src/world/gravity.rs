@@ -2212,6 +2212,14 @@ fn install_body(engine: &Rc<Engine>, setup: &Rc<Setup>) {
             Ok(crate::lua::values([LuaValue::Number(own_mass(&mut engine.state.borrow_mut(), &engine.reflection, &setup, id) as f64)]))
         }));
     }
+    // CenterOfMass: the part's own mass centre in its local frame, in studs (Studio 0.749 float-probes/wedge-com: a 200-stud
+    // wedge's is (0, -33.3333359, 33.3333359)); before this the reflection default for the class's default size was returned
+    if let Some(own_centre) = name("CenterOfMass") {
+        behaviors.add_getter(base_part, own_centre, crate::services::getter(move |lua, engine, id| {
+            let (centre, _, _) = part_local_point(&engine.state.borrow(), id);
+            Ok(crate::lua::convert::to_lua(lua, engine, &frame::vector_value(centre))?)
+        }));
+    }
     // (the assembly's mass and centre, kept with its component while its parts stay where they are: joints::assembly_body)
     let assembly = |engine: &Rc<Engine>, setup: &Setup, id: InstanceId, centre: bool| {
         let mut state = engine.state.borrow_mut();
