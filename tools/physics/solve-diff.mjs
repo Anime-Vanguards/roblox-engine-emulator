@@ -410,7 +410,7 @@ async function traceRee(scene, exe, take, keep) {
 	if (s.context !== "server") throw new Error("capture --solver-trace records server scenes only");
 	const { spec, worldPhase, observeSteps } = takeReplay(s, take);
 	const scratch = fs.mkdtempSync(path.join(os.tmpdir(), "solve-diff-"));
-	const saved = { trace: process.env.REE_PHYSICS_SOLVER_TRACE, rows: process.env.REE_PHYSICS_SOLVER_TRACE_ROWS, physics: process.env.REE_PHYSICS };
+	const saved = { trace: process.env.REE_PHYSICS_SOLVER_TRACE, rows: process.env.REE_PHYSICS_SOLVER_TRACE_ROWS, rowsFrom: process.env.REE_PHYSICS_SOLVER_TRACE_ROWS_FROM, physics: process.env.REE_PHYSICS };
 	try {
 		fs.mkdirSync(path.join(scratch, "empty"), { recursive: true });
 		const trace = keep ?? path.join(scratch, "trace.jsonl");
@@ -418,12 +418,13 @@ async function traceRee(scene, exe, take, keep) {
 		process.env.REE_PHYSICS_SOLVER_TRACE = trace;
 		// every step lists its rows, so parseReeTrace can leave out the Prescribed rows Studio does not count
 		process.env.REE_PHYSICS_SOLVER_TRACE_ROWS = "1000000000";
+		delete process.env.REE_PHYSICS_SOLVER_TRACE_ROWS_FROM; // from frame 0, whatever the shell set
 		process.env.REE_PHYSICS = "1";
 		const [run] = await runPhysicsBatchAsync(exe, [spec], scratch, ["--physics", "on"], null, observeSteps, worldPhase);
 		if (run.errors.length) throw new Error(run.errors[0]);
 		return fs.readFileSync(trace, "utf8");
 	} finally {
-		for (const [k, name] of [["trace", "REE_PHYSICS_SOLVER_TRACE"], ["rows", "REE_PHYSICS_SOLVER_TRACE_ROWS"], ["physics", "REE_PHYSICS"]]) if (saved[k] == null) delete process.env[name]; else process.env[name] = saved[k];
+		for (const [k, name] of [["trace", "REE_PHYSICS_SOLVER_TRACE"], ["rows", "REE_PHYSICS_SOLVER_TRACE_ROWS"], ["rowsFrom", "REE_PHYSICS_SOLVER_TRACE_ROWS_FROM"], ["physics", "REE_PHYSICS"]]) if (saved[k] == null) delete process.env[name]; else process.env[name] = saved[k];
 		fs.rmSync(scratch, { recursive: true, force: true });
 	}
 }
