@@ -25,6 +25,7 @@ import os from "node:os";
 import path from "node:path";
 import { atomic, coldFirst, keepAcceptedTakes, residueKey, resumeTakes } from "./truth.mjs";
 import { rowFile } from "./row-file.mjs";
+import { close, diffText, parseReeTrace, parseStudioTrace, solveDiff } from "./solve-diff.mjs";
 import { boardMetrics, clusterBoard, clustersMarkdown, firstDeparture, sizeClass, ulp32, valueKey } from "./clusters.mjs";
 
 const s = { name: "test/cube", context: "server", frames: 2, tags: new Set(), hash: "fixture" };
@@ -2112,4 +2113,42 @@ test("clusters group diverged rows by their first departure and count the plan's
 	const md = clustersMarkdown({ file: "board/scoreboard.json", board: { solver: "nextgen" }, clusters, metrics: fresh, top: 2 });
 	assert.match(md, /\| V1 \| 3 \| frame 1 · vy · d -0.00327 \|/);
 	assert.match(md, /Top 2 of \d+ clusters/);
+});
+
+test("solve-diff aligns Studio's and ree's solver traces and names the first stage where a solve differs", () => {
+	const flog = (solve, dt, its, end, extra = {}) => [
+		`1 4 x,6,Info [FLog::PrimalConvergenceTrace] primal_trace ${JSON.stringify({ ev: "step", solve, island: 0, dt, bodies: 1, constraints: 4, rows: { linear: 12, angular: 0, unilateral: 4 }, ...extra })}`,
+		`1 4 x,6,Info [FLog::PrimalConvergenceTrace] primal_trace ${JSON.stringify({ ev: "stage", solve, island: 0, stage: "velocity", budgets: { al: its.length, newton: 1, linear: 30 } })}`,
+		...its.flatMap(([ib, ia, ab, aa], d) => [
+			`1 4 x,6,Info [FLog::PrimalConvergenceTrace] primal_trace ${JSON.stringify({ ev: "newton", solve, island: 0, stage: "velocity", al: d, newton: 0, linear: { linear_solver: "Direct_BlockDiagonal", iterations: 0 } })}`,
+			`1 4 x,6,Info [FLog::PrimalObjective] plain_al solve=${solve} island=0 stage=velocity dual=${d} newton=0 inertial_term_before=${ib} inertial_term_after=${ia} constraint_al_before=${ab} constraint_al_after=${aa}`,
+		]),
+		`1 4 x,6,Info [FLog::PrimalConvergenceTrace] primal_trace ${JSON.stringify({ ev: "step_end", solve, island: 0, max_speed: [end, 0], max_position_correction: [0, 0], max_displacement: [end * dt, 0] })}`,
+	];
+	const ree = (f, solve, dt, its, end, extra = {}) => JSON.stringify({ solver: "nextgen", f, phase: 0, solve, island: 0, dt, bodies: 1, constraints: 4,
+		rows: { linear: 12, angular: 0, unilateral: 4 }, stages: { velocity: { budgets: { al: its.length || 2, newton: 1, linear: 30 },
+			its: its.map(([ib, ia, ab, aa], d) => ({ al: d, newton: { linear_solver: "Direct_BlockDiagonal", iterations: 0 }, obj: { inertial_term_before: ib, inertial_term_after: ia, constraint_al_before: ab, constraint_al_after: aa } })) } },
+		end: { maxSpeed: end, maxCorr: 0, maxDisp: end * dt }, ...extra });
+	const its = [[1, 2, 3, 4], [2, 2.5, 4, 1]];
+	const studio = ["PHX s take 0 attempt 1 PRE 1 0.5", ...flog(2, 1 / 240, its, 1), ...flog(3, 1 / 240, its, 1.5), "PHX s take 0 attempt 1 POST 1 0.5 0.008",
+		"PHX s take 0 attempt 1 PRE 2 0.508", ...flog(4, 1 / 240, its, 2)].join("\n");
+	const same = [ree(1, 0, 1 / 240, its, 1), ree(1, 1, 1 / 240, its, 1.5), ree(2, 2, 1 / 240, its, 2)].join("\n");
+	const S = parseStudioTrace(studio);
+	assert.deepEqual(S.map(s => [s.frame, s.solve, s.its.length, s.end.maxSpeed]), [[1, 2, 2, 1], [1, 3, 2, 1.5], [2, 4, 2, 2]]);
+	const agree = solveDiff(S, parseReeTrace(same));
+	assert.equal(agree.first, null);
+	assert.equal(agree.matched, 3);
+	assert.match(diffText(agree), /No difference/);
+	const stageOf = reeText => solveDiff(S, parseReeTrace(reeText)).first;
+	assert.equal(stageOf([ree(1, 0, 1 / 240, [[1.1, 2, 3, 4], its[1]], 1), ree(1, 1, 1 / 240, its, 1.5), ree(2, 2, 1 / 240, its, 2)].join("\n")).stage, "start state");
+	assert.equal(stageOf([ree(1, 0, 1 / 240, [[1, 2, 3.5, 4], its[1]], 1), ree(1, 1, 1 / 240, its, 1.5), ree(2, 2, 1 / 240, its, 2)].join("\n")).stage, "constraint start");
+	const later = stageOf([ree(1, 0, 1 / 240, its, 1), ree(1, 1, 1 / 240, [its[0], [2, 2.5, 4, 1.01]], 1.5), ree(2, 2, 1 / 240, its, 2)].join("\n"));
+	assert.deepEqual([later.stage, later.what, later.reeSolve], ["iteration 1", "AL term after", "1:0"]);
+	assert.equal(stageOf([ree(1, 0, 1 / 240, its, 1), ree(1, 1, 1 / 120, its, 1.5), ree(2, 2, 1 / 240, its, 2)].join("\n")).stage, "rate");
+	assert.equal(stageOf([ree(1, 0, 1 / 240, its, 1), ree(1, 1, 1 / 240, its, 1.5, { bodies: 2 }), ree(2, 2, 1 / 240, its, 2)].join("\n")).stage, "row set");
+	const dropped = solveDiff(S, parseReeTrace([ree(1, 0, 1 / 240, its, 1), ree(2, 2, 1 / 240, its, 2)].join("\n")));
+	assert.deepEqual([dropped.first.stage, dropped.first.studioSolve, dropped.matched], ["missing in ree", "3:0", 2]);
+	const float32 = stageOf([ree(1, 0, 1 / 240, [], 1), ree(1, 1, 1 / 240, [], 1.25), ree(2, 2, 1 / 240, its, 2)].join("\n"));
+	assert.deepEqual([float32.stage, float32.what, float32.float32], ["step end (float32 solve)", "maxSpeed", true]);
+	assert.ok(close(0.00416666688, 1 / 240) && !close(1, 1.00001));
 });
