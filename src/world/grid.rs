@@ -44,6 +44,11 @@ pub const MARGIN: f32 = 0.3;
 /// A part's level is the first whose 100 cells hold its filed box grown by 8 a side: `prod(G + 16) <= LEVEL_BOUND * 8^L`
 pub const LEVEL_BOUND: f64 = 51200.0;
 
+/// The most cells one filing may take. The level rule keeps a box below level 7 to about 100 cells; level 7 (1024-stud cells) is
+/// the only unbounded one, and 2^16 of its cells hold a flat box 256 cells (262144 studs) a side, far past any Roblox body (a part
+/// is at most 2048 a side, 4 or 5 level-7 cells turned). A box that asks for more comes from a broken pose: a frame whose axes
+/// had grown to 1e6 studs asked for 4e9 cells and filled memory until the machine stopped it.
+pub const MAX_FILED_CELLS: i64 = 1 << 16;
 /// The two lists of a cell
 pub const UNANCHORED: u8 = 0;
 pub const ANCHORED: u8 = 1;
@@ -70,15 +75,26 @@ impl Filing {
     /// The filing of a part whose frame is `frame` (unit axes) and size `size`, in `list`: None when its box is not finite.
     pub fn of(frame: &Affine3A, size: Vec3, list: u8, off: bool) -> Option<Filing> {
         let (lo, hi) = filed_box(frame, size)?;
-        Some(Filing::of_box(lo, hi, list, off))
+        Filing::of_box(lo, hi, list, off)
     }
 
     /// The filing of a filed box `lo`..`hi` (a part's, or the union of an assembly's parts' filed boxes: world/broadphase.rs), in
-    /// `list`: on that box's level, in its closed cells.
-    pub fn of_box(lo: Vec3, hi: Vec3, list: u8, off: bool) -> Filing {
+    /// `list`: on that box's level, in its closed cells. None for a non-finite box or one that asks for more than
+    /// [`MAX_FILED_CELLS`] (its part goes to the loose list, as a part with a non-finite box does).
+    pub fn of_box(lo: Vec3, hi: Vec3, list: u8, off: bool) -> Option<Filing> {
+        if !(lo.is_finite() && hi.is_finite()) {
+            refused(lo, hi);
+            return None;
+        }
         let level = part_level(hi - lo);
+        let (box_lo, box_hi) = (lo, hi);
         let (lo, hi) = cells(lo, hi, level, true);
-        Filing { level, lo, hi, list, off }
+        let count = (0..3).map(|axis| (i64::from(hi[axis]) - i64::from(lo[axis]) + 1).max(0)).fold(1i64, i64::saturating_mul);
+        if count > MAX_FILED_CELLS {
+            refused(box_lo, box_hi);
+            return None;
+        }
+        Some(Filing { level, lo, hi, list, off })
     }
 
     /// Whether it holds no cell (all beyond the far bound)
@@ -151,6 +167,14 @@ pub fn filed_box(frame: &Affine3A, size: Vec3) -> Option<(Vec3, Vec3)> {
     let center = Vec3::from(frame.translation);
     let (lo, hi) = (center - half, center + half);
     (lo.is_finite() && hi.is_finite()).then_some((lo, hi))
+}
+
+/// Says once per process that a filed box was refused ([`MAX_FILED_CELLS`]): its part goes to the loose list.
+fn refused(lo: Vec3, hi: Vec3) {
+    static SAID: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+    if !SAID.swap(true, std::sync::atomic::Ordering::Relaxed) {
+        eprintln!("ree: a part's filed box ({lo:?}..{hi:?}) is non-finite or needs more than {MAX_FILED_CELLS} grid cells; it goes to the loose list");
+    }
 }
 
 /// The level of a part whose filed box is `size` across: the first whose 100 cells hold it grown by 8 a side, at most 7
@@ -885,6 +909,22 @@ mod tests {
         assert_eq!(query_level(Vec3::ZERO, Vec3::splat(8.001)), 1);
         assert_eq!(query_level(Vec3::ZERO, Vec3::new(20.0, 1.0, 1.0)), 2);
         assert_eq!(cells(Vec3::new(2048.0, 1.0, 1.0), Vec3::new(2060.0, 2.0, 2.0), 0, true).0[0], 255);
+    }
+
+    /// A non-finite box, or one that asks for unbounded cells, is refused (its part goes to the loose list); a wide flat
+    /// assembly and Roblox's largest part, turned, still file
+    #[test]
+    fn a_broken_box_files_nowhere() {
+        assert!(Filing::of_box(Vec3::splat(f32::NAN), Vec3::ONE, UNANCHORED, false).is_none());
+        assert!(Filing::of_box(Vec3::ZERO, Vec3::new(1.0, f32::INFINITY, 1.0), UNANCHORED, false).is_none());
+        assert!(Filing::of(&Affine3A::from_translation(Vec3::new(f32::NAN, 0.0, 0.0)), Vec3::ONE, UNANCHORED, false).is_none());
+        assert!(Filing::of(&Affine3A::IDENTITY, Vec3::splat(1e30), UNANCHORED, false).is_none());
+        assert!(Filing::of_box(Vec3::splat(-1e6), Vec3::splat(1e6), UNANCHORED, false).is_none());
+        let flat = Filing::of_box(Vec3::new(-20000.0, 0.0, -20000.0), Vec3::new(20000.0, 4.0, 20000.0), UNANCHORED, false).expect("files");
+        assert!(!flat.is_empty() && (flat.cells().count() as i64) <= MAX_FILED_CELLS);
+        let turned = Affine3A::from_rotation_translation(glam::Quat::from_euler(glam::EulerRot::XYZ, std::f32::consts::FRAC_PI_4, std::f32::consts::FRAC_PI_4, 0.0), Vec3::new(4100.0, 1028.0, 4100.0));
+        let largest = Filing::of(&turned, Vec3::splat(2048.0), ANCHORED, false).expect("finite");
+        assert!(!largest.is_empty() && largest.cells().count() <= 64);
     }
 
     /// A cell's lists keep the order parts came in; a part leaving gives its place to the last (notes: grid_order)

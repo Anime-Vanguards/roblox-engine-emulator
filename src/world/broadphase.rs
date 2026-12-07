@@ -484,7 +484,7 @@ fn unit_place(state: &State, names: &Names, world: u32, unit: u32) -> Place {
         }
     }
     let Some((lo, hi)) = bounds else { return Place::Loose };
-    Place::Filed(Filing::of_box(lo, hi, if anchored { grid::ANCHORED } else { grid::UNANCHORED }, off))
+    Filing::of_box(lo, hi, if anchored { grid::ANCHORED } else { grid::UNANCHORED }, off).map_or(Place::Loose, Place::Filed)
 }
 
 /// How many of `unit`'s parts are anchored, counted from the dom (a unit just made)
