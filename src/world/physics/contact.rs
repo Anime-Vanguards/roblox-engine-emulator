@@ -47,6 +47,9 @@ pub(super) struct Cache {
     nextgen_edge: BoxEdge,
     nextgen_witness: WitnessPatch,
     pub len: usize,
+    /// NextGen has tested this pair before (a pair new to the pair list is not): a box pair overlapping at its first test
+    /// with an end in its first frame is admitted at once (nextgen/mod.rs `box_admission`).
+    pub seen: bool,
 }
 
 impl Cache {

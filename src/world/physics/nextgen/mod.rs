@@ -470,6 +470,25 @@ pub(super) struct NextGen {
     tangent_world_carry: bool,
 }
 
+/// Admits each waiting box–box pair (`out` index, ends) with a seeded end, and seeds both its ends, until a pass seeds
+/// nothing new: the pairs admitted are those joined to a seed through waiting pairs, whatever their order. Admission
+/// only turns a pair on, and a pass that seeds a new body admitted a new pair, so at most `waiting.len()` passes change
+/// anything and the next one ends the loop; the cap of `waiting.len() + 1` passes is that bound made explicit. Returns
+/// the passes run.
+fn seed_waiting(waiting: &[(usize, [BodyId; 2])], seeded: &mut [bool], out: &mut [Option<bool>]) -> usize {
+    let cap = waiting.len() + 1;
+    for pass in 1..=cap {
+        let mut changed = false;
+        for &(index, ends) in waiting {
+            if out[index] == Some(true) || !(seeded[ends[0]] || seeded[ends[1]]) { continue; }
+            out[index] = Some(true);
+            for id in ends { changed |= !std::mem::replace(&mut seeded[id], true); }
+        }
+        if !changed { return pass; }
+    }
+    cap
+}
+
 fn mat(m: Mat3) -> [f64; 9] {
     let c = m.to_cols_array();
     std::array::from_fn(|i| f64::from(c[i]))
@@ -688,11 +707,13 @@ impl NextGen {
         let roll_plain = self.roll_plain;
         let ball_feature_strict = self.ball_feature_strict;
         let tangent_world_carry = self.tangent_world_carry;
+        let admission = Self::box_admission(bodies, contacts, tick);
         let mut manifold = Manifold::default();
         for (pair_index, (pair, cache)) in contacts.current.iter_mut().enumerate() {
             let (a, b) = (&bodies.shapes[pair.0], &bodies.shapes[pair.1]);
             let (i, j) = (a.body, b.body);
             let Some((_, dt)) = tick.nextgen_pair(bodies, [i, j]) else { continue };
+            cache.seen = true;
             let mut poses = [&a.pose, &b.pose];
             let mut centres = [bodies.pos[i], bodies.pos[j]];
             if !contacts.retained.is_empty()
@@ -714,9 +735,13 @@ impl NextGen {
                 cache.len = 0;
                 continue;
             }
-            // A new contact may have to wait for overlap first (`first_contact_tolerance`).
-            if cache.len == 0 && !held && let Some(touch) = Self::first_contact_tolerance(&a.shape, &b.shape)
-                && manifold.points[..manifold.len as usize].iter().all(|p| p.depth <= touch) {
+            // A new contact may have to wait for overlap first (`first_contact_tolerance`); a new box–box pair follows
+            // `box_admission` instead.
+            if cache.len == 0 && !held && match admission.get(pair_index).copied().flatten() {
+                Some(admit) => !admit,
+                None => Self::first_contact_tolerance(&a.shape, &b.shape)
+                    .is_some_and(|touch| manifold.points[..manifold.len as usize].iter().all(|p| p.depth <= touch)),
+            } {
                 continue;
             }
             let prior = (cache.len == 1).then(|| cache.points[0]);
@@ -960,20 +985,93 @@ impl NextGen {
     ///   NEXTGEN-MEASURE round 2, solver-probes/rest-creep frame 1).
     /// - Every other pair needs strict overlap, so one created exactly touching gets its contact one 240 Hz tick
     ///   late: a wedge set on a floor first falls 0.8175/240 (shapes/wedge-on-*, drop/wedge-flat-low).
-    /// - The one exception: box on box keeps a 1e-4 tolerance. ree's box–box depth reads 0 < d < 1 ulp at an exact
-    ///   zero gap where Studio's reads 0, so a strict test would admit co-falling stacked boxes a tick early (TRIAGE-O
-    ///   floor3; EVENTS-O floor3 and servo3; perf-baseline/tower-ten-high top 0.754 against 6.2e-4). Studio's own
-    ///   test is strict there too: boxes at y = 0.5, 1.5, 2.5, 3.5 falling together leave L3 1.19e-7 into L2, which it
-    ///   admits on tick 3 (nextgen-triage/stack-touching-three and -four). Box on box joins the strict rule once its
-    ///   depth is read in float32 in the reference box's frame (collide/framed.rs::round_to_faces).
+    /// - Box on box is strict too, with its depth read in float32 in each box's frame (collide/framed.rs
+    ///   `round_to_faces`); which new box–box pairs then wait is `box_admission`.
     fn first_contact_tolerance(a: &super::collide::Shape, b: &super::collide::Shape) -> Option<f32> {
         use super::collide::Shape::{self, Ball, Box, CornerWedge, Hull, Wedge};
         let faced = |s: &Shape| matches!(s, Box { .. } | Wedge { .. } | CornerWedge { .. } | Hull { .. });
         match (a, b) {
             (Ball { .. }, s) | (s, Ball { .. }) if faced(s) => None,
-            (Box { .. }, Box { .. }) => Some(1e-4),
+            (Box { .. }, Box { .. }) if !super::collide::c7_on() => Some(1e-4),
             _ => Some(0.0),
         }
+    }
+
+    /// Whether each new box–box pair of this substep is admitted (FLOAT-O C7; `None` for every other pair, which keeps
+    /// `first_contact_tolerance`). ree's box–box depth reads 0 < d < 1 ulp at an exact zero gap where Studio's reads 0
+    /// (TRIAGE-O floor3; EVENTS-O floor3 and servo3; perf-baseline/tower-ten-high top 0.754 against 6.2e-4). After the
+    /// framed float32 reading (`round_to_faces`), a pair with any overlap is admitted when it is deeper than 1e-4,
+    /// when an end is anchored or kinematic (`inv_mass` 0: strict admission, as friction rule 1 and the birth
+    /// overlaps against anchored parts), when it closes along its normal at the start velocities, or when it overlaps at
+    /// its first NextGen test and an end is in its first frame (born overlapping). Studio 0.749 float-probes/side-seed2
+    /// (r0, 2 identical traced takes): R55, R11 and R22, box pairs made one float32 step into each other along x (2.98e-8
+    /// to 1.19e-7 from the relative centre) on a floor, neither closing nor seeded, get their 4 rows on substep 1, before
+    /// any floor contact. A pair that re-enters the pair list
+    /// later has no such take and keeps the closing and seeding tests. A sleeping, held or
+    /// other-clock end is not strict: its pair goes by closing (at its retained velocity) and seeding like any other.
+    /// A smaller overlap that is not closing waits unless an end is seeded: a solved end of a contact kept from the last
+    /// substep (read before this substep's narrowphase, so a kept pair that separates now still seeds; not measured) or
+    /// of a pair admitted by the tests above. Only solved ends seed, so an anchored floor's other contacts seed nothing,
+    /// and only box–box pairs are decided here, so a new box-on-wedge or box-on-ball contact seeds nothing until kept.
+    /// Studio 0.749 float-probes/tower-levels: one level held per frame, the co-fall overlaps {L4,L5} 4.77e-7 and {L8,L9}
+    /// 9.54e-7 between free boxes wait; nextgen-triage/stack-touching-* r0: L2–L3 at 1.19e-7 is admitted on tick 3, with
+    /// L1–L2. Pair order does not matter: waiting pairs are decided after every seed, and an admitted waiting pair seeds
+    /// both its ends in turn, to a fixpoint (`seed_waiting`). One pass instead leaves tower-levels' third birth phase
+    /// 0.33 stud off where the fixpoint is 1.9e-6; the rest of the NextGen board is the same either way.
+    fn box_admission(bodies: &Bodies, contacts: &Contacts, tick: Substep) -> Vec<Option<bool>> {
+        use super::collide::Shape::Box;
+        let gravity = tick.gravity;
+        let mut seeded = vec![false; bodies.meta.len()];
+        let mut out = vec![None; contacts.current.len()];
+        if !super::collide::c7_on() { return out; }
+        let mut waiting = Vec::new();
+        let mut manifold = Manifold::default();
+        for (index, (pair, cache)) in contacts.current.iter().enumerate() {
+            let (a, b) = (&bodies.shapes[pair.0], &bodies.shapes[pair.1]);
+            let ends = [a.body, b.body];
+            let Some((_, dt)) = tick.nextgen_pair(bodies, ends) else { continue };
+            let solved = ends.map(|id| Self::stepping(bodies, id, tick));
+            let fixed = ends.map(|id| bodies.inv_mass[id] == 0.0);
+            if cache.len > 0 {
+                for side in 0..2 { if solved[side] { seeded[ends[side]] = true; } }
+                continue;
+            }
+            if !matches!((&a.shape, &b.shape), (Box { .. }, Box { .. })) { continue; }
+            // The manifold `step` reads: from a copy of the pair's cache, so the flush edge a touching birth leaves in its
+            // `BoxEdge` still holds (a box born on a strip with a floor edge flush at its side reads 0 along x afresh, and
+            // fell through once the strip went: pyramid-gap-*, slot-single-edge), at a kept-asleep end's retained pose.
+            let mut poses = [&a.pose, &b.pose];
+            let mut centres = [bodies.pos[ends[0]], bodies.pos[ends[1]]];
+            if let Ok(kept) = contacts.retained.binary_search_by_key(pair, |entry| entry.pair) {
+                let old = &contacts.retained[kept];
+                let held = usize::from(old.fixed == pair.1);
+                poses[held] = &old.old_pose;
+                centres[held] = old.old_centre;
+            }
+            let mut probe = *cache;
+            if !probe.nextgen_manifold(&a.shape, poses[0], &b.shape, poses[1], &mut manifold)
+                || manifold.len == 0 || !manifold.normal.is_finite() { continue; }
+            let Some(deepest) = manifold.points[..usize::from(manifold.len)].iter().max_by(|p, q| p.depth.total_cmp(&q.depth)) else { continue };
+            if deepest.depth.is_nan() || deepest.depth <= 0.0 {
+                out[index] = Some(false);
+                continue;
+            }
+            let start = |side: usize| {
+                let offset = deepest.pos - centres[side];
+                if solved[side] { Self::start_velocity(bodies, ends[side], offset, gravity, dt) } else { Self::fixed_velocity(bodies, ends[side], offset) }
+            };
+            let closing = manifold.normal.dot(start(1) - start(0)) < 0.0;
+            let born = !cache.seen && (bodies.meta[ends[0]].first || bodies.meta[ends[1]].first);
+            if deepest.depth > 1e-4 || fixed[0] || fixed[1] || closing || born {
+                out[index] = Some(true);
+                for side in 0..2 { if solved[side] { seeded[ends[side]] = true; } }
+            } else {
+                out[index] = Some(false);
+                waiting.push((index, ends));
+            }
+        }
+        seed_waiting(&waiting, &mut seeded, &mut out);
+        out
     }
 
     /// The mass a row's penalty is scaled by: its solved end's, the lighter of two solved ends'.

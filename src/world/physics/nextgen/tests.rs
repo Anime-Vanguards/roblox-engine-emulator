@@ -660,7 +660,8 @@ fn nextgen_spin_damping_comes_before_an_angular_impulse() {
 #[test]
 fn nextgen_first_contact_tolerance_by_pair() {
     // FRICTION-O rule 1 (shapes/*-on-* frame 1, all four residues): a pair created exactly touching waits one 240 Hz
-    // tick for overlap, except a ball on a box, wedge, corner wedge or hull; box on box keeps its 1e-4 tolerance.
+    // tick for overlap, except a ball on a box, wedge, corner wedge or hull. Box on box is strict too, its depth read in
+    // float32 in each box's frame (collide/framed.rs; which co-falling pairs wait is `box_admission`).
     use super::super::collide::Shape;
     use glam::Vec3;
     let touch = super::NextGen::first_contact_tolerance;
@@ -668,7 +669,7 @@ fn nextgen_first_contact_tolerance_by_pair() {
     for faced in [Shape::Box { half }, Shape::Wedge { half }, Shape::CornerWedge { half }] {
         assert_eq!((touch(&ball, &faced), touch(&faced, &ball)), (None, None), "{faced:?}");
     }
-    assert_eq!(touch(&Shape::Box { half }, &Shape::Box { half }), Some(1e-4));
+    assert_eq!(touch(&Shape::Box { half }, &Shape::Box { half }), Some(0.0));
     assert_eq!(touch(&Shape::Wedge { half }, &Shape::Box { half }), Some(0.0));
     assert_eq!(touch(&Shape::CornerWedge { half }, &Shape::Wedge { half }), Some(0.0));
     let cylinder = Shape::Cylinder { r: 1.0, half_len: 1.0 };
@@ -727,8 +728,9 @@ fn nextgen_ball_point_keeps_its_impulse_across_a_feature_change() {
 #[test]
 fn nextgen_new_contact_waits_for_overlap() {
     // A wedge set exactly on a floor falls one 240 Hz tick (0.8175/240 = 0.0034 stud) before its contact holds it, as
-    // Studio's shapes/wedge-on-* do on frame 1. A box waits within its 1e-4 tolerance (5e-5 into the floor) and is
-    // held at once beyond it (2e-4).
+    // Studio's shapes/wedge-on-* do on frame 1. A box overlapping an anchored floor is held at once however shallow the
+    // overlap, as Studio's friction/ramp-threshold-* boxes 2.4e-7 to 9.5e-7 into their anchored ramps are (5e-5 and
+    // 2e-4 into the floor here).
     let (vm, engine) = make(Some(PhysicsSolver::NextGeneration));
     run(&vm, &engine, r#"
         workspace.Gravity = 196.2
@@ -745,7 +747,7 @@ fn nextgen_new_contact_waits_for_overlap() {
     run(&vm, &engine, r#"
         local wedge, low, deep = workspace.Wedge.Position.Y, workspace.Low.Position.Y, workspace.Deep.Position.Y
         assert(1 - wedge > 0.0033, "wedge " .. wedge)
-        assert(1 - 5e-5 - low > 0.0033, "box within the tolerance " .. low)
+        assert(1 - 5e-5 - low < 0.001, "shallow box " .. low)
         assert(1 - 2e-4 - deep < 0.001, "deep box " .. deep)
     "#);
 }
@@ -1922,4 +1924,79 @@ fn nextgen_friction_carries_as_its_basis_components() {
         checked += 1;
     }
     assert!(checked >= 8, "{checked}");
+}
+
+#[test]
+fn nextgen_box_admission_seeds_waiting_pairs_to_a_bounded_fixpoint() {
+    // `seed_waiting` with waiting pairs (`out` index, ends). Admission only turns a pair on, so no pair can flip in and
+    // out: the loop ends within waiting.len() + 1 passes, and a chain listed from its far end takes exactly that many.
+    let seed = |waiting: &[(usize, [usize; 2])], seeds: &[usize], bodies: usize| {
+        let mut seeded = vec![false; bodies];
+        for &id in seeds { seeded[id] = true; }
+        let mut out = vec![Some(false); waiting.len()];
+        let passes = super::seed_waiting(waiting, &mut seeded, &mut out);
+        (out, seeded, passes)
+    };
+    let chain = [(0, [2, 3]), (1, [1, 2]), (2, [0, 1])];
+    assert_eq!(seed(&chain, &[0], 4), (vec![Some(true); 3], vec![true; 4], chain.len() + 1));
+    // A cycle with no seed stays waiting after one pass.
+    let cycle = [(0, [0, 1]), (1, [1, 2]), (2, [2, 0])];
+    assert_eq!(seed(&cycle, &[], 3), (vec![Some(false); 3], vec![false; 3], 1));
+    // A seeded cycle with a chain off it, and a cycle not joined to it: every order of the list admits the same pairs.
+    let mixed = [(0, [0, 1]), (1, [1, 2]), (2, [2, 0]), (3, [2, 3]), (4, [5, 6]), (5, [6, 7]), (6, [7, 5]), (7, [3, 4])];
+    let admitted: Vec<_> = (0..8).map(|i| Some(![4, 5, 6].contains(&i))).collect();
+    let reached: Vec<_> = (0..8).map(|id| id <= 4).collect();
+    type Pair = (usize, [usize; 2]);
+    fn orders(list: &mut Vec<Pair>, k: usize, each: &mut dyn FnMut(&[Pair])) {
+        if k == list.len() { return each(list); }
+        for i in k..list.len() {
+            list.swap(k, i);
+            orders(list, k + 1, each);
+            list.swap(k, i);
+        }
+    }
+    let mut count = 0;
+    orders(&mut mixed.to_vec(), 0, &mut |list: &[(usize, [usize; 2])]| {
+        let (out, seeded, passes) = seed(list, &[0], 8);
+        assert_eq!((&out, &seeded), (&admitted, &reached), "{list:?}");
+        assert!(passes <= list.len() + 1, "{list:?}: {passes} passes");
+        count += 1;
+    });
+    assert_eq!(count, 40320);
+}
+
+#[test]
+fn nextgen_box_admission_seeds_the_tower_to_its_fixpoint() {
+    // Studio 0.749 float-probes/tower-levels at world phase 3 (takes 7 and 8, identical): ten 2-stud cubes created
+    // exactly touching on an anchored floor. Their co-fall leaves 1-ulp overlaps between free levels, which wait until a
+    // seeded level reaches them. ree is within 1.9e-6 of Studio over the 12 frames; seeding in one pass instead of to the
+    // fixpoint leaves L10 0.41 stud low on frame 7 and L8 0.28 stud high on frame 12.
+    let (vm, engine) = make(Some(PhysicsSolver::NextGeneration));
+    super::super::set_test_clock(&engine, Some(3), None);
+    run(&vm, &engine, r#"
+        local material = PhysicalProperties.new(1, 0.5, 0, 1, 1)
+        local floor = Instance.new("Part")
+        floor.Anchored, floor.Size, floor.Position = true, Vector3.new(130, 2, 130), Vector3.new(0, -1, 0)
+        floor.CustomPhysicalProperties, floor.Parent = material, workspace
+        for level = 1, 10 do
+            local p = Instance.new("Part")
+            p.Name, p.Size, p.Position = "L" .. level, Vector3.one * 2, Vector3.new(0, 2 * level - 1, 0)
+            p.CustomPhysicalProperties, p.Parent = material, workspace
+        end
+    "#);
+    let studio = [
+        (7, "0.985542893, 2.90893102, 4.79824400, 6.64396191, 8.62763309, 10.4235058, 12.1511736, 13.7972879, 15.7914705, 17.7886181"),
+        (12, "0.969436526, 2.88078427, 4.77134752, 6.63553905, 8.58934975, 10.4226637, 12.2152405, 13.9631863, 15.9394035, 17.9274921"),
+    ];
+    let mut frame = 0;
+    for (at, heights) in studio {
+        frames(&vm, &engine, at - frame);
+        frame = at;
+        run(&vm, &engine, &format!(r#"
+            for level, y in {{{heights}}} do
+                local got = workspace["L" .. level].Position.Y
+                assert(math.abs(got - y) < 1e-5, `frame {at} L{{level}} at {{got}}, Studio {{y}}`)
+            end
+        "#));
+    }
 }

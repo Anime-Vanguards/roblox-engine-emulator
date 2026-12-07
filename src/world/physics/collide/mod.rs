@@ -38,6 +38,7 @@ mod differential;
 mod tests;
 
 pub use cores::collide_rounded;
+pub use framed::c7_on;
 pub use framed::round_to_faces;
 pub use poly::Hull;
 pub use witness::WitnessPatch;
