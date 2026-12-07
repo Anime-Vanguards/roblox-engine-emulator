@@ -576,7 +576,7 @@ fn plane_by_rank() -> bool {
 /// stand force (see Kind::Tangent in NextGen::evaluate).
 fn controller_disc_f32() -> bool {
     static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
-    *ON.get_or_init(|| std::env::var("REE_CONTROLLER_DISC_F32").as_deref() != Ok("0"))
+    crate::env_track::cached(crate::env_track::Key::REE_CONTROLLER_DISC_F32, &ON, |v| v != Some("0"))
 }
 
 /// Studio's float32 penalty chain for a pin's Direct_TwoBody, as [K, ρh, sc], for a row of PenaltyScaling `scale` on a
