@@ -2644,9 +2644,22 @@ fn ensure_child_opt_class(
         None => {
             let class = target.expect("mounted class");
             let created = core::create_named(state, reflection, class, name);
+            hold_file_defaults(state, reflection, created);
             state.dom.attach(created, parent);
             mount.created += 1;
             created
+        }
+    }
+}
+
+/// Gives an instance a mount makes of a class (a project node's `$className`, a meta file's `className`) what a file's instance
+/// reads of the properties the file leaves out ([`Reflection::file_defaults`]): `rojo build` writes it into the place with only
+/// the values the project gives, which [`merge_values`] then sets over these.
+fn hold_file_defaults(state: &mut State, reflection: &Reflection, id: InstanceId) {
+    let class = state.dom.at(id).class;
+    for (name, variant) in reflection.file_defaults(class) {
+        if let Some(value) = crate::value::from_dom(reflection, variant) {
+            core::raw_set_silent(state, reflection, id, *name, value);
         }
     }
 }
@@ -3003,6 +3016,7 @@ fn take_node_class(engine: &Engine, found: InstanceId, class_name: &str) -> Resu
         return Err(reflection.class(made_class).name.to_string());
     }
     state.dom.set_class(reflection, found, class);
+    hold_file_defaults(&mut state, reflection, found);
     state.project.implicit_dirs.retain(|&dir| dir != found);
     Ok(())
 }
@@ -3195,7 +3209,7 @@ fn written_where(engine: &Engine, target: InstanceId, name: &str, problem: Strin
 /// Gives `target` the values of the one instance `dom`'s root holds (a meta file's or a project node's, as `rojo build` writes
 /// them): each property over the target's own, its attributes and tags, when it has some, in place of the target's
 fn merge_values(engine: &Engine, target: InstanceId, dom: &WeakDom) {
-    let plan = ModelPlan::new(&engine.reflection, dom, dom.root().children());
+    let plan = ModelPlan::given(&engine.reflection, dom, dom.root().children());
     // (an empty Tags or Attributes given replaces what the instance had: `rojo build` 7.6.1 writes them over a meta file's)
     let given = dom.root().children().first().and_then(|&root| dom.get_by_ref(root)).map_or(plan::Given::default(), |root| plan::Given {
         attributes: root.properties.contains_key(&rbx_dom_weak::ustr("Attributes")),

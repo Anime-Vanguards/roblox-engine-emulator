@@ -14412,6 +14412,151 @@ fn a_lighting_no_place_saves_reads_a_clients_values() {
     "#);
 }
 
+/// What the Detail & Warp tests read of an emitter (`check(Emitter, Expected, Where)`), and the values a new one reads (`Default`)
+const DETAIL_WARP_READ: &str = r#"
+        local function f32(Value) return string.format("%.9g", Value) end
+        local function sequence(Value)
+            local Points = {}
+            for _, Point in Value.Keypoints do
+                table.insert(Points, f32(Point.Time) .. ":" .. f32(Point.Value) .. ":" .. f32(Point.Envelope))
+            end
+            return table.concat(Points, " ")
+        end
+        local function range(Value) return f32(Value.Min) .. "," .. f32(Value.Max) end
+        local function check(Emitter, Expected, Where)
+            local function content(Value) return tostring(Value.SourceType) .. " " .. tostring(Value.Uri) end
+            local Read = {
+                DetailEnabled = tostring(Emitter.DetailEnabled), WarpEnabled = tostring(Emitter.WarpEnabled),
+                DetailContent = content(Emitter.DetailContent), WarpContent = content(Emitter.WarpContent),
+            }
+            for _, Name in { "DetailSize", "DetailSquash", "DetailScrollSpeedX", "DetailScrollSpeedY", "DetailWarpStrength", "BaseWarpStrength",
+                "WarpSize", "WarpSquash", "WarpScrollSpeedX", "WarpScrollSpeedY", "AlphaErosion" } do
+                Read[Name] = sequence(Emitter[Name])
+            end
+            for _, Name in { "DetailRotation", "DetailRotSpeed", "WarpRotation", "WarpRotSpeed" } do
+                Read[Name] = range(Emitter[Name])
+            end
+            for Name, Value in Expected do
+                assert(Read[Name] == Value, `{Where} {Name}: {Read[Name]}, expected {Value}`)
+            end
+        end
+        local One, Zero, Still = "0:1:0 1:1:0", "0:0:0 1:0:0", "0,0"
+        local Default = {
+            DetailEnabled = "false", WarpEnabled = "false",
+            DetailContent = "Enum.ContentSourceType.Uri rbxassetid://122825750317644", WarpContent = "Enum.ContentSourceType.Uri rbxassetid://109051681185542",
+            DetailSize = One, DetailWarpStrength = One, BaseWarpStrength = One, WarpSize = One,
+            DetailSquash = Zero, DetailScrollSpeedX = Zero, DetailScrollSpeedY = Zero, WarpSquash = Zero, WarpScrollSpeedX = Zero,
+            WarpScrollSpeedY = Zero, AlphaErosion = Zero,
+            DetailRotation = Still, DetailRotSpeed = Still, WarpRotation = Still, WarpRotSpeed = Still,
+        }
+"#;
+
+/// A ParticleEmitter has 0.749's beta Detail & Warp members, which ree's 0.747 dump lacks: a new one reads Studio 0.749's
+/// defaults (read in Studio 0.749.0.7491426 with the beta on), and a script's writes read back and survive a clone.
+#[test]
+fn a_particle_emitter_has_the_detail_and_warp_members_of_0749s_beta() {
+    let (lua, engine) = start();
+    let output = run(&lua, &engine, &format!(r#"{DETAIL_WARP_READ}
+        local Assigned = table.clone(Default)
+        Assigned.DetailEnabled, Assigned.AlphaErosion = "true", "0:0.5:0 1:0.5:0"
+        Assigned.DetailContent, Assigned.DetailRotation = "Enum.ContentSourceType.Uri rbxassetid://7", "-30,45"
+        local Emitter = Instance.new("ParticleEmitter")
+        check(Emitter, Default, "a new emitter's")
+        Emitter.DetailEnabled = true
+        Emitter.AlphaErosion = NumberSequence.new(0.5)
+        Emitter.DetailContent = Content.fromUri("rbxassetid://7")
+        Emitter.DetailRotation = NumberRange.new(-30, 45)
+        check(Emitter, Assigned, "an assigned emitter's")
+        check(Emitter:Clone(), Assigned, "its clone's")
+    "#));
+    drop(lua);
+    engine.teardown();
+    let errors: Vec<&String> = output.iter().filter(|l| l.starts_with("error")).collect();
+    assert!(errors.is_empty(), "{errors:?}");
+}
+
+/// A file's ParticleEmitter reads a Detail & Warp member the file leaves out as Studio 0.749.0.7491426 with the beta on reads
+/// one (a model saved without them, loaded through SerializationService and inserted as an rbxm alike): DetailContent and
+/// WarpContent none, DetailSize, DetailWarpStrength and BaseWarpStrength 0, the rest as a new emitter has them; one the file
+/// holds reads what it holds. That holds for a model file, its clone and a Rojo project node's `$className`, over a `$path`'s
+/// Folder too (`rojo build` writes it with only the node's values); a node's `$properties` set over a model file leave the
+/// file's values alone.
+#[test]
+fn a_file_that_leaves_out_a_particle_emitters_detail_and_warp_members_reads_them_as_studio_reads_a_file() {
+    use rbx_dom_weak::types::{Content, NumberRange, NumberSequence, NumberSequenceKeypoint, Variant};
+    let dir = std::env::temp_dir().join(format!("ree-detail-warp-files-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).unwrap();
+    let constant = |value| Variant::NumberSequence(NumberSequence { keypoints: vec![NumberSequenceKeypoint::new(0.0, value, 0.0), NumberSequenceKeypoint::new(1.0, value, 0.0)] });
+    let model = |file: &str, properties: Vec<(&str, Variant)>| {
+        let mut dom = rbx_dom_weak::WeakDom::new(rbx_dom_weak::InstanceBuilder::new("DataModel"));
+        let root = dom.root_ref();
+        let emitter = dom.insert(root, rbx_dom_weak::InstanceBuilder::new("ParticleEmitter").with_properties(properties));
+        let mut bytes = Vec::new();
+        rbx_binary::to_writer(&mut bytes, &dom, &[emitter]).unwrap();
+        std::fs::write(dir.join(file), bytes).unwrap();
+    };
+    model("Saved.rbxm", vec![
+        ("DetailEnabled", Variant::Bool(true)),
+        ("WarpEnabled", Variant::Bool(true)),
+        ("DetailContent", Variant::Content(Content::from_uri("rbxassetid://7"))),
+        ("WarpContent", Variant::Content(Content::from_uri("rbxassetid://8"))),
+        ("DetailSize", constant(2.0)),
+        ("DetailSquash", constant(0.5)),
+        ("DetailScrollSpeedX", constant(0.25)),
+        ("DetailScrollSpeedY", constant(-0.25)),
+        ("DetailWarpStrength", constant(3.0)),
+        ("BaseWarpStrength", constant(0.75)),
+        ("WarpSize", constant(4.0)),
+        ("WarpSquash", constant(-0.5)),
+        ("WarpScrollSpeedX", constant(1.5)),
+        ("WarpScrollSpeedY", constant(-1.5)),
+        ("AlphaErosion", constant(0.5)),
+        ("DetailRotation", Variant::NumberRange(NumberRange::new(-30.0, 45.0))),
+        ("DetailRotSpeed", Variant::NumberRange(NumberRange::new(10.0, 20.0))),
+        ("WarpRotation", Variant::NumberRange(NumberRange::new(5.0, 15.0))),
+        ("WarpRotSpeed", Variant::NumberRange(NumberRange::new(-10.0, -5.0))),
+    ]);
+    model("Bare.rbxm", vec![("DetailEnabled", Variant::Bool(true))]);
+    std::fs::write(dir.join("Node.project.json"), r#"{ "name": "Node", "tree": { "$className": "ParticleEmitter" } }"#).unwrap();
+    std::fs::write(dir.join("Over.project.json"), r#"{ "name": "Over", "tree": { "$path": "Saved.rbxm", "$properties": { "Rate": 7 } } }"#).unwrap();
+    std::fs::write(dir.join("Classed.project.json"), r#"{ "name": "Classed", "tree": { "$className": "ParticleEmitter", "$path": "empty" } }"#).unwrap();
+    std::fs::create_dir_all(dir.join("empty")).unwrap();
+    let (lua, engine) = start();
+    super::project::mount_at(&engine, &super::project::Mount::parse(&format!("ReplicatedStorage/Effects={}", dir.to_string_lossy()), false).unwrap()).unwrap();
+    let output = run(&lua, &engine, &format!(r#"{DETAIL_WARP_READ}
+        local None = "Enum.ContentSourceType.None nil"
+        local Unsaved = table.clone(Default)
+        Unsaved.DetailContent, Unsaved.WarpContent = None, None
+        Unsaved.DetailSize, Unsaved.DetailWarpStrength, Unsaved.BaseWarpStrength = Zero, Zero, Zero
+        local Bare = table.clone(Unsaved)
+        Bare.DetailEnabled = "true"
+        local Saved = {{
+            DetailEnabled = "true", WarpEnabled = "true",
+            DetailContent = "Enum.ContentSourceType.Uri rbxassetid://7", WarpContent = "Enum.ContentSourceType.Uri rbxassetid://8",
+            DetailSize = "0:2:0 1:2:0", DetailSquash = "0:0.5:0 1:0.5:0", DetailScrollSpeedX = "0:0.25:0 1:0.25:0",
+            DetailScrollSpeedY = "0:-0.25:0 1:-0.25:0", DetailWarpStrength = "0:3:0 1:3:0", BaseWarpStrength = "0:0.75:0 1:0.75:0",
+            WarpSize = "0:4:0 1:4:0", WarpSquash = "0:-0.5:0 1:-0.5:0", WarpScrollSpeedX = "0:1.5:0 1:1.5:0",
+            WarpScrollSpeedY = "0:-1.5:0 1:-1.5:0", AlphaErosion = "0:0.5:0 1:0.5:0",
+            DetailRotation = "-30,45", DetailRotSpeed = "10,20", WarpRotation = "5,15", WarpRotSpeed = "-10,-5",
+        }}
+        local Effects = game:GetService("ReplicatedStorage").Effects
+        check(Instance.new("ParticleEmitter"), Default, "a new emitter's")
+        check(Effects.Saved, Saved, "a file's that holds them")
+        check(Effects.Bare, Bare, "a file's that leaves them out")
+        check(Effects.Bare:Clone(), Bare, "its clone's")
+        check(Effects.Node, Unsaved, "a project node's")
+        check(Effects.Classed, Unsaved, "a project node's over a folder")
+        check(Effects.Over, Saved, "a project node's over a file")
+        assert(Effects.Over.Rate == 7, `the node's Rate: {{Effects.Over.Rate}}`)
+    "#));
+    drop(lua);
+    engine.teardown();
+    let _ = std::fs::remove_dir_all(&dir);
+    let errors: Vec<&String> = output.iter().filter(|l| l.starts_with("error")).collect();
+    assert!(errors.is_empty(), "{errors:?}");
+}
+
 /// Place content's walk leaves out a link back up its way down, as a mount does.
 #[test]
 fn place_content_leaves_out_a_link_back_up_its_way_down() {

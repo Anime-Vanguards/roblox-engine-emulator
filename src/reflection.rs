@@ -443,6 +443,8 @@ pub struct ClassInfo {
     pub callbacks: FxHashSet<NameId>,
     /// Own recorded defaults (`None`: the class has no default table at all)
     pub raw_defaults: Option<FxHashMap<NameId, RawDefault>>,
+    /// Own values an instance a file holds reads of a property the file leaves out ([`Reflection::file_defaults`])
+    file_defaults: Box<[(NameId, Variant)]>,
     /// The dump lists it: ReflectionService (GetClass, GetClasses) reports it. The classes only rbx-dom describes are the ones a
     /// script cannot get there (Player, CoreGui, UserGameSettings: GetClass gives nil for them in a playing client)
     pub reflected: bool,
@@ -721,9 +723,14 @@ const EVENT_SUPPLEMENT: &[(&str, &[&str])] = &[
 // none, or saves one without values, reads Brightness 1, LightingStyle Realistic, PrioritizeLightingQuality true and ShadowColor
 // (0.7, 0.7, 0.72), where rbx-dom has 1.98125, Soft, false and none (roblox-sim 0.747, a Rojo-built place of each kind, its server at
 // its script's first line and its client at a ReplicatedFirst script's first line, at Loaded and 60 frames on, two sessions alike;
-// the rest of rbx-dom's Lighting is what they read: docs/engine.md "Lighting a place does not save")
-fn default_supplement() -> [(&'static str, &'static str, Variant); 11] {
+// the rest of rbx-dom's Lighting is what they read: docs/engine.md "Lighting a place does not save"). And a new ParticleEmitter's
+// Detail & Warp members ([`PROPERTY_SUPPLEMENT`]), as Studio 0.749.0.7491426 with the beta on reads them (tools/dump-reflection.luau).
+// A default of a [`PROPERTY_SUPPLEMENT`] row that the dump or rbx-dom lists already is theirs (apply_supplements skips it).
+fn default_supplement() -> [(&'static str, &'static str, Variant); 30] {
+    use rbx_dom_weak::types::{Content, NumberRange, NumberSequence, NumberSequenceKeypoint};
     let first = || Variant::Enum(rbx_dom_weak::types::Enum::from_u32(0));
+    let constant = |value| Variant::NumberSequence(NumberSequence { keypoints: vec![NumberSequenceKeypoint::new(0.0, value, 0.0), NumberSequenceKeypoint::new(1.0, value, 0.0)] });
+    let still = || Variant::NumberRange(NumberRange::new(0.0, 0.0));
     [
         ("Player", "Neutral", Variant::Bool(true)),
         ("Player", "TeamColor", Variant::BrickColor(rbx_dom_weak::types::BrickColor::White)),
@@ -737,6 +744,42 @@ fn default_supplement() -> [(&'static str, &'static str, Variant); 11] {
         ("Lighting", "LightingStyle", first()),
         ("Lighting", "PrioritizeLightingQuality", Variant::Bool(true)),
         ("Lighting", "ShadowColor", Variant::Color3(rbx_dom_weak::types::Color3::new(0.7, 0.7, 0.72))),
+        ("ParticleEmitter", "DetailEnabled", Variant::Bool(false)),
+        ("ParticleEmitter", "DetailContent", Variant::Content(Content::from_uri("rbxassetid://122825750317644"))),
+        ("ParticleEmitter", "DetailSize", constant(1.0)),
+        ("ParticleEmitter", "DetailSquash", constant(0.0)),
+        ("ParticleEmitter", "DetailRotation", still()),
+        ("ParticleEmitter", "DetailRotSpeed", still()),
+        ("ParticleEmitter", "DetailScrollSpeedX", constant(0.0)),
+        ("ParticleEmitter", "DetailScrollSpeedY", constant(0.0)),
+        ("ParticleEmitter", "DetailWarpStrength", constant(1.0)),
+        ("ParticleEmitter", "BaseWarpStrength", constant(1.0)),
+        ("ParticleEmitter", "WarpEnabled", Variant::Bool(false)),
+        ("ParticleEmitter", "WarpContent", Variant::Content(Content::from_uri("rbxassetid://109051681185542"))),
+        ("ParticleEmitter", "WarpSize", constant(1.0)),
+        ("ParticleEmitter", "WarpSquash", constant(0.0)),
+        ("ParticleEmitter", "WarpRotation", still()),
+        ("ParticleEmitter", "WarpRotSpeed", still()),
+        ("ParticleEmitter", "WarpScrollSpeedX", constant(0.0)),
+        ("ParticleEmitter", "WarpScrollSpeedY", constant(0.0)),
+        ("ParticleEmitter", "AlphaErosion", constant(0.0)),
+    ]
+}
+
+// What an instance a file holds reads of a property the file leaves out, where a new instance reads another
+// ([`Reflection::file_defaults`]): a ParticleEmitter's DetailContent and WarpContent none, its DetailSize, DetailWarpStrength and
+// BaseWarpStrength 0 (Studio 0.749.0.7491426 with its beta Detail & Warp Effects on: a model saved without them, loaded through
+// SerializationService:DeserializeInstancesAsync and inserted as an rbxm alike, each read back by a script; WarpSize reads 1 and
+// the other members the values a new emitter has, [`default_supplement`])
+fn file_supplement() -> [(&'static str, &'static str, Variant); 5] {
+    use rbx_dom_weak::types::{Content, NumberSequence, NumberSequenceKeypoint};
+    let zero = || Variant::NumberSequence(NumberSequence { keypoints: vec![NumberSequenceKeypoint::new(0.0, 0.0, 0.0), NumberSequenceKeypoint::new(1.0, 0.0, 0.0)] });
+    [
+        ("ParticleEmitter", "DetailContent", Variant::Content(Content::none())),
+        ("ParticleEmitter", "DetailSize", zero()),
+        ("ParticleEmitter", "DetailWarpStrength", zero()),
+        ("ParticleEmitter", "BaseWarpStrength", zero()),
+        ("ParticleEmitter", "WarpContent", Variant::Content(Content::none())),
     ]
 }
 
@@ -832,6 +875,27 @@ const PROPERTY_SUPPLEMENT: &[(&str, &str, &str, &str, bool, bool)] = &[
     ("ImageHandleAdornment", "DoubleSided", "boolean", "bool", true, true),
     ("PyramidHandleAdornment", "DoubleSided", "boolean", "bool", true, true),
     ("SphereHandleAdornment", "DoubleSided", "boolean", "bool", true, true),
+    // 0.749's beta ParticleEmitter Detail & Warp Effects (its ReflectionService's types, Studio 0.749.0.7491426 with the beta on;
+    // each Read Basic, Write Basic there, so scriptable and not read only: the rows hold no permits)
+    ("ParticleEmitter", "DetailEnabled", "boolean", "bool", true, true),
+    ("ParticleEmitter", "DetailContent", "Content", "Content", true, true),
+    ("ParticleEmitter", "DetailSize", "NumberSequence", "NumberSequence", true, true),
+    ("ParticleEmitter", "DetailSquash", "NumberSequence", "NumberSequence", true, true),
+    ("ParticleEmitter", "DetailRotation", "NumberRange", "NumberRange", true, true),
+    ("ParticleEmitter", "DetailRotSpeed", "NumberRange", "NumberRange", true, true),
+    ("ParticleEmitter", "DetailScrollSpeedX", "NumberSequence", "NumberSequence", true, true),
+    ("ParticleEmitter", "DetailScrollSpeedY", "NumberSequence", "NumberSequence", true, true),
+    ("ParticleEmitter", "DetailWarpStrength", "NumberSequence", "NumberSequence", true, true),
+    ("ParticleEmitter", "BaseWarpStrength", "NumberSequence", "NumberSequence", true, true),
+    ("ParticleEmitter", "WarpEnabled", "boolean", "bool", true, true),
+    ("ParticleEmitter", "WarpContent", "Content", "Content", true, true),
+    ("ParticleEmitter", "WarpSize", "NumberSequence", "NumberSequence", true, true),
+    ("ParticleEmitter", "WarpSquash", "NumberSequence", "NumberSequence", true, true),
+    ("ParticleEmitter", "WarpRotation", "NumberRange", "NumberRange", true, true),
+    ("ParticleEmitter", "WarpRotSpeed", "NumberRange", "NumberRange", true, true),
+    ("ParticleEmitter", "WarpScrollSpeedX", "NumberSequence", "NumberSequence", true, true),
+    ("ParticleEmitter", "WarpScrollSpeedY", "NumberSequence", "NumberSequence", true, true),
+    ("ParticleEmitter", "AlphaErosion", "NumberSequence", "NumberSequence", true, true),
 ];
 
 /// Of [`PROPERTY_SUPPLEMENT`], the read-only ones (no Write permit: "Unable to assign property DeviceTrustLevel. Property is read
@@ -1312,10 +1376,14 @@ impl Reflection {
 
     #[inline(never)]
     fn apply_supplements(&mut self, superclass_names: &[Option<String>]) {
+        // (the rows a dump or rbx-dom lists already: their defaults are that source's, not [`default_supplement`]'s)
+        let mut listed: Vec<(&str, &str)> = Vec::new();
         for (class, name, script_type, engine_type, scriptable, serialized) in PROPERTY_SUPPLEMENT {
             if let Some(&id) = self.class_ids.get(*class) {
                 let known = self.classes[id as usize].own_properties.iter().any(|&index| self.names[self.properties[index as usize].name as usize].as_ref() == *name);
-                if !known {
+                if known {
+                    listed.push((class, name));
+                } else {
                     // an enum property names its enum where the others name their engine type
                     let (engine_type, enum_name) = if *script_type == "EnumItem" { ("Enum", Some(*engine_type)) } else { (*engine_type, None) };
                     let read_only = READ_ONLY_SUPPLEMENT.contains(&(*class, *name));
@@ -1359,9 +1427,20 @@ impl Reflection {
             }
         }
         for (class, name, value) in default_supplement() {
+            if listed.contains(&(class, name)) {
+                continue;
+            }
             if let Some(&id) = self.class_ids.get(class) {
                 let name = self.intern(name);
                 self.classes[id as usize].raw_defaults.get_or_insert_with(FxHashMap::default).insert(name, RawDefault::Dom(value));
+            }
+        }
+        for (class, name, value) in file_supplement() {
+            if let Some(&id) = self.class_ids.get(class) {
+                let name = self.intern(name);
+                let mut held = std::mem::take(&mut self.classes[id as usize].file_defaults).into_vec();
+                held.push((name, value));
+                self.classes[id as usize].file_defaults = held.into_boxed_slice();
             }
         }
 
@@ -1464,6 +1543,7 @@ impl Reflection {
             methods: FxHashSet::default(),
             callbacks: FxHashSet::default(),
             raw_defaults: None,
+            file_defaults: Box::new([]),
             reflected: false,
             serialized: false,
             display: Box::new([]),
@@ -1988,6 +2068,13 @@ impl Reflection {
         string(base).or_else(|| string(&format!("{base}Id"))).or_else(|| string(&format!("{base}ID")))
     }
 
+    /// What an instance of `class` a file holds reads of each property the file leaves out where a new instance reads another,
+    /// inherited ones included: a mount gives it them as its own values (project/plan.rs, project.rs `hold_file_defaults`), where
+    /// `Instance.new` leaves the class's defaults. Studio's measured reads ([`file_supplement`]).
+    pub fn file_defaults(&self, class: ClassId) -> impl Iterator<Item = &(NameId, Variant)> {
+        std::iter::successors(Some(class), |&id| self.class(id).superclass).flat_map(|id| self.class(id).file_defaults.iter())
+    }
+
     /// Every (string asset id, Content view) pair of `class`, inherited ones included.
     pub fn content_siblings(&self, class: ClassId) -> Vec<(NameId, NameId)> {
         let mut pairs: Vec<(NameId, NameId)> = self.classes[class as usize]
@@ -2085,6 +2172,23 @@ mod tests {
         assert!(!font.items.iter().any(|&item| &*reflection.enum_item_info(item).name == "GothamSemibold"));
         assert_eq!(reflection.enum_item_path(semibold), "Enum.Font.GothamMedium");
         assert!(reflection.font_enum_faces.contains_key("Gotham"));
+    }
+
+    /// A dump that lists a property [`PROPERTY_SUPPLEMENT`] adds gives its default too: [`default_supplement`]'s gives way, and
+    /// stays for the properties the dump still lacks.
+    #[test]
+    fn a_dump_that_lists_a_supplemented_property_gives_its_default() {
+        let dump = br#"{"version": "x", "enums": [], "classes": [{"name": "ParticleEmitter", "superclass": "Instance", "serialized": true,
+            "properties": [{"name": "DetailSize", "type": {"script": "NumberSequence", "engine": "NumberSequence"}, "serialized": true}],
+            "defaults": {"DetailSize": {"$t": "NumberSequence", "v": [[0, 2, 0], [1, 2, 0]]}}}]}"#;
+        let reflection = Reflection::from_dump(dump, None).unwrap();
+        let emitter = reflection.class_id("ParticleEmitter").unwrap();
+        let values = |name: &str| match reflection.default_value(emitter, reflection.name_id(name).unwrap()) {
+            Some(crate::value::Value::NumberSequence(sequence)) => sequence.keypoints.iter().map(|point| point.value).collect::<Vec<f32>>(),
+            other => panic!("{name}: {other:?}"),
+        };
+        assert_eq!(values("DetailSize"), [2.0, 2.0], "the dump's");
+        assert_eq!(values("WarpSize"), [1.0, 1.0], "the supplement's");
     }
 
     /// INSTANCE_TYPE_SUPPLEMENT is what data/reflection-security.json says of the Instance properties rbx-dom alone describes that a

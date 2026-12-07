@@ -139,6 +139,11 @@ const VISUAL: &[(&str, &[(&str, Track)])] = {
             ("RotSpeed", Plain), ("Squash", Plain), ("EmissionDirection", Plain), ("Orientation", Plain), ("LockedToPart", Plain),
             ("VelocityInheritance", Plain), ("FlipbookFramerate", Plain), ("FlipbookLayout", Plain), ("FlipbookMode", Plain),
             ("Shape", Plain), ("ShapeInOut", Plain), ("ShapeStyle", Plain), ("ShapePartial", Plain),
+            // (0.749's beta Detail & Warp Effects: reflection.rs PROPERTY_SUPPLEMENT)
+            ("DetailEnabled", Plain), ("DetailContent", Plain), ("DetailSize", Plain), ("DetailSquash", Plain), ("DetailRotation", Plain),
+            ("DetailRotSpeed", Plain), ("DetailScrollSpeedX", Plain), ("DetailScrollSpeedY", Plain), ("DetailWarpStrength", Plain),
+            ("BaseWarpStrength", Plain), ("WarpEnabled", Plain), ("WarpContent", Plain), ("WarpSize", Plain), ("WarpSquash", Plain),
+            ("WarpRotation", Plain), ("WarpRotSpeed", Plain), ("WarpScrollSpeedX", Plain), ("WarpScrollSpeedY", Plain), ("AlphaErosion", Plain),
         ]),
         ("Beam", &[
             ("Enabled", Enabled), ("Color", Plain), ("Transparency", Plain), ("Width0", Plain), ("Width1", Plain), ("CurveSize0", Plain),

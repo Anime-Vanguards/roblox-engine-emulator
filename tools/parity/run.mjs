@@ -538,7 +538,10 @@ function capture(names, server = false, loopback = false) {
 	// (a probe captured in Studio's edit session, as a plugin's code, which no capture command runs: README.md says how)
 	const studio = names.filter(name => !loopback && probeOptions(name).capture === "studio");
 	for (const name of studio) console.error(`parity: ${name}: captured in a Studio edit session by hand, left out (README.md)`);
-	names = names.filter(name => !topbar.includes(name) && !studio.includes(name));
+	// (a probe of what the capture command's engine lacks, a Studio beta's members, captured in a Studio play test: README.md says how)
+	const hand = names.filter(name => !loopback && probeOptions(name).capture === "hand");
+	for (const name of hand) console.error(`parity: ${name}: captured in a Studio play test by hand, left out (README.md)`);
+	names = names.filter(name => !topbar.includes(name) && !studio.includes(name) && !hand.includes(name));
 	if (!names.length) return;
 	const scratch = fs.mkdtempSync(path.join(os.tmpdir(), "ree-parity-"));
 	const input = path.join(scratch, "bodies.json");
