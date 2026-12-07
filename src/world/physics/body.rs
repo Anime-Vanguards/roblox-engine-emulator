@@ -301,6 +301,14 @@ pub(super) fn series_turn(v: Vec3) -> Quat {
     }
 }
 
+/// NextGen moves a pose by its position correction and then by its velocity, in two float32 adds
+/// ([`Bodies::integrate_pose_from`]). `REE_POSE_SPLIT=0` restores the single add of (v + c)·dt, and with it the slide
+/// allowance floor that was fitted to it (`nextgen::slide_allowance_floor`).
+pub(crate) fn split_pose_on() -> bool {
+    static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    *ON.get_or_init(|| std::env::var("REE_POSE_SPLIT").as_deref() != Ok("0"))
+}
+
 fn cross_matrix(v: Vec3) -> Mat3 {
     Mat3::from_cols(Vec3::new(0.0, v.z, -v.y), Vec3::new(-v.z, 0.0, v.x), Vec3::new(v.y, -v.x, 0.0))
 }
@@ -719,9 +727,20 @@ impl Bodies {
 
     /// Under NextGen the physical part of a pose-corrected turn is the implicit trapezoid of a free part
     /// ([`crate::world::gravity::settled_turn`]).
+    ///
+    /// Under NextGen the position moves in two float32 adds, the position correction first and then the velocity step:
+    /// a frictionless block sliding at 32 stud/s on a floor (friction/weights-body-zero, residue 2) lands on Studio's
+    /// exact frame-end y on 72 of 72 steady sliding frames from Studio's own frame-start y, maxCorr and vy. One add of
+    /// (v + c)·dt misses 21 of them by 1 or 2 float32 ulps, and the velocity step first misses 2 (FRICTION-O L5).
+    /// The first add is f32(c)·dt, and on some landings that is one ulp off Studio's maxCorr. On filters/solid-touch-ended
+    /// (residue 1, f14), ree's f64 shift rounds to Studio's 0.0452023409, but f32(c)·dt gives 0.0452023447. Adding
+    /// f32(shift) instead fixes those landings and breaks as many joint and overlap rows at f1, because ree's f64 shift is
+    /// only within about 1e-7 of Studio's float32 position stage.
     pub fn integrate_pose_from(&mut self, id: BodyId, origin: Vec3, position_dt: f32, dt: f32) {
         self.meta[id].last_pose_dt = position_dt;
-        self.pos[id] = origin + (self.velocity.linear[id] + self.correction.linear[id]) * position_dt;
+        self.pos[id] = if self.next_generation && split_pose_on() {
+            (origin + self.correction.linear[id] * position_dt) + self.velocity.linear[id] * position_dt
+        } else { origin + (self.velocity.linear[id] + self.correction.linear[id]) * position_dt };
         let spin = self.velocity.spin[id];
         let scaled = (spin + self.correction.spin[id]) * dt;
         let mut turn = if self.next_generation && crate::world::gravity::turn_map_on() { series_turn(scaled) } else { Quat::from_scaled_axis(scaled) };

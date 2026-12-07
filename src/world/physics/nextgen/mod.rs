@@ -98,9 +98,16 @@ const RESOLUTION: f64 = 0.1;
 /// The contact allowance's shrink per stud/s of slip and its floor (0.0025 stud of clearance). The floor holds against
 /// the overlap at the start of the step: Roblox's trace of a 3x1x2 box written to 30 stud/s gave -0.0025262 at 60 Hz
 /// and at 240 Hz alike (shares 0.95025 to 0.95029, residuals under 1e-8 stud), and the 240 Hz slide-plastic takes need
-/// -0.0025265 (FRICTION-O). The earlier -0.002472 was fitted to the overlap after the velocity stage's creep.
+/// -0.0025265 (FRICTION-O). The earlier -0.002472 was fitted to the overlap after the velocity stage's creep. The last
+/// digits come from Studio's own position shift (maxCorr plus its final constitutive residual) at ree's depth on the first
+/// sliding solve: friction/weights-equal and slide-plastic at residues 0 and 3, 60 and 240 Hz, imply -0.0025263177 to
+/// 1.2e-10 (FRICTION-O L5). -0.0025262 tipped py's float32 write-back by one ulp there. That fit holds with the split pose
+/// step only: with the single add (`REE_POSE_SPLIT=0`) -0.0025263177 moves friction/weights-body-zero and weights-both-zero
+/// from f11 to f7, so the kill switch restores -0.0025262 as well.
 const SLIDE_ALLOWANCE: f64 = 0.0026264;
-const SLIDE_ALLOWANCE_FLOOR: f64 = -0.0025262;
+fn slide_allowance_floor() -> f64 {
+    if super::body::split_pose_on() { -0.0025263177 } else { -0.0025262 }
+}
 /// A rolling contact (slip under 1 stud/s on this step and its last) shrinks its allowance by spin against
 /// |g| + 0.1 (FRICTION-O fo-spin/zerog and fo-spin/lowg: 0.1 at zero gravity, 0.30 at gravity 0.2).
 const ROLL_SLIP: f64 = 1.0;
@@ -732,10 +739,10 @@ impl NextGen {
                 let warm = cache.points[point];
                 let depth = f64::from(p.depth);
                 // A sliding contact's allowance shrinks with its start-of-step slip speed: 0.05 − 0.0026264·(v_t − 1),
-                // floored at −0.0025262 (NEXTGEN-MEASURE round 5: slides of 5 to 30 stud/s, any μ, size or yaw).
+                // floored at −0.0025263177 (NEXTGEN-MEASURE round 5: slides of 5 to 30 stud/s, any μ, size or yaw).
                 let relative = start(1) - start(0);
                 let slip = f64::from((relative - normal * relative.dot(normal)).length());
-                let mut allowance = (ALLOWANCE - SLIDE_ALLOWANCE * (slip - 1.0).max(0.0)).max(SLIDE_ALLOWANCE_FLOOR);
+                let mut allowance = (ALLOWANCE - SLIDE_ALLOWANCE * (slip - 1.0).max(0.0)).max(slide_allowance_floor());
                 // A rolling contact's allowance shrinks to 0.05·(|g| + 0.1)/|ω|² once its start-of-step relative spin
                 // passes √(|g| + 0.1). It rolls when its start-of-step slip is under 1 stud/s on this step and on its
                 // last one (FRICTION-O fo-spin/*: balls of diameter 2, 4 and 8 rolling sunk 0.025–0.04 stud into a 28°
