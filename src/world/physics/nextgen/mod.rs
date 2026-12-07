@@ -451,6 +451,9 @@ pub(super) struct NextGen {
     /// REE_WARM_TANGENT_RHO=0 (kill switch): a warm contact's tangents take its normal's ρ instead of one sized by their
     /// own lagged friction force (share_tangent_penalties). False by default.
     warm_tangent_shared: bool,
+    /// REE_COLD_TANGENT_CAP=0 (kill switch): a cold contact's tangent penalty Penalty·m·|g| is not capped at PenaltyMax
+    /// (share_tangent_penalties). False by default.
+    cold_tangent_uncapped: bool,
 }
 
 fn mat(m: Mat3) -> [f64; 9] {
@@ -548,6 +551,7 @@ impl NextGen {
             glam_basis: std::env::var("REE_NEXTGEN_FRICTION_BASIS").as_deref() == Ok("0"),
             roll_plain: std::env::var("REE_ROLL_ALLOWANCE").as_deref() == Ok("0"),
             warm_tangent_shared: std::env::var("REE_WARM_TANGENT_RHO").as_deref() == Ok("0"),
+            cold_tangent_uncapped: std::env::var("REE_COLD_TANGENT_CAP").as_deref() == Ok("0"),
             ..Self::default() }
     }
 
@@ -1147,7 +1151,7 @@ impl NextGen {
             }
             eq.k = 1.0 / (1.0 / eq.rho + eq.alpha);
         }
-        Self::share_tangent_penalties(eqs, local, g, dt, !cold_sum, !self.warm_tangent_shared);
+        Self::share_tangent_penalties(eqs, local, g, dt, !cold_sum, !self.warm_tangent_shared, !self.cold_tangent_uncapped);
         self.pivots.clear();
         if has_pivot { point::Pivot::collect(&mut self.pivots, eqs, rows); }
         for pivot in &self.pivots { pivot.linearize(eqs, &local.v, dt); }
@@ -1183,7 +1187,8 @@ impl NextGen {
                     principal: float32::principal(bodies.local_inertia(id)), rot: Mat3::from_quat(bodies.rot[id]),
                     vt: local.vt[l].map(|x| x as f32), v0: local.v0[l].map(|x| x as f32), g: gravity.length(),
                     cold: !cold_sum,
-                    warm: !self.warm_tangent_shared };
+                    warm: !self.warm_tangent_shared,
+                    cold_cap: !self.cold_tangent_uncapped };
                 local.v[l] = float32::solve(eqs, &self.rows32[l], &body, stride, &mut self.forces32).map(f64::from);
             }
         }
@@ -1304,32 +1309,37 @@ impl NextGen {
     }
 
     /// A contact point's two tangent rows take one penalty sized like a contact's, by the friction force the pair
-    /// carried last step: ρ_t = max(min(Penalty·max(m·|g|, |F_t|), PenaltyMax)/240², 1/w_t) (a cold contact:
-    /// Penalty·m·|g|, uncapped), F_t the pair's warm start over dt (none on a cold contact), m the normal's mass (ree's
-    /// lighter-end mass), 1/w_t the tangent row's own effective mass; PenaltyMax caps a warm contact's as it caps the
-    /// normal's start penalty, PenaltyMin does not floor it. The cap is untraced: it binds only above m·g or |F_t| =
-    /// PenaltyMax/Penalty ≈ 1.33e6 (a 21-stud plastic cube's weight), past every traced probe. On the board it moves only
-    /// heavy-body drops, drop/cornerwedge-flat-high 4.6e-3 -> 1.3e-4 stud against 8.9e-4 with the rule off. A
-    /// heavy-body Studio probe (FRICTION-O follow-up, a warm and a cold arm) decides it and whether the cold law caps
-    /// too. Each row takes its stiffness from it with its own compliance: k_t = 1/(1/ρ_t + α_t). A contact under its
-    /// weight gets its normal's weight-sized ρ that way. FRICTION-O t7b b02 (ball r 1, μ 0.2, written to 20 stud/s):
-    /// the first sliding step's AL term before the Newton step is ½·k_t·c² = 2121.226 with α_t = 1.001e-3·(1/m + r²/I),
-    /// not ½·k_n·c² = 2134.75; every later iteration's AL term matches to 3e-7. FRICTION-O t8 (a resting 3x1x2 box
-    /// written to 0.5 stud/s, sticking): the four corners' AL term gives k = 15.24157 along x and 15.18550 along z,
-    /// each row's own 15.24148 and 15.18534 (the normal's would be 15.09269). Only a contact normal followed by its own
-    /// tangent pair shares: a one-sided joint row is a `Normal` too.
+    /// carried last step: ρ_t = max(min(Penalty·max(m·|g|, |F_t|), PenaltyMax)/240², 1/w_t), F_t the pair's warm start
+    /// over dt (none on a cold contact), m the normal's mass (ree's lighter-end mass), 1/w_t the tangent row's own
+    /// effective mass; PenaltyMax caps it as it caps the normal's start penalty, PenaltyMin does not floor it. The cap
+    /// binds only above m·g or |F_t| = PenaltyMax/Penalty ≈ 1.33e6 (a 21-stud plastic cube's weight). Studio 0.749
+    /// traces at world phase 3 of a 28-stud cube (mass 15366, m·g 3.0e6, μ 0.4), offline replays of ree's dumped solves
+    /// (FRICTION-O fit/heavy.mjs, worst relative gap of the inertial term over the 28 rounds): written across the floor
+    /// (fo-probe/heavy-slide), its 34 warm solves 1.2e-2 uncapped -> 3.2e-7 capped; landing from 0.5 stud above at −20
+    /// stud/s (fo-probe/heavy-land), its 32 warm solves 2.9e-2 -> 3.9e-7. A 15-stud cube under the cap matches to 5e-7
+    /// either way. On the board the warm cap moves only heavy-body drops, drop/cornerwedge-flat-high 4.6e-3 -> 1.3e-4
+    /// stud against 8.9e-4 with the rule off. Each row takes its stiffness from it with its own compliance: k_t =
+    /// 1/(1/ρ_t + α_t). A contact under its weight gets its normal's weight-sized ρ that way. FRICTION-O t7b b02 (ball
+    /// r 1, μ 0.2, written to 20 stud/s): the first sliding step's AL term before the Newton step is ½·k_t·c² =
+    /// 2121.226 with α_t = 1.001e-3·(1/m + r²/I), not ½·k_n·c² = 2134.75; every later iteration's AL term matches to
+    /// 3e-7. FRICTION-O t8 (a resting 3x1x2 box written to 0.5 stud/s, sticking): the four corners' AL term gives k =
+    /// 15.24157 along x and 15.18550 along z, each row's own 15.24148 and 15.18534 (the normal's would be 15.09269).
+    /// Only a contact normal followed by its own tangent pair shares: a one-sided joint row is a `Normal` too. 
     ///
     /// A cold contact (its normal has no lagged force) is the exception: its normal's ρ is sized by the impact, its
-    /// tangents by the weight alone, ρ_t = max(Penalty·m·|g|/240², 1/w_t). m is the normal's mass, ree's lighter-end
-    /// mass, measured; 1/w_t is the tangent row's own effective mass, computed once per step here, when the rows are
-    /// prepared. Studio 0.749 solver traces at world phase 3 (FRICTION-O fo-probe, worst relative gap of the impact
-    /// solve's inertial term over every iterate, REE_COLD_CONTACT=0 -> on, which switches both halves of the cold law):
-    /// a cube freed and written into the floor 2.2e-1 -> 2.5e-6, with bounce 0 2.7e-1 -> 3.1e-6, over a gap 2.1e-1 ->
-    /// 1.4e-6, sliding in 5.6e-2 -> 2.5e-7, into a wall 2.2e-2 -> 1.1e-7, at zero gravity 5.3e-1 -> 1.2e-6. What decided
-    /// this half: gravity along n instead of |g| misses the wall by 1.0e-1; without the 1/w_t floor zero gravity misses
-    /// by 0.53 (no fixed ρ_t gets under 1.8e-2); for two free bodies the sum, the heavier end and the reduced mass miss
-    /// by 1.3e-3, 1.1e-3 and 6.0e-4, the lighter end by 2.9e-7. `cold` false (REE_COLD_CONTACT=0) shares the normal's
-    /// ρ on a cold contact too.
+    /// tangents by the weight alone, ρ_t = max(min(Penalty·m·|g|, PenaltyMax)/240², 1/w_t). m is the normal's mass,
+    /// ree's lighter-end mass, measured; 1/w_t is the tangent row's own effective mass, computed once per step here,
+    /// when the rows are prepared. Studio 0.749 solver traces at world phase 3 (FRICTION-O fo-probe, worst relative gap
+    /// of the impact solve's inertial term over every iterate, REE_COLD_CONTACT=0 -> on, which switches both halves of
+    /// the cold law): a cube freed and written into the floor 2.2e-1 -> 2.5e-6, with bounce 0 2.7e-1 -> 3.1e-6, over a
+    /// gap 2.1e-1 -> 1.4e-6, sliding in 5.6e-2 -> 2.5e-7, into a wall 2.2e-2 -> 1.1e-7, at zero gravity 5.3e-1 ->
+    /// 1.2e-6. What decided this half: gravity along n instead of |g| misses the wall by 1.0e-1; without the 1/w_t
+    /// floor zero gravity misses by 0.53 (no fixed ρ_t gets under 1.8e-2); for two free bodies the sum, the heavier end
+    /// and the reduced mass miss by 1.3e-3, 1.1e-3 and 6.0e-4, the lighter end by 2.9e-7. `cold` false
+    /// (REE_COLD_CONTACT=0) shares the normal's ρ on a cold contact too. PenaltyMax caps this half as well: on the
+    /// heavy cube's cold solve Studio has ρ_t = ρ_n = 1e9/240² = 17361.1, where Penalty·m·|g|/240² is 39256.3; capping
+    /// it takes heavy-slide's cold solve 1.5e-4 -> 2.0e-7 and heavy-land's 7.2e-3 -> 1.8e-7. `cold_cap` false
+    /// (REE_COLD_TANGENT_CAP=0) leaves it uncapped. 
     ///
     /// A warm contact's tangents are sized by their own lagged force too, not the normal's: a contact pressed harder
     /// than its weight (an impact's second step, a stack) gets its normal ρ from the lagged normal force and its tangent
@@ -1340,7 +1350,7 @@ impl NextGen {
     /// against the curvature; fo-probe/cold-pair-drop f11 (a cube resting on a dropped plate, sticking) 1.9e-2 -> 7.4e-5,
     /// where friction·(lagged normal) gives 2.4e-3. Without the m·g floor the weight-sized solves of those probes miss
     /// by up to 0.4. `warm` false (REE_WARM_TANGENT_RHO=0) shares the normal's ρ on a warm contact.
-    fn share_tangent_penalties(eqs: &mut [Eq], local: &Local, g: f64, dt: f64, cold: bool, warm: bool) {
+    fn share_tangent_penalties(eqs: &mut [Eq], local: &Local, g: f64, dt: f64, cold: bool, warm: bool, cold_cap: bool) {
         for e in 0..eqs.len() {
             if eqs[e].kind == Kind::Normal && !eqs[e].joint && e + 2 < eqs.len() && eqs[e + 1].kind == Kind::Tangent && eqs[e + 2].kind == Kind::TangentSecond {
                 let normal = eqs[e];
@@ -1349,11 +1359,11 @@ impl NextGen {
                 for row in &mut eqs[e + 1..e + 3] {
                     let rho = if own {
                         let w = Self::inverse_mass(local, row);
-                        // A cold contact keeps the cold law's expression (its rounding, uncapped), so the switch moves
-                        // warm contacts only. A warm one is capped at PenaltyMax like the normal's start penalty
-                        // (untraced; see above).
+                        // Both are capped at PenaltyMax like the normal's start penalty (see above). The cap is
+                        // appended to each branch's own expression, so a contact under it rounds exactly as before.
                         let penalty = if normal.lagged == 0.0 {
-                            PENALTY * normal.mass * g
+                            let weight = PENALTY * normal.mass * g;
+                            if cold_cap { weight.min(PENALTY_MAX) } else { weight }
                         } else {
                             (PENALTY * (normal.mass * g).max(carried)).min(PENALTY_MAX)
                         };

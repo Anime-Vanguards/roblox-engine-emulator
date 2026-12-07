@@ -77,6 +77,9 @@ pub(super) struct Body32 {
     /// FRICTION-O's warm tangent penalty is on (not `REE_WARM_TANGENT_RHO=0`): a warm contact's tangents take a penalty
     /// sized by the friction force they carried, floored at the weight.
     pub warm: bool,
+    /// FRICTION-O's cold tangent cap is on (not `REE_COLD_TANGENT_CAP=0`): a new contact's weight penalty is capped at
+    /// PenaltyMax.
+    pub cold_cap: bool,
 }
 
 #[derive(Clone, Copy, Default)]
@@ -111,6 +114,27 @@ impl Row32 {
 fn new_contact_order() -> bool {
     static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
     *ON.get_or_init(|| !matches!(std::env::var("REE_NG_NEW_CONTACT_ORDER").as_deref(), Ok("0" | "off")))
+}
+
+/// A contact tangent's (ρ, ρh) under FRICTION-O's tangent penalty (`share_tangent_penalties`), for a normal of
+/// reference mass `mass` that carried the friction force `carried` last step (None: a new contact). P =
+/// min(Penalty·max(m·g, |F_t|), PenaltyMax)·f32(1/240²); a new contact's is Penalty·m·g, capped when `cold_cap`
+/// (REE_COLD_TANGENT_CAP), in the cold law's own rounding. Floored at the row's effective mass `mu`; `h` is the step
+/// and `rate` the exact step rate 240/stride, as in `solve`.
+fn tangent_rho(mass: f64, g: f32, carried: Option<f32>, cold_cap: bool, mu: f32, h: f32, rate: f32) -> (f32, f32) {
+    let p = match carried {
+        None => {
+            let weight = PENALTY as f32 * (mass * f64::from(g)) as f32;
+            (if cold_cap { weight.min(PENALTY_MAX as f32) } else { weight }) * (1.0 / (FINE * FINE) as f32)
+        }
+        Some(carried) => {
+            let force = ((mass * f64::from(g)) as f32).max(carried);
+            (PENALTY as f32 * force).min(PENALTY_MAX as f32) * (1.0 / (FINE * FINE) as f32)
+        }
+    };
+    let h2 = h * h;
+    let floor = mu / h2;
+    if p / h2 >= floor { (p / h2, p * rate) } else { (floor, floor * h) }
 }
 
 /// One body's velocity-stage solve over its rows `body_rows` (normal, then the two tangents, per contact point). Returns
@@ -155,22 +179,17 @@ pub(super) fn solve(eqs: &mut [Eq], body_rows: &[usize], body: &Body32, stride: 
             let own = if normal.lagged == 0.0 { body.cold } else { body.warm };
             if own {
                 // FRICTION-O's tangent penalty (`share_tangent_penalties`): the tangents take min(Penalty·max(m·g,
-                // |F_t|), PenaltyMax)/240² (the cap untraced), F_t the friction force the pair carried (none on a new
-                // contact, which keeps the cold law's expression bit for bit), floored by their own effective mass, not
-                // the normal's penalty. With the normal's, a 0.6 ball landing at 199 stud/s across the floor
+                // |F_t|), PenaltyMax)/240², F_t the friction force the pair carried (none on a new contact, which keeps
+                // the cold law's expression bit for bit with the cap appended), floored by their own effective mass,
+                // not the normal's penalty. With the normal's, a 0.6 ball landing at 199 stud/s across the floor
                 // (tunnelling/projectile-velocity-write f39) left at vx −174.196 and spin 151.49 against Studio's
                 // −175.527 and 143.72 (the float64 solve: −175.527). Both tangents' warm forces come from `eqs`: the
                 // second's row is not built yet when the first is.
-                let p = if normal.lagged == 0.0 {
-                    (PENALTY as f32 * (normal.mass * f64::from(body.g)) as f32) * (1.0 / (FINE * FINE) as f32)
-                } else {
+                let carried = (normal.lagged != 0.0).then(|| {
                     let warm_force = |r: usize| (eqs[body_rows[r]].mu / dt) as f32;
-                    let carried = warm_force(n + 1).hypot(warm_force(n + 2));
-                    let force = ((normal.mass * f64::from(body.g)) as f32).max(carried);
-                    (PENALTY as f32 * force).min(PENALTY_MAX as f32) * (1.0 / (FINE * FINE) as f32)
-                };
-                let floor = mu / h2;
-                if p / h2 >= floor { (p / h2, p * rate) } else { (floor, floor * h) }
+                    warm_force(n + 1).hypot(warm_force(n + 2))
+                });
+                tangent_rho(normal.mass, body.g, carried, body.cold_cap, mu, h, rate)
             } else { (rows[n].rho, rows[n].rho_h) }
         };
         let sc = 1.0 / (1.0 + rho * alpha);
@@ -315,13 +334,38 @@ mod tests {
             let vt = out + ((-196.2f32 * m) * h) * (1.0 / m);
             let body = Body32 { m, inv_m: 1.0 / m, inertia: Mat3::from_diagonal(principal), principal, rot: Mat3::IDENTITY,
                 vt: [0.0, vt, 0.0, 0.0, 0.0, 0.0], v0: [0.0, out, 0.0, 0.0, 0.0, 0.0], g: 196.2, cold: true,
-                warm: true };
+                warm: true, cold_cap: true };
             let v = solve(&mut eqs, &rows[0], &body, 4, &mut forces);
             out = write_back(f64::from(vt), f64::from(v[1]));
             force = forces[0];
             assert_eq!((out / u, force), (vy, lam), "step {}", step + 3);
             assert!(forces.iter().step_by(3).all(|&f| f == force));
         }
+    }
+
+    /// FRICTION-O's heavy-body probe in float32: a new contact's weight penalty Penalty·m·g is capped at PenaltyMax, a
+    /// contact under the cap keeps the cold law's own rounding, and the row's effective mass still floors it.
+    #[test]
+    fn a_new_contact_caps_its_tangent_penalty_at_penalty_max() {
+        let (g, h, rate) = (196.2f32, 4.0f32 / 240.0, 60.0f32);
+        let unit = 1.0 / (FINE * FINE) as f32;
+        let weight = |mass: f64| PENALTY as f32 * (mass * f64::from(g)) as f32;
+        let rho = |p: f32| (p / (h * h), p * rate);
+        // Just above the cap: PenaltyMax; REE_COLD_TANGENT_CAP=0 leaves the weight uncapped.
+        assert!(weight(7000.0) > PENALTY_MAX as f32);
+        assert_eq!(tangent_rho(7000.0, g, None, true, 1.0, h, rate), rho(PENALTY_MAX as f32 * unit));
+        assert_eq!(tangent_rho(7000.0, g, None, false, 1.0, h, rate), rho(weight(7000.0) * unit));
+        // Just below: the cold law's own float32 value, bit for bit, either way.
+        assert!(weight(6700.0) < PENALTY_MAX as f32);
+        assert_eq!(tangent_rho(6700.0, g, None, true, 1.0, h, rate), rho(weight(6700.0) * unit));
+        assert_eq!(tangent_rho(6700.0, g, None, true, 1.0, h, rate), tangent_rho(6700.0, g, None, false, 1.0, h, rate));
+        // An effective mass over the capped penalty: the floor still wins.
+        let mu = 131_072.0f32;
+        assert!(PENALTY_MAX as f32 * unit < mu);
+        let floor = mu / (h * h);
+        assert_eq!(tangent_rho(7000.0, g, None, true, mu, h, rate), (floor, floor * h));
+        // A warm contact's cap does not depend on the switch.
+        assert_eq!(tangent_rho(2.0, g, Some(1e7), false, 1.0, h, rate), rho(PENALTY_MAX as f32 * unit));
     }
 
     /// The fitted property of the solve: a decoupled axis moves by `b/H` in one rounding, and a non-positive pivot stops it.

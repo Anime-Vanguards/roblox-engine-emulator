@@ -930,7 +930,7 @@ fn nextgen_only_a_contact_normal_shares_its_penalty_with_its_tangents() {
     let mut eqs = [equation(Kind::Normal, true, 20.0), equation(Kind::Force, true, 3.0), equation(Kind::Bounded, true, 7.0),
         equation(Kind::Normal, false, 5.0), Eq { alpha: 0.05, ..equation(Kind::Tangent, false, 1.0) },
         Eq { alpha: 0.3, ..equation(Kind::TangentSecond, false, 1.0) }];
-    super::NextGen::share_tangent_penalties(&mut eqs, &super::Local::default(), 196.2, 1.0 / 60.0, false, false);
+    super::NextGen::share_tangent_penalties(&mut eqs, &super::Local::default(), 196.2, 1.0 / 60.0, false, false, true);
     // The tangents take the normal's ρ = 5 and each its own compliance: 1/(1/5 + 0.05) = 4 and 1/(1/5 + 0.3) = 2.
     assert_eq!(eqs.map(|eq| eq.rho), [20.0, 3.0, 7.0, 5.0, 5.0, 5.0]);
     assert_eq!(eqs.map(|eq| eq.k), [20.0, 3.0, 7.0, 5.0, 4.0, 2.0]);
@@ -953,16 +953,16 @@ fn nextgen_a_cold_contact_sizes_its_tangents_by_its_weight_alone() {
     // Cold: the weight-only penalty, not the normal's impact-sized 50.
     let dt = 1.0 / 60.0;
     let mut eqs = contact(2.0, 0.0);
-    super::NextGen::share_tangent_penalties(&mut eqs, &local, g, dt, true, true);
+    super::NextGen::share_tangent_penalties(&mut eqs, &local, g, dt, true, true, true);
     assert_eq!([eqs[1].rho, eqs[2].rho], [weight(2.0); 2]);
     // Cold and light: the tangent row's own effective mass is the floor.
     let mut eqs = contact(0.1, 0.0);
-    super::NextGen::share_tangent_penalties(&mut eqs, &local, g, dt, true, true);
+    super::NextGen::share_tangent_penalties(&mut eqs, &local, g, dt, true, true, true);
     assert!(weight(0.1) < 2.0);
     assert_eq!([eqs[1].rho, eqs[2].rho], [2.0; 2]);
     // REE_COLD_CONTACT=0: the normal's ρ.
     let mut eqs = contact(2.0, 0.0);
-    super::NextGen::share_tangent_penalties(&mut eqs, &local, g, dt, false, true);
+    super::NextGen::share_tangent_penalties(&mut eqs, &local, g, dt, false, true, true);
     assert_eq!([eqs[1].rho, eqs[2].rho], [50.0; 2]);
 }
 
@@ -984,26 +984,58 @@ fn nextgen_a_warm_contact_sizes_its_tangents_by_their_own_lagged_force() {
     let size = |force: f64| PENALTY * force / (FINE * FINE);
     // Friction |(180, 240)| = 300 under the weight 2·196.2 = 392.4: the weight, not the normal's 50.
     let mut eqs = contact(2.0, [180.0, 240.0]);
-    super::NextGen::share_tangent_penalties(&mut eqs, &local, g, dt, true, true);
+    super::NextGen::share_tangent_penalties(&mut eqs, &local, g, dt, true, true, true);
     assert_eq!([eqs[1].rho, eqs[2].rho], [size(2.0 * g); 2]);
     // Friction |(360, 480)| = 600 over the weight: its own force.
     let mut eqs = contact(2.0, [360.0, 480.0]);
-    super::NextGen::share_tangent_penalties(&mut eqs, &local, g, dt, true, true);
+    super::NextGen::share_tangent_penalties(&mut eqs, &local, g, dt, true, true, true);
     let rho = size(600.0);
     assert!((eqs[1].rho - rho).abs() < 1e-12 * rho && (eqs[2].rho - rho).abs() < 1e-12 * rho);
     assert!((eqs[1].k - 1.0 / (1.0 / rho + eqs[1].alpha)).abs() < 1e-12 * rho);
     // A friction force of 1e7 passes PenaltyMax 1e9 at 750·F: capped as the normal's.
     let mut eqs = contact(2.0, [1e7, 0.0]);
-    super::NextGen::share_tangent_penalties(&mut eqs, &local, g, dt, true, true);
+    super::NextGen::share_tangent_penalties(&mut eqs, &local, g, dt, true, true, true);
     assert_eq!([eqs[1].rho, eqs[2].rho], [PENALTY_MAX / (FINE * FINE); 2]);
     // Light and barely loaded: the tangent row's own effective mass 1/w_t = 2 is the floor.
     let mut eqs = contact(0.1, [1.0, 0.0]);
-    super::NextGen::share_tangent_penalties(&mut eqs, &local, g, dt, true, true);
+    super::NextGen::share_tangent_penalties(&mut eqs, &local, g, dt, true, true, true);
     assert_eq!([eqs[1].rho, eqs[2].rho], [2.0; 2]);
     // REE_WARM_TANGENT_RHO=0: the normal's ρ.
     let mut eqs = contact(2.0, [360.0, 480.0]);
-    super::NextGen::share_tangent_penalties(&mut eqs, &local, g, dt, true, false);
+    super::NextGen::share_tangent_penalties(&mut eqs, &local, g, dt, true, false, true);
     assert_eq!([eqs[1].rho, eqs[2].rho], [50.0; 2]);
+}
+
+#[test]
+fn nextgen_a_cold_contact_caps_its_tangent_penalty_at_penalty_max() {
+    use super::{Eq, Kind, Local, FIXED, FINE, PENALTY, PENALTY_MAX};
+    // FRICTION-O's heavy-body probe: Studio caps a new contact's weight penalty Penalty·m·|g| at PenaltyMax, which
+    // binds above m·g = PenaltyMax/Penalty ≈ 1.33e6 (mass 6796 at 196.2).
+    let on = |kind: Kind, axis: usize, k: f64| {
+        let mut j = [[0.0; 6]; 2];
+        j[0][axis] = 1.0;
+        Eq { body: [0, FIXED], local: [0, FIXED], j, ..equation(kind, false, k) }
+    };
+    let (g, dt) = (196.2, 1.0 / 60.0);
+    let tangents = |inv_m: f64, mass: f64, cold_cap: bool| {
+        // One body (no rotation) whose tangent rows' own effective mass 1/w_t is 1/inv_m.
+        let local = Local { inv_m: vec![inv_m], inv_inertia: vec![[0.0; 9]], ..Local::default() };
+        let mut eqs = [Eq { mass, rho: 50.0, ..on(Kind::Normal, 1, 50.0) }, on(Kind::Tangent, 0, 1.0), on(Kind::TangentSecond, 2, 1.0)];
+        super::NextGen::share_tangent_penalties(&mut eqs, &local, g, dt, true, true, cold_cap);
+        [eqs[1].rho, eqs[2].rho]
+    };
+    let cap = PENALTY_MAX / (FINE * FINE);
+    // Just above the cap (750·7000·196.2 = 1.03e9): PenaltyMax/240²; REE_COLD_TANGENT_CAP=0 leaves it uncapped.
+    assert!(PENALTY * 7000.0 * g > PENALTY_MAX);
+    assert_eq!(tangents(0.5, 7000.0, true), [cap; 2]);
+    assert_eq!(tangents(0.5, 7000.0, false), [PENALTY * 7000.0 * g / (FINE * FINE); 2]);
+    // Just below (9.86e8): the cold law's own value, bit for bit, either way.
+    assert!(PENALTY * 6700.0 * g < PENALTY_MAX);
+    assert_eq!(tangents(0.5, 6700.0, true), [PENALTY * 6700.0 * g / (FINE * FINE); 2]);
+    assert_eq!(tangents(0.5, 6700.0, true), tangents(0.5, 6700.0, false));
+    // A row's own effective mass 1/w_t = 2^17 over the capped 17361: the floor still wins.
+    assert!(cap < 131072.0);
+    assert_eq!(tangents(2f64.powi(-17), 7000.0, true), [131072.0; 2]);
 }
 
 #[test]
@@ -1547,7 +1579,7 @@ fn nextgen_a_controller_walk_disc_keeps_its_own_penalty_and_has_no_stick_test() 
     let walk = |kind: Kind, k: f64| Eq { friction: if kind == Kind::Normal { 0.5 } else { 0.0 }, ..equation(kind, true, k) };
     let mut eqs = [contact(Kind::Normal, 5.0, 0.0), contact(Kind::Tangent, 1.0, 0.05), contact(Kind::TangentSecond, 1.0, 0.3),
         walk(Kind::Normal, 20.0), walk(Kind::Tangent, 7.0), walk(Kind::TangentSecond, 7.0)];
-    super::NextGen::share_tangent_penalties(&mut eqs, &Local::default(), 196.2, 1.0 / 60.0, false, false);
+    super::NextGen::share_tangent_penalties(&mut eqs, &Local::default(), 196.2, 1.0 / 60.0, false, false, true);
     // The contact's tangents take its normal's ρ = 5 (stiffness 1/(1/5 + 0.05) = 4 and 2); the walk keeps the joint
     // penalty each of its rows was given.
     assert_eq!(eqs.map(|eq| eq.rho), [5.0, 5.0, 5.0, 20.0, 7.0, 7.0]);
