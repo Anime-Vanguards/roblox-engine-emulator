@@ -5,6 +5,7 @@
 //! kind), its signed residual `Jv − target + αμ` and multiplier after each dual iteration, and its position-stage input
 //! shift beside the moved `J·dx`. It changes no result.
 use super::{Eq, Kind, Local, NextGen, FIXED};
+use super::super::constraints::AXIAL_FRICTION_BLOCK;
 use std::io::Write as _;
 
 #[derive(Clone, Copy)]
@@ -59,26 +60,49 @@ fn json(x: f64) -> serde_json::Value {
     serde_json::Number::from_f64(x).map_or(serde_json::Value::Null, serde_json::Value::Number)
 }
 
+/// Studio's count of a solve's constraints and rows (linear, angular, unilateral), and the constraint each row counts
+/// under (None: Studio logs no row for it).
+/// - A contact point is one constraint (its Normal row), and so is each joint row block: a hinge's point and bend blocks
+///   are two (s41 hundred-link chain: 200 constraints for 100 hinges).
+/// - A hinge's axial friction row counts under the alignment rows it follows, its first solve included, where its zero
+///   bound makes it Prescribed: a free hinge is 2 constraints with 3 angular rows (rope-light-carrier-hinged;
+///   chain-start-collidable 200 and 300).
+/// - Other Prescribed rows (Torque, RocketPropulsion) are forces to Studio, which logs no row for them.
+/// - Unilateral counts contact normals and a joint's one-sided rows with a finite bound: a winch's row counts
+///   (measure-constraints/loaded-winch: 3 for 3 winches), a taut rope or an engaged limit is a linear row with
+///   unilateral 0 (nextgen-mech-fix/cradle-tangent-start, nextgen-triage/servo-limit-start-slack).
+fn studio_counts(eqs: &[Eq]) -> (Vec<Option<usize>>, [usize; 3], usize) {
+    let mut of = Vec::with_capacity(eqs.len());
+    let mut rows = [0usize; 3];
+    let mut constraints = 0usize;
+    let mut group = None;
+    for eq in eqs {
+        let friction = eq.joint && eq.block == AXIAL_FRICTION_BLOCK && group.is_some_and(|(owner, _)| owner == eq.owner);
+        if eq.kind == Kind::Prescribed && !friction {
+            of.push(None);
+            group = None;
+            continue;
+        }
+        if eq.angular { rows[1] += 1 } else { rows[0] += 1 }
+        if eq.kind == Kind::Normal && (!eq.joint || eq.hi.is_finite()) { rows[2] += 1; }
+        if eq.joint {
+            let key = (eq.owner, eq.block);
+            if group != Some(key) && !friction { constraints += 1; }
+            group = Some(key);
+        } else {
+            group = None;
+            if eq.kind == Kind::Normal { constraints += 1; }
+        }
+        of.push(Some(constraints.saturating_sub(1)));
+    }
+    (of, rows, constraints)
+}
+
 impl Step {
     #[allow(clippy::too_many_arguments)]
     pub fn new(frame: u64, phase: u8, island: usize, dt: f64, bodies: usize, eqs: &[Eq], masses: &[f64], al: usize, linear: usize,
         rows_listed: bool) -> Self {
-        let mut rows = [0usize; 3];
-        // A contact point counts as one constraint, and so does each joint row block: a hinge's point and bend blocks
-        // are two, as Roblox's trace counts them (s41 hundred-link chain: 200 constraints for 100 hinges).
-        let mut constraints = 0;
-        let mut group = None;
-        for eq in eqs {
-            if eq.angular { rows[1] += 1 } else { rows[0] += 1 }
-            if eq.kind == Kind::Normal { rows[2] += 1; }
-            if eq.joint {
-                let key = (eq.owner, eq.block);
-                if group != Some(key) { constraints += 1; group = Some(key); }
-            } else {
-                group = None;
-                if eq.kind == Kind::Normal { constraints += 1; }
-            }
-        }
+        let (of, rows, constraints) = studio_counts(eqs);
         let total: f64 = masses.iter().sum();
         let mut value = serde_json::json!({
             "solver": "nextgen", "phase": phase, "f": frame, "island": island, "dt": dt, "bodies": bodies, "constraints": constraints,
@@ -90,7 +114,7 @@ impl Step {
             value["rowList"] = eqs.iter().enumerate().map(|(index, eq)| {
                 let bodies = eq.body.map(|b| if b == FIXED { serde_json::Value::Null } else { b.into() });
                 serde_json::json!({
-                "row": index,
+                "row": index, "constraint": of[index],
                 "owner": eq.owner.map(|id| format!("{}:{}", id.index, id.generation)),
                 "block": eq.block, "joint": eq.joint, "angular": eq.angular,
                 "kind": format!("{:?}", eq.kind),

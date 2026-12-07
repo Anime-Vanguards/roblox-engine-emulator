@@ -1399,6 +1399,10 @@ impl NextGen {
         if any_shift {
             (position, correction32) = Self::position_stage(local, eqs, g, dt, &mut self.grad, &mut self.delta, &mut self.dense, &mut self.diag, &mut self.pcr, &mut self.blocks, n, cap, ranked);
             if let Some(log) = log.as_mut() { log.position(local, eqs, &position, dt); }
+        } else if let Some(log) = log.as_mut() {
+            // Studio logs a position stage on every step, an empty one where nothing moves (all 31 traced scenes in
+            // harness-scale/traces, e.g. a lone spring or a slack rope); with nothing to shift its terms are all 0.
+            log.position(local, eqs, &vec![[0.0; 6]; n], dt);
         }
         // Write back. A solved velocity is the inertial velocity ṽ (gravity included) plus the solve's change, each in
         // float32: v = f32(ṽ) + f32(v − ṽ), so the change is rounded at ṽ's scale. Studio's lanes fit to the last digit
@@ -1898,6 +1902,9 @@ impl NextGen {
         }
         let mut al = 0.0;
         for eq in eqs {
+            // An implicit force or a fixed impulse has no multiplier and no penalty (ρ stays 0), so it adds no AL term:
+            // Studio logs 0 for a lone SpringConstraint's (constraint-props/spring-stop-limits-off, every solve).
+            if matches!(eq.kind, Kind::Force | Kind::Prescribed) { continue; }
             let c = Self::jv(local, eq, v) - eq.target;
             if eq.kind == Kind::Normal && c - eq.mu / eq.rho >= 0.0 && eq.mu == 0.0 { continue; }
             if (eq.kind == Kind::Tangent || eq.kind == Kind::TangentSecond) && eq.mu == 0.0 && c == 0.0 { continue; }
@@ -1912,11 +1919,20 @@ impl NextGen {
         let mut force = vec![[0.0f64; 6]; n];
         let mut feasibility = 0.0f64;
         for eq in eqs {
+            // An implicit force acts with its value at this iterate and has nothing to satisfy, so it adds no feasibility
+            // (Studio 0.749, constraint-props/spring-stop-limits-off: stationarity 2.30866218 at solve 120's dual 0 is
+            // gravity less the spring's force at v, and feasibility is 0 every solve). A fixed impulse is its bound.
+            let mu = match eq.kind {
+                Kind::Force => (-(eq.alpha + eq.k * (Self::jv(local, eq, &local.v) - eq.target))).clamp(eq.lo, eq.hi),
+                Kind::Prescribed => eq.lo,
+                _ => eq.mu,
+            };
             for side in 0..2 {
                 if eq.local[side] == FIXED { continue; }
                 let l = eq.local[side] as usize;
-                for c in 0..6 { force[l][c] += eq.j[side][c] * eq.mu; }
+                for c in 0..6 { force[l][c] += eq.j[side][c] * mu; }
             }
+            if matches!(eq.kind, Kind::Force | Kind::Prescribed) { continue; }
             let c = Self::jv(local, eq, &local.v) - eq.target + eq.alpha * eq.mu;
             if eq.kind == Kind::Normal && c > 0.0 { continue; }
             feasibility = feasibility.max(c.abs() * dt);
