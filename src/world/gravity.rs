@@ -1048,6 +1048,12 @@ pub(super) fn receive_motion(engine: &Engine, state: &mut State, root: InstanceI
     let turn = if target.matrix3 == before.matrix3 { Quat::IDENTITY } else {
         Quat::from_mat3a(&target.matrix3) * Quat::from_mat3a(&before.matrix3).inverse()
     };
+    // The turn is a rotation. Quat::from_mat3a takes the frames as orthonormal; when the stored frame has drifted off that,
+    // its quaternion is off unit length and the write maps every part's frame by I + |turn|²(R - I) on each received pose. A spinning
+    // ball owned by a loopback client grew its axes to 1e6 studs over about a hundred frames that way, and its world box asked
+    // the spatial grid for 4e9 cells (loopback-ownership/character-hits-balls under L4-HUMANOID's 2-tick pairs). A turn within
+    // 1e-4 of unit length is kept as it is, so an ordinary received pose writes the same bits as before.
+    let turn = if (turn.length_squared() - 1.0).abs() > 1e-4 { turn.normalize() } else { turn };
     let offset = from_root(state, &setup, root, offset);
     let centre = Vec3::from(before.translation) + offset;
     let moved = Vec3::from(target.translation - before.translation) + (turn * offset - offset);
