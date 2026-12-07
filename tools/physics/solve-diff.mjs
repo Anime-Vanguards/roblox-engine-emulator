@@ -91,7 +91,8 @@ export function reeCounts(rowList) {
 		for (const r of rowList) {
 			if (r.constraint == null) { prescribedRows++; continue; }
 			if (r.angular) rows.angular++; else rows.linear++;
-			if (r.kind === "Normal" && (!r.joint || r.hi != null)) rows.unilateral++;
+			// A newer trace marks the rows Studio counts unilateral (an engaged rod cone among the joint rows).
+			if (r.unilateral ?? (r.kind === "Normal" && (!r.joint || r.hi != null))) rows.unilateral++;
 			seen.add(r.constraint);
 		}
 		return { constraints: seen.size, rows, prescribedRows };
@@ -226,6 +227,9 @@ const termDistance = (a, b) => {
 	const y = terms(b);
 	return terms(a).reduce((d, x, k) => x == null || y[k] == null || x === y[k] ? d : d + Math.abs(x - y[k]) / Math.max(Math.abs(x), Math.abs(y[k])), 0);
 };
+// Of a step's equal-mass islands, one with the same rows first (measure-constraints/pivot-startup-threshold: 74 pairs of
+// 1-stud parts, each a hinge, ball socket or universal, logged in another order on each side), then by logged terms.
+const pairCost = (s, r) => (shape(s) === shape(r) ? 0 : 1e9) + termDistance(s, r);
 export function pairFrame(studio, ree, tol = 1e-6) {
 	const used = new Set(), byMass = new Map();
 	for (const [i, s] of studio.entries()) {
@@ -233,7 +237,7 @@ export function pairFrame(studio, ree, tol = 1e-6) {
 		if (first < 0) continue;
 		let j = first;
 		for (let k = first + 1; k < ree.length; k++) {
-			if (!used.has(k) && ree[k].solve === ree[first].solve && sameMass(s, ree[k]) && termDistance(s, ree[k]) < termDistance(s, ree[j])) j = k;
+			if (!used.has(k) && ree[k].solve === ree[first].solve && sameMass(s, ree[k]) && pairCost(s, ree[k]) < pairCost(s, ree[j])) j = k;
 		}
 		used.add(j); byMass.set(i, j);
 	}

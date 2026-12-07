@@ -385,6 +385,7 @@
 | `measure-constraints/pivot-startup-threshold` | Equal-mass pivots begin with signed gaps between 0.125 and 0.205 stud alongside a freely moving timing witness. | `measurement`, `hinge`, `ball-socket`, `universal`, `cadence` |
 | `measure-constraints/rocket-propulsion` | A guided cube fires, aborts and restarts under different thrust caps, steering settings and target radii. | `measurement`, `legacy`, `rocket` |
 | `measure-constraints/rocket-steering` | Bodies of different inertia turn toward fixed targets under axis torque caps. Text samples retain each pose through any non-finite motion and removal. | `measurement`, `legacy`, `rocket`, `steering` |
+| `measure-constraints/rod-cone-slack` | Whether a rod cone limit that never engages changes its motion. | `measurement`, `rod`, `cone` |
 | `measure-constraints/rod-cones` | Vary rod length and moving-body size while gravity loads a cone, then recover a tilt from rest. | `measurement`, `rod`, `cone` |
 | `measure-constraints/rod-length-step` | Measure travel, gravity and scripted force on both ends of a moving rod as its length changes. | `measurement`, `rod`, `cadence`, `force` |
 | `measure-constraints/rod-mass-and-grade` | Measure how two free cubes share a rod's length correction and a later axial impact across seven mass ratios and both attachment orders. | `measurement`, `rod`, `position`, `mass` |

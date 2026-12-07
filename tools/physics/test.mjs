@@ -2325,6 +2325,10 @@ test("solve-diff pairs a frame's islands by mass before shape, and leaves ree's 
 	const arms = pairFrame([arm(5, 0, 14285), arm(5, 1, 57142), arm(7, 0, 0.2267), arm(7, 1, 0.907)],
 		[arm(0, 0, 57142), arm(0, 1, 14285.1), arm(1, 0, 0.9071), arm(1, 1, 0.2268)]);
 	assert.deepEqual(arms.map(([s, r]) => `${s.solve}:${s.island}-${r.solve}:${r.island}`), ["5:0-0:1", "5:1-0:0", "7:0-1:1", "7:1-1:0"]);
+	// ... after the rows: an equal-mass island with the same rows comes before closer terms (pivot-startup-threshold's joints).
+	const joint = (solve, island, constraints, term) => ({ ...arm(solve, island, term), constraints });
+	const joints = pairFrame([joint(5, 0, 1, 3), joint(5, 1, 2, 4)], [joint(0, 0, 2, 3), joint(0, 1, 1, 4)]);
+	assert.deepEqual(joints.map(([s, r]) => `${s.island}-${r.island}`), ["0-1", "1-0"]);
 	// A solve only ree has, first in ree's order, is the first difference (rocket-propulsion-77's extra island).
 	const extra = pairFrame([isl(5, 2, 1), isl(6, 3, 1)], [isl(0, 9, 0, 3), isl(1, 2, 1), isl(2, 9, 0, 3), isl(3, 3, 1)]);
 	assert.deepEqual(extra.map(([s, r]) => [s?.solve ?? null, r?.solve ?? null]), [[null, 0], [5, 1], [null, 2], [6, 3]]);
