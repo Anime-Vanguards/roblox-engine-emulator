@@ -26,6 +26,8 @@ use std::rc::Rc;
 use mlua::Value as LuaValue;
 use crate::{Engine, services::{getter, method}, world};
 pub(super) use articulated::MechanicalLinks;
+/// The block of a hinge or cylinder's axial friction row (`Pair::axial_friction`).
+pub(super) use geometry::AXIAL_FRICTION_BLOCK;
 use articulated::{CLASSES, Kind, pose};
 use drive::{Coordinate, Drive, Limits};
 use geometry::{Alignment, Pair, Rows, Warm, angle, cross_axis, position};

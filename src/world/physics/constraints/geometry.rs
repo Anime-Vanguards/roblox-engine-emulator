@@ -16,11 +16,18 @@ const POINT: u16 = 0;
 const ALIGNMENT: u16 = 1;
 /// Roblox's Align2Axes hinge friction (DebugSimPrimalAlign2AxesDeactivateHingeFriction): see Pair::axial_friction.
 const AXIAL_FRICTION: f32 = 0.02;
+pub(crate) const AXIAL_FRICTION_BLOCK: u16 = 2 + Scalar::AxialFriction as u16;
 
 /// REE_AXIAL_FRICTION=0: no hinge friction row, as before it was emitted.
 fn axial_friction_off() -> bool {
     static OFF: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
     *OFF.get_or_init(|| std::env::var("REE_AXIAL_FRICTION").as_deref() == Ok("0"))
+}
+
+/// REE_AXIAL_FRICTION_FIRST=0: no axial friction row until the alignment rows have a lagged impulse, as before.
+fn axial_friction_first() -> bool {
+    static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    *ON.get_or_init(|| std::env::var("REE_AXIAL_FRICTION_FIRST").as_deref() != Ok("0"))
 }
 
 /// The sine of a cone's swing at and below which the Next Generation solver gives the cone no row: see Pair::cone.
@@ -386,10 +393,15 @@ impl Pair {
     /// alignment carries no load, keeps its spin until it lands on its slide limit (zz-probe/cyl-stop-decel).
     fn axial_friction(&self, axis: Vec3, lagged: Option<Alignment>, rows: &mut Rows<'_>) {
         if axial_friction_off() { return; }
-        let Some(Alignment { impulses: [y, z], dt: previous }) = lagged else { return };
-        if previous <= 0.0 { return; }
-        let bound = AXIAL_FRICTION * y.hypot(z) * (self.dt / previous);
-        if !(bound > 0.0 && bound.is_finite()) { return; }
+        // Studio 0.749 keeps the row in every solve, a new hinge's first included, with a zero bound until the alignment
+        // rows have an impulse to scale: rope-light-carrier-hinged logs 3 angular rows on all 43 solves of a hinge whose
+        // alignment carries no load, and measure-constraints/chain-start-collidable 300 for 100 hinges from the first
+        // solve. A zero bound makes it a Prescribed row of impulse 0, which moves nothing.
+        let bound = match lagged {
+            Some(Alignment { impulses: [y, z], dt: previous }) if previous > 0.0 => AXIAL_FRICTION * y.hypot(z) * (self.dt / previous),
+            _ => 0.0,
+        };
+        let bound = if bound > 0.0 && bound.is_finite() { bound } else if axial_friction_first() { 0.0 } else { return };
         let mut row = self.angular(axis);
         row.min_impulse = -bound;
         row.max_impulse = bound;
@@ -615,9 +627,11 @@ mod tests {
         let mut output = Vec::new();
         let mut warm = Warm::default();
         emit(&pair, &mut warm, &mut output, true);
-        assert_eq!(output.len(), 5);
-        assert!(friction(&output).is_none(), "the first solve has no lagged alignment impulse");
-        for (row, impulse) in output.iter_mut().zip([90.0, 90.0, 90.0, 3.0, -4.0]) { row.impulse = impulse; }
+        // The first solve has no lagged alignment impulse: the row is there (Studio counts it) with a zero bound.
+        assert_eq!(output.len(), 6);
+        let first = friction(&output).unwrap();
+        assert_eq!((first.min_impulse, first.max_impulse), (0.0, 0.0));
+        for (row, impulse) in output.iter_mut().zip([90.0, 90.0, 90.0, 3.0, -4.0, 0.0]) { row.impulse = impulse; }
         warm.solved(&output);
 
         // Two rail rows now sit before the alignment rows where three point rows were: the bound still reads the
@@ -640,7 +654,7 @@ mod tests {
         assert!((friction(&output).unwrap().max_impulse - 0.02 * 10.0).abs() < 1e-6);
         let mut warm = Warm::default();
         emit(&pair, &mut warm, &mut output, true);
-        assert!(friction(&output).is_none());
+        assert_eq!(friction(&output).unwrap().max_impulse, 0.0);
     }
 
     #[test]
