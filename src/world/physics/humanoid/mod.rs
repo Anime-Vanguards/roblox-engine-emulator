@@ -28,6 +28,7 @@ struct Names {
     material: NameId, floor: NameId, air: EnumItemId, gravity: NameId, group: NameId,
     seat: crate::ClassId, vehicle_seat: crate::ClassId, truss: crate::ClassId,
     velocity: NameId, angular_velocity: NameId, running: NameId, climbing: NameId,
+    evaluate: NameId,
 }
 
 impl Names {
@@ -37,7 +38,9 @@ impl Names {
             floor: r.name_id("FloorMaterial")?, air: r.enum_item("Material", "Air")?, gravity: r.name_id("Gravity")?, group: r.name_id("CollisionGroupId")?,
             seat: r.class_id("Seat")?, vehicle_seat: r.class_id("VehicleSeat")?, truss: r.class_id("TrussPart")?,
             velocity: r.name_id("AssemblyLinearVelocity")?, angular_velocity: r.name_id("AssemblyAngularVelocity")?,
-            running: r.name_id("Running")?, climbing: r.name_id("Climbing")? })
+            running: r.name_id("Running")?, climbing: r.name_id("Climbing")?,
+            evaluate: r.name_id("EvaluateStateMachine")?,
+        })
     }
 }
 
@@ -278,6 +281,8 @@ pub(in crate::world) struct Controllers {
     steady: steady::Steady,
     translation: translation::Groups,
     changed: Vec<InstanceId>,
+    /// Humanoids with EvaluateStateMachine off and their root parts (NextGen: their assemblies step 2-tick pairs).
+    unevaluated: Vec<(InstanceId, InstanceId)>,
 }
 
 impl Controllers {
@@ -362,6 +367,17 @@ impl Controllers {
             hold_on_release(state, root, before, machine);
         }
         true
+    }
+
+    /// A Humanoid whose state machine is off releases its rig every step. NextGen keeps the root's assembly at 120 Hz when
+    /// the controller was driving the rig as the state machine went off; a rig that never had it on follows its free
+    /// assembly (upright-response r6-passive-pitch and freefall-contact r15-zero-passive are exact at f0 that way).
+    pub(in crate::world) fn release_unevaluated(&mut self, state: &mut State, id: InstanceId, root: Option<InstanceId>) {
+        let tracked = self.index(id).is_some() || self.unevaluated.iter().any(|&(h, _)| h == id);
+        self.release(state, id);
+        self.unevaluated.retain(|&(h, _)| h != id);
+        let next_generation = state.physics.as_ref().is_some_and(|scene| scene.next_generation());
+        if let Some(root) = root.filter(|_| tracked && next_generation && motion::idle_pairs_enabled()) { self.unevaluated.push((id, root)); }
     }
 
     pub(in crate::world) fn release(&mut self, state: &mut State, id: InstanceId) {
@@ -462,7 +478,10 @@ fn count_drive(uses: &mut Vec<(u64, u8)>, generation: u64, body: BodyId) {
 }
 
 impl rows::Source for Motors {
-    fn active(&self) -> bool { self.controls.borrow().activity.active() }
+    fn active(&self) -> bool {
+        let controls = self.controls.borrow();
+        controls.activity.active() || !controls.unevaluated.is_empty()
+    }
 
     fn bodies_changed(&mut self, step: &Step<'_>, changes: &[rows::BodyChange]) {
         self.controls.borrow_mut().bodies_changed(step, changes);
@@ -513,11 +532,22 @@ impl rows::Source for Motors {
         // Studio 0.749 state-transitions sit, stand, ask-Seated and ask-PlatformStanding: a rig its controller has let
         // go of still steps at 240 Hz. It falls 10, 36 and 78 g·h² over the first three frames, where its free
         // assembly would take 60 Hz (16, 48, 96).
-        let controls = self.controls.borrow();
+        let mut controls = self.controls.borrow_mut();
         for id in &controls.activity.awake {
             let r = &controls.rigs[controls.slots[id.index as usize]];
             if !matches!(r.drive.state, SEATED | PLATFORM_STANDING) { continue; }
             if let Some(body) = r.binding.body.filter(|&b| step.awake(b)) { rates.push(([body, body], 1)); }
+        }
+        // NextGen (L4-HUMANOID, Studio 0.749): a rig whose Humanoid has EvaluateStateMachine off steps 2-tick pairs.
+        // awake-state-machine (f31 write, both residues), state-transitions evaluate (f36) and freefall-corners *-off:
+        // the released standing rig falls 12, 28 and 44 g·h² over its first three frames with vy -3.27 a frame, where
+        // its free assembly took 60 Hz (16, 32, 48). Off with REE_HUMANOID_IDLE_PAIRS=0.
+        let evaluate = controls.names.evaluate;
+        let dom = &step.state.dom;
+        controls.unevaluated.retain(|&(h, root)| dom.get(h).is_some() && dom.get(root).is_some() && dom.boolean(h, evaluate) == Some(false));
+        for &(h, root) in &controls.unevaluated {
+            if controls.index(h).is_some() { continue; }
+            if let Some(body) = step.body(root).filter(|&b| step.awake(b)) { rates.push(([body, body], 2)); }
         }
     }
 
@@ -999,7 +1029,9 @@ pub(in crate::world) fn install(engine: &Rc<Engine>) -> Option<Handle> {
     ragdoll::install(engine);
     let controls = Rc::new(RefCell::new(Controllers { names: Names::new(&engine.reflection)?, rigs: Vec::new(), slots: Vec::new(),
         holders: Vec::new(), activity: activity::Activity::default(), changed: Vec::new(),
-        steady: steady::Steady::new(), translation: translation::Groups::from_environment() }));
+        steady: steady::Steady::new(), translation: translation::Groups::from_environment(),
+        unevaluated: Vec::new(),
+    }));
     let humanoid = engine.reflection.class_id("Humanoid")?;
     for (name, relative) in [("GetMoveVelocity", false), ("GetRelativeVelocityAtFloor", true)] {
         let method_name = engine.reflection.name_id(name)?;

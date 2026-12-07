@@ -553,7 +553,7 @@ fn step_one(engine: &Rc<Engine>, names: &Names, id: InstanceId, delta: f64) -> b
         let frame = Frame { root, remote, server: engine.options.server(), physical: if remote { None } else { physical } };
         walk(state, reflection, names, id, root, delta);
         if state.dom.boolean(id, names.evaluate) == Some(false) {
-            release_controller(state, id);
+            if let Some(control) = state.humanoids.control.clone() { control.borrow_mut().release_unevaluated(state, id, root); }
             return true;
         }
         let chair = if engine.options.physics && remote && let Some(root) = root {

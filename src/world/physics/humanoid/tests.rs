@@ -440,6 +440,30 @@ fn nextgen_seated_and_platform_standing_rigs_fall_at_240_hz() {
 }
 
 #[test]
+fn nextgen_rig_with_its_state_machine_off_falls_in_two_tick_pairs() {
+    // Studio 0.749 measure-humanoid/awake-state-machine and state-transitions evaluate: a standing rig whose Humanoid
+    // has EvaluateStateMachine turned off falls 12, 28 and 44 g·h² over its first three frames (2-tick pairs), not the
+    // free assembly's 16, 32 and 48.
+    let engine = Engine::new(Options { physics: true, physics_solver: Some(PhysicsSolver::NextGeneration), mode: "play".into(),
+        run_context: RunContext::Server, local_player: false, ..Options::default() }).unwrap();
+    let lua = mlua::Lua::new();
+    lua::start(&lua, &engine).unwrap();
+    run(&lua, &engine, &format!(r#"{RIG}
+
+        frames(39)
+        local y0 = root.Position.Y
+        assert(math.abs(y0 - 3) < 1e-4, "standing height " .. y0)
+        h.EvaluateStateMachine = false
+        local gh2 = workspace.Gravity / 240 / 240
+        for _, expected in {{12, 40, 84}} do
+            frames(1)
+            local drop = (y0 - root.Position.Y) / gh2
+            assert(math.abs(drop - expected) < 0.05, "EvaluateStateMachine off: drop " .. drop .. " g·h², Studio " .. expected)
+        end
+    "#));
+}
+
+#[test]
 fn nextgen_platform_standing_rig_knocked_into_the_air_flies_at_240_hz() {
     // Studio 0.749 game-moves/knockback-platformstand: a standing rig set PlatformStand and given (30, 20, 0) flies on
     // four single ticks a frame, rising 4h·v - 10 g·h² each frame (a 60 Hz step would rise 4h·v - 16 g·h²).
