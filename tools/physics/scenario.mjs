@@ -57,8 +57,12 @@ export function parseScenario(root, file, rawText) {
 	if (!Number.isSafeInteger(frames) || frames < 1 || !["client", "server", "loopback"].includes(context))
 		throw new Error(`${name}: invalid frames or context`);
 	if (!Number.isSafeInteger(perfFrom) || perfFrom < 1 || perfFrom > frames) throw new Error(`${name}: invalid perf-from frame`);
+	// studio-version names the build the scene's truth is captured on: the legacy pin (0.747, the default) or NextGen's
+	// (0.749), which marks the scene NextGen-only, so a legacy capture refuses it. The header is part of the text either
+	// way, so a scene's hash is the hash of the text as written.
 	const version = options["studio-version"] ?? "0.747";
-	if (version !== legacyBuild && !legacyBuild.startsWith(version + ".")) throw new Error(`${name}: requests Studio ${version}, checkout pins ${legacyBuild}`);
+	const pin = Object.values(solvers).find(p => p.build === version || p.build.startsWith(version + "."));
+	if (!pin) throw new Error(`${name}: requests Studio ${version}; write studio-version=0.747 (legacy, the default) or 0.749 (a NextGen-only scene)`);
 	const tags = new Set(String(options.tags || "").split(",").filter(Boolean));
 	for (const tag of ["perf", "chaotic"]) if (options[tag]) tags.add(tag);
 	const cohorts = cohortRanges(options["perf-cohorts"], perfFrom, frames);
@@ -66,7 +70,8 @@ export function parseScenario(root, file, rawText) {
 	// hand assemblies to); the first client records as usual.
 	const clients = Number(options.clients ?? 1);
 	if (![1, 2].includes(clients) || clients === 2 && context !== "loopback") throw new Error(`${name}: clients=2 needs context=loopback`);
-	return { name, frames, perfFrom, cohorts, context, tags, hash: digest(text), text, ...(clients === 2 ? { clients } : {}) };
+	return { name, frames, perfFrom, cohorts, context, tags, hash: digest(text), text, ...(clients === 2 ? { clients } : {}),
+		...(pin.name !== "legacy" ? { studioSolver: pin.name } : {}) };
 }
 
 export function scenarios() {

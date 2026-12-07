@@ -1856,6 +1856,12 @@ export async function main(argv) {
 			console.log("Next: " + command + " run"); return;
 		}
 		if (opts.capture) {
+			// A scene pinned to NextGen's build (studio-version=0.749) has no legacy truth: a named one is refused, and the
+			// pending list leaves it out.
+			const nextgenOnly = solver.name === "legacy" ? items.filter(s => s.studioSolver === "nextgen") : [];
+			if (nextgenOnly.length && requested.length)
+				throw new Error(`${nextgenOnly.map(s => s.name).join(", ")}: studio-version=0.749 marks a NextGen-only scene; capture it with --solver nextgen`);
+			if (nextgenOnly.length) items = items.filter(s => !nextgenOnly.includes(s));
 			// One residue takes the residue path too when there is a raw cache, so its fixture keeps the residues on record.
 			const residues = opts.creationResidues ?? (opts.creationResidue != null && opts["solver-trace"] == null && cacheDirectory() ? [opts.creationResidue] : null);
 			if (residues) captureResidues(items, { ...opts, creationResidues: residues }, scratch);

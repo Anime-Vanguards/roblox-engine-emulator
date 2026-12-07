@@ -95,6 +95,19 @@ test("ordinary, phase-observed and timed NextGen replays request the engine solv
 	assert.ok(!reeRun(scene,os.tmpdir()).args.includes("nextgen"));
 });
 
+test("studio-version=0.749 marks a NextGen-only scene; another version names the two it accepts", () => {
+	const text = header => `-- physics: frames=3 context=server ${header}\nPH.run()\n`;
+	const parse = header => parseScenario(here, path.join(here, "scenarios", "test", "pin.luau"), text(header));
+	for (const header of ["", "studio-version=0.747", "studio-version=0.747.0.7471481"]) assert.ok(!("studioSolver" in parse(header)), header);
+	for (const header of ["studio-version=0.749", "studio-version=0.749.0.7491426"]) {
+		const s = parse(header);
+		assert.equal(s.studioSolver, "nextgen");
+		assert.equal(s.hash, digest(text(header)), "the hash is the text's as written");
+	}
+	for (const header of ["studio-version=0.748", "studio-version=0.74", "studio-version=0.749.0.1"])
+		assert.throws(() => parse(header), /requests Studio .*; write studio-version=0\.747 \(legacy, the default\) or 0\.749 \(a NextGen-only scene\)/);
+});
+
 test("a clients=2 loopback scene runs a second player that does nothing and keeps its own sessions and truth", () => {
 	const parse = header => parseScenario(here, path.join(here, "scenarios", "test", "two.luau"), `-- physics: frames=3 ${header}\nPH.run()\n`);
 	const two = parse("context=loopback clients=2"), one = parse("context=loopback");

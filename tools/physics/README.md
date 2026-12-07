@@ -54,7 +54,7 @@ Roblox updates the Studio flag cache, and flags outside the solver family can ch
 
 ## Write a scenario
 
-Put a Luau file under `tools/physics/scenarios/<group>/`. The runner supplies `PH` to both engines. In the first comment, give the frame count and context. Optional tags are comma-separated. The optional Studio version accepts `0.747` or the full pinned build. Create the scene in code. The run starts at a Heartbeat, samples the initial state at frame 0, and samples each subsequent frame at PostSimulation.
+Put a Luau file under `tools/physics/scenarios/<group>/`. The runner supplies `PH` to both engines. In the first comment, give the frame count and context. Optional tags are comma-separated. The optional Studio version accepts `0.747` or the full pin; `studio-version=0.749` (or NextGen's full pin) marks a NextGen-only scene, which a legacy capture refusesned build. Create the scene in code. The run starts at a Heartbeat, samples the initial state at frame 0, and samples each subsequent frame at PostSimulation.
 
 ```luau
 -- physics: frames=90 context=server tags=flight studio-version=0.747
