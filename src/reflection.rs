@@ -443,8 +443,6 @@ pub struct ClassInfo {
     pub callbacks: FxHashSet<NameId>,
     /// Own recorded defaults (`None`: the class has no default table at all)
     pub raw_defaults: Option<FxHashMap<NameId, RawDefault>>,
-    /// Own values an instance a file holds reads of a property the file leaves out ([`Reflection::file_defaults`])
-    file_defaults: Box<[(NameId, Variant)]>,
     /// The dump lists it: ReflectionService (GetClass, GetClasses) reports it. The classes only rbx-dom describes are the ones a
     /// script cannot get there (Player, CoreGui, UserGameSettings: GetClass gives nil for them in a playing client)
     pub reflected: bool,
@@ -763,23 +761,6 @@ fn default_supplement() -> [(&'static str, &'static str, Variant); 30] {
         ("ParticleEmitter", "WarpScrollSpeedX", constant(0.0)),
         ("ParticleEmitter", "WarpScrollSpeedY", constant(0.0)),
         ("ParticleEmitter", "AlphaErosion", constant(0.0)),
-    ]
-}
-
-// What an instance a file holds reads of a property the file leaves out, where a new instance reads another
-// ([`Reflection::file_defaults`]): a ParticleEmitter's DetailContent and WarpContent none, its DetailSize, DetailWarpStrength and
-// BaseWarpStrength 0 (Studio 0.749.0.7491426 with its beta Detail & Warp Effects on: a model saved without them, loaded through
-// SerializationService:DeserializeInstancesAsync and inserted as an rbxm alike, each read back by a script; WarpSize reads 1 and
-// the other members the values a new emitter has, [`default_supplement`])
-fn file_supplement() -> [(&'static str, &'static str, Variant); 5] {
-    use rbx_dom_weak::types::{Content, NumberSequence, NumberSequenceKeypoint};
-    let zero = || Variant::NumberSequence(NumberSequence { keypoints: vec![NumberSequenceKeypoint::new(0.0, 0.0, 0.0), NumberSequenceKeypoint::new(1.0, 0.0, 0.0)] });
-    [
-        ("ParticleEmitter", "DetailContent", Variant::Content(Content::none())),
-        ("ParticleEmitter", "DetailSize", zero()),
-        ("ParticleEmitter", "DetailWarpStrength", zero()),
-        ("ParticleEmitter", "BaseWarpStrength", zero()),
-        ("ParticleEmitter", "WarpContent", Variant::Content(Content::none())),
     ]
 }
 
@@ -1435,14 +1416,6 @@ impl Reflection {
                 self.classes[id as usize].raw_defaults.get_or_insert_with(FxHashMap::default).insert(name, RawDefault::Dom(value));
             }
         }
-        for (class, name, value) in file_supplement() {
-            if let Some(&id) = self.class_ids.get(class) {
-                let name = self.intern(name);
-                let mut held = std::mem::take(&mut self.classes[id as usize].file_defaults).into_vec();
-                held.push((name, value));
-                self.classes[id as usize].file_defaults = held.into_boxed_slice();
-            }
-        }
 
         for &(class, name, instance_type) in INSTANCE_TYPE_SUPPLEMENT {
             let own = self.class_ids.get(class).map_or(&[][..], |&id| &self.classes[id as usize].own_properties);
@@ -1543,7 +1516,6 @@ impl Reflection {
             methods: FxHashSet::default(),
             callbacks: FxHashSet::default(),
             raw_defaults: None,
-            file_defaults: Box::new([]),
             reflected: false,
             serialized: false,
             display: Box::new([]),
@@ -2066,13 +2038,6 @@ impl Reflection {
         }
         let base = name.strip_suffix("Content").filter(|base| !base.is_empty())?;
         string(base).or_else(|| string(&format!("{base}Id"))).or_else(|| string(&format!("{base}ID")))
-    }
-
-    /// What an instance of `class` a file holds reads of each property the file leaves out where a new instance reads another,
-    /// inherited ones included: a mount gives it them as its own values (project/plan.rs, project.rs `hold_file_defaults`), where
-    /// `Instance.new` leaves the class's defaults. Studio's measured reads ([`file_supplement`]).
-    pub fn file_defaults(&self, class: ClassId) -> impl Iterator<Item = &(NameId, Variant)> {
-        std::iter::successors(Some(class), |&id| self.class(id).superclass).flat_map(|id| self.class(id).file_defaults.iter())
     }
 
     /// Every (string asset id, Content view) pair of `class`, inherited ones included.

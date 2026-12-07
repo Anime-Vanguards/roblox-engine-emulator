@@ -14475,14 +14475,13 @@ fn a_particle_emitter_has_the_detail_and_warp_members_of_0749s_beta() {
     assert!(errors.is_empty(), "{errors:?}");
 }
 
-/// A file's ParticleEmitter reads a Detail & Warp member the file leaves out as Studio 0.749.0.7491426 with the beta on reads
-/// one (a model saved without them, loaded through SerializationService and inserted as an rbxm alike): DetailContent and
-/// WarpContent none, DetailSize, DetailWarpStrength and BaseWarpStrength 0, the rest as a new emitter has them; one the file
-/// holds reads what it holds. That holds for a model file, its clone and a Rojo project node's `$className`, over a `$path`'s
-/// Folder too (`rojo build` writes it with only the node's values); a node's `$properties` set over a model file leave the
-/// file's values alone.
+/// A file's ParticleEmitter reads a Detail & Warp member the file leaves out as a new emitter has it, the default contents and
+/// the sizes and strengths of 1 included (Studio 0.749.0.7491426 with the beta on: a model that holds none of them, loaded
+/// through SerializationService:DeserializeInstancesAsync); one the file holds reads what it holds. That holds for a model
+/// file, its clone and a Rojo project node's `$className`, over a `$path`'s Folder too; a node's `$properties` set over a
+/// model file leave the file's values alone.
 #[test]
-fn a_file_that_leaves_out_a_particle_emitters_detail_and_warp_members_reads_them_as_studio_reads_a_file() {
+fn a_file_that_leaves_out_a_particle_emitters_detail_and_warp_members_reads_a_new_emitters_values() {
     use rbx_dom_weak::types::{Content, NumberRange, NumberSequence, NumberSequenceKeypoint, Variant};
     let dir = std::env::temp_dir().join(format!("ree-detail-warp-files-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&dir);
@@ -14525,11 +14524,7 @@ fn a_file_that_leaves_out_a_particle_emitters_detail_and_warp_members_reads_them
     let (lua, engine) = start();
     super::project::mount_at(&engine, &super::project::Mount::parse(&format!("ReplicatedStorage/Effects={}", dir.to_string_lossy()), false).unwrap()).unwrap();
     let output = run(&lua, &engine, &format!(r#"{DETAIL_WARP_READ}
-        local None = "Enum.ContentSourceType.None nil"
-        local Unsaved = table.clone(Default)
-        Unsaved.DetailContent, Unsaved.WarpContent = None, None
-        Unsaved.DetailSize, Unsaved.DetailWarpStrength, Unsaved.BaseWarpStrength = Zero, Zero, Zero
-        local Bare = table.clone(Unsaved)
+        local Bare = table.clone(Default)
         Bare.DetailEnabled = "true"
         local Saved = {{
             DetailEnabled = "true", WarpEnabled = "true",
@@ -14545,8 +14540,8 @@ fn a_file_that_leaves_out_a_particle_emitters_detail_and_warp_members_reads_them
         check(Effects.Saved, Saved, "a file's that holds them")
         check(Effects.Bare, Bare, "a file's that leaves them out")
         check(Effects.Bare:Clone(), Bare, "its clone's")
-        check(Effects.Node, Unsaved, "a project node's")
-        check(Effects.Classed, Unsaved, "a project node's over a folder")
+        check(Effects.Node, Default, "a project node's")
+        check(Effects.Classed, Default, "a project node's over a folder")
         check(Effects.Over, Saved, "a project node's over a file")
         assert(Effects.Over.Rate == 7, `the node's Rate: {{Effects.Over.Rate}}`)
     "#));
