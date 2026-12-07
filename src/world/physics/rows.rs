@@ -612,6 +612,10 @@ pub struct Row {
     pub applied: bool,
     /// How Studio 0.749's Next Generation trace logs the row, where that differs from how it solves. Trace only.
     pub logged: Logged,
+    /// Next Generation solver: a soft row's compliance per unit of its inverse effective mass, 1/(h·(h·K + C)) for a
+    /// spring-damper of stiffness K and damping C per unit mass (a non-kinematic AnimationConstraint). The row then has
+    /// its own effective mass 1/w for its penalty, PenaltyScaling/w, and compliance `soft`·w; zero for every other row.
+    pub soft: f32,
 }
 
 /// How Studio 0.749's Next Generation trace (PrimalConvergenceTrace, PrimalObjective) logs a joint row, where that differs
@@ -621,7 +625,8 @@ pub enum Logged {
     #[default]
     AsSolved,
     /// A limit Studio keeps a row for on every solve while it is inactive: ree solves it as a fixed zero impulse, and the
-    /// trace counts it as a row of its block's constraint (rod cones, spring stops).
+    /// trace counts it as a row of its block's constraint (rod cones, spring stops, an AnimationConstraint's rows under a
+    /// zero MaxForce or MaxTorque).
     Idle,
     /// An engaged rod cone: Studio counts it unilateral and leaves it out of `constraint_al` (measure-constraints/rod-cones).
     RodCone,
@@ -659,6 +664,7 @@ impl Row {
             tangent: 0,
             applied: false,
             logged: Logged::AsSolved,
+            soft: 0.0,
         }
     }
 
@@ -671,6 +677,7 @@ impl Row {
             tangent: 0,
             applied: false,
             logged: Logged::AsSolved,
+            soft: 0.0,
         }
     }
 

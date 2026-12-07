@@ -353,7 +353,9 @@
 | `machines/winch-basket` | A shortening winch rope raises a basket with a loose block resting on its floor. | `rope`, `winch`, `cargo`, `chaotic` |
 | `measure-constraints/alignment` | Position and orientation drives step through changes in responsiveness, force or torque cap, target frame and reaction. | `measurement`, `align-position`, `align-orientation` |
 | `measure-constraints/alignment-gains` | Repeated position and orientation steps test discrete drive gains at eight responsiveness settings. | `measurement`, `alignment`, `gain` |
+| `measure-constraints/animation-cap` | Non-kinematic AnimationConstraints pull free cubes toward anchored references with MaxForce and MaxTorque small enough to bind, one cap at zero, and a two-body pair. | `measurement`, `animationconstraint`, `caps` |
 | `measure-constraints/animation-joint` | A dynamic animation joint and its kinematic control track translation and rotation with adjustable strengths and caps. | `measurement`, `animation`, `assembly` |
+| `measure-constraints/animation-transform` | Non-kinematic AnimationConstraints hold free cubes at a Transform that is not the identity, set at birth or later, with turned attachments, a two-body pair and softer compliance. | `measurement`, `animationconstraint`, `transform` |
 | `measure-constraints/applied-forces` | Constant and inverse-square forces and torques drive centred and offset attachments in three reference frames. | `measurement`, `vector-force`, `torque`, `line-force` |
 | `measure-constraints/articulation-frames` | An oblique ball socket hits its swing and twist stops while a universal joint aligns initially parallel secondary axes. | `measurement`, `ball-socket`, `universal`, `joint-frame` |
 | `measure-constraints/attachment-reads` | Read both animation attachment frames before stepping and as their parts re-enter the world. | `measurement`, `animation`, `attachments`, `joint-list` |

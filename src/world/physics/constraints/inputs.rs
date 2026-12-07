@@ -13,6 +13,18 @@ pub(super) struct DriveNames {
     servo_effort: NameId,
 }
 
+/// A non-kinematic AnimationConstraint's properties (`super::animation`).
+#[derive(Clone, Copy)]
+pub(super) struct AnimationNames {
+    pub kinematic: NameId,
+    pub linear_strength: NameId,
+    pub angular_strength: NameId,
+    pub linear_damping: NameId,
+    pub angular_damping: NameId,
+    pub max_force: NameId,
+    pub max_torque: NameId,
+}
+
 #[derive(Clone, Copy)]
 pub(super) struct StopNames {
     enabled: NameId,
@@ -39,6 +51,7 @@ pub(super) struct Keys {
     pub inclination: NameId,
     pub friction: NameId,
     pub max_angle: NameId,
+    pub animation: AnimationNames,
     motor: EnumItemId,
     servo: EnumItemId,
 }
@@ -61,6 +74,9 @@ impl Keys {
             cylinder_stops: StopNames { enabled: n("AngularLimitsEnabled"), bounce: n("AngularRestitution"), ..hinge_stops },
             twist_stops: StopNames { enabled: n("TwistLimitsEnabled"), lower: n("TwistLowerAngle"), upper: n("TwistUpperAngle"), ..hinge_stops },
             inclination: n("InclinationAngle"), friction: n("MaxFrictionTorque"), max_angle: n("MaxAngle"),
+            animation: AnimationNames { kinematic: n("IsKinematic"), linear_strength: n("LinearStrength"),
+                angular_strength: n("AngularStrength"), linear_damping: n("LinearDamping"), angular_damping: n("AngularDamping"),
+                max_force: n("MaxForce"), max_torque: n("MaxTorque") },
             motor: r.enum_item("ActuatorType", "Motor").expect("ActuatorType.Motor"),
             servo: r.enum_item("ActuatorType", "Servo").expect("ActuatorType.Servo") }
     }
@@ -75,6 +91,10 @@ impl Keys {
         }
         for s in [self.hinge_stops, self.slide_stops, self.cylinder_stops, self.twist_stops] {
             names.extend([s.enabled, s.lower, s.upper, s.bounce]);
+        }
+        if super::animation::animcon_phys() {
+            let a = self.animation;
+            names.extend([a.kinematic, a.linear_strength, a.angular_strength, a.linear_damping, a.angular_damping, a.max_force, a.max_torque]);
         }
         names.sort_unstable();
         names.dedup();

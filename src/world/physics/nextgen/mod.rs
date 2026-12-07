@@ -214,6 +214,8 @@ struct Eq {
     h: [f64; 3],
     /// `Row::logged`: how Studio's trace counts the row and whether its AL term logs it.
     logged: Logged,
+    /// `Row::soft`: a soft row's compliance per unit of its inverse effective mass, zero for any other row.
+    soft: f64,
 }
 
 impl Eq {
@@ -845,6 +847,7 @@ impl NextGen {
                         exits: false,
                         left: false,
                         pin: false,
+                        soft: 0.0,
                         angular: false, joint: false, rigid: false, owner: None, block: 0, scale: JOINT_PENALTY, position_scale: JOINT_PENALTY, positional: false, sign: 1.0, boundary: 0.0, boundary_pose: 0.0, arm: None, span: None, write: Write::None, magnitude_axes: 1, active: false, p: 0.0, h: [0.0; 3], logged: Logged::AsSolved };
                     let jac = [row6(-axis, offsets[0].cross(-axis)), row6(axis, offsets[1].cross(axis))];
                     for side in 0..2 {
@@ -970,6 +973,7 @@ impl NextGen {
                 force: 0.0,
                 exits: false,
                 left: false,
+                soft: f64::from(row.soft),
                 write, magnitude_axes: 1, active: false, p: 0.0, h: [0.0; 3], logged: row.logged };
             let cached_dt = if row.impulse_dt > 0.0 { row.impulse_dt } else { dt };
             eq.lagged = (f64::from(row.impulse) / f64::from(cached_dt)).abs();
@@ -1373,6 +1377,15 @@ impl NextGen {
                 let trace: f64 = (e..end).map(|r| Self::inverse_mass(local, &eqs[r])).sum();
                 let block = if trace > 0.0 { (end - e) as f64 / trace } else { 0.0 };
                 for row in &mut eqs[e..end] { row.mass = block; }
+                // A soft row (an AnimationConstraint's) weighs its own effective mass, not its block's mean: Studio 0.749
+                // nextgen-triage/animation-constraint-pull logs constraint_al 3057.39 on its first iterate, which the two
+                // pulled rows give at 1/w = 0.2 each (3057.38) and not at the block's 3/trace = 0.175 (2672).
+                for r in e..end {
+                    if eqs[r].soft > 0.0 {
+                        let w = Self::inverse_mass(local, &eqs[r]);
+                        eqs[r].mass = if w > 0.0 { 1.0 / w } else { 0.0 };
+                    }
+                }
             }
             e = end;
         }
@@ -1386,7 +1399,8 @@ impl NextGen {
                 // ratios 0.01 to 100, 240 and 60 Hz). The multiplier keeps its start from `Eq::warm_start`.
                 let _ = effective;
                 eq.rho = (eq.scale * eq.mass).max(PENALTY * eq.lagged / (FINE * FINE)).max(1e-12);
-                eq.alpha = eq.joint_compliance(eq.mass, w);
+                // A soft row's compliance is its spring-damper's (`Row::soft`) on its own effective mass.
+                eq.alpha = if eq.soft > 0.0 { eq.soft * w } else { eq.joint_compliance(eq.mass, w) };
             } else {
                 // A contact carries max(m·g, its lagged force); a new one the force that stops its start velocity error
                 // within the step (bounces of 2 to 87 stud/s at 60 and 120 Hz fit to 1e-6). Only an approach counts: a

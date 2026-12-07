@@ -1,4 +1,5 @@
 //! Mechanical constraints registered with the dynamics solver.
+mod animation;
 mod articulated;
 mod ball_socket;
 mod cylindrical;
@@ -54,6 +55,7 @@ pub(super) fn install(engine: &Rc<Engine>) {
             Kind::Distance(distance::DistanceKind::Spring) => &["CurrentLength"],
             Kind::Distance(distance::DistanceKind::Torsion) => &["CurrentAngle"],
             Kind::Distance(distance::DistanceKind::Plane) => &[],
+            Kind::Animation => &[],
         };
         for &coordinate in coordinates {
             let Some(name) = r.name_id(coordinate) else { continue };

@@ -1,5 +1,5 @@
 use glam::{Mat3, Quat, Vec3};
-use super::super::{collide::Pose, rows::{BodyId, DistanceGeometry, Jacobian, Row, Step}};
+use super::super::{collide::Pose, rows::{BodyId, DistanceGeometry, Jacobian, Logged, Row, Step}};
 use super::{Coordinate, Limits};
 
 const FREE: [f32; 2] = [f32::NEG_INFINITY, f32::INFINITY];
@@ -17,6 +17,14 @@ const ALIGNMENT: u16 = 1;
 /// Roblox's Align2Axes hinge friction (DebugSimPrimalAlign2AxesDeactivateHingeFriction): see Pair::axial_friction.
 const AXIAL_FRICTION: f32 = 0.02;
 pub(crate) const AXIAL_FRICTION_BLOCK: u16 = 2 + Scalar::AxialFriction as u16;
+
+/// A soft lock's spring-damper per unit of effective mass and its force or torque cap (`Pair::soft_lock`).
+#[derive(Clone, Copy, PartialEq)]
+pub(super) struct Soft {
+    pub stiffness: f32,
+    pub damping: f32,
+    pub cap: f32,
+}
 
 /// REE_AXIAL_FRICTION=0: no hinge friction row, as before it was emitted.
 fn axial_friction_off() -> bool {
@@ -70,6 +78,10 @@ pub(super) struct Warm {
     alignment_at: Option<usize>,
     /// What those two rows ended the constraint's last solve with: the only input of the hinge friction bound.
     pub alignment: Option<Alignment>,
+    /// A soft lock's six impulses from its last solve (three point rows, then three angular rows; `Pair::soft_lock`).
+    pub soft: [f32; 6],
+    /// The step width the soft impulses were solved over, zero before the first solve.
+    pub soft_dt: f32,
 }
 
 /// A hinge or cylinder's two alignment impulses from its last solve, and that solve's width. They belong to the
@@ -106,6 +118,16 @@ impl Warm {
     /// zz-probe/hinge-rebuild2, a held bar spun at -0.05 rad/s: a new Attachment1, Attachment0 moved to another part, an
     /// Attachment1 turned about the axis, or a frame with the hinge disabled all brake the first frame as the kept hinge
     /// does (-0.04193); only a new HingeConstraint does not (-0.04999).
+    /// Keep a soft lock's impulses (`soft_lock`'s rows, emitted from `start`) for its next solve.
+    pub fn solved_soft(&mut self, rows: &[Row]) {
+        let mut next = [0usize, 3];
+        for row in &rows[self.start..self.start + self.count] {
+            let side = usize::from(row.block == ALIGNMENT);
+            if next[side] < 3 * (side + 1) { self.soft[next[side]] = row.impulse; next[side] += 1; }
+        }
+        self.soft_dt = self.width;
+    }
+
     pub fn restart(&mut self) {
         *self = Self::resuming(self.alignment);
     }
@@ -242,6 +264,52 @@ impl Pair {
     pub fn point(&self, axis: Vec3) -> Row {
         let offsets = self.arms();
         Row::point(self.bodies, offsets, axis, 0.0, FREE)
+    }
+
+    /// A non-kinematic AnimationConstraint's six rows (Next Generation solver): three point rows from `goal`'s position,
+    /// carried by end 0, to end 1's attachment, then three angular rows from `goal`'s rotation to end 1's, each a backward
+    /// Euler spring-damper per unit of its own effective mass (`Row::soft`), its impulse capped at `Soft::cap`·h. Studio
+    /// 0.749 counts them as two bilateral constraints of three rows (nextgen-triage/animation-constraint-pull: L3 A3), and
+    /// they stay out of the position stage: measure-constraints/animation-joint's arms end each 1/60 s step at exactly
+    /// x + h·v. Fitted there (five single-body arms, 64 frames: positions to 1e-7 stud, angles to 4e-6 rad): ω = 2π·60·
+    /// Strength, K = ω², C = 2·Damping·ω, the error the attachment's offset and the rotation vector of the turn.
+    pub fn soft_lock(&self, goal: Pose, linear: Soft, angular: Soft, rows: &mut Rows<'_>) {
+        let h = self.dt;
+        let gap = self.frames[1].pos - goal.pos;
+        let mut delta = Quat::from_mat3(&(self.frames[1].rot * goal.rot.transpose())).normalize();
+        if delta.w < 0.0 { delta = -delta; }
+        let (axis, angle) = delta.to_axis_angle();
+        let turn = if angle.is_finite() { axis * angle } else { Vec3::ZERO };
+        for (soft, error, rotation) in [(linear, gap, false), (angular, turn, true)] {
+            // Backward Euler of f = −m·(K·(e + h·J v) + C·J v): J v = −K·e/(h·K + C) − λ·w/(h·(h·K + C)).
+            let response = h * (h * soft.stiffness + soft.damping);
+            if !(response > 0.0 && response.is_finite()) { continue; }
+            let bound = soft.cap.max(0.0) * h;
+            // Each row starts from its impulse of the last solve, rescaled to this width: Studio 0.749's traced
+            // measure-constraints/animation-cap matches solve for solve on 73 of 86 solves this way (the rest within 5e-5
+            // relative) and on 23 started cold; animation-transform's 1/240 to 1/60 change on frame 2 to 3e-6. The rows are on the world axes,
+            // each capped alone: animation-transform's birth arm (goal 0.5, 0.5, 0.25 away, MaxForce 10000 on mass 8)
+            // takes the full cap on x and y and less on z.
+            let carried = if rotation { 3 } else { 0 };
+            let scale = if rows.warm.soft_dt > 0.0 { h / rows.warm.soft_dt } else { 0.0 };
+            for (i, axis) in [Vec3::X, Vec3::Y, Vec3::Z].into_iter().enumerate() {
+                let mut row = if rotation { self.angular(axis) } else {
+                    Row::point(self.bodies, [goal.pos - self.centres[0], self.frames[1].pos - self.centres[1]], axis, 0.0, FREE)
+                };
+                row.target = -(soft.stiffness * h) * error.dot(axis) / response;
+                row.soft = 1.0 / response;
+                row.block = if rotation { ALIGNMENT } else { POINT };
+                row.min_impulse = -bound;
+                row.max_impulse = bound;
+                // A zero cap is a fixed zero impulse that Studio still logs: measure-constraints/animation-cap's island of
+                // six arms, MaxTorque 0 and MaxForce 0 among them, counts 12 constraints with L18 A18 on every solve.
+                if bound == 0.0 { row.logged = Logged::Idle; }
+                row.impulse = (rows.warm.soft[carried + i] * scale).clamp(-bound, bound);
+                row.warm = scale > 0.0;
+                rows.push(row);
+                rows.warm.count += 1;
+            }
+        }
     }
 
     pub fn rail_row(&self, axis: Vec3) -> Row {

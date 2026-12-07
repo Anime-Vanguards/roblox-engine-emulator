@@ -356,6 +356,31 @@ fn nextgen_articulated_joints_recover_gaps_without_physical_speed_and_drive_the_
 }
 
 #[test]
+fn nextgen_animation_constraint_is_a_capped_spring_damper_toward_its_goal() {
+    // Studio 0.749 measure-constraints/animation-joint: the elastic arm (Strength 0.02, Damping 0) gains −56.849·x stud/s²
+    // on every 1/60 s step, (2π·60·0.02)², and ends it at exactly x + v/60; the weak arm's MaxForce 16 pulls its mass-8
+    // cube at 2 stud/s² flat.
+    check_solver(Some(crate::PhysicsSolver::NextGeneration), r#"
+        local _, elastic, spring = pair("AnimationConstraint", true)
+        spring.LinearStrength, spring.AngularStrength, spring.LinearDamping, spring.AngularDamping = 0.02, 0.02, 0, 0
+        elastic.CFrame = CFrame.new(2, 40, 0)
+        local _, weak, capped = pair("AnimationConstraint", true)
+        capped.LinearStrength, capped.MaxForce = 0.5, 16
+        weak.CFrame = CFrame.new(2, 40, 0)
+        step(3)
+        local x0, v0, w0 = elastic.Position.X, elastic.AssemblyLinearVelocity.X, weak.AssemblyLinearVelocity.X
+        for _ = 1, 6 do
+            step(1)
+            local x, v = elastic.Position.X, elastic.AssemblyLinearVelocity.X
+            near((v - v0) * 60, -56.849 * x, 2e-3 * math.abs(56.849 * x))
+            near(x, x0 + v / 60, 1e-5)
+            x0, v0 = x, v
+        end
+        near(weak.AssemblyLinearVelocity.X - w0, -2 * 6 / 60, 1e-5)
+    "#);
+}
+
+#[test]
 fn articulated_pivots_update_the_contact_pair_before_the_next_step() {
     use crate::{Engine, RunContext, lua, scheduler, world::tests::run};
     let engine = Engine::new(Options { physics: true, mode: "play".into(), run_context: RunContext::Server,

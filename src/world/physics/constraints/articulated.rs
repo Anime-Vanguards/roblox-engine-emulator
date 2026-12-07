@@ -1,13 +1,24 @@
 use std::{cell::RefCell, rc::{Rc, Weak}};
 use glam::{Affine3A, Mat3};
-use rustc_hash::FxHashMap;
+use rustc_hash::{FxHashMap, FxHashSet};
 use crate::{Engine, InstanceId, State, reflection::{ClassId, NameId}, value::Value, world::{self, frame, joints}};
 use super::super::{collide::Pose, rows::{self, BodyChange, BodyChangeKind, BodyId, Connection, Row, Source, Step}};
 use super::{Alignment, Inputs, Keys, Pair, Rows, Warm, distance::{DistanceKind, DistanceJoint}, ball_socket::BallSocket, cylindrical::Cylindrical, hinge::Hinge,
     prismatic::Prismatic, universal::Universal};
+use super::animation::{Animation, animcon_phys};
 
 #[derive(Clone, Copy, PartialEq)]
-pub(super) enum Kind { Hinge, Socket, Slider, Cylinder, Universal, Distance(DistanceKind) }
+pub(super) enum Kind {
+    Hinge,
+    Socket,
+    Slider,
+    Cylinder,
+    Universal,
+    Distance(DistanceKind),
+    /// A non-kinematic AnimationConstraint (REE_ANIMCON_PHYS), registered apart from `CLASSES`: it has no coordinate
+    /// getters, debug-force methods or Active getter of its own here, and carries no Massless part's mass.
+    Animation,
+}
 
 pub(super) const CLASSES: &[(&str, Kind)] = &[("HingeConstraint", Kind::Hinge), ("BallSocketConstraint", Kind::Socket),
     ("PrismaticConstraint", Kind::Slider), ("CylindricalConstraint", Kind::Cylinder), ("UniversalConstraint", Kind::Universal),
@@ -16,18 +27,28 @@ pub(super) const CLASSES: &[(&str, Kind)] = &[("HingeConstraint", Kind::Hinge), 
     ("PlaneConstraint", Kind::Distance(DistanceKind::Plane))];
 
 #[derive(Clone, Copy, PartialEq)]
-enum Settings { Hinge(Hinge), Socket(BallSocket), Slider(Prismatic), Cylinder(Cylindrical), Universal(Universal), Distance(DistanceJoint) }
+enum Settings {
+    Hinge(Hinge),
+    Socket(BallSocket),
+    Slider(Prismatic),
+    Cylinder(Cylindrical),
+    Universal(Universal),
+    Distance(DistanceJoint),
+    Animation(Animation),
+}
 
 impl Kind {
-    fn read(self, input: &Inputs<'_>) -> Settings {
-        match self {
+    /// None for a kinematic AnimationConstraint, which world/joints.rs holds as a rigid joint.
+    fn read(self, input: &Inputs<'_>) -> Option<Settings> {
+        Some(match self {
             Self::Hinge => Settings::Hinge(Hinge::read(input)),
             Self::Socket => Settings::Socket(BallSocket::read(input)),
             Self::Slider => Settings::Slider(Prismatic::read(input)),
             Self::Cylinder => Settings::Cylinder(Cylindrical::read(input)),
             Self::Universal => Settings::Universal(Universal::read(input)),
             Self::Distance(kind) => Settings::Distance(kind.read(input)),
-        }
+            Self::Animation => Settings::Animation(Animation::read(input)?),
+        })
     }
 }
 
@@ -100,6 +121,10 @@ struct Joint {
 }
 
 impl Joint {
+    /// A non-kinematic AnimationConstraint leaves a Massless part massless: Studio's count of a carried part's mass was
+    /// measured on the ten `CLASSES` only (`carry`).
+    fn carries_no_mass(&self) -> bool { matches!(self.settings, Settings::Animation(_)) }
+
     fn is_pivot(&self) -> bool {
         matches!(self.settings, Settings::Hinge(_) | Settings::Socket(_) | Settings::Universal(_))
     }
@@ -173,6 +198,7 @@ impl Joint {
             Settings::Slider(j) => j.emit(&pair, &mut rows),
             Settings::Cylinder(j) => j.emit(&pair, &mut rows),
             Settings::Universal(j) => j.emit(&pair, &mut rows),
+            Settings::Animation(j) => j.emit(&pair, &mut rows),
             Settings::Distance(j) => {
                 // In Studio 0.749 rod-coincident both mobile ends leave the world
                 // with NaN position and velocity. An anchored end stays in place.
@@ -226,6 +252,8 @@ struct Registry {
     /// it (lua::raw's collection is the only caller of Dom::free). The registry lives as long as its engine, and a place
     /// reload makes a new engine, so no pair outlives its world.
     parked: FxHashMap<InstanceId, Alignment>,
+    /// The registered non-kinematic AnimationConstraints, which carry no Massless part's mass (`Joint::carries_no_mass`).
+    animations: FxHashSet<InstanceId>,
 }
 
 impl Registry {
@@ -264,6 +292,9 @@ impl Registry {
                     self.part_users.remove(&end.part);
                     rows::release_endpoint(state, end.part);
                     carry(state, end.part, false);
+                } else if animcon_phys() && !joint.carries_no_mass() && list.iter().all(|id| self.animations.contains(id)) {
+                    // (only AnimationConstraints, which carry no mass, are left)
+                    carry(state, end.part, false);
                 }
             }
         }
@@ -283,10 +314,14 @@ impl Registry {
     fn track_ends(&mut self, state: &mut State, slot: usize) {
         let joint = &self.joints[slot];
         joint.edit_pivot(state, true);
+        let massless = joint.carries_no_mass();
         for end in joint.ends {
             let users = self.part_users.entry(end.part).or_default();
             if users.is_empty() {
                 rows::retain_endpoint(state, end.part);
+                carry(state, end.part, !massless);
+            } else if !massless && animcon_phys() {
+                // (an AnimationConstraint, which carries no mass, may have come first)
                 carry(state, end.part, true);
             }
             users.push(joint.id);
@@ -352,6 +387,7 @@ impl Registry {
     /// Returns the removed constraint's alignment impulses.
     fn remove(&mut self, state: &mut State, id: InstanceId) -> Option<Alignment> {
         let slot = self.index.remove(&id)?;
+        self.animations.remove(&id);
         let alignment = self.joints[slot].warm.alignment;
         self.joints[slot].wake(state);
         self.winches.retain(|&owner| owner != id);
@@ -365,7 +401,7 @@ impl Registry {
     }
 
     fn update(&mut self, state: &mut State, engine: &Engine, id: InstanceId, kind: Kind) {
-        if matches!(kind, Kind::Distance(_)) && !state.physics.as_ref().is_some_and(|scene| scene.next_generation()) {
+        if matches!(kind, Kind::Distance(_) | Kind::Animation) && !state.physics.as_ref().is_some_and(|scene| scene.next_generation()) {
             self.remove(state, id);
             return;
         }
@@ -373,7 +409,10 @@ impl Registry {
             if let Some(alignment) = self.remove(state, id) { self.parked.insert(id, alignment); }
             return;
         };
-        let settings = kind.read(&Inputs { keys: &self.keys, state, id });
+        let Some(settings) = kind.read(&Inputs { keys: &self.keys, state, id }) else {
+            self.remove(state, id);
+            return;
+        };
         let new_connection = if let Some(&slot) = self.index.get(&id) {
             let changed_ends = self.joints[slot].ends != ends;
             if !changed_ends && self.joints[slot].settings == settings { return; }
@@ -408,6 +447,7 @@ impl Registry {
             self.index.insert(id, self.joints.len());
             let joint = Joint { id, ends, settings, active: false, warm: Warm::resuming(self.parked.remove(&id)),
                 bodies: [None; 2], running_slot: None, pending_bind: false, recovering_birth: false, winch_dt: 1.0 / 240.0, winch_speed: 0.0 };
+            if joint.carries_no_mass() { self.animations.insert(id); }
             joint.wake(state);
             self.joints.push(joint);
             self.track_ends(state, self.joints.len() - 1);
@@ -624,6 +664,8 @@ impl Source for Articulations {
                 corrections.springs.push(bodies);
             }
             if matches!(joint.settings, Settings::Distance(_)) && !rod && !cable { return; }
+            // A soft AnimationConstraint has no position correction to promote a rate with.
+            if matches!(joint.settings, Settings::Animation(_)) { return; }
             let established = bodies.iter().any(|&id| step.previous_mechanism_dt(id).is_some());
             // Both rope-shorten takes use the whole coarse catch impulse, then
             // a quarter of its pose correction and three fine corrections.
@@ -693,7 +735,9 @@ impl Source for Articulations {
         for slot in emitted.drain(..) {
             let joint = &mut joints[slot];
             let warm = &mut joint.warm;
-            if matches!(joint.settings, Settings::Distance(_)) {
+            if matches!(joint.settings, Settings::Animation(_)) {
+                warm.solved_soft(rows);
+            } else if matches!(joint.settings, Settings::Distance(_)) {
                 for row in &rows[warm.start..warm.start + warm.count] {
                     warm.impulses[usize::from(row.block)] = row.impulse;
                     if row.warm_start_normal { warm.impulse_dt = row.impulse_dt; }
@@ -729,6 +773,7 @@ pub(super) fn install(engine: &Rc<Engine>, keys: Rc<Keys>) {
             if class.id != base && class.is_a(base) { classes.push((class.id, Kind::Distance(DistanceKind::Plane))); }
         }
     }
+    if animcon_phys() && let Some(class) = reflection.class_id("AnimationConstraint") { classes.push((class, Kind::Animation)); }
     let mut kinds = vec![None; reflection.classes.len()];
     let mut state = engine.state.borrow_mut();
     for &(class, kind) in &classes {
@@ -738,7 +783,8 @@ pub(super) fn install(engine: &Rc<Engine>, keys: Rc<Keys>) {
     let properties = keys.properties();
     let registry = Rc::new(RefCell::new(Registry { keys, kinds, classes, joints: Vec::new(), index: FxHashMap::default(),
         pending: Vec::new(), part_users: FxHashMap::default(), body_users: Vec::new(), awake: Vec::new(), binding: Vec::new(),
-        changed_users: Vec::new(), running: Vec::new(), emitted: Vec::new(), winches: Vec::new(), parked: FxHashMap::default() }));
+        changed_users: Vec::new(), running: Vec::new(), emitted: Vec::new(), winches: Vec::new(), parked: FxHashMap::default(),
+        animations: FxHashSet::default() }));
     if let Some(scene) = &mut state.physics {
         scene.mechanical_links = Some(MechanicalLinks { registry: registry.clone(), engine: Rc::downgrade(engine) });
     }
@@ -747,6 +793,8 @@ pub(super) fn install(engine: &Rc<Engine>, keys: Rc<Keys>) {
     if let Some(active) = reflection.name_id("Active") {
         let mut behaviors = engine.behaviors.borrow_mut();
         for &(class, kind) in &registry.borrow().classes {
+            // (an AnimationConstraint keeps world/joints.rs's Active)
+            if kind == Kind::Animation { continue; }
             let registry = registry.clone();
             behaviors.add_getter(class, active, crate::services::getter(move |_, engine, id| {
                 let mut state = engine.state.borrow_mut();
