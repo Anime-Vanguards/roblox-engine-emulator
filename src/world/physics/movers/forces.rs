@@ -49,6 +49,6 @@ impl Force {
                 (delta * (signed / r2.sqrt()), At::Points, reaction)
             }
         };
-        Axes { pair, at: mode, reaction }.apply(rows, vector * dt);
+        Axes { pair, at: mode, reaction }.apply_force(rows, vector * dt);
     }
 }

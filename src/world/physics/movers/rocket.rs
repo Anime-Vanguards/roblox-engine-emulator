@@ -83,7 +83,7 @@ impl Rocket {
             a.linear + a.spin.cross(a.pose.pos - a.centre)
         } else { a.linear };
         let demand = self.thrust_fraction(direction, velocity, g, step.inverse_mass(a.body));
-        motion.apply(rows, demand * self.thrust * dt);
+        motion.apply_force(rows, demand * self.thrust * dt);
 
         // Studio 0.747 rocket-propulsion: the gravity pulse fits the normalized blend of
         // the thrust direction and the goal direction. On the fixed target the measured
@@ -110,7 +110,7 @@ impl Rocket {
         let impulse = if step.next_generation {
             step.diagonal_angular_impulse(a.body, a.pose.rot, turn * dt)
         } else { step.angular_impulse(a.body, turn * dt) };
-        Axes { at: At::Angular, ..motion }.apply(rows, impulse);
+        Axes { at: At::Angular, ..motion }.apply_force(rows, impulse);
         let entered = !flight.reached && delta.length_squared() <= self.radius * self.radius;
         flight.reached |= entered;
         entered

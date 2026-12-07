@@ -607,6 +607,9 @@ pub struct Row {
     /// Next Generation solver: 1 and 2 for the two rows of a disc's tangent pair, right after the row with `disc`; 0
     /// for any other row. Only this marker pairs a joint row with a disc.
     pub tangent: u8,
+    /// Next Generation solver: a mover force (VectorForce, Torque, LineForce, BodyForce, BodyThrust, RocketPropulsion),
+    /// a fixed impulse added to its bodies' inertial velocity before the solve instead of solved as a row (`NextGen::step`).
+    pub applied: bool,
 }
 
 /// A force along a row, `f = −stiffness·(extension + dt·J v) − damping·J v`, capped at `max_force` in magnitude, solved
@@ -634,6 +637,7 @@ impl Row {
             impulse_dt: 0.0, warm_start_normal: false, clamped_extension: false, error: None, block: 0, penalty_scale: None, position_penalty_scale: None, position_cap: None, force: None, position_arm: None, position_span: None, warm: false, rigid: false,
             disc: 0.0,
             tangent: 0,
+            applied: false,
         }
     }
 
@@ -644,6 +648,7 @@ impl Row {
             min_impulse: limits[0], max_impulse: limits[1], impulse: 0.0, impulse_dt: 0.0, warm_start_normal: false, clamped_extension: false, magnitude_axes: 1, error: None, block: 0, penalty_scale: None, position_penalty_scale: None, position_cap: None, force: None, position_arm: None, position_span: None, warm: false, rigid: false,
             disc: 0.0,
             tangent: 0,
+            applied: false,
         }
     }
 

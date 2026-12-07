@@ -429,6 +429,8 @@ impl Local {
 #[derive(Default)]
 pub(super) struct NextGen {
     eqs: Vec<Eq>,
+    /// Bodies whose `unfolded` velocity this step recorded, cleared at the next step.
+    folded: Vec<BodyId>,
     sorted: Vec<Eq>,
     slot: Vec<u32>,
     parent: Vec<u32>,
@@ -506,6 +508,12 @@ fn seed_waiting(waiting: &[(usize, [BodyId; 2])], seeded: &mut [bool], out: &mut
 fn mat(m: Mat3) -> [f64; 9] {
     let c = m.to_cols_array();
     std::array::from_fn(|i| f64::from(c[i]))
+}
+
+/// REE_SOLVED_FORCES=1: a mover force is a Prescribed row inside the solve, as before forces joined ṽ (see `Row::applied`).
+fn solved_forces() -> bool {
+    static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    *ON.get_or_init(|| std::env::var("REE_SOLVED_FORCES").as_deref() == Ok("1"))
 }
 
 /// REE_FORCE_FLAT=0: a saturated force row keeps the curvature k·MaxForce/|f| and settles on the interior force, as
@@ -704,7 +712,7 @@ impl NextGen {
     /// impulses, which only its unconstrained velocity then carries.
     fn start_linear(bodies: &Bodies, id: BodyId, gravity: Vec3, dt: f32) -> Vec3 {
         let usual = if bodies.meta[id].near { bodies.before_contact_forces.linear[id] }
-            else { bodies.velocity.linear[id] - gravity * dt };
+            else { bodies.meta[id].unfolded.map_or(bodies.velocity.linear[id], |(linear, _)| linear) - gravity * dt };
         bodies.meta[id].unkicked.filter(|_| unkicked_start()).and_then(|(linear, _)| linear).unwrap_or(usual)
     }
 
@@ -720,11 +728,14 @@ impl NextGen {
     /// The spin before this step's damping. The substep loop snapshots a near body's spin before it damps it.
     fn undamped_spin(bodies: &Bodies, id: BodyId, dt: f32) -> Vec3 {
         if bodies.meta[id].near { bodies.before_contact_forces.spin[id] }
-        else { bodies.velocity.spin[id] / (-0.051295 * dt).exp() }
+        else { bodies.meta[id].unfolded.map_or(bodies.velocity.spin[id], |(_, spin)| spin) / (-0.051295 * dt).exp() }
     }
 
     pub fn step(&mut self, bodies: &mut Bodies, contacts: &mut Contacts, islands: &mut Islands, rows: &mut [Row], distances: &[(usize, DistanceGeometry)], tick: Substep) {
         self.eqs.clear();
+        for id in self.folded.drain(..) {
+            if let Some(meta) = bodies.meta.get_mut(id) { meta.unfolded = None; }
+        }
         let gravity = tick.gravity;
         let roll_plain = self.roll_plain;
         let ball_feature_strict = self.ball_feature_strict;
@@ -884,6 +895,38 @@ impl NextGen {
             let ends = if a == b { [a, a] } else { [a, b] };
             let solved = [Self::stepping(bodies, ends[0], tick), a != b && Self::stepping(bodies, ends[1], tick)];
             if !solved[0] && !solved[1] { continue; }
+            // A mover force (`Row::applied`) is no row to Studio: its impulse joins ṽ, the solve's inertial target, after
+            // gravity and spin damping, while v0, the first iterate, stays without it (a near body's v0 is the snapshot
+            // before contact forces; any other body's comes from `unfolded`, its velocity before the first fold); a body
+            // with nothing else to solve has no solve. Studio 0.749 harness-scale traces: movers/rigid-position-size's first solve logs
+            // inertial_term_before 0.1340000023 at gravity 0 with no row for its 20 Torques (as rows ree logged 0), and
+            // fuzz/rocket-propulsion-77 solves only the steps where the rocket's body touches its target (solves 671 and
+            // 673 of 670-673, 27.20006 and 153.76589 before iteration 0).
+            if row.applied && !solved_forces() {
+                let p = f64::from(row.min_impulse);
+                for side in 0..2 {
+                    if !solved[side] { continue; }
+                    let (id, j) = (ends[side], jacobian[side]);
+                    if bodies.meta[id].unfolded.is_none() {
+                        bodies.meta[id].unfolded = Some((bodies.velocity.linear[id], bodies.velocity.spin[id]));
+                        self.folded.push(id);
+                    }
+                    let inv_mass = f64::from(bodies.inv_mass[id]);
+                    let linear = [j.linear.x, j.linear.y, j.linear.z].map(|x| (f64::from(x) * p * inv_mass) as f32);
+                    let spin = mul3(&mat(bodies.inv_inertia[id]), [j.angular.x, j.angular.y, j.angular.z].map(|x| f64::from(x) * p)).map(|x| x as f32);
+                    bodies.velocity.linear[id] += Vec3::from(linear);
+                    bodies.velocity.spin[id] += Vec3::from(spin);
+                }
+                // Kept on purpose from the row form: `constrained` and the island join keep ree's old sleep (sleep.rs
+                // free fall), rate (rate.rs) and integration (`integrated` in physics/mod.rs) and island membership for a
+                // force-only body. Studio's treatment of those is not measured yet; they are the first suspects for
+                // movers/rocket-contact-start's first solve (Studio 9 bodies and 4 constraints, ree 2 and 4).
+                bodies.meta[a].constrained = true;
+                bodies.meta[b].constrained = true;
+                row.impulse = row.min_impulse;
+                if solved[0] && solved[1] { islands.join(a, b); }
+                continue;
+            }
             bodies.meta[a].constrained = true;
             bodies.meta[b].constrained = true;
             let mass = Self::reference_mass(bodies, ends, solved);

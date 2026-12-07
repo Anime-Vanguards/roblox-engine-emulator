@@ -97,6 +97,13 @@ impl Axes {
             rows.push(self.row(impulse / magnitude, 0.0, [magnitude, magnitude]));
         }
     }
+
+    /// A mover force's impulse: a fixed-impulse row marked `Row::applied`.
+    pub fn apply_force(&self, rows: &mut Vec<Row>, impulse: Vec3) {
+        let start = rows.len();
+        self.apply(rows, impulse);
+        for row in &mut rows[start..] { row.applied = true; }
+    }
 }
 
 #[derive(Clone, Copy)]
