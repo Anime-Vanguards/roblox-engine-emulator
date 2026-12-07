@@ -429,6 +429,19 @@ fn impact_wakes_loads() -> bool {
     *ON.get_or_init(|| std::env::var_os("REE_IMPACT_WAKES_LOADS").is_none_or(|v| v != "0"))
 }
 
+/// Studio 0.749 scratch/cellwake lane A, residues 0 and 3: an impact wake also wakes, in the same frame, every sleeper
+/// whose 0.3-padded bounds touch an eight-stud contact cell of the struck body, touching it or not. Those cell-mates
+/// wake nothing further: a straddler woken from cell 1 leaves its cell-2 neighbour asleep. A velocity write wakes no
+/// cell-mate. ree takes the cells of every body the impact wakes (the struck body's sleep group, riders and loads), as
+/// lane E needs: its plate strike wakes Qhi, which shares a cell with the upper boxes only. The sleepers a struck body
+/// rests on wake with it and bring their own cells (scratch/cellwake2 lane N: T on the plank Pk wakes Z, which shares a
+/// cell with Pk only). That goes one level down: no Studio take has shown the supports' own supports waking.
+/// `REE_IMPACT_WAKES_CELLS=0` turns both off.
+fn impact_wakes_cells() -> bool {
+    static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    *ON.get_or_init(|| std::env::var_os("REE_IMPACT_WAKES_CELLS").is_none_or(|v| v != "0"))
+}
+
 /// A sleeper keeps its velocity reading, so a striker closes on it at their relative speed, spin at the contact point
 /// included. Studio 0.749 scratch/tower30-all, residues 1 and 2: layers reporting up to 2.39 stud/s settle onto sleeping
 /// layers reporting 0.20-0.32 stud/s less and don't wake them, while a 1.5 stud/s strike on a still sleeper does
@@ -1418,6 +1431,9 @@ impl Physics {
             }
             if self.broad.wake.is_empty() { break; }
             let loads = next_generation && impact_wakes_loads();
+            let cells = next_generation && impact_wakes_cells();
+            let woken_from = self.sleep.changed.len();
+            let struck = self.broad.wake.len();
             let mut index = 0;
             while index < self.broad.wake.len() {
                 let id = self.broad.wake[index];
@@ -1425,6 +1441,18 @@ impl Physics {
                 let woke = self.sleep.wake(&mut self.bodies, id, &mut self.events);
                 self.sleep_changed |= woke;
                 if woke && loads { self.broad.resting_loads(&self.bodies, id, frame.gravity); }
+                // Only a struck body's own supports wake; a woken support doesn't wake the ones below it.
+                if woke && cells && index <= struck { self.broad.resting_supports(&self.bodies, id, frame.gravity); }
+            }
+            if cells {
+                // Every body this pass woke, its sleep group and riders included, wakes its cell-mates; they wake no more.
+                self.broad.cell_wake.clear();
+                for index in woken_from..self.sleep.changed.len() { self.broad.cell_mates(&self.bodies, self.sleep.changed[index]); }
+                // `resting` still lists the bodies this pass woke (it follows `sleep.changed` later), so skip those.
+                for index in 0..self.broad.cell_wake.len() {
+                    let id = self.broad.cell_wake[index];
+                    if self.sleep.sleeping(id) { self.sleep_changed |= self.sleep.wake(&mut self.bodies, id, &mut self.events); }
+                }
             }
             if self.next_generation() { self.prepare(state, setup, frame, true); }
         }

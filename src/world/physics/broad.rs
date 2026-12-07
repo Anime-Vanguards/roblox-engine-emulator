@@ -280,6 +280,9 @@ pub(super) struct Broad {
     pub held: Vec<Pair>,
     pub touch_pairs: Vec<Pair>,
     pub wake: Vec<BodyId>,
+    /// Sleepers an impact wakes through a shared contact cell ([`Self::cell_mates`]). They wake after `wake`, and
+    /// wake nothing else themselves.
+    pub cell_wake: Vec<BodyId>,
 }
 
 struct PairFilter<'a> {
@@ -522,6 +525,30 @@ impl Broad {
     pub fn resting_loads(&mut self, bodies: &Bodies, body: BodyId, gravity: Vec3) {
         Self::visit_resting_loads(&self.resting, &self.exclusions, bodies, body, gravity,
             |_, load| self.wake.push(bodies.shapes[load].body));
+    }
+
+    /// Append sleeping bodies `body` rests on (a contact normal along gravity): [`Self::resting_loads`] upside down.
+    pub fn resting_supports(&mut self, bodies: &Bodies, body: BodyId, gravity: Vec3) {
+        self.resting_loads(bodies, body, -gravity);
+    }
+
+    /// Append to `cell_wake` the sleeping bodies whose padded bounds touch an eight-stud contact cell (the cells
+    /// [`Bounds::shares_contact_cell`] compares) that one of `body`'s shapes touches. They need not touch `body`.
+    pub fn cell_mates(&mut self, bodies: &Bodies, body: BodyId) {
+        let m = &bodies.meta[body];
+        let pad = Vec3::splat(0.30);
+        for shape in &bodies.shapes[m.shapes.clone()] {
+            if !shape.collidable { continue; }
+            let own = Bounds::of(shape);
+            let (lo, hi) = own.contact_cells();
+            // A sleeper shares one of these cells when its padded bounds reach the cells' span.
+            let span = Bounds { lo: lo * 8.0 - pad, hi: (hi + Vec3::ONE) * 8.0 + pad };
+            self.resting.overlaps(span, |slot| {
+                let other = &bodies.shapes[slot];
+                if other.body != body && other.collidable && bodies.meta[other.body].world == m.world
+                    && own.shares_contact_cell(Bounds::of(other)) { self.cell_wake.push(other.body); }
+            });
+        }
     }
 
     fn visit_resting_loads(resting: &Tree, exclusions: &Exclusions, bodies: &Bodies, body: BodyId,

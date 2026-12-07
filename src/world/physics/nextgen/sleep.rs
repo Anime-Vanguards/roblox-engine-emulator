@@ -298,6 +298,95 @@ mod tests {
             "the written plate alone");
     }
 
+    /// Checks the first frame anything but the striker is awake, after `trigger` runs on the sleeping row of
+    /// scratch/cellwake lane A: target T in x-cell 1, sleepers L0 (cell 0), LS (0|1), M1 (1, a stud from T), RS (1|2), R2 (2).
+    fn assert_first_wake_of_the_sleeping_row(trigger: &str, awake: usize, who: &str) {
+        let (vm, engine) = test_world(0);
+        run(&vm, &engine, r#"
+            local function part(name, pos, anchored)
+                local p = Instance.new("Part")
+                p.Name, p.Size, p.Position, p.Anchored = name, Vector3.one * 2, pos, anchored
+                p.Parent = workspace
+                return p
+            end
+            local floor = part("Floor", Vector3.new(10, -1, 6), true)
+            floor.Size = Vector3.new(60, 2, 40)
+            for name, x in {T = 10, L0 = 4.2, LS = 7.3, M1 = 13.5, RS = 16.4, R2 = 20} do part(name, Vector3.new(x, 1, 6), false) end
+            part("Striker", Vector3.new(10, 1, 3.5), true)
+        "#);
+        for _ in 0..80 { scheduler::step(&vm, &engine, Some(1.0 / 60.0)).unwrap(); }
+        run(&vm, &engine, &format!(r#"
+            assert(workspace:GetNumAwakeParts() == 0, "the row must be asleep before the trigger")
+            local striker, target = workspace.Striker, workspace.T
+            {trigger}
+        "#));
+        for _ in 0..20 {
+            scheduler::step(&vm, &engine, Some(1.0 / 60.0)).unwrap();
+            run(&vm, &engine, &format!(r#"
+                local awake = workspace:GetNumAwakeParts() - (if workspace.Striker.Anchored then 0 else 1)
+                if awake > 0 and not workspace:GetAttribute("Woke") then
+                    workspace:SetAttribute("Woke", true)
+                    assert(awake == {awake}, "{who} should wake first, not " .. awake .. " parts")
+                end
+            "#));
+        }
+        run(&vm, &engine, r#"assert(workspace:GetAttribute("Woke"), "nothing woke")"#);
+    }
+
+    #[test]
+    fn nextgen_sleep_an_impact_wakes_the_sleepers_in_the_struck_bodys_contact_cell() {
+        // Studio 0.749 scratch/cellwake lane A, residues 0 and 3: a 10 stud/s strike on T wakes T, M1 (not touching)
+        // and the straddlers LS and RS in the strike frame. L0 and R2 share no cell with T and stay asleep, so the
+        // straddlers don't pass the wake on. A velocity write on T wakes T alone.
+        let strike = "striker.Anchored = false; striker.AssemblyLinearVelocity = Vector3.new(0, 0, 10)";
+        assert_first_wake_of_the_sleeping_row(strike, 4, "T, LS, M1 and RS");
+        assert_first_wake_of_the_sleeping_row("target.AssemblyLinearVelocity = Vector3.new(0, 0, 10)", 1, "the written T alone");
+    }
+
+    #[test]
+    fn nextgen_sleep_a_struck_bodys_support_carries_the_wake_into_its_own_cells() {
+        // Studio 0.749 scratch/cellwake2 lane N, residues 0 and 3: a 10 stud/s projectile strikes T, asleep on the plank
+        // Pk (x-cells 1 and 2), and wakes T, Pk and Z (x-cell 2, shares a cell with Pk only) in the strike frame. Z3
+        // (x-cell 3) stays asleep. With cells alone Pk would wake as T's cell-mate but not pass the wake on to Z.
+        let (vm, engine) = test_world(0);
+        run(&vm, &engine, r#"
+            local SLEEPER, GROUND = PhysicalProperties.new(1, 0.5, 0, 1, 1), PhysicalProperties.new(1, 0.5, 0, 0.01, 1)
+            local function part(name, size, pos, anchored, props)
+                local p = Instance.new("Part")
+                p.Name, p.Size, p.Position, p.Anchored = name, size, pos, anchored
+                p.CustomPhysicalProperties = props or SLEEPER
+                p.Parent = workspace
+                return p
+            end
+            part("Floor", Vector3.new(120, 2, 160), Vector3.new(20, -1, 60), true, GROUND)
+            part("Shelf", Vector3.new(2, 0.5, 4.3), Vector3.new(11, 1, 94.15), true, GROUND)
+            part("Pk", Vector3.new(8, 1, 2), Vector3.new(13, 0.5, 97.5), false)
+            part("T", Vector3.one * 2, Vector3.new(11, 2, 97.5), false)
+            part("Z", Vector3.one * 2, Vector3.new(21, 1, 97.5), false)
+            part("Z3", Vector3.one * 2, Vector3.new(28, 1, 97.5), false)
+        "#);
+        for _ in 0..80 { scheduler::step(&vm, &engine, Some(1.0 / 60.0)).unwrap(); }
+        run(&vm, &engine, r#"
+            assert(workspace:GetNumAwakeParts() == 0, "the lane must be asleep before the strike")
+            local p = Instance.new("Part")
+            p.Name, p.Size, p.Position = "Pj", Vector3.one, Vector3.new(11, 1.75, 94.5)
+            p.CustomPhysicalProperties = PhysicalProperties.new(1, 0, 0, 100, 1)
+            p.Parent = workspace
+            p.AssemblyLinearVelocity = Vector3.new(0, 0, 10)
+        "#);
+        for _ in 0..20 {
+            scheduler::step(&vm, &engine, Some(1.0 / 60.0)).unwrap();
+            run(&vm, &engine, r#"
+                local awake = workspace:GetNumAwakeParts() - 1
+                if awake > 0 and not workspace:GetAttribute("Woke") then
+                    workspace:SetAttribute("Woke", true)
+                    assert(awake == 3, "T, Pk and Z should wake first, not " .. awake .. " parts")
+                end
+            "#);
+        }
+        run(&vm, &engine, r#"assert(workspace:GetAttribute("Woke"), "nothing woke")"#);
+    }
+
     #[test]
     fn nextgen_sleep_a_layer_settling_onto_a_sleeping_one_closes_at_their_relative_speed() {
         // Studio 0.749 scratch/tower30-all, residues 1 and 2, two takes each: the tower sleeps from the floor up, and each
