@@ -1926,7 +1926,7 @@ pub(super) fn install(engine: &Rc<Engine>) {
     if let Some(member) = reflection.name_id("PlaybackLoudness") {
         behaviors.add_getter(sound, member, getter(move |lua, engine, id| {
             if engine.state.borrow().sounds.kept.get(&id).is_some_and(|kept| kept.advancing) {
-                engine.missing(Some(lua), "Sound", "PlaybackLoudness");
+                engine.missing(lua, "Sound", "PlaybackLoudness")?;
             }
             Ok(LuaValue::Number(0.0))
         }));

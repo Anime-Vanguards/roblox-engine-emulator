@@ -57,6 +57,41 @@ pub fn on_request(lua: &Lua) -> Option<LuaFunction> {
     lua.named_registry_value::<LuaTable>(STUBS).ok()?.raw_get("OnRequest").ok()?
 }
 
+/// The reports the engine's Luau makes, on its `R`:
+///
+/// - `R.Missing(class, member)`, a script's use: [`Engine::missing`], which raises it in `--unemulated error`. A stub calls it
+///   before it yields or answers.
+/// - `R.Note(class, member)`, a use the engine makes itself (a join's character load): [`Engine::missing_unprompted`].
+/// - `R.Strict`: whether `R.Missing` raises, for a stub that reports late in report mode and must ask before it waits.
+pub(super) fn set_missing(lua: &Lua, engine: &Rc<Engine>, r: &LuaTable) -> LuaResult<()> {
+    let e = engine.clone();
+    let strict = engine.options.unemulated == crate::UnemulatedMode::Error;
+    let missing = if strict {
+        // (an engine function, so the error reaches the script as a string)
+        super::library_function(lua, "Missing", move |lua, args| {
+            let (class_name, member) = <(String, String)>::from_lua_multi(args, lua)?;
+            e.missing(lua, &class_name, &member)?;
+            Ok(super::none())
+        })?
+    } else {
+        super::lua_fn(lua, move |lua, (class_name, member): (String, String)| {
+            // (report mode: always Ok)
+            let _ = e.missing(lua, &class_name, &member);
+            Ok(())
+        })?
+    };
+    r.set("Missing", missing)?;
+    let e = engine.clone();
+    r.set(
+        "Note",
+        super::lua_fn(lua, move |_, (class_name, member): (String, String)| {
+            e.missing_unprompted(&class_name, &member);
+            Ok(())
+        })?,
+    )?;
+    r.set("Strict", strict)
+}
+
 /// server.luau's R.AutoLoad (a server run's only): the character load the engine makes itself, for Players.CharacterAutoLoads
 /// (services/players.rs network_step)
 pub fn auto_load(lua: &Lua) -> Option<LuaFunction> {
@@ -611,14 +646,7 @@ pub fn load(lua: &Lua, engine: &Rc<Engine>) -> LuaResult<()> {
             Ok(())
         })?,
     )?;
-    let e = engine.clone();
-    r.set(
-        "Missing",
-        super::lua_fn(lua, move |lua, (class_name, member): (String, String)| {
-            e.missing(Some(lua), &class_name, &member);
-            Ok(())
-        })?,
-    )?;
+    set_missing(lua, engine, &r)?;
     // (a method nothing emulates: `R.Unemulated(class, name)`, its function; a stub that answers only part of its calls ends with it)
     let e = engine.clone();
     r.set(

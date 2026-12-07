@@ -73,12 +73,12 @@ fn digest_of(algorithm: &str, input: &[u8]) -> Option<Vec<u8>> {
 }
 
 /// The digest, or nil with Output `missing` for an algorithm [`digest_of`] does not know (an item a newer API dump adds)
-fn hashed(lua: &Lua, engine: &Engine, member: &str, algorithm: &str, input: &[u8]) -> Option<Vec<u8>> {
+fn hashed(lua: &Lua, engine: &Engine, member: &str, algorithm: &str, input: &[u8]) -> Result<Option<Vec<u8>>, crate::lua::Flow> {
     let digest = digest_of(algorithm, input);
     if digest.is_none() {
-        engine.missing(Some(lua), "EncodingService", &format!("{member} with HashAlgorithm.{algorithm}"));
+        engine.missing(lua, "EncodingService", &format!("{member} with HashAlgorithm.{algorithm}"))?;
     }
-    digest
+    Ok(digest)
 }
 
 /// Charges a member's price for what it handled (cost.rs), once it answered
@@ -152,7 +152,7 @@ pub fn install(engine: &Rc<Engine>, behaviors: &mut Behaviors) {
         behaviors.add_method(service, n, method(|lua, engine, _, args| {
             let algorithm = hash_algorithm(lua, engine, args)?;
             let input = buffer_argument(args, 1)?;
-            let digest = hashed(lua, engine, "ComputeBufferHash", &algorithm, &input);
+            let digest = hashed(lua, engine, "ComputeBufferHash", &algorithm, &input)?;
             charge(engine, crate::cost::hash_algorithm_prices(&algorithm, input.len(), false));
             Ok(values([digest.map_or(Ok(LuaValue::Nil), |digest| lua.create_buffer(digest).map(LuaValue::Buffer))?]))
         }));
@@ -167,7 +167,7 @@ pub fn install(engine: &Rc<Engine>, behaviors: &mut Behaviors) {
                 LuaValue::String(text) => text.as_bytes().to_vec(),
                 _ => return raise("Argument 1 missing or nil"),
             };
-            let digest = hashed(lua, engine, "ComputeStringHash", &algorithm, &input);
+            let digest = hashed(lua, engine, "ComputeStringHash", &algorithm, &input)?;
             charge(engine, crate::cost::hash_algorithm_prices(&algorithm, input.len(), true));
             Ok(values([digest.map_or(Ok(LuaValue::Nil), |digest| lua.create_string(digest).map(LuaValue::String))?]))
         }));

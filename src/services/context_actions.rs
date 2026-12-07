@@ -542,7 +542,7 @@ fn bind(lua: &Lua, engine: &Rc<Engine>, names: &Names, args: &Args, at_priority:
     if touch {
         match buttons {
             Some(buttons) => buttons.bound(lua, engine, &lua.create_string(name.as_bytes())?)?,
-            None if engine.profile().device.touch_enabled() => engine.missing(Some(lua), "ContextActionService", TOUCH_BUTTON),
+            None if engine.profile().device.touch_enabled() => engine.missing(lua, "ContextActionService", TOUCH_BUTTON)?,
             None => {}
         }
     }

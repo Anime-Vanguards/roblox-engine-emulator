@@ -119,7 +119,7 @@ fn request(lua: &Lua, engine: &Engine, args: &Args, class: &str, member: &str, p
     let thread = lua.current_thread();
     crate::lua::refuse_unyieldable(&thread, crate::lua::NOT_YIELDABLE)?;
     charge(engine, cost::PATH_REQUEST);
-    engine.missing(Some(lua), class, member);
+    engine.missing(lua, class, member)?;
     engine.state.borrow_mut().sched.pathfinding.push(Request { thread, due: None, path });
     Err(Flow::Yield)
 }

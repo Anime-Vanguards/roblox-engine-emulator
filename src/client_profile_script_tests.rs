@@ -94,7 +94,7 @@ const CLIENT_READS: &str = include_str!("client_profile_tests/reads.luau");
 /// What the base commit (main 056dc98, before client profiles) printed for CLIENT_READS, but for GuiService.PreferredTransparency
 /// (1, not 0) and the policy table (all twelve keys, no external links), which follow a 0.747 client since (measured 2026-11-26), and the
 /// three unemulated ownership methods, which answer a value of their type since (lua/stand_ins.rs)
-const DEFAULT_LINES: [&str; 29] = [
+const DEFAULT_LINES: [&str; 30] = [
     r#"print player Player Player 1 0 Enum.MembershipType.None false  0"#,
     r#"print inputs true true false false false false false"#,
     r#"print input Enum.PreferredInput.KeyboardAndMouse Enum.UserInputType.MouseMovement"#,
@@ -119,6 +119,8 @@ const DEFAULT_LINES: [&str; 29] = [
     r#"print online []"#,
     r#"print friend pages true"#,
     r#"print friend page []"#,
+    // (the other name's id is a stand-in: an account's id is the web's)
+    "missing Players.GetUserIdFromNameAsync is not emulated",
     r#"print names Player John Doe 1 1"#,
     r#"print infos [{"Id":1,"Username":"Player","HasVerifiedBadge":false,"DisplayName":"Player"},{"Id":2,"Username":"John Doe","HasVerifiedBadge":false,"DisplayName":"John Doe"}]"#,
     r#"print blocked null"#,

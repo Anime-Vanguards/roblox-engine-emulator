@@ -470,14 +470,7 @@ fn load_prelude(lua: &Lua, engine: &Rc<Engine>) -> LuaResult<()> {
         };
         super::encode(lua, super::bindable::copied(lua, engine, args, height, false))
     })?)?;
-    let e = engine.clone();
-    r.set(
-        "Missing",
-        super::lua_fn(lua, move |lua, (class_name, member): (String, String)| {
-            e.missing(Some(lua), &class_name, &member);
-            Ok(())
-        })?,
-    )?;
+    super::stubs::set_missing(lua, engine, &r)?;
     r.set("EditMode", engine.options.edit_mode())?;
     // The prelude's engine functions as scripts see them (lua/cfunction.rs): `EngineFunction(name, served, luau, function)`, one
     // C function named `name` over `function`, a Rust function answering the call protocol or (`luau`) the prelude's own Luau
@@ -1679,7 +1672,7 @@ fn build_shared(lua: &Lua, engine: &Rc<Engine>) -> LuaResult<LuaTable> {
             if !e.plugin_code(lua) {
                 return raise_plain("The current thread cannot call 'DebuggerManager' (lacking capability Plugin)");
             }
-            e.missing(Some(lua), "Global", "DebuggerManager");
+            e.missing(lua, "Global", "DebuggerManager")?;
             Ok(values([LuaValue::Nil]))
         })?)?;
     }

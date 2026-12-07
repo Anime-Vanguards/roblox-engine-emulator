@@ -120,9 +120,9 @@ pub(super) fn set_core(lua: &Lua, engine: &Rc<Engine>, args: &Args, server: bool
                 refuse(engine, "AvatarContextMenuTarget argument must be a Player or nil");
             }
         }
-        "PromptSendFriendRequest" => prompt(lua, engine, &name, &value, "A user can not friend themselves!"),
-        "PromptUnfriend" => prompt(lua, engine, &name, &value, "A user can not unfriend themselves!"),
-        "PromptBlockPlayer" | "PromptUnblockPlayer" => prompt(lua, engine, &name, &value, "A user can not block themselves!"),
+        "PromptSendFriendRequest" => prompt(lua, engine, &name, &value, "A user can not friend themselves!")?,
+        "PromptUnfriend" => prompt(lua, engine, &name, &value, "A user can not unfriend themselves!")?,
+        "PromptBlockPlayer" | "PromptUnblockPlayer" => prompt(lua, engine, &name, &value, "A user can not block themselves!")?,
         "AddAvatarContextMenuOption" => match &value {
             LuaValue::Table(option) => {
                 let (label, event): (LuaValue, LuaValue) = (option.raw_get(1)?, option.raw_get(2)?);
@@ -186,14 +186,15 @@ pub(crate) fn chat_active(state: &mut State) {
 
 /// A prompt of the core scripts' for a player: one for the local player or for no Player is refused. One for another player is Roblox's
 /// dialog, which the player answers: not emulated, and it reports itself.
-fn prompt(lua: &Lua, engine: &Rc<Engine>, name: &str, value: &LuaValue, themselves: &str) {
+fn prompt(lua: &Lua, engine: &Rc<Engine>, name: &str, value: &LuaValue, themselves: &str) -> Result<(), crate::lua::Flow> {
     if !is(engine, value, "Player") {
         refuse(engine, &format!("Invalid argument to {name}"));
     } else if instance_id(value) == engine.world().local_player {
         refuse(engine, &format!("{name}: {themselves}"));
     } else {
-        engine.missing(Some(lua), "StarterGui", &format!("SetCore {name} of another player"));
+        engine.missing(lua, "StarterGui", &format!("SetCore {name} of another player"))?;
     }
+    Ok(())
 }
 
 /// The switches GetCore reads back ([`CORE_SWITCHES`])

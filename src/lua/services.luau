@@ -157,7 +157,7 @@ local function UserInfo(UserId)
 	if KnownUserNames[UserId] or UnknownUserIds[UserId] then
 		return nil
 	end
-	return { Id = UserId, Username = `User{UserId}`, DisplayName = `User{UserId}`, HasVerifiedBadge = false }
+	Missing("UserService", "GetUserInfosByUserIdsAsync") return { Id = UserId, Username = `User{UserId}`, DisplayName = `User{UserId}`, HasVerifiedBadge = false } -- (an account's name is the web's: a stand-in)
 end
 Method("UserService", "GetUserInfosByUserIdsAsync", function(_, UserIds)
 	local Result = {}

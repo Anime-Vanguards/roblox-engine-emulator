@@ -527,11 +527,20 @@ fn constant(value: impl Fn(&Lua) -> LuaResult<LuaValue> + 'static) -> MethodFn {
     Rc::new(move |lua, _, _, _| Ok(values([value(lua)?])))
 }
 
+/// A method that answers a fixed value in place of one the engine cannot know: each call reports `class`.`member` as not
+/// emulated, and report mode answers `value`.
+fn stand_in(class: &'static str, member: &'static str, value: impl Fn(&Lua) -> LuaResult<LuaValue> + 'static) -> MethodFn {
+    Rc::new(move |lua, engine, _, _| {
+        engine.missing(lua, class, member)?;
+        Ok(values([value(lua)?]))
+    })
+}
+
 /// A method that does nothing here where a client does something a script can see: each call reports `class`.`member` as not
 /// emulated (Output `missing`, Engine::missing) and returns nothing, so the script runs on.
 fn unemulated(class: &'static str, member: &'static str) -> MethodFn {
     Rc::new(move |lua, engine, _, _| {
-        engine.missing(Some(lua), class, member);
+        engine.missing(lua, class, member)?;
         Ok(none())
     })
 }
@@ -1143,7 +1152,8 @@ fn install_data_model(behaviors: &mut Behaviors, reflection: &Reflection, option
         }
         // (its function runs when the server shuts down, which no run reaches: Roblox's DataModel documentation)
         behaviors.add_method(data_model, K::BindToClose as NameId, method(|_, _, _, _| Ok(none())));
-        behaviors.add_method(data_model, K::GetJobsInfo as NameId, constant(|lua| Ok(LuaValue::Table(lua.create_table()?))));
+        // (the jobs are the engine process's own: a stand-in)
+        behaviors.add_method(data_model, K::GetJobsInfo as NameId, stand_in("DataModel", "GetJobsInfo", |lua| Ok(LuaValue::Table(lua.create_table()?))));
         // (the game the client joined: the client profile's, else what a Studio session of an unpublished place reads)
         let game = options.profile.game.clone();
         let place_id = game.place_id();
@@ -1301,7 +1311,7 @@ fn install_players(engine: &Rc<Engine>, behaviors: &mut Behaviors, reflection: &
         }
         // (the client profile's player and friends by name; any other name reads 1, a stand-in: an account's id is the web's)
         if let Some(n) = name(reflection, "GetUserIdFromNameAsync") {
-            behaviors.add_method(players, n, strings(QUIET_FIRST, method(|_, engine, _, args| {
+            behaviors.add_method(players, n, strings(QUIET_FIRST, method(|lua, engine, _, args| {
                 let profile = engine.profile();
                 let wanted = args.string(1).map(|name| name.to_string_lossy());
                 let id = wanted.and_then(|wanted| {
@@ -1312,6 +1322,9 @@ fn install_players(engine: &Rc<Engine>, behaviors: &mut Behaviors, reflection: &
                     let friends = profile.social.as_ref()?.get("friends")?.as_array()?;
                     friends.iter().find(|friend| friend["name"].as_str() == Some(wanted.as_str()))?["userId"].as_f64()
                 });
+                if id.is_none() {
+                    engine.missing(lua, "Players", "GetUserIdFromNameAsync")?;
+                }
                 Ok(values([LuaValue::Number(id.unwrap_or(1.0))]))
             })));
         }
@@ -1488,7 +1501,7 @@ fn install_run_service(engine: &Rc<Engine>, behaviors: &mut Behaviors, reflectio
                         format!("Function RunService:{member} can only be used inside scripts")
                     });
                 }
-                engine.missing(Some(lua), "RunService", member);
+                engine.missing(lua, "RunService", member)?;
                 let signal = crate::lua::types::new_signal(engine, member);
                 Ok(values([crate::lua::stand_ins::connection(lua, engine, signal)?]))
             }));
@@ -1955,9 +1968,14 @@ fn install_gui_and_input(behaviors: &mut Behaviors, reflection: &Reflection, opt
         if let Some(n) = name(reflection, "IsTenFootInterface") {
             behaviors.add_method(gui, n, constant(move |_| Ok(LuaValue::Boolean(ten_foot))));
         }
-        for member in ["GetEmotesMenuOpen", "GetInspectMenuEnabled", "GetGameplayPausedNotificationEnabled"] {
+        // (no emotes menu opens here: SetEmotesMenuOpen reports itself)
+        if let Some(n) = name(reflection, "GetEmotesMenuOpen") {
+            behaviors.add_method(gui, n, constant(|_| Ok(LuaValue::Boolean(false))));
+        }
+        // (neither setting is kept or measured: a stand-in)
+        for member in ["GetInspectMenuEnabled", "GetGameplayPausedNotificationEnabled"] {
             if let Some(n) = name(reflection, member) {
-                behaviors.add_method(gui, n, constant(|_| Ok(LuaValue::Boolean(false))));
+                behaviors.add_method(gui, n, stand_in("GuiService", member, |_| Ok(LuaValue::Boolean(false))));
             }
         }
         // the player's accessibility settings, where the profile sets them (else the properties' defaults)
@@ -2036,7 +2054,8 @@ fn install_gui_and_input(behaviors: &mut Behaviors, reflection: &Reflection, opt
             behaviors.add_getter(input, n, getter(move |lua, engine, _| Ok(enum_item(lua, engine, "PreferredInput", &item)?)));
         }
         if let Some(n) = name(reflection, "GetMouseLocation") {
-            behaviors.add_method(input, n, method(|lua, _, _, _| Ok(values([vector2(lua, -1000.0, -1000.0)?]))));
+            // (where the mouse is comes from a GUI layer, which replaces this: a stand-in without one)
+            behaviors.add_method(input, n, stand_in("UserInputService", "GetMouseLocation", |lua| vector2(lua, -1000.0, -1000.0)));
         }
         if let (Some(item), Some(settings_class), Some(n)) = (settings.saved_quality_level.clone(), class(reflection, "UserGameSettings"), name(reflection, "SavedQualityLevel")) {
             behaviors.add_getter(settings_class, n, getter(move |lua, engine, _| Ok(enum_item(lua, engine, "SavedQualitySetting", &item)?)));
@@ -2062,7 +2081,8 @@ fn install_gui_and_input(behaviors: &mut Behaviors, reflection: &Reflection, opt
             behaviors.add_method(input, n, constant(|lua| vector2(lua, 0.0, 0.0)));
         }
         if let Some(n) = name(reflection, "GetImageForKeyCode") {
-            behaviors.add_method(input, n, constant(|lua| string_value(lua, "")));
+            // (a key's image is a Roblox asset the client picks: a stand-in)
+            behaviors.add_method(input, n, stand_in("UserInputService", "GetImageForKeyCode", |lua| string_value(lua, "")));
         }
         if let Some(n) = name(reflection, "GetStringForKeyCode") {
             behaviors.add_method(input, n, method(|lua, engine, _, args| {
@@ -2398,7 +2418,7 @@ fn install_remotes_and_http(behaviors: &mut Behaviors, reflection: &Reflection) 
                 match refusal {
                     Some(text) => super::lua::raise(text),
                     None => {
-                        engine.missing(Some(lua), remote, member);
+                        engine.missing(lua, remote, member)?;
                         Ok(none())
                     }
                 }

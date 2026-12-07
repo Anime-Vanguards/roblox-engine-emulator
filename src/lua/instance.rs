@@ -277,7 +277,7 @@ pub(crate) fn unimplemented_function(lua: &Lua, engine: &Rc<Engine>, class: Clas
         permitted(&permit, lua, &e)?;
         // (a method no table lists: its calls are not looked at)
         if signature.is_none() && permit.is_none() {
-            e.missing(Some(lua), &class_label, &member);
+            e.missing(lua, &class_label, &member)?;
             return Ok(super::none());
         }
         let args = Args::new(args);
@@ -287,7 +287,7 @@ pub(crate) fn unimplemented_function(lua: &Lua, engine: &Rc<Engine>, class: Clas
         };
         // (a method game scripts may not call: its parameters are in no table)
         let Some(signature) = &signature else {
-            e.missing(Some(lua), &e.reflection.class(class).name, &member);
+            e.missing(lua, &e.reflection.class(class).name, &member)?;
             return Ok(super::none());
         };
         reveal_arguments(&e, &args);
@@ -300,7 +300,7 @@ pub(crate) fn unimplemented_function(lua: &Lua, engine: &Rc<Engine>, class: Clas
             return answer;
         }
         stand_in.check(lua)?;
-        e.missing(Some(lua), &class_label, &member);
+        e.missing(lua, &class_label, &member)?;
         stand_in.answer(lua, &e)
     })?;
     engine.lua.borrow_mut().unimplemented.insert((class, name), function.clone());

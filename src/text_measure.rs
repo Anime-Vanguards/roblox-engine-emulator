@@ -581,11 +581,11 @@ fn get_text_bounds(lua: &Lua, engine: &Rc<Engine>, service: crate::InstanceId, a
     };
     if !face.exact {
         let missing = format!("GetTextBoundsAsync of {} (a cloud family this engine cannot download; measured as {table})", face.load);
-        engine.missing(Some(lua), "TextService", &missing);
+        engine.missing(lua, "TextService", &missing)?;
     }
     if rich && text.contains(['<', '&']) {
         // (rich text needs a host layer's parser: Studio reads the tags, entities and <br/>, and raises on markup that does not parse)
-        engine.missing(Some(lua), "TextService", "GetTextBoundsAsync of rich text markup (measured as plain text)");
+        engine.missing(lua, "TextService", "GetTextBoundsAsync of rich text markup (measured as plain text)")?;
     }
     engine.state.borrow().sched.charge(crate::cost::TEXT_MEASURED);
     // (Size stores 1 to 100, whole: convert::number_for; a value from elsewhere measures within them)

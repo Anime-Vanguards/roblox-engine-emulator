@@ -586,7 +586,7 @@ fn step_one(engine: &Rc<Engine>, names: &Names, id: InstanceId, delta: f64) -> b
         Next::Jump => {
             go(engine, names, id, &frame, JUMPING);
             // (leaving the ground is physics)
-            if !engine.options.physics { engine.missing(None, "Humanoid", "Jump (the jump)"); }
+            if !engine.options.physics { engine.missing_unprompted("Humanoid", "Jump (the jump)"); }
         }
     }
     if engine.options.physics && !frame.remote {
@@ -986,7 +986,7 @@ fn switch_argument(engine: &Engine, args: &Args, at: usize) -> Result<bool, Flow
     }
 }
 
-fn change_state(lua: &Lua, engine: &Rc<Engine>, names: &Names, id: InstanceId, to: u8) {
+fn change_state(lua: &Lua, engine: &Rc<Engine>, names: &Names, id: InstanceId, to: u8) -> Result<(), Flow> {
     let physical = {
         let mut state = engine.state.borrow_mut();
         let state = &mut *state;
@@ -999,10 +999,10 @@ fn change_state(lua: &Lua, engine: &Rc<Engine>, names: &Names, id: InstanceId, t
                     state_events(state, names, id, from, to);
                 }
             }
-            return;
+            return Ok(());
         }
         if !in_workspace(state, &engine.reflection, names, id) {
-            return;
+            return Ok(());
         }
         listed(state, &engine.reflection, names, id);
         let root = root_of(state, &engine.reflection, names, id);
@@ -1011,8 +1011,9 @@ fn change_state(lua: &Lua, engine: &Rc<Engine>, names: &Names, id: InstanceId, t
         owned && root.is_some() && PHYSICAL.contains(&to)
     };
     if physical && !engine.options.physics && !crate::loopback::is_copy(engine, id) {
-        engine.missing(Some(lua), "Humanoid", "ChangeState (a state physics decides)");
+        engine.missing(lua, "Humanoid", "ChangeState (a state physics decides)")?;
     }
+    Ok(())
 }
 
 fn take_damage(lua: &Lua, engine: &Rc<Engine>, names: &Names, id: InstanceId, args: &Args) -> Ret {
@@ -1072,7 +1073,7 @@ fn move_to(lua: &Lua, engine: &Rc<Engine>, names: &Names, id: InstanceId, args: 
     };
     charge(engine, names, id, price);
     if walks && !engine.options.physics && !crate::loopback::is_copy(engine, id) {
-        engine.missing(Some(lua), "Humanoid", "MoveTo (the walk)");
+        engine.missing(lua, "Humanoid", "MoveTo (the walk)")?;
     }
     Ok(none())
 }
@@ -1132,7 +1133,7 @@ fn move_in(lua: &Lua, engine: &Rc<Engine>, names: &Names, id: InstanceId, args: 
             && root_of(state, reflection, names, id).is_some_and(|root| state.humanoids.kept.get(&id).is_some_and(|kept| kept.owned) || free(state, reflection, names, root))
     };
     if walks && !engine.options.physics && !crate::loopback::is_copy(engine, id) {
-        engine.missing(Some(lua), "Humanoid", "Move (the walk)");
+        engine.missing(lua, "Humanoid", "Move (the walk)")?;
     }
     Ok(none())
 }
@@ -1212,9 +1213,9 @@ pub(super) fn install(engine: &Rc<Engine>) {
             }
         };
         if physical && !engine.options.physics {
-            engine.missing(Some(lua), "Humanoid", "GetState (a state physics decides)");
+            engine.missing(lua, "Humanoid", "GetState (a state physics decides)")?;
         } else if engine.options.edit_mode() {
-            engine.missing(Some(lua), "Humanoid", "GetState");
+            engine.missing(lua, "Humanoid", "GetState")?;
         }
         match n.items[held as usize] {
             Some(item) => Ok(values([enum_item_value(lua, engine, item)?])),
@@ -1225,9 +1226,9 @@ pub(super) fn install(engine: &Rc<Engine>) {
     add("ChangeState", method(move |lua, engine, id, args| {
         let to = state_argument(lua, engine, &n, args, 1, Some(NONE))?;
         if engine.options.edit_mode() {
-            engine.missing(Some(lua), "Humanoid", "ChangeState");
+            engine.missing(lua, "Humanoid", "ChangeState")?;
         } else {
-            change_state(lua, engine, &n, id, to);
+            change_state(lua, engine, &n, id, to)?;
         }
         Ok(none())
     }));
@@ -1252,7 +1253,7 @@ pub(super) fn install(engine: &Rc<Engine>) {
     let n = names.clone();
     add("MoveTo", method(move |lua, engine, id, args| {
         if engine.options.edit_mode() {
-            engine.missing(Some(lua), "Humanoid", "MoveTo");
+            engine.missing(lua, "Humanoid", "MoveTo")?;
             return Ok(none());
         }
         move_to(lua, engine, &n, id, args)

@@ -376,7 +376,7 @@ pub fn join(client_lua: &Lua, client: &Rc<Engine>) -> Result<(), String> {
         // (a client has an empty ServerScriptService: measured, tools/parity/probes/loopback/replicated_services.luau)
         let _ = crate::services::get_service(engine, engine.world().game, "ServerScriptService");
         if streaming {
-            engine.missing(None, "Workspace", "StreamingEnabled (a loopback client gets the whole Workspace)");
+            engine.missing_unprompted("Workspace", "StreamingEnabled (a loopback client gets the whole Workspace)");
         }
         crate::lua::globals::join_local_player(engine);
         bridge.joined.set(true);

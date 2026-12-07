@@ -203,14 +203,14 @@ impl Output {
     /// (`<Class.Member> is not emulated`, its trace where the script used it: `at`, asked then only); every use counts.
     /// Hosts call [`crate::Engine::missing`], which finds the script's position. The line is not one a script logged:
     /// LogService (MessageOut, GetLogHistory) never gets it.
-    pub fn missing(&mut self, class: &str, member: &str, time: f64, at: impl FnOnce() -> Option<String>) {
+    pub fn missing(&mut self, class: &str, member: &str, time: f64, raises: bool, at: impl FnOnce() -> Option<String>) {
         let key = format!("{class}.{member}");
         if let Some(&index) = self.missing_index.get(&key) {
             self.missing[index].1 += 1;
             return;
         }
         if self.verbose {
-            diagnostic(&format!("[stub] {key} is not emulated; returned nil"));
+            diagnostic(&format!("[stub] {key} is not emulated; {}", if raises { "raised" } else { "returned nil" }));
         }
         let at = at();
         self.missing_index.insert(key.clone(), self.missing.len());

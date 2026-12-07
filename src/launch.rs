@@ -6,7 +6,7 @@
 //!   [--mount Service/Name=<dir|file>]... [--instance Service/Name=<ClassName>]...
 //!   [--rojo <file.project.json> [--rojo-at Service/Name]]
 //!   [--snapshot <place.rbxl|.rbxlx|Service.rbxm|.rbxmx|.rbx>]... [--snapshot-dir <dir>] [--no-snapshots] [--viewport WxH]
-//!   [--scale S] [--camera WxH] [--rotation-clipping enabled|disabled] [--mode edit|play] [--physics on|off] [--physics-solver legacy|nextgen]
+//!   [--scale S] [--camera WxH] [--rotation-clipping enabled|disabled] [--mode edit|play] [--physics on|off] [--physics-solver legacy|nextgen] [--unemulated report|error]
 //!   [--run-context client|server|loopback] [--client-profile <preset|file.json|{json}>]... [--player Name]
 //!   [--device desktop|touch|gamepad|phone] [--place-id N] [--streaming R] [--offline] [--native] [--verbose]
 //!   [--repo <dir>]
@@ -128,6 +128,15 @@ fn environment_name(name: OsString) -> OsString {
     if cfg!(windows) { name.to_ascii_uppercase() } else { name }
 }
 
+/// `REE_UNEMULATED`, a run's `--unemulated` where the flag is not passed: unset or empty is report. Any other value than
+/// the two is refused, so that a misspelt `error` does not run as report.
+fn unemulated_variable(value: Option<&str>) -> Result<crate::UnemulatedMode, String> {
+    match value.filter(|value| !value.trim().is_empty()) {
+        None => Ok(crate::UnemulatedMode::Report),
+        Some(value) => crate::UnemulatedMode::parse(value).ok_or_else(|| format!("REE_UNEMULATED must be report or error, not {value:?}")),
+    }
+}
+
 /// The full environment a standalone worker receives, which is also what its service is started with and what the
 /// service key hashes. Using one value for all three keeps a direct run and a served run in agreement for any variable,
 /// including ones only a custom worker reads, and a different environment selects a different service.
@@ -161,6 +170,8 @@ pub struct Args {
     pub mode: Option<String>,
     pub physics: Option<bool>,
     pub physics_solver: Option<crate::PhysicsSolver>,
+    /// `--unemulated report|error` ([`crate::Options::unemulated`])
+    pub unemulated: Option<crate::UnemulatedMode>,
     pub run_context: Option<String>,
     pub studio: Option<bool>,
     /// `--identity <2|4|5>`: the script identity the harness's own code runs at, and in a play run at 4 or 5 its VM, the Studio VM
@@ -222,6 +233,7 @@ impl Args {
                 _ => return Err("--physics must be on or off".into()),
             }),
             "--physics-solver" => self.physics_solver = Some(crate::PhysicsSolver::parse(&need()?).ok_or("--physics-solver must be legacy or nextgen")?),
+            "--unemulated" => self.unemulated = Some(crate::UnemulatedMode::parse(&need()?).ok_or("--unemulated must be report or error")?),
             "--run-context" => self.run_context = Some(need()?),
             "--studio" => {
                 self.studio = Some(match need()?.as_str() {
@@ -385,6 +397,10 @@ pub fn prepare(args: &Args, default_repo: &Path) -> Result<Prepared, String> {
         studio: args.studio.unwrap_or(true),
         physics: args.physics.unwrap_or(defaults.physics),
         physics_solver: args.physics_solver.or(defaults.physics_solver),
+        unemulated: match args.unemulated {
+            Some(mode) => mode,
+            None => unemulated_variable(std::env::var("REE_UNEMULATED").ok().as_deref())?,
+        },
         identity: args.identity.unwrap_or(2),
         explicit_identity: args.identity.is_some(),
         load_module: args.load_module,
@@ -626,6 +642,13 @@ mod tests {
         assert_eq!(parse(&["--physics-solver".into(), "nextgen".into()]).unwrap().physics_solver, Some(crate::PhysicsSolver::NextGeneration));
         assert_eq!(parse(&split_equals(&["--physics-solver=legacy".into()])).unwrap().physics_solver, Some(crate::PhysicsSolver::Legacy));
         assert!(parse(&["--physics-solver".into(), "primal".into()]).unwrap_err().contains("--physics-solver must be legacy or nextgen"));
+        assert_eq!(parse(&["--unemulated".into(), "error".into()]).unwrap().unemulated, Some(crate::UnemulatedMode::Error));
+        assert_eq!(parse(&split_equals(&["--unemulated=report".into()])).unwrap().unemulated, Some(crate::UnemulatedMode::Report));
+        assert!(parse(&["--unemulated".into(), "throw".into()]).unwrap_err().contains("--unemulated must be report or error"));
+        assert_eq!(unemulated_variable(None), Ok(crate::UnemulatedMode::Report));
+        assert_eq!(unemulated_variable(Some("")), Ok(crate::UnemulatedMode::Report));
+        assert_eq!(unemulated_variable(Some("error")), Ok(crate::UnemulatedMode::Error));
+        assert!(unemulated_variable(Some("eror")).unwrap_err().contains("REE_UNEMULATED must be report or error"));
         assert_eq!(prepared.options.profile.device.viewport(), (800.0, 600.0));
         assert!(prepared.roots.is_empty(), "mounts without roots: no implicit project");
         assert!(matches!(&prepared.mounts[0].target, project::MountTarget::Path(path) if Path::new(path).is_absolute()));

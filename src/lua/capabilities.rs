@@ -180,6 +180,8 @@ mod tests {
         assert_eq!(
             printed(edit, false, script),
             [
+                // (the jobs are the engine process itself: a stand-in)
+                "DataModel.GetJobsInfo is not emulated",
                 "string true table",
                 "Workspace.StepPhysics is not emulated",
                 "nil false The current thread cannot call 'GetMemoryCategoryNames' (lacking capability InternalTest)",

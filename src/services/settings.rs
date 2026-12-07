@@ -353,7 +353,7 @@ pub fn install(engine: &Rc<Engine>, behaviors: &mut Behaviors) {
     for &(class_name, member, _) in READINGS {
         let (Some(owner), Some(name)) = (class(class_name), n(member)) else { continue };
         behaviors.add_getter(owner, name, getter(move |lua, engine, id| {
-            engine.missing(Some(lua), class_name, member);
+            engine.missing(lua, class_name, member)?;
             stored(lua, engine, id, name)
         }));
     }
@@ -369,7 +369,7 @@ pub fn install(engine: &Rc<Engine>, behaviors: &mut Behaviors) {
             .collect();
         for (name, member) in properties {
             behaviors.add_getter(studio, name, getter(move |lua, engine, id| {
-                engine.missing(Some(lua), "Studio", &member);
+                engine.missing(lua, "Studio", &member)?;
                 stored(lua, engine, id, name)
             }));
         }

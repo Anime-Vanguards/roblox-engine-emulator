@@ -400,7 +400,7 @@ pub(super) fn install_count_without_physics(engine: &Rc<Engine>) {
     let r = &engine.reflection;
     if let (Some(workspace), Some(count)) = (r.class_id("Workspace"), r.name_id("GetNumAwakeParts")) {
         engine.behaviors.borrow_mut().add_method(workspace, count, crate::services::method(|lua, engine, _, _| {
-            engine.missing(Some(lua), "Workspace", "GetNumAwakeParts (the count physics keeps)");
+            engine.missing(lua, "Workspace", "GetNumAwakeParts (the count physics keeps)")?;
             Ok(crate::lua::values([mlua::Value::Number(0.0)]))
         }));
     }

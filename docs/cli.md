@@ -265,6 +265,8 @@ Play runs accept `--physics on|off`. The default is off. Set `REE_PHYSICS=1` to 
 
 `--physics-solver legacy|nextgen` forces a physics solver whatever the place's `Workspace.NextGenerationPhysicsSolver` says; `REE_PHYSICS_SOLVER` sets the default. [Physics](engine.md#physics)
 
+`--unemulated report|error` picks what a script's use of a member ree does not emulate does; `REE_UNEMULATED` sets the default, which is otherwise `report`, and any other value is refused. Embedders set `Options::unemulated`. [Unemulated members](#the-summary)
+
 - **Project & roots (`src/launch.rs`):** `--roots "<dir>;<dir>"` (Rojo service roots; omit to run harness + mounts only), `--project <dir>`, and `--place <name>`.
 - **Rojo project file:** `--rojo <file.project.json>` mounts the place a Rojo project file describes, instead of `--roots` (the two are refused together; `--mount` / `--instance` still apply, after it). Works for `run`, `record`, `serve --warm` and through `--service`.
   - A `"$className": "DataModel"` tree mounts each node's `$path` (a folder or file, relative to the project file) at the node's instance path, so `ReplicatedStorage.Shared`, `ServerScriptService.Server` and `StarterPlayer.StarterPlayerScripts.Client` hold what Rojo would put there. Files mount as they do below a `--roots` folder: `*.server.luau` / `*.client.luau` scripts, `init` files, `.model.json`, `.rbxm` / `.rbxmx`, JSON, TOML and YAML modules, `.meta.json` files beside them, and a folder's own `default.project.json`. The project file itself, like every JSON file Rojo reads, may use JSONC (comments, trailing commas, unquoted keys).
@@ -330,6 +332,8 @@ Play runs accept `--physics on|off`. The default is off. Set `REE_PHYSICS=1` to 
   ```json
   "unemulated": [{ "member": "Humanoid.UnequipTools", "count": 3, "first": "ReplicatedStorage.RURFixtures.Probe:8" }]
   ```
+
+  With `--unemulated error` the use raises instead of answering the stand-in or doing nothing: an ordinary Luau string error in the calling thread, `<script path>:<line>: Humanoid.UnequipTools is not emulated`, whose text after the position is the `missing` line's. `pcall` catches it, so a test runner fails only the test that used the member, and a method that would yield raises before it waits. The `missing` line is written and the use is counted in `unemulated` all the same, also when the script catches the error. Every use `unemulated` counts raises, except one the engine makes itself with no script call to raise into (a tween's step, a joining player's character load), which is only counted. A stub that stays quiet because a client does nothing a script can see is the same in both modes.
 
   `member` and `count` are the fields roblox-ui-renderer's scene diagnostics list too; `first` is where a script first used it (`<script path>:<line>`, the script's path in the DataModel, as error positions name it), or `null` when the engine itself did (a tween's step). A loopback run lists both sides' uses together. The key is left out when nothing unemulated was used, and the status line then has no count of them; otherwise it adds `; N unemulated` after the errors. A test runner can fail or warn on the key's presence.
 

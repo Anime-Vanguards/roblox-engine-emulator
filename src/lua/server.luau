@@ -2054,7 +2054,7 @@ end
 		-- (the engine's own load gives way to a character a script sets meanwhile)
 		local Held = Player.Character
 		local Appearance = Template == nil and (Description ~= nil or (Player.CanLoadCharacterAppearance and LoadAppearance))
-		local Model, Humanoid
+		local Model, Humanoid if R.Strict and Appearance and R6 and not Engines then Missing("Player", "LoadCharacter (the avatar's appearance: its body parts, accessories and clothing)") end -- (--unemulated error: before the load waits)
 		Mute(true)
 		if Template then
 			Model = Template:Clone()
@@ -2089,7 +2089,7 @@ end
 		-- (an R15 avatar is the web's, else the client's stand-in: R.AppearanceOf; an R6 avatar's own body, accessories and clothing
 		-- are its assets, reported, and its body the default one)
 		if Appearance and Template == nil and R6 then
-			Missing("Player", "LoadCharacter (the avatar's appearance: its body parts, accessories and clothing)")
+			(if Engines then R.Note else Missing)("Player", "LoadCharacter (the avatar's appearance: its body parts, accessories and clothing)")
 		end
 		Model.Name = Player.Name
 		Model.Archivable = false

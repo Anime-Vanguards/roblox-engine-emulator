@@ -153,6 +153,9 @@ pub struct Options {
     /// Force a physics solver whatever the place's `Workspace.NextGenerationPhysicsSolver` says (`--physics-solver`,
     /// default from `REE_PHYSICS_SOLVER=legacy|nextgen`); `None` follows the place
     pub physics_solver: Option<PhysicsSolver>,
+    /// What a script's use of a member the engine does not emulate does (`--unemulated`, default from
+    /// `REE_UNEMULATED=report|error`)
+    pub unemulated: UnemulatedMode,
     /// Whose side scripts run on: a playing client (the default, with its local player) or a Studio
     /// Play-mode server (`--run-context server`: no local player, the server-only services)
     pub run_context: RunContext,
@@ -217,6 +220,7 @@ impl Default for Options {
             mode: "edit".into(),
             physics: std::env::var_os("REE_PHYSICS").is_some_and(|value| value == "1"),
             physics_solver: std::env::var("REE_PHYSICS_SOLVER").ok().and_then(|value| PhysicsSolver::parse(&value)),
+            unemulated: std::env::var("REE_UNEMULATED").ok().and_then(|value| UnemulatedMode::parse(&value)).unwrap_or_default(),
             run_context: RunContext::Client,
             studio: true,
             identity: 2,
@@ -428,6 +432,28 @@ impl PhysicsSolver {
         match name.trim() {
             "legacy" => Some(Self::Legacy),
             "nextgen" => Some(Self::NextGeneration),
+            _ => None,
+        }
+    }
+}
+
+/// What a script's use of a member the engine does not emulate does ([`Options::unemulated`]). Either way the use is recorded
+/// ([`Engine::missing`]): the `missing` Output line and the summary's `unemulated` list.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum UnemulatedMode {
+    /// The member answers its stand-in value, or does nothing, and the script runs on
+    #[default]
+    Report,
+    /// The call raises in the script instead
+    Error,
+}
+
+impl UnemulatedMode {
+    /// `report` or `error`
+    pub fn parse(name: &str) -> Option<Self> {
+        match name.trim() {
+            "report" => Some(Self::Report),
+            "error" => Some(Self::Error),
             _ => None,
         }
     }
@@ -1604,16 +1630,31 @@ impl Engine {
 
     /// A script used `class`.`member`, which the engine does not emulate: counted, and its first use written as an Output line
     /// of kind `missing` with where the script used it, read from `lua`'s running stack ([`output::Output::missing`]). `lua`:
-    /// the VM of the callback the script called into (none for a use the engine itself makes, which names no position).
-    pub fn missing(&self, lua: Option<&mlua::Lua>, class: &str, member: &str) {
-        self.missing_where(class, member, || lua.and_then(crate::lua::script_position));
+    /// the VM of the callback the script called into.
+    ///
+    /// This is the one check of [`Options::unemulated`]. In [`UnemulatedMode::Error`] it answers the error the call raises in
+    /// place of a stand-in (`<where>: <Class.Member> is not emulated`, the `missing` line's own text), so a caller returns it before it
+    /// yields or answers. In report mode it is always `Ok`.
+    pub fn missing(&self, lua: &mlua::Lua, class: &str, member: &str) -> ScriptResult<()> {
+        let raises = self.options.unemulated == UnemulatedMode::Error;
+        self.record_missing(class, member, raises, || crate::lua::script_position(lua));
+        if !raises {
+            return Ok(());
+        }
+        let at = crate::lua::script_position(lua).map(|at| format!("{at}: ")).unwrap_or_default();
+        Err(ScriptError::plain(format!("{at}{class}.{member} is not emulated")))
     }
 
-    /// [`Engine::missing`] with the script's position found by `at` (asked for the member's first use only).
-    pub fn missing_where(&self, class: &str, member: &str, at: impl FnOnce() -> Option<String>) {
+    /// A use the engine makes itself (a frame step, a join's character load): there is no script call to raise into, so in
+    /// either mode it is only recorded, without a script's position.
+    pub fn missing_unprompted(&self, class: &str, member: &str) {
+        self.record_missing(class, member, false, || None);
+    }
+
+    fn record_missing(&self, class: &str, member: &str, raises: bool, at: impl FnOnce() -> Option<String>) {
         let mut state = self.state.borrow_mut();
         let now = state.sched.now;
-        state.output.missing(class, member, now, at);
+        state.output.missing(class, member, now, raises, at);
     }
 
     pub fn class_id(&self, name: &str) -> Option<ClassId> {

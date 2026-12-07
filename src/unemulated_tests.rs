@@ -853,3 +853,125 @@ end
     );
     assert_eq!(summary["status"], "ok", "{summary}");
 }
+
+/// One use of each kind of report, run in both modes: `report` answers `reported` (what pcall gives, and whether a frame passed)
+/// as the engine did without the option; `error` raises at the call's line before anything waits. The `missing` line and the
+/// `unemulated` list are the same in both
+#[track_caller]
+fn both_modes(name: &str, setup: &str, call: &str, member: &str, reported: &str) {
+    let harness = format!("return function(Context) local Frame = 0 game:GetService(\"RunService\").Heartbeat:Connect(function() Frame += 1 end)\n\t{setup}\n\tlocal Began = Frame\n\tlocal Results = table.pack(pcall(function()\n\t\t{call}\n\tend))\n\tprint(table.unpack(Results, 1, Results.n))\n\tprint(Frame > Began)\nend\n");
+    let line = 5 + setup.matches('\n').count();
+    let at = format!("ReplicatedStorage.RURFixtures.{name}:{line}");
+    let report = run_harness(name, &harness, &["--unemulated", "report"]);
+    let error = run_harness(name, &harness, &["--unemulated", "error"]);
+    for summary in [&report, &error] {
+        assert_eq!(summary["status"], "ok", "{summary}");
+        assert_eq!(summary["errors"], 0, "{summary}");
+        assert_eq!(missing_lines(summary), [format!("{member} is not emulated @ {at}")], "{summary}");
+        assert_eq!(summary["unemulated"], json!([{ "member": member, "count": 1, "first": at }]), "{summary}");
+    }
+    let (answer, waited) = reported.split_once(" | ").unwrap();
+    assert_eq!(other_lines(&report), [format!("print: {answer}"), format!("print: {waited}")], "{report}");
+    assert_eq!(other_lines(&error), [format!("print: false {at}: {member} is not emulated"), "print: false".to_string()], "{error}");
+}
+
+#[test]
+fn strict_an_unimplemented_method_raises() {
+    both_modes("Unimplemented", r#"local Humanoid = Instance.new("Humanoid")"#, "return Humanoid:HasStatus(Enum.Status.Poison)", "Humanoid.HasStatus", "true false | false");
+}
+
+#[test]
+fn strict_a_luau_stub_raises() {
+    both_modes("Stub", r#"local Stats = game:GetService("Stats")"#, "return Stats:GetTotalMemoryUsageMb()", "Stats.GetTotalMemoryUsageMb", "true 0 | false");
+}
+
+/// (report: the answer comes a frame later; error: raised in the call, in the same frame)
+#[test]
+fn strict_a_yielding_method_raises_before_it_waits() {
+    both_modes(
+        "Yields",
+        "local Avatars = game:GetService(\"AvatarEditorService\")\n\ttask.wait()",
+        "return type(Avatars:GetAvatarRulesAsync())",
+        "AvatarEditorService.GetAvatarRulesAsync",
+        "true table | true",
+    );
+}
+
+#[test]
+fn strict_what_physics_decides_raises() {
+    both_modes("Awake", "task.wait()", "return workspace:GetNumAwakeParts()", "Workspace.GetNumAwakeParts (the count physics keeps)", "true 0 | false");
+    let rig = r#"local Model = Instance.new("Model")
+	local Humanoid = Instance.new("Humanoid", Model)
+	local Root = Instance.new("Part", Model)
+	Root.Name, Root.Position = "HumanoidRootPart", Vector3.new(0, 50, 0)
+	Model.Parent = workspace"#;
+    both_modes("Walk", rig, "return Humanoid:MoveTo(Vector3.new(90, 0, 0))", "Humanoid.MoveTo (the walk)", "true | false");
+}
+
+#[test]
+fn strict_a_gui_member_without_a_gui_layer_raises() {
+    both_modes("Focus", r#"local Box = Instance.new("TextBox")"#, "return Box:CaptureFocus()", "TextBox.CaptureFocus", "true | false");
+}
+
+/// A raise is a string at the script's line wherever the report comes from: a property read, a method value run on a thread of its
+/// own (no script line to name), the same member used again. Uncaught, it is the run's error
+#[test]
+fn strict_every_use_raises() {
+    let summary = run_harness(
+        "Every",
+        r#"return function(Context)
+	local Stats = game:GetService("Stats")
+	for _ = 1, 2 do
+		print(pcall(Stats.GetTotalMemoryUsageMb, Stats))
+	end
+	local Thread = coroutine.create(Stats.GetTotalMemoryUsageMb)
+	print(coroutine.resume(Thread, Stats))
+	Instance.new("Humanoid"):RemoveAccessories()
+	print("not reached")
+end
+"#,
+        &["--unemulated", "error"],
+    );
+    let raised = "ReplicatedStorage.RURFixtures.Every:4: Stats.GetTotalMemoryUsageMb is not emulated";
+    let lines = other_lines(&summary);
+    assert_eq!(lines[..3], [format!("print: false {raised}"), format!("print: false {raised}"), "print: false Stats.GetTotalMemoryUsageMb is not emulated".to_string()], "{summary}");
+    assert!(lines.iter().any(|line| line.starts_with("error: ") && line.contains("Humanoid.RemoveAccessories is not emulated")), "{summary}");
+    assert!(!lines.iter().any(|line| line.contains("not reached")), "{summary}");
+    assert_eq!(summary["unemulated"][0]["count"], 3, "{summary}");
+}
+
+/// The host's fixed answers in place of a value the engine cannot know report like any stand-in
+#[test]
+fn strict_a_host_fallback_raises() {
+    both_modes("Mouse", r#"local Input = game:GetService("UserInputService")"#, "return tostring(Input:GetMouseLocation())", "UserInputService.GetMouseLocation", "true -1000, -1000 | false");
+    both_modes("Id", r#"local Players = game:GetService("Players")"#, "return Players:GetUserIdFromNameAsync(\"Someone\")", "Players.GetUserIdFromNameAsync", "true 1 | false");
+    both_modes("Info", r#"local Users = game:GetService("UserService")"#, "return Users:GetUserInfosByUserIdsAsync({ 4242 })[1].Username", "UserService.GetUserInfosByUserIdsAsync", "true User4242 | false");
+}
+
+/// A test runner's path (docs/cli.md `--load-module`): each test runs under pcall in a module `debug.loadmodule` loaded, so the
+/// raise is an ordinary error of that thread, with its stack, and the tests after it run
+#[test]
+fn strict_fails_only_the_test_that_used_it() {
+    let summary = run_harness(
+        "Runner",
+        r#"return function(Context)
+	local Module = Instance.new("ModuleScript")
+	Module.Name = "Suite"
+	Module.Source = "return function() game:GetService('Stats'):GetTotalMemoryUsageMb() end"
+	local Test = debug.loadmodule(Module)()
+	print(pcall(Test))
+	print(xpcall(Test, function()
+		return string.find(debug.traceback(), "Suite:1", 1, true) ~= nil
+	end))
+	print("next test")
+end
+"#,
+        &["--mode", "edit", "--run-context", "edit", "--load-module", "--unemulated", "error"],
+    );
+    assert_eq!(summary["errors"], 0, "{summary}");
+    let lines = other_lines(&summary);
+    assert_eq!(lines.len(), 3, "{summary}");
+    assert!(lines[0].starts_with("print: false ") && lines[0].ends_with("Suite:1: Stats.GetTotalMemoryUsageMb is not emulated"), "{summary}");
+    assert_eq!(lines[1..], ["print: false true".to_string(), "print: next test".to_string()], "{summary}");
+    assert_eq!(summary["unemulated"][0]["count"], 2, "{summary}");
+}

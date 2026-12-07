@@ -116,14 +116,14 @@ pub(super) fn install(engine: &Rc<Engine>, behaviors: &mut Behaviors) {
     };
     add("TextService", "FilterStringAsync", method(|lua, engine, _, args| {
         let sender = sender(engine, args)?;
-        engine.missing(Some(lua), "TextService", "FilterStringAsync");
+        engine.missing(lua, "TextService", "FilterStringAsync")?;
         charge(engine, cost::TEXT_FILTER_RESULT);
         let result = new_result(engine, &text(args), sender);
         Ok(values([instance_value(lua, engine, result)?]))
     }));
     add("TextService", "FilterAndTranslateStringAsync", method(|lua, engine, _, args| {
         sender(engine, args)?;
-        engine.missing(Some(lua), "TextService", "FilterAndTranslateStringAsync");
+        engine.missing(lua, "TextService", "FilterAndTranslateStringAsync")?;
         Ok(values([LuaValue::Nil]))
     }));
     add("TextFilterResult", "GetNonChatStringForBroadcastAsync", method(|lua, engine, result, _| filtered(lua, engine, result)));
@@ -148,7 +148,7 @@ pub(super) fn install(engine: &Rc<Engine>, behaviors: &mut Behaviors) {
             if on_a_client(engine) && !warned.replace(true) {
                 engine.warn(CHAT_ON_A_CLIENT);
             }
-            engine.missing(Some(lua), "Chat", member);
+            engine.missing(lua, "Chat", member)?;
             Ok(values([args.get(1).clone()]))
         }));
     }
@@ -164,7 +164,7 @@ pub(super) fn install(engine: &Rc<Engine>, behaviors: &mut Behaviors) {
         }
         let thread = lua.current_thread();
         crate::lua::refuse_unyieldable(&thread, crate::lua::NOT_YIELDABLE)?;
-        engine.missing(Some(lua), "Chat", "FilterStringForPlayerAsync");
+        engine.missing(lua, "Chat", "FilterStringForPlayerAsync")?;
         engine.state.borrow_mut().sched.defer(JobTarget::Thread(thread), vec![Value::String(Str::new(&text))]);
         Err(Flow::Yield)
     }));

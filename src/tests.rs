@@ -19260,3 +19260,29 @@ fn getclass_costs_what_a_client_spends_finding_and_answering() {
     );
 }
 
+
+/// A script's LoadCharacter of an R6 avatar, whose appearance the engine cannot get, raises under `--unemulated error` before
+/// the load starts; the engine's own load of a joining player is no script's call, so it is only recorded
+#[test]
+fn a_strict_run_raises_for_an_r6_appearance_before_it_loads() {
+    let (lua, engine) = start_with(Options { mode: "play".into(), run_context: super::RunContext::Server, local_player: false, unemulated: super::UnemulatedMode::Error, ..Options::default() });
+    let starter = crate::services::get_service(&engine, engine.world().game, "StarterPlayer").unwrap();
+    let property = engine.reflection.name_id("GameSettingsAvatar").unwrap();
+    let r6 = engine.reflection.enum_item("GameAvatarType", "R6").unwrap();
+    crate::instance::raw_set(&mut engine.state.borrow_mut(), &engine.reflection, &engine.hooks.borrow(), starter, property, super::value::Value::EnumItem(r6));
+    let output = run(&lua, &engine, r#"
+        local Player = Context.Join()
+        task.wait(3)
+        local Joined = Player.Character
+        print(Joined:FindFirstChild("Torso") ~= nil)
+        print(pcall(Player.LoadCharacter, Player))
+        print(Player.Character == Joined)
+    "#);
+    let member = "Player.LoadCharacter (the avatar's appearance: its body parts, accessories and clothing)";
+    let printed: Vec<&String> = output.iter().filter(|line| line.starts_with("print: ")).collect();
+    assert_eq!(printed.len(), 3, "{output:?}");
+    assert_eq!(printed[0], "print: true", "{output:?}");
+    assert!(printed[1].starts_with("print: false ") && printed[1].ends_with(&format!(": {member} is not emulated")), "{output:?}");
+    assert_eq!(printed[2], "print: true", "{output:?}");
+    assert_eq!(engine.state.borrow().output.missing.iter().map(|(_, count)| *count).sum::<u64>(), 2, "{output:?}");
+}
