@@ -104,6 +104,8 @@ pub(super) struct Setup {
     rot_velocity: Option<NameId>,
     material: Option<NameId>,
     custom_physical: Option<NameId>,
+    /// What a part's MaterialVariant resolves through (derived::material_variant_properties).
+    variant: Option<crate::derived::VariantNames>,
     massless: Option<NameId>,
     shape: Option<NameId>,
     /// Material defaults in the order returned by PhysicalProperties.new(material).
@@ -302,6 +304,7 @@ pub fn install(engine: &Rc<Engine>) {
         rot_velocity: name("RotVelocity"),
         material: name("Material"),
         custom_physical: name("CustomPhysicalProperties"),
+        variant: crate::derived::VariantNames::of(reflection),
         massless: name("Massless"),
         shape: name("Shape"),
         materials: crate::derived::MATERIAL_PHYSICAL_PROPERTIES.iter().filter_map(|&(name, values)| reflection.enum_item("Material", name).map(|id| (id, values))).collect(),
@@ -752,7 +755,7 @@ fn own_mass(state: &mut State, reflection: &Reflection, setup: &Setup, part: Ins
 }
 
 pub(super) fn physical_properties(state: &State, setup: &Setup, part: InstanceId) -> [f32; 6] {
-    let custom = setup.custom_physical.and_then(|name| match state.dom.raw_get(part, name) {
+    let read = |value: Option<&Value>| match value {
         Some(Value::Dom(variant)) => match &**variant {
             Variant::PhysicalProperties(rbx_dom_weak::types::PhysicalProperties::Custom(custom)) => Some(*custom),
             _ => None,
@@ -766,7 +769,10 @@ pub(super) fn physical_properties(state: &State, setup: &Setup, part: InstanceId
             _ => None,
         },
         _ => None,
-    });
+    };
+    // A part's own CustomPhysicalProperties, else its MaterialVariant's.
+    let custom = setup.custom_physical.and_then(|name| read(state.dom.raw_get(part, name)))
+        .or_else(|| setup.variant.and_then(|names| read(crate::derived::material_variant_properties(&state.dom, &names, part))));
     if let Some(custom) = custom {
         return [custom.density(), custom.friction(), custom.elasticity(), custom.friction_weight(), custom.elasticity_weight(), custom.acoustic_absorption()];
     }

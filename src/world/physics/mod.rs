@@ -294,7 +294,8 @@ pub(super) fn install(engine: &Rc<Engine>) {
         }
     }));
     let properties: Vec<_> = ["CFrame", "Name", "Size", "Shape", "Anchored", "CanCollide", "CanTouch", "CanQuery", "Massless", "Material", "CustomPhysicalProperties",
-        "CollisionGroup", "CollisionGroupId", "RootPriority"].into_iter().filter_map(|s| r.name_id(s)).collect();
+        "CollisionGroup", "CollisionGroupId", "RootPriority"].into_iter()
+        .chain(crate::derived::material_variant_physics().then_some("MaterialVariant")).filter_map(|s| r.name_id(s)).collect();
     let name = r.name_id("Name");
     let size = r.name_id("Size");
     let group_name = r.name_id("CollisionGroup");

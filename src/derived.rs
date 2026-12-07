@@ -225,6 +225,69 @@ impl DerivedViews {
     }
 }
 
+/// The names and classes [`material_variant_properties`] reads, resolved once by whoever calls it.
+#[derive(Clone, Copy, Debug)]
+pub(crate) struct VariantNames {
+    /// BasePart.MaterialVariant (a string) and Material.
+    pub variant: NameId,
+    pub material: NameId,
+    /// MaterialVariant.BaseMaterial and CustomPhysicalProperties.
+    pub base_material: NameId,
+    pub custom: NameId,
+    pub service: ClassId,
+    pub variant_class: ClassId,
+    pub plastic: crate::reflection::EnumItemId,
+}
+
+impl VariantNames {
+    pub fn of(reflection: &Reflection) -> Option<Self> {
+        Some(Self {
+            variant: reflection.name_id("MaterialVariant")?,
+            material: reflection.name_id("Material")?,
+            base_material: reflection.name_id("BaseMaterial")?,
+            custom: reflection.name_id("CustomPhysicalProperties")?,
+            service: reflection.class_id("MaterialService")?,
+            variant_class: reflection.class_id("MaterialVariant")?,
+            plastic: reflection.enum_item("Material", "Plastic")?,
+        })
+    }
+}
+
+/// Kill switch for [`material_variant_properties`]: REE_MATERIAL_VARIANT_PHYSICS=0 (a part then ignores its MaterialVariant, and a
+/// write to it does not mark the part for a mass or physics refresh, as before).
+/// (A MaterialVariant write fires no CurrentPhysicalProperties Changed: Studio not measured yet.)
+pub(crate) fn material_variant_physics() -> bool {
+    static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    *ON.get_or_init(|| std::env::var("REE_MATERIAL_VARIANT_PHYSICS").as_deref() != Ok("0"))
+}
+
+/// The CustomPhysicalProperties a part takes from its MaterialVariant: the variant is the one GetMaterialVariant finds (of the
+/// part's MaterialVariant name and its Material as BaseMaterial, anywhere under MaterialService, the last of two), and it counts
+/// only when its CustomPhysicalProperties is set. A part's own CustomPhysicalProperties comes first. Studio 0.749
+/// material-pairs/material-variant-physics (2 takes): a Plastic box whose variant sets friction 0 and FrictionWeight 100
+/// slides on a Plastic track with friction (0·100 + 0.3·1)/101 (14.9903 at the impulse frame, 0.00971 a frame slower after,
+/// to the digit) and its CurrentPhysicalProperties.Friction reads 0. Edits to a variant after a part takes it are not
+/// followed. Kill switch: [`material_variant_physics`].
+pub(crate) fn material_variant_properties<'a>(dom: &'a crate::dom::Dom, names: &VariantNames, part: InstanceId) -> Option<&'a Value> {
+    if !material_variant_physics() { return None; }
+    let wanted = dom.raw_get(part, names.variant)?.as_str()?;
+    if wanted.as_bytes().is_empty() { return None; }
+    let material = dom.raw_get(part, names.material).and_then(Value::as_enum).unwrap_or(names.plastic);
+    // (the DataModel is the part's topmost ancestor)
+    let mut game = part;
+    while let Some(parent) = dom.at(game).parent { game = parent; }
+    let service = dom.at(game).children.iter().copied().find(|&child| dom.at(child).class == names.service)?;
+    let found = dom.descendants_where(service, |obj| obj.class == names.variant_class).into_iter().filter(|&id| {
+        dom.at(id).name.as_bytes() == wanted.as_bytes()
+            && dom.raw_get(id, names.base_material).and_then(Value::as_enum).unwrap_or(names.plastic) == material
+    }).last()?;
+    match dom.raw_get(found, names.custom)? {
+        value @ Value::Dom(variant) if matches!(**variant, Variant::PhysicalProperties(dom::PhysicalProperties::Custom(_))) => Some(value),
+        value @ Value::Lua(_) => Some(value),
+        _ => None,
+    }
+}
+
 /// Each Material's physical properties as PhysicalProperties.new(material) gives them in a playing client (density, friction,
 /// elasticity, friction weight, elasticity weight, acoustic absorption: the table the vendored Lune datatype keeps,
 /// vendor/lune-roblox physical_properties.rs MATERIAL_ENUM_MAP, which world/gravity.rs's densities follow); a material it does not
@@ -580,6 +643,7 @@ pub fn install(engine: &Rc<Engine>) {
     if let (Some(base_part), Some(current), Some(material), Some(custom)) =
         (reflection.class_id("BasePart"), name_of("CurrentPhysicalProperties"), name_of("Material"), name_of("CustomPhysicalProperties"))
     {
+        let variant_names = VariantNames::of(&reflection);
         let getter: GetterFn = Rc::new(move |lua, engine, id| {
             let value = {
                 let state = engine.state.borrow();
@@ -587,11 +651,15 @@ pub fn install(engine: &Rc<Engine>) {
                     Some(value @ Value::Dom(variant)) if matches!(**variant, Variant::PhysicalProperties(dom::PhysicalProperties::Custom(_))) => value.clone(),
                     // (a script's PhysicalProperties.new(...), kept as it was given: a copy of it)
                     Some(value @ Value::Lua(_)) => value.clone(),
-                    _ => {
-                        let item = state.dom.raw_get(id, material).and_then(Value::as_enum);
-                        let name = item.map_or("Plastic", |item| &*engine.reflection.enum_item_info(item).name);
-                        material_physical_properties(name)
-                    }
+                    // (else the MaterialVariant's: material_variant_properties)
+                    _ => match variant_names.and_then(|names| material_variant_properties(&state.dom, &names, id)) {
+                        Some(value) => value.clone(),
+                        None => {
+                            let item = state.dom.raw_get(id, material).and_then(Value::as_enum);
+                            let name = item.map_or("Plastic", |item| &*engine.reflection.enum_item_info(item).name);
+                            material_physical_properties(name)
+                        }
+                    },
                 }
             };
             if let Value::Lua(held) = &value

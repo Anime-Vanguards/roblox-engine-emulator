@@ -1254,6 +1254,9 @@ pub fn install(engine: &Rc<Engine>) {
     for text in ["Material", "CustomPhysicalProperties", "Shape"] {
         put(name(text), watch::MASS);
     }
+    if crate::derived::material_variant_physics() {
+        put(name("MaterialVariant"), watch::MASS);
+    }
     for id in [massless, root_priority, size, crate::K::Name as NameId] {
         put(Some(id), watch::ROOTS);
     }
