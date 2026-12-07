@@ -451,6 +451,26 @@ fn moved_load_rule() -> bool {
     *ON.get_or_init(|| std::env::var_os("REE_MOVED_LOAD").is_none_or(|v| v != "0"))
 }
 
+/// Studio 0.749 wake-triggers/struck-sleeper-sink, 48 lanes over residues 0-3: a sleeper an awake body strikes from
+/// above while already overlapping it loses its pairs with anchored bodies for every step of that frame (they are left
+/// out of the frame's gather), and sinks into the floor (r0 A0.3 and A0.5: without it ree leaves the support 0.18-0.22
+/// stud high). These lanes don't separate the whole frame from a single substep. A support already awake (a cell-mate
+/// woken a step earlier) keeps its floor, and so does one struck sideways while overlapping (Studio EBallKeptStruck,
+/// 0.015 deep at 7 stud/s, r1 and r3). The wake itself stays a predicted hit: Studio wakes a sleeper the step before
+/// contact (A lanes, 0.068 stud short at 9 stud/s), so the sink applies only to sleepers still asleep once overlapped.
+/// Gates, logged on the 48 lanes and 8 board scenes: every overlapping strike in the lanes comes straight down (cos 1.0
+/// to gravity, 9.8-18.8 stud/s). On the board, strikes from above are at cos >= 0.993 and side strikes (pool-break,
+/// settled-tower-side-impulse, spiral-two-fronts, settling-shelves) at cos <= 0.044, so any angle cutoff in 0.05-0.99
+/// keeps every row; 0.5 is unmeasured inside that range. The closing cutoff is the wake's 1 stud/s: the lanes allow
+/// 0-9.8, and stacking/heavy-on-light bounds it from above (a strike at 1.015 stud/s sinks there). Not separated by
+/// these lanes: a struck sleeper that is also a moved load may get its anchored support back through the retained
+/// contacts (`Broad::include_retained` runs after the drop). NextGen only. `REE_STRUCK_SINK=0` keeps every contact
+/// of a struck sleeper.
+pub(super) fn struck_sink() -> bool {
+    static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    *ON.get_or_init(|| std::env::var_os("REE_STRUCK_SINK").is_none_or(|v| v != "0"))
+}
+
 /// A sleeper keeps its velocity reading, so a striker closes on it at their relative speed, spin at the contact point
 /// included. Studio 0.749 scratch/tower30-all, residues 1 and 2: layers reporting up to 2.39 stud/s settle onto sleeping
 /// layers reporting 0.20-0.32 stud/s less and don't wake them, while a 1.5 stud/s strike on a still sleeper does
@@ -1416,6 +1436,7 @@ impl Physics {
 
     fn gather(&mut self, state: &mut State, setup: &gravity::Setup, frame: Frame<'_>, updated: bool) {
         let next_generation = self.next_generation();
+        self.broad.struck.clear();
         loop {
             // A linked awake body wakes its partner. Leave unrelated sleeping mechanisms alone.
             let mut woke = false;
@@ -1448,7 +1469,10 @@ impl Physics {
                 self.broad.wake.clear();
                 let relative = impact_relative();
                 for &pair in &self.broad.pairs {
-                    if let Some(id) = self.sleep.impacted_assembly(&self.bodies, pair, frame.dt, updated, relative) { self.broad.wake.push(id); }
+                    if let Some((id, from_above)) = self.sleep.impacted_assembly(&self.bodies, pair, frame.dt, updated, relative, frame.gravity) {
+                        self.broad.wake.push(id);
+                        if from_above { self.broad.struck.push(id); }
+                    }
                 }
             }
             if self.broad.wake.is_empty() { break; }
@@ -1479,6 +1503,12 @@ impl Physics {
             if self.next_generation() { self.prepare(state, setup, frame, true); }
         }
         let b = &mut self.bodies;
+        if !self.broad.struck.is_empty() {
+            let struck = &self.broad.struck;
+            let dropped = |own: usize, other: usize| struck.contains(&b.shapes[own].body) && b.inv_mass[b.shapes[other].body] == 0.0;
+            self.broad.pairs.retain(|pair| !dropped(pair.0, pair.1) && !dropped(pair.1, pair.0));
+            self.broad.struck.clear();
+        }
         if next_generation { self.broad.include_retained(b, &self.sleep, &mut self.contacts); }
         self.contacts.pairs(&self.broad.pairs);
         self.sources.world_clock.reset(frame.fixed);

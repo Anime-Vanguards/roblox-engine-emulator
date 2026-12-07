@@ -67,9 +67,11 @@ impl Sleep {
         m.last_linear.length_squared() > 0.48 * 0.48 || m.last_spin.length_squared() * m.radius.powi(2) > 0.59 * 0.59
     }
 
-    /// The sleeping body of `pair` that its awake partner strikes, if any. With `relative`, the striker closes at its
-    /// speed relative to the sleeper's reported velocity and spin at the contact point.
-    pub fn impacted_assembly(&self, bodies: &Bodies, pair: super::broad::Pair, dt: f32, updated: bool, relative: bool) -> Option<BodyId> {
+    /// The sleeping body of `pair` that its awake partner strikes, if any, and whether the partner strikes it from above
+    /// while already overlapping it ([`super::struck_sink`]). With `relative`, the striker closes at its speed relative
+    /// to the sleeper's reported velocity and spin at the contact point.
+    pub fn impacted_assembly(&self, bodies: &Bodies, pair: super::broad::Pair, dt: f32, updated: bool, relative: bool,
+        gravity: Vec3) -> Option<(BodyId, bool)> {
         let a = &bodies.shapes[pair.0];
         let b = &bodies.shapes[pair.1];
         let (moving, resting, direction) = match (self.sleeping(a.body), self.sleeping(b.body)) {
@@ -87,10 +89,18 @@ impl Sleep {
         if !super::collide::collide(&a.shape, &a.pose, &b.shape, &b.pose, bound * dt, &mut manifold) { return None; }
         let toward = manifold.normal * direction;
         let (rv, rw) = if relative { (bodies.velocity.linear[resting], bodies.velocity.spin[resting]) } else { (Vec3::ZERO, Vec3::ZERO) };
-        manifold.points[..manifold.len as usize].iter().any(|point| {
-            let closing = (v + w.cross(point.pos - bodies.pos[moving]) - rv - rw.cross(point.pos - bodies.pos[resting])).dot(toward);
+        let closing = |point: &super::collide::ContactPoint| {
+            (v + w.cross(point.pos - bodies.pos[moving]) - rv - rw.cross(point.pos - bodies.pos[resting])).dot(toward)
+        };
+        let points = &manifold.points[..manifold.len as usize];
+        let struck = points.iter().any(|point| {
+            let closing = closing(point);
             closing > 1.0 && point.depth + closing * dt >= 0.0
-        }).then_some(resting)
+        });
+        if !struck { return None; }
+        let from_above = super::struck_sink() && toward.dot(gravity.normalize_or_zero()) > 0.5
+            && points.iter().any(|point| point.depth > 0.0 && closing(point) > 1.0);
+        Some((resting, from_above))
     }
 
     pub fn wake(&mut self, bodies: &mut Bodies, id: BodyId, events: &mut Events) -> bool {

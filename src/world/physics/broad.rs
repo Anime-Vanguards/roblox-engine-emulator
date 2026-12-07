@@ -283,6 +283,9 @@ pub(super) struct Broad {
     /// Sleepers an impact wakes through a shared contact cell ([`Self::cell_mates`]). They wake after `wake`, and
     /// wake nothing else themselves.
     pub cell_wake: Vec<BodyId>,
+    /// Sleepers an awake body struck from above while already overlapping them this gather ([`super::struck_sink`]).
+    /// They step once without their pairs with anchored bodies.
+    pub struck: Vec<BodyId>,
 }
 
 struct PairFilter<'a> {
