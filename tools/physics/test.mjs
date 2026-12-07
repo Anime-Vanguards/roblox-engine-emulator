@@ -2201,10 +2201,12 @@ test("solve-diff aligns Studio's and ree's solver traces and names the first sta
 	const stageOf = reeText => solveDiff(S, parseReeTrace(reeText)).first;
 	assert.equal(stageOf([ree(1, 0, 1 / 240, [[1.1, 2, 3, 4], its[1]], 1), ree(1, 1, 1 / 240, its, 1.5), ree(2, 2, 1 / 240, its, 2)].join("\n")).stage, "start state");
 	assert.equal(stageOf([ree(1, 0, 1 / 240, [[1, 2, 3.5, 4], its[1]], 1), ree(1, 1, 1 / 240, its, 1.5), ree(2, 2, 1 / 240, its, 2)].join("\n")).stage, "constraint start");
-	// Studio's AL term after the dual update is its next iteration's before (4 here); the last iteration has no counterpart.
+	// The AL term after the Newton step, then the dual update as the next iteration's before; the last iteration counts too.
 	const later = stageOf([ree(1, 0, 1 / 240, its, 1), ree(1, 1, 1 / 240, [[1, 2, 3, 4.01], its[1]], 1.5), ree(2, 2, 1 / 240, its, 2)].join("\n"));
-	assert.deepEqual([later.stage, later.what, later.reeSolve], ["iteration 0", "AL term after the dual update", "1:0"]);
-	assert.equal(stageOf([ree(1, 0, 1 / 240, its, 1), ree(1, 1, 1 / 240, [its[0], [2, 2.5, 4, 1.01]], 1.5), ree(2, 2, 1 / 240, its, 2)].join("\n")), null);
+	assert.deepEqual([later.stage, later.what, later.reeSolve], ["iteration 0", "AL term after the Newton step", "1:0"]);
+	const update = stageOf([ree(1, 0, 1 / 240, its, 1), ree(1, 1, 1 / 240, [its[0], [2, 2.5, 4.01, 1]], 1.5), ree(2, 2, 1 / 240, its, 2)].join("\n"));
+	assert.deepEqual([update.stage, update.what], ["iteration 0", "AL term after the dual update"]);
+	assert.equal(stageOf([ree(1, 0, 1 / 240, its, 1), ree(1, 1, 1 / 240, [its[0], [2, 2.5, 4, 1.01]], 1.5), ree(2, 2, 1 / 240, its, 2)].join("\n")).stage, "iteration 1");
 	assert.equal(stageOf([ree(1, 0, 1 / 240, its, 1), ree(1, 1, 1 / 120, its, 1.5), ree(2, 2, 1 / 240, its, 2)].join("\n")).stage, "rate");
 	assert.equal(stageOf([ree(1, 0, 1 / 240, its, 1), ree(1, 1, 1 / 240, its, 1.5, { bodies: 2 }), ree(2, 2, 1 / 240, its, 2)].join("\n")).stage, "row set");
 	const dropped = solveDiff(S, parseReeTrace([ree(1, 0, 1 / 240, its, 1), ree(2, 2, 1 / 240, its, 2)].join("\n")));
@@ -2331,7 +2333,7 @@ test("solve-diff pairs a frame's islands by mass before shape, and leaves ree's 
 	assert.deepEqual([unlisted.constraints, unlisted.prescribedRows], [5, null], "a step without its rows keeps ree's counts");
 });
 
-test("solve-diff reads PRE lines naming the take's clock, compares the AL term after the dual update, and skips float32's logged speed", () => {
+test("solve-diff reads PRE lines naming the take's clock, compares the AL term after the Newton step and the dual update, and skips float32's logged speed", () => {
 	const flog = [
 		"1 4 x,6,Info [FLog::CreatorOutput] PHX g/s take 0 attempt 1 clock 12bf6c35-698b-433c-8a01-137e2e468ea3 PRE 7 6.03",
 		`1 4 x,6,Info [FLog::PrimalConvergenceTrace] primal_trace ${JSON.stringify({ ev: "step", solve: 3, island: 0, dt: 1 / 240, bodies: 1, constraints: 1, rows: { linear: 3, angular: 0, unilateral: 0 } })}`,
@@ -2339,9 +2341,12 @@ test("solve-diff reads PRE lines naming the take's clock, compares the AL term a
 	assert.deepEqual(parseStudioTrace(flog).map(s => [s.frame, s.solve]), [[7, 3]]);
 	const it = (alBefore, alAfter) => ({ inertialBefore: 1, inertialAfter: 1, alBefore, alAfter });
 	const solve = (its, end = null) => ({ frame: 1, solve: 0, island: 0, dt: 1 / 240, bodies: 1, constraints: 1, rows: { linear: 3, angular: 0, unilateral: 0 }, its, end });
-	// Studio's dual-0 after (0.047) is before the update; its dual-1 before (0.1415) is ree's dual-0 after.
-	assert.equal(compareSolve(solve([it(0, 0.047), it(0.1415, 0.0004)]), solve([it(0, 0.1415), it(0.1415, 0.0009)])), null, "the last iteration has no Studio counterpart");
-	assert.deepEqual(Object.values(compareSolve(solve([it(0, 0.047), it(0.1415, 0.0004)]), solve([it(0, 0.2), it(0.2, 0.0004)]))), ["iteration 0", "AL term after the dual update", 0.1415, 0.2]);
+	// Both log a dual iteration's after term before its update (0.047); the update shows in the next before (0.1415).
+	const studioAl = solve([it(0, 0.047), it(0.1415, 0.0004)]);
+	assert.equal(compareSolve(studioAl, solve([it(0, 0.047), it(0.1415, 0.0004)])), null);
+	assert.deepEqual(Object.values(compareSolve(studioAl, solve([it(0, 0.1415), it(0.1415, 0.0004)]))), ["iteration 0", "AL term after the Newton step", 0.047, 0.1415]);
+	assert.deepEqual(Object.values(compareSolve(studioAl, solve([it(0, 0.047), it(0.2, 0.0004)]))), ["iteration 0", "AL term after the dual update", 0.1415, 0.2]);
+	assert.deepEqual(Object.values(compareSolve(studioAl, solve([it(0, 0.047), it(0.1415, 0.0009)]))), ["iteration 1", "AL term after the Newton step", 0.0004, 0.0009], "the last iteration counts too");
 	// ree's float32 path logs no iterations and a wrong speed: only the correction and displacement count.
 	const end = (maxSpeed, maxCorr) => ({ maxSpeed, maxCorr, maxDisp: 0.1 });
 	assert.equal(compareSolve(solve([it(0, 0)], end(2, 0.01)), solve([], end(15, 0.01))), null);

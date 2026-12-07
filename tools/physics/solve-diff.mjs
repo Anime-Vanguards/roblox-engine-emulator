@@ -167,11 +167,12 @@ export function compareSolve(studio, ree, tol = 1e-6) {
 		if (s.linearSolver && r.linearSolver && s.linearSolver !== r.linearSolver) return diff("linear solve", `solver at iteration ${d}`, s.linearSolver, r.linearSolver);
 		if (s.linearIterations != null && r.linearIterations != null && s.linearIterations !== r.linearIterations) return diff("linear solve", `linear iterations at iteration ${d}`, s.linearIterations, r.linearIterations);
 		if (!close(s.inertialAfter, r.inertialAfter, tol)) return diff(`iteration ${d}`, "inertial term after", s.inertialAfter, r.inertialAfter);
-		// Studio logs an iteration's constraint_al_after before its dual update and ree after it: Studio's value after the
-		// update is the next iteration's al_before (loaded-winch: Studio dual 1 before 0.1415231, ree dual 0 after 0.1415232,
-		// Studio dual 0 after 0.0472). The last iteration has no Studio counterpart.
-		const sAl = studio.its[d + 1]?.alBefore;
-		if (sAl !== undefined && !close(sAl, r.alAfter, tol)) return diff(`iteration ${d}`, "AL term after the dual update", sAl, r.alAfter);
+		// Both log an iteration's constraint_al_after after its Newton step and before its dual update, with the multipliers
+		// the step was taken with (loaded-winch: Studio dual 0 after 0.0472, dual 1 before 0.1415231). The update shows in
+		// the next iteration's constraint_al_before.
+		if (!close(s.alAfter, r.alAfter, tol)) return diff(`iteration ${d}`, "AL term after the Newton step", s.alAfter, r.alAfter);
+		const [sNext, rNext] = [studio.its[d + 1]?.alBefore, ree.its[d + 1]?.alBefore];
+		if (sNext !== undefined && rNext !== undefined && !close(sNext, rNext, tol)) return diff(`iteration ${d}`, "AL term after the dual update", sNext, rNext);
 	}
 	if (!float32 && studio.its.length !== ree.its.length) return diff("iterations", "AL iterations", studio.its.length, ree.its.length);
 	if (!float32 && Boolean(studio.position) !== Boolean(ree.position)) return diff("position stage", "logged by one side only", Boolean(studio.position), Boolean(ree.position));

@@ -1452,10 +1452,13 @@ impl NextGen {
             }
             for pivot in &self.pivots { pivot.linearize(eqs, &local.v, dt); }
             for distance in &self.distances { distance.update(local, eqs, dt); }
+            // Studio logs an iteration's terms after the Newton step and before the dual update, so its AL term after uses the
+            // multipliers the step was taken with (measure-constraints/loaded-winch: dual 0 after 0.0472 is a third of dual 1's
+            // before, 0.1415, as ½k·c² is of 1.5k·c² from μ = 0); the next iteration's before has the updated multipliers.
+            let after = log.as_ref().map(|_| Self::objective(local, eqs, &local.v, dt));
             // A cut step keeps its multipliers (point::dual_after_cut).
             if !cut || point::dual_after_cut() { Self::dual_update(local, eqs, PENALTY_MAX * dt); }
-            if let (Some(log), Some(before), Some(stats)) = (log.as_mut(), before, stats) {
-                let after = Self::objective(local, eqs, &local.v, dt);
+            if let (Some(log), Some(before), Some(stats), Some(after)) = (log.as_mut(), before, stats, after) {
                 let error = eqs.iter().filter(|eq| eq.kind != Kind::TangentSecond && eq.kind != Kind::Tangent)
                     .map(|eq| (Self::jv(local, eq, &local.v) - eq.target).abs() * dt).fold(0.0, f64::max);
                 log.iteration(iteration, stats, linear_stats, solver, before, after, error);
@@ -2031,6 +2034,10 @@ impl NextGen {
             if matches!(eq.kind, Kind::Force | Kind::Prescribed) { continue; }
             let c = Self::jv(local, eq, &local.v) - eq.target + eq.alpha * eq.mu;
             if eq.kind == Kind::Normal && c > 0.0 { continue; }
+            // A bounded row held at its bound by a residual pushing past it is satisfied: the dual update keeps it there.
+            // Studio leaves it out (nextgen-mech-games/bridge-hanger-loss solve 0: its 12 hinge friction rows at their
+            // bound gave ree 4.3e-3, Studio 3e-12).
+            if eq.kind == Kind::Bounded && ((eq.mu <= eq.lo && c > 0.0) || (eq.mu >= eq.hi && c < 0.0)) { continue; }
             feasibility = feasibility.max(c.abs() * dt);
         }
         let mut stationarity = 0.0f64;
