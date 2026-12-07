@@ -294,8 +294,7 @@ impl Blocks {
     /// Add a row's per-end-pair blocks (`sums[a][b]`, see distance::Tension), as `add` would its outer products.
     fn add_sums(&mut self, block: u32, x: &Eq, sums: &[[[f64; 36]; 2]; 2]) {
         let add = |cells: &mut [f64; 36], sum: &[f64; 36]| for (cell, s) in cells.iter_mut().zip(sum) { *cell += s; };
-        for side in 0..2 {
-            let l = x.local[side];
+        for (side, &l) in x.local.iter().enumerate() {
             if l != FIXED { add(&mut self.diag[l as usize], &sums[side][side]); }
         }
         if block != FIXED {
@@ -1842,12 +1841,12 @@ impl NextGen {
 
     /// Add a row's per-end-pair blocks (`sums[a][b]`, see distance::Tension) into the dense Hessian.
     fn add_sums(dense: &mut [f64], dof: usize, row: &Eq, sums: &[[[f64; 36]; 2]; 2]) {
-        for sa in 0..2 {
-            if row.local[sa] == FIXED { continue; }
-            let la = row.local[sa] as usize;
-            for sb in 0..2 {
-                if row.local[sb] == FIXED { continue; }
-                let lb = row.local[sb] as usize;
+        for (sa, &la) in row.local.iter().enumerate() {
+            if la == FIXED { continue; }
+            let la = la as usize;
+            for (sb, &lb) in row.local.iter().enumerate() {
+                if lb == FIXED { continue; }
+                let lb = lb as usize;
                 for r in 0..6 {
                     let cells = &mut dense[(6 * la + r) * dof + 6 * lb..(6 * la + r) * dof + 6 * lb + 6];
                     for (cell, s) in cells.iter_mut().zip(&sums[sa][sb][6 * r..6 * r + 6]) { *cell += s; }

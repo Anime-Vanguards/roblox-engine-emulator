@@ -217,7 +217,7 @@ mod tests {
         // games/pendulum-cradle: Bob1 (released at 42 degrees) hangs from two ropes at z = -1.5 and 1.5.
         // Studio keeps its pz exactly 0. Added one row at a time, the two ropes' cross terms cancel
         // only to rounding; summed per rope first, they cancel exactly.
-        let bob = DVec3::new(-5.3530448508708659, 6.0548413961808460, 0.0);
+        let bob = DVec3::new(-5.353044850870866, 6.054841396180846, 0.0);
         let rows = |z: f64| {
             let gap = bob - DVec3::new(0.0, 12.0, z);
             let (tangents, n) = transverse_basis(gap * gap.length_recip());
