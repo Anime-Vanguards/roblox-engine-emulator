@@ -677,6 +677,54 @@ fn nextgen_first_contact_tolerance_by_pair() {
 }
 
 #[test]
+fn nextgen_ball_point_keeps_its_impulse_across_a_feature_change() {
+    // FRICTION-O (belt-train-transfer f3, fo-probe/link-*): a ball pair's one point keeps its carried impulse when the
+    // feature it touches changes beyond the cache's match (feature id, then anchors within SLOP 0.05 on both bodies, and a
+    // normal turned less than 25.8°), at any turn (Studio carried fo-probe/turn-write-90's 90°). A box pair or two points
+    // still drop it: ree's cache as before, untraced in Studio.
+    use super::super::collide::{ContactPoint, Manifold, Pose, Shape};
+    use super::super::contact::Cache;
+    use glam::Vec3;
+    let one = |id: u32, x: f32, normal: Vec3| {
+        let mut m = Manifold { normal, len: 1, ..Default::default() };
+        m.points[0] = ContactPoint { id, depth: 0.01, pos: Vec3::X * x };
+        m
+    };
+    let carried_by = |rule: bool, shapes: [&Shape; 2], next: &Manifold| {
+        let mut cache = Cache::default();
+        cache.refresh(&one(1, 0.0, Vec3::Y), &Pose::IDENTITY, &Pose::IDENTITY, 0.05);
+        (cache.points[0].normal, cache.points[0].tangent, cache.points[0].slip) = (500.0, Vec3::X * 40.0, 2.0);
+        let prior = (cache.len == 1).then(|| cache.points[0]);
+        cache.refresh(next, &Pose::IDENTITY, &Pose::IDENTITY, 0.05);
+        if rule && let Some(prior) = prior { super::NextGen::carry_ball_point(&mut cache, prior, shapes); }
+        let p = cache.points[0];
+        (p.feature, p.normal, p.tangent.x, p.slip)
+    };
+    let carried = |shapes: [&Shape; 2], next: &Manifold| carried_by(true, shapes, next);
+    let (ball, block) = (Shape::Ball { r: 1.9 }, Shape::Box { half: Vec3::ONE });
+    // Face to edge under the same normal: a new feature 0.4 stud away, past the anchor fallback. Warm with the rule,
+    // cold without it (REE_BALL_CONTACT_CARRY=0).
+    assert_eq!(carried([&block, &ball], &one(2, 0.4, Vec3::Y)), (2, 500.0, 40.0, 2.0));
+    assert_eq!(carried_by(false, [&block, &ball], &one(2, 0.4, Vec3::Y)), (2, 0.0, 0.0, 0.0), "the kill switch");
+    // Within the anchor fallback the cache carries it either way.
+    assert_eq!(carried_by(false, [&block, &ball], &one(2, 0.04, Vec3::Y)), (2, 500.0, 40.0, 2.0));
+    // An edge 0.4 stud from the face point, tilted 11°: no feature or anchor match.
+    let tilted = (Vec3::Y + Vec3::X * 0.2).normalize();
+    assert_eq!(carried([&block, &ball], &one(2, 0.4, tilted)), (2, 500.0, 40.0, 2.0));
+    assert_eq!(carried([&ball, &block], &one(2, 0.4, tilted)), (2, 500.0, 40.0, 2.0));
+    assert_eq!(carried([&block, &block], &one(2, 0.4, tilted)), (2, 0.0, 0.0, 0.0), "a box pair");
+    // A normal turned past the cache's gate: 90° here and at fo-probe/turn-write-90, 30.6° at link-slide-off f14.
+    assert_eq!(carried([&ball, &block], &one(2, 0.4, Vec3::X)), (2, 500.0, 40.0, 2.0));
+    assert_eq!(carried_by(false, [&ball, &block], &one(1, 0.0, Vec3::X)), (1, 0.0, 0.0, 0.0), "the cache's gate");
+    let mut two = one(2, 0.4, tilted);
+    two.len = 2;
+    two.points[1] = ContactPoint { id: 3, depth: 0.01, pos: Vec3::Z };
+    assert_eq!(carried([&ball, &block], &two), (2, 0.0, 0.0, 0.0), "two points");
+    // A matched feature keeps its impulse with or without the rule.
+    assert_eq!(carried([&block, &block], &one(1, 0.4, tilted)), (1, 500.0, 40.0, 2.0));
+}
+
+#[test]
 fn nextgen_new_contact_waits_for_overlap() {
     // A wedge set exactly on a floor falls one 240 Hz tick (0.8175/240 = 0.0034 stud) before its contact holds it, as
     // Studio's shapes/wedge-on-* do on frame 1. A box waits within its 1e-4 tolerance (5e-5 into the floor) and is

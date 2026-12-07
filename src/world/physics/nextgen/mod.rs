@@ -26,7 +26,7 @@ mod distance;
 mod trace;
 
 use glam::{Mat3, Vec3};
-use super::{Substep, body::{Bodies, BodyId}, collide::Manifold, contact::Contacts, island::Islands, rows::{DistanceGeometry, Row},
+use super::{Substep, body::{Bodies, BodyId}, collide::{Manifold, Shape}, contact::{Cache, Contacts, Impulse}, island::Islands, rows::{DistanceGeometry, Row},
     solver::SLOP};
 
 /// `Workspace.NextGenerationPhysicsSolver = Default` selects the legacy solver until Roblox's rollout phase 2
@@ -454,6 +454,9 @@ pub(super) struct NextGen {
     /// REE_COLD_TANGENT_CAP=0 (kill switch): a cold contact's tangent penalty Penalty·m·|g| is not capped at PenaltyMax
     /// (share_tangent_penalties). False by default.
     cold_tangent_uncapped: bool,
+    /// REE_BALL_CONTACT_CARRY=0 (kill switch): a ball pair's point keeps its carried impulse only when the cache matches
+    /// its feature or anchors, as before, instead of across a feature change (`carry_ball_point`). False by default.
+    ball_feature_strict: bool,
 }
 
 fn mat(m: Mat3) -> [f64; 9] {
@@ -552,7 +555,28 @@ impl NextGen {
             roll_plain: std::env::var("REE_ROLL_ALLOWANCE").as_deref() == Ok("0"),
             warm_tangent_shared: std::env::var("REE_WARM_TANGENT_RHO").as_deref() == Ok("0"),
             cold_tangent_uncapped: std::env::var("REE_COLD_TANGENT_CAP").as_deref() == Ok("0"),
+            ball_feature_strict: std::env::var("REE_BALL_CONTACT_CARRY").as_deref() == Ok("0"),
             ..Self::default() }
+    }
+
+    /// A ball pair's contact point keeps the impulse it carried when the feature it touches changes, as Studio does. The
+    /// cache's match (feature id, then anchors within SLOP on both bodies, and a normal turned less than 25.8°) would drop
+    /// it. The carry needs the one point on both steps and has no turn limit: Studio carried every probed turn up to 90°
+    /// and started none cold. fo-probe/turn-write-θ (an anchored block's CFrame turned θ about the resting ball's centre,
+    /// so its loaded contact turns θ in one step), start stationarity at the turned step, Studio / ree cold / ree carried:
+    /// 10° 0.5700 / 3.270 / 0.5700, 45° 2.503 / 3.270 / 2.503, 70° 3.751 / 3.270 / 3.751, 90° 4.624 / 3.270 / 4.624 (the
+    /// 10° write is the control: a write does not reset Studio's contact). A box pair or two points keep ree's cache as
+    /// before, untraced in Studio. FRICTION-O fo-probe/link-* (a belt-train link landing on its
+    /// 3.8-stud roller) and belt-train-transfer f3, Studio's kkt al_start stationarity (inertia, J and start multipliers
+    /// only, linear/angular), replayed with ree's previous-step final multipliers. Studio, ree cold, ree carried:
+    /// link-slide-off f13 (3.8° turn) 1.152/11.84, 1.636/0.0125, 1.148/11.83; link-pair-land f13 (both links, 16.1°)
+    /// 1.156/30.35, 8.225/26.11, 1.154/30.27; belt-train f3 (7.5°) 0.6427/4.085, 1.003/3.173, 0.6414/4.107. Each is a
+    /// link's face contact that became its edge as the roller turned (lever 0.008 → 0.362 stud at belt-train f3).
+    /// link-slide-off f14 (1.570/1.030; carried 1.315/0.784) also needs the friction carried in its basis.
+    fn carry_ball_point(cache: &mut Cache, old: Impulse, shapes: [&Shape; 2]) {
+        if cache.len == 1 && shapes.iter().any(|s| matches!(s, Shape::Ball { .. })) {
+            cache.points[0] = Impulse { feature: cache.points[0].feature, ..old };
+        }
     }
 
     /// A contact's two friction tangents. Studio 0.749 takes t1 = normalize(n × Z) when |n.x| is the normal's largest
@@ -630,6 +654,7 @@ impl NextGen {
         self.eqs.clear();
         let gravity = tick.gravity;
         let roll_plain = self.roll_plain;
+        let ball_feature_strict = self.ball_feature_strict;
         let mut manifold = Manifold::default();
         for (pair_index, (pair, cache)) in contacts.current.iter_mut().enumerate() {
             let (a, b) = (&bodies.shapes[pair.0], &bodies.shapes[pair.1]);
@@ -661,7 +686,9 @@ impl NextGen {
                 && manifold.points[..manifold.len as usize].iter().all(|p| p.depth <= touch) {
                 continue;
             }
+            let prior = (cache.len == 1).then(|| cache.points[0]);
             cache.refresh(&manifold, poses[0], poses[1], SLOP);
+            if !ball_feature_strict && let Some(prior) = prior { Self::carry_ball_point(cache, prior, [&a.shape, &b.shape]); }
             let (friction, elasticity) = a.material.combine(b.material);
             let ends = [i, j];
             let solved = ends.map(|id| Self::stepping(bodies, id, tick));
