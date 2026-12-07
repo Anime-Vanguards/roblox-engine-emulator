@@ -25,6 +25,7 @@ import os from "node:os";
 import path from "node:path";
 import { atomic, coldFirst, keepAcceptedTakes, residueKey, resumeTakes } from "./truth.mjs";
 import { rowFile } from "./row-file.mjs";
+import { boardMetrics, clusterBoard, clustersMarkdown, firstDeparture, sizeClass, ulp32, valueKey } from "./clusters.mjs";
 
 const s = { name: "test/cube", context: "server", frames: 2, tags: new Set(), hash: "fixture" };
 
@@ -2067,4 +2068,48 @@ test("the landing canary's scene lists select existing scenes that have truth fo
 	const empty = path.join(os.tmpdir(), `canary-empty-${process.pid}.txt`);
 	fs.writeFileSync(empty, "# nothing\n\n");
 	try { assert.throws(() => sceneList(empty), /lists no scenes/); } finally { fs.rmSync(empty, { force: true }); }
+});
+
+test("clusters group diverged rows by their first departure and count the plan's metrics", () => {
+	const row = (name, status, first, peak = 1, extra = {}) => ({ name, context: "server", status, tags: [], first, max: { position: peak }, ...extra });
+	const creep = frame => ({ side: "server", frame, label: "Box", field: "vy", ree: -0.00327082, roblox: [0, 0] });
+	const rows = [
+		row("drop/a", "diverged", creep(1)),
+		row("friction/b", "diverged", creep(1)),
+		row("fuzz/c", "diverged", creep(1)),
+		row("drop/d", "diverged", { side: "server", frame: 1, label: "Box", field: "py", ree: 0.5, roblox: [0.50000006] }, 5e-4),
+		row("measure-constraints/e", "diverged", { side: "server", frame: 30, label: "Arm2", field: "pose and velocities",
+			ree: [0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0.25, 0], roblox: [[0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0.5, 0]], outside: ["wy"] }),
+		row("events/f", "diverged", { side: "server", frame: 4, label: "touch", field: "events", ree: "missing", roblox: ["began"] }),
+		row("gravity/g", "exact", null),
+		row("friction/h", "within-spread", null),
+	];
+	assert.equal(ulp32(1), 2 ** -23);
+	const pose = firstDeparture(rows[4]);
+	assert.deepEqual([pose.component, pose.ree, pose.studio, pose.delta], ["wy", 0.25, 0.5, -0.25]);
+	assert.equal(sizeClass(pose), "d >= 0.1");
+	assert.equal(sizeClass(firstDeparture(rows[3])), "1 ulp");
+	assert.equal(firstDeparture(rows[5]).delta, null);
+	assert.equal(valueKey(firstDeparture(rows[3])), null, "ulp noise never makes a value cluster");
+	const { clusters, entries } = clusterBoard(rows);
+	assert.equal(entries.length, 6);
+	assert.equal(clusters[0].kind, "value");
+	assert.deepEqual(clusters[0].rows.map(e => e.name), ["drop/a", "friction/b", "fuzz/c"]);
+	assert.equal(clusters[0].signature, "frame 1 · vy · d -0.00327");
+	assert.equal(clusters.reduce((n, c) => n + c.rows.length, 0), 6, "every diverged row lands in exactly one cluster");
+	assert.equal(entries.find(e => e.name === "drop/d").lane, "L1 bit-exact");
+	assert.equal(entries.find(e => e.name === "measure-constraints/e").lane, "L3 constraints");
+	assert.equal(entries.find(e => e.name === "events/f").lane, "L8 events");
+	const previous = rows.map(r => (r.name === "drop/a" ? { ...r } : r.name === "gravity/g" ? { ...r } : r));
+	const now = rows.map(r => (r.name === "drop/a" ? { ...r, status: "exact" } : r.name === "gravity/g" ? { ...r, status: "diverged", first: creep(2) } : r));
+	const metrics = boardMetrics(now, previous);
+	assert.equal(metrics.exactOrWithin, 2);
+	assert.deepEqual(metrics.closed, { total: 1, byLane: [["L2 contacts", 1]], lost: ["gravity/g"] });
+	const fresh = boardMetrics(rows);
+	assert.equal(fresh.near, 1);
+	assert.equal(fresh.departAfter10, 1);
+	assert.deepEqual(fresh.byGroup.find(g => g.group === "Friction"), { group: "Friction", rows: 2, exact: 0 });
+	const md = clustersMarkdown({ file: "board/scoreboard.json", board: { solver: "nextgen" }, clusters, metrics: fresh, top: 2 });
+	assert.match(md, /\| V1 \| 3 \| frame 1 · vy · d -0.00327 \|/);
+	assert.match(md, /Top 2 of \d+ clusters/);
 });
