@@ -3024,7 +3024,7 @@ impl Dom {
                             (crate::world::frame::from_affine(&target), pv)
                         }
                         None => {
-                            if cframe_is_clean(&old_cf) {
+                            let (mut cf, v) = if cframe_is_clean(&old_cf) {
                                 let mut cf = old_cf;
                                 cf.position.x += moved.x;
                                 cf.position.y += moved.y;
@@ -3034,7 +3034,17 @@ impl Dom {
                                 let target = glam::Affine3A::from_translation(moved)
                                     * crate::world::frame::to_affine(&old_cf);
                                 (crate::world::frame::from_affine(&target), linear)
+                            };
+                            // A part that is not turning (gravity's still frame step) takes its stepped frame; its position
+                            // stays the plain move.
+                            if let Some((rotation, _)) = rotation {
+                                let position = cf.position;
+                                let mut frame = crate::world::frame::to_affine(&cf);
+                                frame.matrix3 = rotation.into();
+                                cf = crate::world::frame::from_affine(&frame);
+                                cf.position = position;
                             }
+                            (cf, v)
                         }
                     };
                     let new_cf = final_frame(new_cf);

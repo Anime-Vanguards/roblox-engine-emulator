@@ -1681,6 +1681,13 @@ pub(in crate::world) fn settled_turn(frame: Mat3, local_inertia: Mat3, spin: Vec
     turn.is_finite().then_some(turn)
 }
 
+/// Kill switch: `REE_STILL_FRAME_STEP=0` leaves a NextGen free single part that does not turn on its spawn frame, without
+/// the zero-turn frame step (FLOAT-O).
+pub(in crate::world) fn still_frame_step_on() -> bool {
+    static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    *ON.get_or_init(|| std::env::var_os("REE_STILL_FRAME_STEP").is_none_or(|v| v != "0"))
+}
+
 /// Kill switch: `REE_NEARMISS_FRAME_STEP=0` stores a NextGen free single part's scalar turn as before: the frame's steps
 /// composed as one float32 quaternion and applied to the stored frame once per frame (read once).
 pub(in crate::world) fn frame_step_on() -> bool {
@@ -1937,7 +1944,10 @@ pub(super) fn flight_steps<const RIGID: bool>(input: Input, body: Option<Body>,
         let rotation = Mat3::from_quat(turn);
         rotation * (inverse * (rotation.transpose() * momentum))
     };
+    // Whether this frame took a physics step, and whether any step turned the part (for `still_frame_step_on`).
+    let (mut stepped_any, mut turned_any) = (false, false);
     while let Some((h, overlap)) = next(linear, prior_spin) {
+        stepped_any = true;
         let step_linear = linear;
         if overlap > 0.0 {
             stepped_frame = None;
@@ -2056,6 +2066,7 @@ pub(super) fn flight_steps<const RIGID: bool>(input: Input, body: Option<Body>,
             prior_spin = omega;
             let angle = omega.length() * h;
             if angle > 0.0 {
+                turned_any = true;
                 let mapped = turn_map(f64::from(angle));
                 let angle = if next_generation && turn_map_on() { mapped.map_or(angle, |a| a as f32) } else { angle };
                 stepped_frame = stepped_frame.filter(|_| mapped.is_some()).map(|(stored, _)| (stored_frame_step(stored, omega, angle), true));
@@ -2070,12 +2081,23 @@ pub(super) fn flight_steps<const RIGID: bool>(input: Input, body: Option<Body>,
         if let Some(t) = trapezoid.as_mut() { t.momentum = [0, 1, 2].map(|i| t.momentum[i] + f64::from(pending_twist[i])); }
     }
     let omega = if scalar_spin { free_spin + angular_kick } else if let Some(t) = &trapezoid { t.spin() } else if turning.is_some() { spin_at(turn, momentum) } else { Vec3::ZERO };
-    let centre = turning.map(|body| body.centre);
     let moved = position - origin;
     let single_position = part.filter(|p| p.centred && !wants_spin && position.is_finite()).map(|_| position);
     let composed_frame = composed_frame.filter(|&(_, turned)| turned).map(|(composed, _)| (super::physics::orthonormal_step64(composed), true));
     let rotation = trapezoid.as_ref().filter(|t| t.stored).map(|t| (super::physics::orthonormal_step64(t.rotation), false))
         .or(stepped_frame.filter(|&(_, stepped)| stepped)).or(composed_frame);
+    // A NextGen free single part that stepped but never turned still has its stored frame stepped by the zero turn, i.e.
+    // made orthonormal as in [`stored_frame_step`] (idempotent after the first). Studio 0.749 drop/block-corner-high, a
+    // 28-stud block spawned at CFrame.Angles(32°, 19°, 41°) and falling: its f1 quaternion at every creation residue
+    // equals this step's (qy 0.0534003528 -> 0.0534003614, the others unchanged), where keeping the spawn frame left qy
+    // 2.3 ulps low for good.
+    let still = part.filter(|_| rotation.is_none() && next_generation && stepped_any && !turned_any && trapezoid.is_none()
+        && frame_step_on() && still_frame_step_on()).and_then(|p| p.frame.map(|(stored, _)| stored));
+    let rotation = rotation.or(still.map(|stored| (super::physics::orthonormal_step64(rotation64(stored)), false)));
+    let centre = turning.map(|body| body.centre);
+    // A part that is not turning takes a rotation only from that step, written with its plain move (dom
+    // `write_part_motion`): Studio keeps the wedges' origins exactly on the move (drop/wedge-corner-high x, z = 0).
+    let rotation = rotation.filter(|_| centre.is_some() || still.is_some());
     (Motion { linear, omega, moved, single_position, turn, centre, rotation }, initial_linear, initial_spin)
 }
 
@@ -2586,6 +2608,22 @@ mod frame_step_tests {
         // The same frame through flight_steps, which damps and maps the four steps itself.
         let motion = flight(Vec3::new(0.0, 6.0, 0.0), &[1.0 / 240.0; 4]);
         assert_eq!(motion.rotation, Some((frame, true)), "a stepped frame, which places the origin too");
+    }
+
+    #[test]
+    fn a_still_free_part_steps_its_frame_by_the_zero_turn() {
+        // Studio 0.749 drop/block-corner-high: a 28-stud block spawned at CFrame.Angles(32°, 19°, 41°) and falling, no
+        // spin. Its f0 quaternion is the spawn frame's; from f1, at every creation residue, Studio prints qy 0.0534003614
+        // for 0.0534003528 with the other three unchanged: the zero-turn frame step moves the frame's (0, 2) element up
+        // an ulp and nothing else. Keeping the spawn frame (ree before) left qy 2.3 ulps low for good.
+        let spawn = Mat3::from_cols(Vec3::new(0.713_591_93, 0.686_575_8, 0.139_284_91), Vec3::new(-0.620_315_97, 0.526_843_55, 0.581_071_4),
+            Vec3::new(0.325_568_14, -0.501_048_5, 0.801_845_2));
+        let stepped = super::super::physics::orthonormal_step64(rotation64(spawn));
+        assert_eq!(stepped.z_axis.x, 0.325_568_17);
+        for (a, b) in [(stepped.x_axis, spawn.x_axis), (stepped.y_axis, spawn.y_axis)] { assert_eq!(a, b); }
+        assert_eq!((stepped.z_axis.y, stepped.z_axis.z), (spawn.z_axis.y, spawn.z_axis.z));
+        // The step is idempotent: the frame stays put from f1 on, as Studio's does.
+        assert_eq!(super::super::physics::orthonormal_step64(rotation64(stepped)), stepped);
     }
 
     fn composed(spin: Vec3, steps: &[f32], on: bool) -> Motion {
