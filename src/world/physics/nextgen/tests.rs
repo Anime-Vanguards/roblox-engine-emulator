@@ -753,8 +753,10 @@ fn nextgen_new_contact_waits_for_overlap() {
 #[test]
 fn nextgen_sleeping_block_moved_within_the_held_margin_keeps_its_contact() {
     // measure-contact/lift-margin3 to 5 (Studio 0.749): a block set 2e-6 off the floor it rests on while awake falls a
-    // 240 Hz tick (0.8175/240 = 0.0034 stud) before its contact returns. Asleep, it stays on its rows within 3.5e-6 and
-    // falls the same tick from 1e-5. No local player: its character would keep the world awake.
+    // 240 Hz tick (0.8175/240 = 0.0034 stud) before its contact returns. Asleep, it stays on its rows within 3.5e-6, and
+    // lifted further it takes its first step on its old contact (wake-triggers/moved-load-asleep, lift-transform-writes:
+    // lifted 0.1 to 5 studs it sinks only the resting 5.5e-5). Every lift-margin lane was awake when lifted. No local
+    // player: its character would keep the world awake.
     let engine = Engine::new(Options { physics: true, physics_solver: Some(PhysicsSolver::NextGeneration), mode: "play".into(),
         run_context: RunContext::Server, local_player: false, ..Options::default() }).unwrap();
     let vm = mlua::Lua::new();
@@ -791,7 +793,7 @@ fn nextgen_sleeping_block_moved_within_the_held_margin_keeps_its_contact() {
     run(&vm, &engine, r#"
         local held, far = workspace.Held.Position.Y, workspace.Far.Position.Y
         assert(1 - held < 1e-4, "held block " .. held)
-        assert(1 - far > 0.0033, "far block " .. far)
+        assert(math.abs(1 + 1e-5 - far) < 1e-4, "far block " .. far)
     "#);
 }
 
