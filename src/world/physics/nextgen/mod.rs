@@ -700,7 +700,7 @@ impl NextGen {
                 let old = &mut contacts.retained[index];
                 let fixed = usize::from(old.fixed == pair.1);
                 poses[fixed] = &old.old_pose;
-                centres[fixed] = old.old_centre;
+                if !old.moved { centres[fixed] = old.old_centre; }
                 old.used = true;
             }
             let held = !contacts.held.is_empty() && (contacts.held.contains(&i) || contacts.held.contains(&j));

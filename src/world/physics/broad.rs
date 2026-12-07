@@ -576,8 +576,40 @@ impl Broad {
             let pair = Pair(fixed.min(load), fixed.max(load));
             contacts.retained.push(super::contact::RetainedSupport { pair, fixed,
                 parts: [bodies.shapes[pair.0].part, bodies.shapes[pair.1].part], old_pose: bodies.shapes[fixed].pose,
-                old_centre: bodies.pos[body], used: false });
+                old_centre: bodies.pos[body], used: false, moved: false });
         });
+    }
+
+    /// Studio 0.749 wake-triggers/moved-load and moved-load-asleep: a sleeping load moved by a CFrame, Position or PivotTo
+    /// write takes its first step on its old support contact, placed at its old pose, then falls. Lifted 0.1 to 5 studs,
+    /// it sinks only the resting 5.5e-5 at residue 0, where that step is the whole frame. Moved 5 studs sideways off its
+    /// pad, the old contact sits 5 studs from its new centre and only brakes the fall (0.0522 of 0.0546). A sleeping
+    /// support stays asleep under it. Pushes one entry per support the load rests on, anchored or asleep, and adds the
+    /// sleeping supports' bodies to `held`.
+    pub fn remember_moved_load(&self, bodies: &Bodies, body: BodyId, gravity: Vec3, contacts: &mut super::contact::Contacts,
+        held: &mut Vec<BodyId>) {
+        let m = &bodies.meta[body];
+        let mut manifold = super::collide::Manifold::default();
+        for moved in m.shapes.clone() {
+            let load = &bodies.shapes[moved];
+            if !load.collidable { continue; }
+            let mut visit = |slot: usize| {
+                let base = &bodies.shapes[slot];
+                if base.body != body && base.collidable && bodies.live(base.body) && bodies.meta[base.body].world == m.world
+                    && !bodies.meta[base.body].reframe && base.allows(load) && !self.exclusions.contains(base.part, load.part)
+                    && !self.pivots.contains(base.part, load.part)
+                    && super::collide::collide(&base.shape, &base.pose, &load.shape, &load.pose, 0.0, &mut manifold)
+                    && manifold.normal.dot(gravity) < 0.0 {
+                    let pair = Pair(slot.min(moved), slot.max(moved));
+                    contacts.retained.push(super::contact::RetainedSupport { pair, fixed: moved,
+                        parts: [bodies.shapes[pair.0].part, bodies.shapes[pair.1].part], old_pose: load.pose,
+                        old_centre: bodies.pos[body], used: false, moved: true });
+                    if bodies.inv_mass[base.body] > 0.0 && !held.contains(&base.body) { held.push(base.body); }
+                }
+            };
+            self.fixed.overlaps(Bounds::of(load), &mut visit);
+            self.resting.overlaps(Bounds::of(load), &mut visit);
+        }
     }
 
     pub fn include_retained(&mut self, bodies: &Bodies, contacts: &mut super::contact::Contacts) {
@@ -586,8 +618,10 @@ impl Broad {
             let pair = entry.pair;
             let (Some(a), Some(b)) = (bodies.shapes.get(pair.0), bodies.shapes.get(pair.1)) else { return false; };
             let (support, load) = if entry.fixed == pair.0 { (a.body, b.body) } else { (b.body, a.body) };
-            [a.part,b.part] == entry.parts && bodies.live(a.body) && bodies.live(b.body)
-                && bodies.inv_mass[support] == 0.0 && bodies.inv_mass[load] > 0.0 && !bodies.meta[load].held
+            // A moved load (`entry.moved`) is the `fixed` end, and its support is anchored or asleep.
+            let kept = if entry.moved { bodies.inv_mass[support] > 0.0 && !bodies.meta[support].held }
+                else { bodies.inv_mass[support] == 0.0 && bodies.inv_mass[load] > 0.0 && !bodies.meta[load].held };
+            [a.part,b.part] == entry.parts && bodies.live(a.body) && bodies.live(b.body) && kept
                 && bodies.meta[support].world == bodies.meta[load].world
                 && a.collidable && b.collidable && a.allows(b) && !self.exclusions.contains(a.part,b.part)
                 && !self.pivots.contains(a.part, b.part) && Bounds::of(a).shares_contact_cell(Bounds::of(b))

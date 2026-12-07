@@ -143,6 +143,9 @@ pub(super) struct RetainedSupport {
     pub old_pose: Pose,
     pub old_centre: Vec3,
     pub used: bool,
+    /// The `fixed` end is a sleeping load moved by a pose write ([`super::broad::Broad::remember_moved_load`]), not an
+    /// anchored support. Its old pose places the contact, and the load's new centre takes the lever arms.
+    pub moved: bool,
 }
 
 impl Contacts {

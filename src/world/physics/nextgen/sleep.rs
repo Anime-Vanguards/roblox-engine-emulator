@@ -519,6 +519,48 @@ mod tests {
         "#);
     }
 
+    // Studio 0.749 wake-triggers/moved-load, phase 0: a sleeping box lifted by a pose write takes its first step on its old
+    // contact, keeping its resting velocity reading (−0.0032732 on the floor, −0.0130930 on a sleeping box), then falls a
+    // full step; the sleeping support under the lifted box stays asleep.
+    #[test]
+    fn nextgen_sleep_a_lifted_sleeping_load_steps_once_on_its_old_support() {
+        let (vm, engine) = test_world(0);
+        run(&vm, &engine, r#"
+            local floor = Instance.new("Part")
+            floor.Name, floor.Size, floor.Anchored = "Floor", Vector3.new(40, 2, 10), true
+            floor.Position, floor.Parent = Vector3.new(0, -1, 0), workspace
+            for _, spec in {{"Lifted", 0, 1}, {"Support", 10, 1}, {"Load", 10, 3}} do
+                local p = Instance.new("Part")
+                p.Name, p.Size, p.Position, p.Parent = spec[1], Vector3.one * 2, Vector3.new(spec[2], spec[3], 0), workspace
+            end
+        "#);
+        for _ in 0..90 { scheduler::step(&vm, &engine, Some(1.0 / 60.0)).unwrap(); }
+        run(&vm, &engine, r#"
+            assert(workspace:GetNumAwakeParts() == 0)
+            workspace:SetAttribute("Rest", workspace.Support.CFrame)
+            for _, p in {workspace.Lifted, workspace.Load} do
+                workspace:SetAttribute(p.Name, p.AssemblyLinearVelocity.Y)
+                p.CFrame += Vector3.yAxis * 0.5
+            end
+            assert(math.abs(workspace:GetAttribute("Lifted") + 0.00327325) < 0.00001)
+        "#);
+        scheduler::step(&vm, &engine, Some(1.0 / 60.0)).unwrap();
+        run(&vm, &engine, r#"
+            for _, p in {workspace.Lifted, workspace.Load} do
+                local vy = p.AssemblyLinearVelocity.Y
+                assert(math.abs(vy - workspace:GetAttribute(p.Name)) < 0.00001, p.Name .. ": " .. vy)
+            end
+            assert(workspace.Support.CFrame == workspace:GetAttribute("Rest"))
+        "#);
+        scheduler::step(&vm, &engine, Some(1.0 / 60.0)).unwrap();
+        run(&vm, &engine, r#"
+            local vy = workspace.Lifted.AssemblyLinearVelocity.Y
+            assert(math.abs(vy + 3.27327347) < 0.00001, "Lifted: " .. vy)
+            assert(workspace.Load.AssemblyLinearVelocity.Y < -3.27, "Load")
+            assert(workspace.Support.CFrame == workspace:GetAttribute("Rest"))
+        "#);
+    }
+
     #[test]
     fn nextgen_sleep_wakes_on_the_first_and_last_touch_listener() {
         let (vm, engine) = test_world(1);

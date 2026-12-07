@@ -443,6 +443,14 @@ fn impact_wakes_cells() -> bool {
     *ON.get_or_init(|| std::env::var_os("REE_IMPACT_WAKES_CELLS").is_none_or(|v| v != "0"))
 }
 
+/// [`broad::Broad::remember_moved_load`]: a sleeping load moved by a pose write takes one step on its old support contact,
+/// and a sleeping support under it keeps sleeping. NextGen only. `REE_MOVED_LOAD=0` drops the old contact and wakes the
+/// support.
+fn moved_load_rule() -> bool {
+    static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    *ON.get_or_init(|| std::env::var_os("REE_MOVED_LOAD").is_none_or(|v| v != "0"))
+}
+
 /// A sleeper keeps its velocity reading, so a striker closes on it at their relative speed, spin at the contact point
 /// included. Studio 0.749 scratch/tower30-all, residues 1 and 2: layers reporting up to 2.39 stud/s settle onto sleeping
 /// layers reporting 0.20-0.32 stud/s less and don't wake them, while a 1.5 stud/s strike on a still sleeper does
@@ -1027,15 +1035,26 @@ impl Physics {
         let next_generation = self.next_generation();
         let welded_mass = next_generation || self.legacy_welded_mass;
         let b = &mut self.bodies;
+        let moved_load = next_generation && moved_load_rule();
+        let mut held = Vec::new();
         for &id in &self.reframed {
             b.endpoints.mark_root(b.meta[id].root);
+            held.clear();
             if next_generation && b.inv_mass[id] == 0.0 && self.broad.has_resting_shapes() {
                 self.broad.remember_support(b, id, Vec3::NEG_Y * self.gravity, &mut self.contacts);
-            } else if !self.contacts.retained.is_empty() {
-                let shapes = b.meta[id].shapes.clone();
-                self.contacts.retained.retain(|r| !shapes.contains(&r.pair.0) && !shapes.contains(&r.pair.1));
+            } else {
+                if !self.contacts.retained.is_empty() {
+                    let shapes = b.meta[id].shapes.clone();
+                    self.contacts.retained.retain(|r| !shapes.contains(&r.pair.0) && !shapes.contains(&r.pair.1));
+                }
+                if moved_load && b.meta[id].moved_asleep && b.inv_mass[id] > 0.0 {
+                    self.broad.remember_moved_load(b, id, Vec3::NEG_Y * self.gravity, &mut self.contacts, &mut held);
+                }
             }
+            // The sleeping supports a moved load keeps its old contact with stay asleep.
+            let first = self.broad.wake.len();
             self.broad.wake_neighbours(b, id);
+            if !held.is_empty() { self.broad.wake.extract_if(first.., |other| held.contains(other)).for_each(drop); }
             self.sleep_changed |= self.sleep.wake(b, id, &mut self.events);
             let range = b.meta[id].parts.clone();
             let parts = &b.parts[range.clone()];
@@ -1082,7 +1101,9 @@ impl Physics {
             b.meta[id].radius = radius;
             b.place_shapes(id);
             if b.inv_mass[id] == 0.0 { self.broad.fixed_body(b, id); }
+            let first = self.broad.wake.len();
             self.broad.wake_neighbours(b, id);
+            if !held.is_empty() { self.broad.wake.extract_if(first.., |other| held.contains(other)).for_each(drop); }
         }
         for &id in &self.broad.wake { self.sleep_changed |= self.sleep.wake(b, id, &mut self.events); }
         // Studio 0.749 probe-core-o/sleep-map: a load touching an anchored part CFramed before this frame skips this
