@@ -2249,17 +2249,22 @@ test("probe-group truth captures keep their solver traces in the truth cache, an
 		const items = [{ name: "measure-contact/a", context: "server" }, { name: "measure-contact/b", context: "server" }, { name: "friction/c", context: "server" }];
 		const tag = (s, n) => `${s} take ${n} attempt 1`;
 		const line = text => `1 4 x,6,Info [FLog::${text}`;
-		const raw = (s, n) => ({ clockId: "c1", traceTag: tag(s, n), birth: { server: null } });
+		const raw = (s, n, clockId = "c1") => ({ clockId, hash: "h1", traceTag: tag(s, n), birth: { server: null } });
 		for (const [s, n] of [["measure-contact/a", 0], ["measure-contact/a", 1], ["measure-contact/b", 0], ["friction/c", 0]]) {
 			fs.mkdirSync(path.join(scratch, s), { recursive: true });
 			fs.writeFileSync(path.join(scratch, s, n + ".json"), JSON.stringify(raw(s, n)));
 		}
+		// A take resumed from an earlier session (another clockId) is skipped even when this log has its tag.
+		fs.mkdirSync(path.join(scratch, "measure-contact/d"), { recursive: true });
+		fs.writeFileSync(path.join(scratch, "measure-contact/d", "0.json"), JSON.stringify(raw("measure-contact/a", 0, "c0")));
+		items.push({ name: "measure-contact/d", context: "server" });
+		fs.writeFileSync(path.join(scratch, "clock.json"), JSON.stringify({ id: "c1" }));
 		fs.writeFileSync(path.join(scratch, "solver-trace.log"), [
 			line(`CreatorOutput] PHX ${tag("measure-contact/a", 0)} BEGIN`), line('PrimalConvergenceTrace] primal_trace {"ev":"step","solve":1}'), line(`CreatorOutput] PHX ${tag("measure-contact/a", 0)} END`),
 			line(`CreatorOutput] PHX ${tag("measure-contact/a", 1)} ARMED True True`), line(`CreatorOutput] PHX ${tag("measure-contact/a", 1)} BEGIN`), line(`CreatorOutput] PHX ${tag("measure-contact/a", 1)} END`),
 		].join("\n"));
 		const notes = storeSolverTraces(items, scratch, 2, cache);
-		assert.match(notes[0], /^Solver traces: 1 take\(s\) kept in /);
+		assert.match(notes[0], /^Solver traces: 1 take\(s\) kept in .*; 1 take\(s\) from earlier sessions have none\.$/);
 		assert.ok(notes.some(n => /measure-contact\/a take 1 attempt 1: Studio solved no island/.test(n)), "an empty trace is a note");
 		assert.ok(notes.some(n => /measure-contact\/b take 0 attempt 1: no solver-trace markers/.test(n)));
 		assert.ok(!notes.some(n => /friction\/c/.test(n)), "only probe scenes keep traces");
@@ -2269,6 +2274,15 @@ test("probe-group truth captures keep their solver traces in the truth cache, an
 		assert.match(found.flog, /"ev":"step","solve":1/);
 		assert.equal(found.take.traceTag, tag("measure-contact/a", 0));
 		await assert.rejects(studioTake("measure-contact/a", path.join(cache, "solver-trace", studio), 3), /no take 3/);
+		// The newest take first, and only takes of the scene as it is now.
+		const { zstdCompressSync } = await import("node:zlib");
+		fs.writeFileSync(path.join(folder, "c2-0.flog.zst"), zstdCompressSync(Buffer.from("newer\n")));
+		fs.writeFileSync(path.join(folder, "c2-0.json.zst"), zstdCompressSync(Buffer.from(JSON.stringify({ hash: "h1", clockId: "c2" }))));
+		const later = new Date(Date.now() + 60_000);
+		fs.utimesSync(path.join(folder, "c2-0.flog.zst"), later, later);
+		assert.equal((await studioTake("measure-contact/a", path.join(cache, "solver-trace", studio), 0, "h1")).flog, "newer\n");
+		assert.equal((await studioTake("measure-contact/a", path.join(cache, "solver-trace", studio), "c1-0", "h1")).take.clockId, "c1");
+		await assert.rejects(studioTake("measure-contact/a", path.join(cache, "solver-trace", studio), 0, "h2"), /older version of the scene/);
 		assert.deepEqual(storeSolverTraces(items, scratch, 2, null), ["Solver traces not kept: set REE_PHYSICS_TRUTH_CACHE to keep them."]);
 	} finally {
 		fs.rmSync(root, { recursive: true, force: true });

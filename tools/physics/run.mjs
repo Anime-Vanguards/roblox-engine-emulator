@@ -474,17 +474,21 @@ function capture(items, opts, scratch) {
 	if (!items.length) { console.log("All selected truth is current."); return; }
 	const manifest = path.join(scratch, "capture.json");
 	// Probe groups record Studio's solver trace with their truth (capture.mjs solverTraceScene), in server-only sessions.
-	const traceProbes = solver.name === "nextgen" && !opts.perf && !opts["no-solver-trace"] && items.every(s => s.context === "server") && items.some(solverTraceScene);
+	const traceProbes = solver.name === "nextgen" && !opts.perf && !opts["no-solver-trace"] && items.every(solverTraceScene);
 	if (!traceProbes && solver.name === "nextgen" && !opts.perf && !opts["no-solver-trace"] && items.some(solverTraceScene))
-		console.log("Solver traces skipped: probe scenes share this session with client or loopback scenes. Capture the server probe scenes on their own to keep their traces.");
+		console.log("Solver traces skipped: probe scenes share this session with other scenes. Capture the server probe scenes on their own to keep their traces.");
 	atomic(manifest, JSON.stringify({ solver: opts.solver, startup: solver.startup, studio, names: items.map(s => s.name), takes: opts.takes, resumed, workers: opts.workers, scratch, timing: Boolean(opts.perf), birthWitness: opts["birth-witness"] || false, creationResidue:opts.creationResidue, ree: opts.ree && path.resolve(opts.ree), ...(traceProbes ? { traceProbes } : {}) }));
 	throughQueue(manifest, Boolean(opts.perf));
 	const problems = read(path.join(scratch, "capture-errors.json"));
-	if (traceProbes) for (const note of storeSolverTraces(items, scratch, opts.takes, cache)) console.log(note);
 	for (const s of items) {
 		if (problems[s.name]) continue;
 		try { saveCaptures(s, scratch, opts.takes, cache); }
 		catch (err) { problems[s.name] = err.message; }
+	}
+	// (after publishing: a trace that cannot be kept is a note, never a lost capture)
+	if (traceProbes) {
+		try { for (const note of storeSolverTraces(items, scratch, opts.takes, cache)) console.log(note); }
+		catch (error) { console.log(`Note: solver traces not kept: ${error.message}`); }
 	}
 	if (Object.keys(problems).length) throw new Error(Object.entries(problems).map(([name, error]) => name + ": " + error).join("\n"));
 	console.log(`${items.length} scenarios, ${opts.takes} takes each, ${bytes()} bytes of truth`);
@@ -597,13 +601,16 @@ export function storeSolverTraces(items, scratch, takes, cache) {
 	if (!fs.existsSync(log)) return ["Solver traces: the session wrote no trace log."];
 	if (!cache) return ["Solver traces not kept: set REE_PHYSICS_TRUTH_CACHE to keep them."];
 	const lines = fs.readFileSync(log, "utf8").split(/\r?\n/);
+	const session = fs.existsSync(path.join(scratch, "clock.json")) ? read(path.join(scratch, "clock.json")).id ?? null : null;
 	const notes = [];
-	let stored = 0;
+	let stored = 0, earlier = 0;
 	for (const s of items.filter(solverTraceScene)) for (let n = 0; n < takes; n++) {
 		const file = path.join(scratch, s.name, n + ".json");
 		if (!fs.existsSync(file)) continue;
 		const raw = read(file), tag = raw.traceTag;
 		if (!tag) continue;
+		// A take resumed from an earlier session was traced (or not) in that session's log, not this one.
+		if (session && raw.clockId !== session) { earlier++; continue; }
 		const begin = lines.findIndex(line => line.includes(`PHX ${tag} BEGIN`)), end = lines.findIndex(line => line.includes(`PHX ${tag} END`));
 		if (begin < 0 || end < begin) { notes.push(`Note: ${tag}: no solver-trace markers in the log; this take keeps no trace.`); continue; }
 		const body = lines.slice(begin, end + 1);
@@ -614,7 +621,7 @@ export function storeSolverTraces(items, scratch, takes, cache) {
 		atomic(path.join(target, key + ".json.zst"), zstdCompressSync(Buffer.from(JSON.stringify({ ...raw, traceBirth: traceBirth(raw.birth?.server) }))));
 		stored++;
 	}
-	notes.unshift(`Solver traces: ${stored} take(s) kept in ${path.join(cache, "solver-trace", studio)}.`);
+	notes.unshift(`Solver traces: ${stored} take(s) kept in ${path.join(cache, "solver-trace", studio)}${earlier ? `; ${earlier} take(s) from earlier sessions have none` : ""}.`);
 	return notes;
 }
 

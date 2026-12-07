@@ -259,9 +259,9 @@ async function traceRee(scene, exe, take, keep) {
 
 // A traced Studio take of a scene: from --studio <dir> (capture --solver-trace's <dir>/<scene>/<n>.flog), or by default
 // from the truth cache, where probe-group captures keep theirs (run.mjs storeSolverTraces:
-// <cache>/solver-trace/<studio>/<scene>/<key>.flog.zst). --take is the take's number in the folder (0 first, by name) or
-// its key. -> { file, flog, take }.
-export async function studioTake(scene, dir, which = 0) {
+// <cache>/solver-trace/<studio>/<scene>/<key>.flog.zst, default startup profile). --take is the take's number in the
+// folder (0 newest) or its key; with `hash`, takes of an older version of the scene are skipped. -> { file, flog, take }.
+export async function studioTake(scene, dir, which = 0, hash = null) {
 	if (!dir) {
 		const here = path.dirname(fileURLToPath(import.meta.url));
 		const scenario = await import(pathToFileURL(path.join(here, "scenario.mjs")).href);
@@ -273,16 +273,35 @@ export async function studioTake(scene, dir, which = 0) {
 	}
 	const folder = path.join(dir, scene);
 	if (!fs.existsSync(folder)) throw new Error(`no traced take of ${scene} in ${dir}`);
-	const keys = [...new Set(fs.readdirSync(folder).filter(n => /\.flog(\.zst)?$/.test(n)).map(n => n.replace(/\.flog(\.zst)?$/, "")))].sort();
-	const key = keys.includes(String(which)) ? String(which) : keys[Number(which)];
-	if (key == null) throw new Error(`no take ${which} of ${scene} (${keys.length} traced: ${keys.join(", ") || "none"})`);
 	const read = name => {
 		const plain = path.join(folder, name);
 		if (fs.existsSync(plain)) return fs.readFileSync(plain, "utf8");
 		if (fs.existsSync(plain + ".zst")) return zstdDecompressSync(fs.readFileSync(plain + ".zst")).toString("utf8");
 		throw new Error(`missing ${plain}`);
 	};
-	return { file: path.join(folder, key + ".flog"), flog: read(key + ".flog"), take: JSON.parse(read(key + ".json")) };
+	// Newest first; with the scene's hash, only takes of the scene as it is now.
+	const files = fs.readdirSync(folder).filter(n => /\.flog(\.zst)?$/.test(n));
+	let keys = [...new Set(files.map(n => n.replace(/\.flog(\.zst)?$/, "")))];
+	const time = key => Math.max(...files.filter(n => n.startsWith(key + ".flog")).map(n => fs.statSync(path.join(folder, n)).mtimeMs));
+	keys.sort((a, b) => time(b) - time(a) || a.localeCompare(b));
+	const takeOf = key => JSON.parse(read(key + ".json"));
+	if (hash) {
+		const all = keys.length;
+		keys = keys.filter(key => takeOf(key).hash === hash);
+		if (!keys.length && all) throw new Error(`the ${all} traced take(s) of ${scene} in ${dir} are of an older version of the scene: capture it again`);
+	}
+	const key = keys.includes(String(which)) ? String(which) : keys[Number(which)];
+	if (key == null) throw new Error(`no take ${which} of ${scene} (${keys.length} traced: ${keys.join(", ") || "none"})`);
+	return { file: path.join(folder, key + ".flog"), flog: read(key + ".flog"), take: takeOf(key) };
+}
+
+async function sceneHash(scene) {
+	const here = path.dirname(fileURLToPath(import.meta.url));
+	const { scenariosDirect, useSolver } = await import(pathToFileURL(path.join(here, "scenario.mjs")).href);
+	useSolver("nextgen");
+	const [s] = scenariosDirect([scene]);
+	if (!s) throw new Error(`no scenario ${scene}`);
+	return s.hash;
 }
 
 export function parseArgs(argv) {
@@ -322,7 +341,7 @@ if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.me
 			const scene = opts.rest[0];
 			if (!opts.ree) throw new Error("--ree <exe> runs the scene for ree's side");
 			if (!fs.existsSync(opts.ree)) throw new Error(`no executable ${opts.ree}`);
-			const found = await studioTake(scene, opts.studio, opts.take);
+			const found = await studioTake(scene, opts.studio, opts.take, await sceneHash(scene));
 			studioText = found.flog;
 			console.log(`Studio take: ${found.file}`);
 			reeText = await traceRee(scene, path.resolve(opts.ree), found.take, opts.keep && path.resolve(opts.keep));

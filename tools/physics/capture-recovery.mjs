@@ -65,7 +65,7 @@ export async function recoverTimeouts(manifest, items, run, cache = cacheDirecto
 			if (native) for (const s of items) keepAcceptedTakes(s, scratch, takes, local, mode, native.sessionId, true);
 			// Keep the evidence of each launch. A partial page or a rejected attempt has no
 			// numbered take file and cannot enter the new session's set of accepted takes.
-			for (const name of ["session", "clock.json", "clock-session", ...items.map(s => s.name)]) {
+			for (const name of ["session", "clock.json", "clock-session", "solver-trace.log", ...items.map(s => s.name)]) {
 				const source = path.join(scratch, name), target = path.join(archive, name);
 				if (!fs.existsSync(source)) continue;
 				fs.mkdirSync(path.dirname(target), { recursive: true });

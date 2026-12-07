@@ -458,7 +458,7 @@ export async function joinBirthPages(info, fetchPage) {
 
 // Include rejected attempts in process history: they warmed the same Studio session.
 const sessionSources = new WeakMap();
-async function take(sim, client, s, timing, wantBirth = false, serverOnly = false, traceTag = null) {
+async function take(sim, client, s, timing, wantBirth = false, serverOnly = false, traceTag = null, traceLong = Boolean(traceTag)) {
 	const order = {};
 	const session = sessionSources.get(sim) ?? {};
 	if (solver.name === "nextgen") {
@@ -471,7 +471,7 @@ async function take(sim, client, s, timing, wantBirth = false, serverOnly = fals
 	}
 	const records = {}, cadence = {}, birth = {};
 	const hasServer = s.context !== "client" && !serverOnly;
-	const seconds = timing || traceTag || s.tags.has("perf") ? 300 : Math.max(45, Math.ceil(s.frames / 30) + 35);
+	const seconds = timing || traceLong || s.tags.has("perf") ? 300 : Math.max(45, Math.ceil(s.frames / 30) + 35);
 	if (hasServer) await sim.run(client, serverCall("begin", s.name));
 	try {
 		for (const side of s.context === "loopback" ? ["client", "server"] : [s.context]) {
@@ -627,10 +627,11 @@ fs.writeFile(args[2], roblox.serializePlace(roblox.deserializePlace(fs.readFile(
 	}
 	const serverOnly = !timing && !calibration && items.length > 0 && items.every(s => s.context === "server");
 	if (trace && !serverOnly) throw new Error("capture --solver-trace records server scenes in a server-only session.");
-	// A truth session traces its probe-group takes when it is server-only (run.mjs decides traceProbes).
-	const tracing = Boolean(trace || (traceProbes && serverOnly && !timing && !calibration));
+	// A truth session traces when it holds probe-group server scenes only (run.mjs decides traceProbes).
+	const tracing = Boolean(trace || (traceProbes && serverOnly && !timing && !calibration && items.every(solverTraceScene)));
 	const traceLog = tracing ? path.join(scratch, "solver-trace.log") : null;
-	const traceTag = (s, n, attempt) => trace || (tracing && solverTraceScene(s)) ? `${s.name} take ${n} attempt ${attempt}` : null;
+	// (clockId in the tag: a take resumed from an earlier session never matches this session's markers)
+	const traceTag = (s, n, attempt) => trace || (tracing && solverTraceScene(s)) ? `${s.name} take ${n} attempt ${attempt} clock ${clockId}` : null;
 	// (a clients=2 scene's second player joins too and runs no job; the first client records: run.mjs keeps such scenes apart)
 	const clients = serverOnly ? 0 : Math.max(1, ...items.map(s => s.clients ?? 1));
 	let idlePercent = null;
@@ -716,7 +717,7 @@ return solverWitness()`;
 			for (let attempt = 1; attempt <= attempts; attempt++) {
 				await selectResidue(s.name, n);
 				const tag = traceTag(s, n, attempt);
-				const result = attempt === 1 && initial ? initial : await take(sim, 1, s, timing, birthWitness, serverOnly, tag);
+				const result = attempt === 1 && initial ? initial : await take(sim, 1, s, timing, birthWitness, serverOnly, tag, Boolean(trace));
 				sim.checkClock();
 				if (tag) result.traceTag = tag;
 				if (creationResidue != null && timeResidue(result.birth?.[s.context]?.sceneDgt)!==creationResidue) {
