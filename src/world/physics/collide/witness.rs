@@ -1,5 +1,5 @@
-//! The Next Generation solver's points for a cylinder lying on a block, kept as Studio keeps them (FRICTION-O, Studio
-//! 0.749).
+//! The Next Generation solver's points for a cylinder lying against a block, kept as Studio keeps them (FRICTION-O,
+//! Studio 0.749).
 //!
 //! Studio starts such a pair with ONE point: the witness of a GJK on the 0.05-inset cores (the block's core minus the
 //! cylinder's, first direction +Y) that stops once |v|² − v·w ≤ 10⁻³·|v|² (t5: 1 point for 7 solves, then 2, then 3;
@@ -22,8 +22,11 @@
 //! depth is refreshed, a point that lifts clear drops out (t9: 3 points and 2 in turn), and the patch keeps the first
 //! witness's normal (t9).
 //!
-//! A block resting on a lying cylinder is not this patch (t23 ot1/ot2, 2049, 2109: Studio's points there spread along
-//! the whole axis from the second tick), so it keeps the rounded contact.
+//! The patch is given whichever way its normal points, so a block resting on a lying cylinder has it too
+//! (shapes/block-on-cylinder and truss-on-cylinder: Studio one point for the first 14 solves where the rounded contact
+//! gives two; ree's contact counts match Studio's from f1 to f12). Studio's points spreading along the whole axis from
+//! the second tick under some resting blocks (t23 ot1/ot2, 2049, 2109) are not modelled yet. `REE_NG_CYL_FIRST=0`
+//! gives the patch only where its normal points up, as before.
 use glam::{DMat3, DVec3, Quat, Vec3};
 use super::cores::{core, INSET};
 use super::{ContactPoint, Manifold, Pose, Shape};
@@ -44,6 +47,12 @@ const POINTS: usize = 3;
 /// passes this.
 const TURN: f32 = 1e-3;
 
+/// The patch for a block on any side of the cylinder, on unless `REE_NG_CYL_FIRST=0`.
+fn any_side() -> bool {
+    static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    crate::env_track::cached(crate::env_track::Key::REE_NG_CYL_FIRST, &ON, |v| v != Some("0"))
+}
+
 /// A kept point: its coordinate along the axis and its offset across it, along axis × n.
 #[derive(Clone, Copy, Default, Debug)]
 struct Kept {
@@ -51,7 +60,7 @@ struct Kept {
     across: f32,
 }
 
-/// A pair's kept witness points: empty unless the pair is a cylinder lying on a block. Every pair's contact cache
+/// A pair's kept witness points: empty unless the pair is a cylinder lying against a block. Every pair's contact cache
 /// holds one, so it stays small.
 #[derive(Clone, Copy, Default, Debug)]
 pub struct WitnessPatch {
@@ -236,8 +245,8 @@ impl Cores {
 }
 
 impl WitnessPatch {
-    /// Gives `out`, a pair's rounded contact, Studio's kept witness points when the pair is a cylinder lying on a block
-    /// with its core clear of the block's core. Otherwise forgets its points and leaves `out` as it is.
+    /// Gives `out`, a pair's rounded contact, Studio's kept witness points when the pair is a cylinder lying against a
+    /// block with its core clear of the block's core. Otherwise forgets its points and leaves `out` as it is.
     pub fn update(&mut self, a: &Shape, pa: &Pose, b: &Shape, pb: &Pose, margin: f32, out: &mut Manifold) {
         // (REE_NEXTGEN_CYL_WITNESS=0 leaves every pair its rounded contact, for scoring the change)
         static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
@@ -281,7 +290,8 @@ impl WitnessPatch {
             };
             let Some((mid, v)) = cores.witness() else { return false };
             let fresh = (-v).normalize().as_vec3();
-            if !fresh.is_finite() || fresh.y <= 0.0 || axis.dot(fresh).abs() >= LYING { return false; }
+            let facing = any_side() || fresh.y > 0.0;
+            if !fresh.is_finite() || !facing || axis.dot(fresh).abs() >= LYING { return false; }
             if self.len == 0 || self.normal.dot(fresh) < KEEP_NORMAL { self.restart(fresh); }
             self.turn = turn;
             let rel = (mid - cores.cylinder).as_vec3();
@@ -307,6 +317,8 @@ impl WitnessPatch {
         let (block_at, block_rot, inverse) = (block_pose.pos.as_dvec3(), block_pose.rot.as_dmat3(), block_pose.rot.transpose().as_dmat3());
         let (core_half, insets) = (half.as_dvec3(), f64::from(ib) + f64::from(ic));
         let mut len = 0;
+        // Drawn aside, so that a later rim inside the block's core leaves `out` the rounded contact whole.
+        let mut drawn = out.points;
         let (points, ids) = (self.points, self.ids);
         for (&k, &id) in points.iter().zip(&ids).take(usize::from(self.len)) {
             let rim = pose.pos.as_dvec3() + axis.as_dvec3() * f64::from(k.axial) + down.as_dvec3() * f64::from(r);
@@ -317,13 +329,14 @@ impl WitnessPatch {
             let depth = (insets - rim.distance(face)) as f32;
             if depth < -margin { continue; }
             let mid = ((rim + face) * 0.5).as_vec3();
-            out.points[len] = ContactPoint { pos: mid + n * ((ib - ic) * 0.5) + side * k.across, depth, id: ID | u32::from(id) };
+            drawn[len] = ContactPoint { pos: mid + n * ((ib - ic) * 0.5) + side * k.across, depth, id: ID | u32::from(id) };
             self.points[len] = k;
             self.ids[len] = id;
             len += 1;
         }
         self.len = len as u8;
         if len == 0 { return false; }
+        out.points = drawn;
         out.len = len as u8;
         out.normal = if flip { -n } else { n };
         true
@@ -455,16 +468,15 @@ mod tests {
             assert_eq!(tilted.len(), points, "tilt {tilt}: {tilted:?}");
             assert!(points == 1 || tilted.iter().any(|p| (p.x - 0.95).abs() < 1e-3), "tilt {tilt}: {tilted:?}");
         }
-        // A block resting on a lying cylinder keeps the rounded contact (t23 ot1/ot2).
+        // A block resting on a lying cylinder has the one witness point.
         let block = (Shape::Box { half: Vec3::splat(1.0) }, Pose { pos: Vec3::new(0.0, 1.999, 0.0), rot: Mat3::IDENTITY });
         let pose = Pose { pos: Vec3::ZERO, rot: Mat3::IDENTITY };
         let mut m = Manifold::default();
         assert!(super::super::collide_rounded(&block.0, &block.1, &cylinder, &pose, 0.0, &mut m));
-        let rounded = m;
         let mut patch = WitnessPatch::default();
         patch.update(&block.0, &block.1, &cylinder, &pose, 0.0, &mut m);
-        assert_eq!(patch.len, 0);
-        assert_eq!((m.len, m.points[0].id, m.points[0].depth), (rounded.len, rounded.points[0].id, rounded.points[0].depth));
+        assert_eq!((patch.len, m.len), (1, 1));
+        assert!(m.normal.y < -0.999, "{:?}", m.normal);
     }
 
     #[test]
@@ -505,5 +517,36 @@ mod tests {
         for p in &m.points[..usize::from(m.len)] {
             assert!(p.pos.x < 2.0 + 1e-4 && p.depth < 1e-3 + 1e-6, "{p:?}");
         }
+    }
+
+    #[test]
+    fn nextgen_lying_cylinder_under_a_block_keeps_one_point() {
+        let step = |patch: &mut WitnessPatch, block: &(Shape, Pose), cylinder: &(Shape, Pose)| {
+            let mut m = Manifold::default();
+            assert!(super::super::collide_rounded(&block.0, &block.1, &cylinder.0, &cylinder.1, 0.0, &mut m));
+            let rounded = m;
+            patch.update(&block.0, &block.1, &cylinder.0, &cylinder.1, 0.0, &mut m);
+            (rounded, m)
+        };
+        // A 4.5x2x2 drum along z, 0.001 into the underside of a 5x0.65x3 bed (measure-contact/hinge-pairs2's pair with
+        // its cores clear): one witness point under the bed on its first tick and on the next, where the rounded
+        // contact gives more.
+        let bed = (Shape::Box { half: Vec3::new(2.5, 0.325, 1.5) }, Pose { pos: Vec3::new(0.0, 100.0, 0.0), rot: Mat3::IDENTITY });
+        let drum = |depth: f32| (
+            Shape::Cylinder { r: 1.0, half_len: 2.25 },
+            Pose { pos: Vec3::new(1.8, 100.0 - 0.325 + depth - 1.0, 0.0), rot: Mat3::from_rotation_y(std::f32::consts::FRAC_PI_2) },
+        );
+        let mut patch = WitnessPatch::default();
+        for tick in 0..2 {
+            let (rounded, kept) = step(&mut patch, &bed, &drum(0.001));
+            assert!(rounded.len > 1, "tick {tick}");
+            assert_eq!(kept.len, 1, "tick {tick}");
+            assert!(kept.normal.y < -0.999 && (kept.points[0].depth - 0.001).abs() < 1e-4, "tick {tick}: {:?} {:?}", kept.normal, kept.points[0]);
+        }
+        // hinge-pairs2's drum is born 0.1 in, where the cores touch: it keeps the rounded contact.
+        let mut patch = WitnessPatch::default();
+        let (rounded, born) = step(&mut patch, &bed, &drum(0.1));
+        assert_eq!(patch.len, 0);
+        assert_eq!((born.len, born.points[0].depth), (rounded.len, rounded.points[0].depth));
     }
 }
