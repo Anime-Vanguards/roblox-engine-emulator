@@ -364,6 +364,8 @@ struct Record {
     holder: Option<&'static str>,
     /// Changed since the last take ([`Inner::touch`])
     touched: bool,
+    /// Already registered in [`Inner::sampled`] (O(1) guard avoiding HashSet lookups)
+    is_sampled: bool,
 }
 
 /// A kept player ([`Inner::players`]): its record and, from the sample it appeared on, the records of what its [`PLAYER_REFS`] name
@@ -1047,9 +1049,11 @@ struct Inner {
     frame_ids: FrameIds,
     /// Reusable per-frame world CFrame cache for `sampled` attachments/bones
     cframe_cache: FxHashMap<InstanceId, Affine3A>,
+    /// Reusable ancestor-walk scratch buffer for `drawn_cframe_cached`
+    cframe_chain: Vec<(InstanceId, Affine3A)>,
 }
 
-/// Cached reflection ids used by [`drawn_cframe_cached`].
+/// Cached reflection ids used by [`drawn_cframe_cached`] and `sample` fast paths.
 #[derive(Clone, Copy, Default)]
 struct FrameIds {
     cframe: Option<NameId>,
@@ -1057,6 +1061,8 @@ struct FrameIds {
     bone: Option<ClassId>,
     attachment: Option<ClassId>,
     basepart: Option<ClassId>,
+    part: Option<ClassId>,
+    meshpart: Option<ClassId>,
     model: Option<ClassId>,
     worldroot: Option<ClassId>,
     pv: Option<ClassId>,
@@ -1127,6 +1133,8 @@ impl Recorder {
             bone: engine.reflection.class_id("Bone"),
             attachment: engine.reflection.class_id("Attachment"),
             basepart: engine.reflection.class_id("BasePart"),
+            part: engine.reflection.class_id("Part"),
+            meshpart: engine.reflection.class_id("MeshPart"),
             model: engine.reflection.class_id("Model"),
             worldroot: engine.reflection.class_id("WorldRoot"),
             pv: engine.reflection.class_id("PVInstance"),
@@ -1673,6 +1681,12 @@ impl Inner {
 
     #[inline]
     fn mark_sampled(&mut self, index: usize) {
+        if let Some(rec) = self.records.get_mut(index) {
+            if rec.is_sampled {
+                return;
+            }
+            rec.is_sampled = true;
+        }
         if self.sampled.insert(index) {
             self.sampled_sorted.push(index);
             self.sampled_dirty = true;
@@ -2903,16 +2917,25 @@ fn drawn_cframe(state: &State, engine: &Engine, id: InstanceId) -> Affine3A {
 /// Memoized world CFrame of an attachment or bone (`world::transformed_world_cframe` for Bones,
 /// `world::world_cframe` for other Attachments), computing ancestor frames once per sample with
 /// identical left-to-right multiplication order.
-fn drawn_cframe_cached(state: &State, engine: &Engine, id: InstanceId, ids: FrameIds, cache: &mut FxHashMap<InstanceId, Affine3A>) -> Affine3A {
+fn drawn_cframe_cached(
+    state: &State,
+    engine: &Engine,
+    id: InstanceId,
+    ids: FrameIds,
+    cache: &mut FxHashMap<InstanceId, Affine3A>,
+    chain: &mut Vec<(InstanceId, Affine3A)>,
+) -> Affine3A {
     if let Some(&cached) = cache.get(&id) {
         return cached;
     }
     let reflection = &engine.reflection;
     let is_cls = |class: ClassId, want: Option<ClassId>| want.is_some_and(|w| class == w || reflection.class(class).is_a(w));
+    let is_att = |class: ClassId| Some(class) == ids.bone || Some(class) == ids.attachment || ids.attachment.is_some_and(|w| reflection.class(class).is_a(w));
+    let is_part = |class: ClassId| Some(class) == ids.part || Some(class) == ids.meshpart || is_cls(class, ids.basepart);
     let cframe_name = ids.cframe.unwrap_or_else(|| world::cframe_name(engine));
     let class = state.dom.at(id).class;
-    if !is_cls(class, ids.attachment) {
-        let out = if is_cls(class, ids.basepart) {
+    if !is_att(class) {
+        let out = if is_part(class) {
             frame::affine_of(state.dom.raw_get(id, cframe_name))
         } else {
             Affine3A::IDENTITY
@@ -2922,7 +2945,7 @@ fn drawn_cframe_cached(state: &State, engine: &Engine, id: InstanceId, ids: Fram
     }
     let local_of = |node: InstanceId, node_class: ClassId| {
         let own = frame::affine_of(state.dom.raw_get(node, cframe_name));
-        if is_cls(node_class, ids.bone) {
+        if Some(node_class) == ids.bone || is_cls(node_class, ids.bone) {
             let transform = ids.transform.map(|t| frame::affine_of(state.dom.raw_get(node, t))).unwrap_or(Affine3A::IDENTITY);
             own * transform
         } else {
@@ -2934,13 +2957,13 @@ fn drawn_cframe_cached(state: &State, engine: &Engine, id: InstanceId, ids: Fram
         && let Some(&parent_world) = cache.get(&parent)
     {
         let parent_class = state.dom.at(parent).class;
-        if is_cls(parent_class, ids.attachment) || is_cls(parent_class, ids.basepart) || (is_cls(parent_class, ids.model) && !is_cls(parent_class, ids.worldroot)) {
+        if is_att(parent_class) || is_part(parent_class) || (is_cls(parent_class, ids.model) && !is_cls(parent_class, ids.worldroot)) {
             let world = parent_world * local_of(id, class);
             cache.insert(id, world);
             return world;
         }
     }
-    let mut chain: Vec<(InstanceId, Affine3A)> = Vec::new();
+    chain.clear();
     let mut cur = id;
     let mut base = Affine3A::IDENTITY;
     loop {
@@ -2954,11 +2977,11 @@ fn drawn_cframe_cached(state: &State, engine: &Engine, id: InstanceId, ids: Fram
         let mut next_att = None;
         while let Some(ancestor) = at {
             let anc_class = state.dom.at(ancestor).class;
-            if is_cls(anc_class, ids.attachment) {
+            if is_att(anc_class) {
                 next_att = Some(ancestor);
                 break;
             }
-            if is_cls(anc_class, ids.basepart) {
+            if is_part(anc_class) {
                 base = *cache.entry(ancestor).or_insert_with(|| frame::affine_of(state.dom.raw_get(ancestor, cframe_name)));
                 break;
             }
@@ -3511,6 +3534,7 @@ fn appear(inner: &mut Inner, state: &State, engine: &Engine, id: InstanceId, par
         attachment: is_attachment,
         holder,
         touched: false,
+        is_sampled: false,
     };
     if rest.is_some_and(|r| !finite_affine(&r)) {
         inner.warnings.push(format!("{} appeared at a NaN or infinite CFrame: it is drawn where it next moves", record.path));
@@ -3591,17 +3615,17 @@ fn appear(inner: &mut Inner, state: &State, engine: &Engine, id: InstanceId, par
     if plan.is_explosion && frame > 0 {
         record.emits.push((frame, 1.0, None));
     }
-    // an attachment hanging off something that is not a part is not carried by a part's motion
-    if is_attachment && !state.dom.parent_of(id).is_some_and(|p| is_a(engine, state.dom.at(p).class, "BasePart") || is_a(engine, state.dom.at(p).class, "Attachment")) {
-        inner.mark_sampled(inner.records.len());
-    }
-    // a bone posed before it appears: the file holds its CFrame without the Transform
-    if plan.is_bone && posed_bone(state, engine, id) {
-        inner.mark_sampled(inner.records.len());
-    }
     let index = inner.records.len();
     inner.records.push(record);
     inner.by_id.insert(id, index);
+    // an attachment hanging off something that is not a part is not carried by a part's motion
+    if is_attachment && !state.dom.parent_of(id).is_some_and(|p| is_a(engine, state.dom.at(p).class, "BasePart") || is_a(engine, state.dom.at(p).class, "Attachment")) {
+        inner.mark_sampled(index);
+    }
+    // a bone posed before it appears: the file holds its CFrame without the Transform
+    if plan.is_bone && posed_bone(state, engine, id) {
+        inner.mark_sampled(index);
+    }
     if player {
         inner.players.push(PlayerTrack { record: index, refs: Default::default() });
     }
@@ -4630,7 +4654,8 @@ fn sample_changes(inner: &mut Inner, state: &State, engine: &Rc<Engine>, lightin
     dirty_ids.clear();
     let lighting_id = lighting;
     let has_viewports = !inner.viewports.is_empty();
-    let camera_names = (engine.reflection.name_id("CFrame"), engine.reflection.name_id("FieldOfView"), engine.reflection.name_id("CurrentCamera"));
+    let frame_ids = inner.frame_ids;
+    let camera_names = (frame_ids.cframe, engine.reflection.name_id("FieldOfView"), engine.reflection.name_id("CurrentCamera"));
     for (id, name) in dirty {
         if collect_dirty_ids {
             dirty_ids.push(id);
@@ -4708,6 +4733,28 @@ fn sample_changes(inner: &mut Inner, state: &State, engine: &Rc<Engine>, lightin
             continue;
         }
         let class = inner.records[index].class;
+        // Fast paths for the two dominant per-frame writes (`Bone.Transform` and `Part`/`MeshPart.CFrame`),
+        // skipping ref scans and `tracked`/`tracked_lookup` HashMap probes while preserving identical semantics.
+        if fast_paths && Some(name) == frame_ids.transform && Some(class) == frame_ids.bone {
+            inner.mark_sampled(index);
+            continue;
+        }
+        if fast_paths && Some(name) == frame_ids.cframe && (Some(class) == frame_ids.part || Some(class) == frame_ids.meshpart) {
+            let cframe = frame::affine_of(state.dom.raw_get(id, name));
+            let handed = inner.stream.as_deref().and_then(|s| s.cursor_of(index)).map_or(0, |c| c.motion);
+            let mut warnings = std::mem::take(&mut inner.warnings);
+            if add_motion_with_cursor(&mut inner.records[index], frame, cframe, &mut warnings, handed) {
+                inner.mark_touched(index);
+            }
+            inner.warnings = warnings;
+            if inner.records[index].physics_from.is_none() && state.gravity.moved(id) {
+                inner.records[index].physics_from = Some(frame);
+            }
+            if state.gravity.steered(id) {
+                inner.records[index].physics_steered = true;
+            }
+            continue;
+        }
         // an instance reference written after it appeared (a beam given its attachments once parented)
         if let Some(slot) = inner.records[index].refs.iter().position(|&(reference, _)| reference == name) {
             let now = state.dom.raw_get(id, name).and_then(Value::as_instance);
@@ -4810,7 +4857,7 @@ fn sample_changes(inner: &mut Inner, state: &State, engine: &Rc<Engine>, lightin
         let sampled = std::mem::take(&mut inner.sampled_sorted);
         let mut cache = std::mem::take(&mut inner.cframe_cache);
         cache.clear();
-        let frame_ids = inner.frame_ids;
+        let mut chain = std::mem::take(&mut inner.cframe_chain);
         let mut warnings = std::mem::take(&mut inner.warnings);
         if walk || !fast_paths {
             inner.sampled_index_stale = true;
@@ -4825,7 +4872,7 @@ fn sample_changes(inner: &mut Inner, state: &State, engine: &Rc<Engine>, lightin
                     warnings = std::mem::take(&mut inner.warnings);
                 }
                 let cframe = if fast_paths {
-                    drawn_cframe_cached(state, engine, id, frame_ids, &mut cache)
+                    drawn_cframe_cached(state, engine, id, frame_ids, &mut cache, &mut chain)
                 } else {
                     drawn_cframe(state, engine, id)
                 };
@@ -4861,7 +4908,7 @@ fn sample_changes(inner: &mut Inner, state: &State, engine: &Rc<Engine>, lightin
                         backfill_carried(inner, state, engine, index, frame);
                         warnings = std::mem::take(&mut inner.warnings);
                     }
-                    let cframe = drawn_cframe_cached(state, engine, id, frame_ids, &mut cache);
+                    let cframe = drawn_cframe_cached(state, engine, id, frame_ids, &mut cache, &mut chain);
                     let handed = inner.stream.as_deref().and_then(|s| s.cursor_of(index)).map_or(0, |c| c.motion);
                     if add_motion_with_cursor(&mut inner.records[index], frame, cframe, &mut warnings, handed) {
                         inner.mark_touched(index);
@@ -4876,6 +4923,7 @@ fn sample_changes(inner: &mut Inner, state: &State, engine: &Rc<Engine>, lightin
         }
         inner.warnings = warnings;
         inner.cframe_cache = cache;
+        inner.cframe_chain = chain;
         inner.sampled_sorted = sampled;
     }
     inner.dirty_ids = dirty_ids;
@@ -5072,6 +5120,7 @@ fn pseudo_appear(inner: &mut Inner, state: &State, engine: &Engine, owner: Insta
         attachment: false,
         holder: None,
         touched: false,
+        is_sampled: false,
     };
     if frame > 0 {
         hide_in_file(&mut record, engine);
@@ -5118,6 +5167,7 @@ fn stage_record(id: InstanceId, class: ClassId, class_name: &str, path: &str) ->
         attachment: false,
         holder: None,
         touched: false,
+        is_sampled: false,
     }
 }
 
