@@ -2307,6 +2307,10 @@ test("solve-diff pairs a frame's islands by mass before shape, and leaves ree's 
 		row("Bounded", "4:0", 0, true), row("Bounded", "4:0", 0, true), row("Bounded", "4:0", 1, true, true),
 		row("Prescribed", "7:0", 0, true, true), row("Force", "8:0", 0, true)];
 	assert.deepEqual(reeCounts(rowList), { constraints: 4, rows: { linear: 6, angular: 1, unilateral: 1 }, prescribedRows: 1 });
+	// A joint's one-sided row is unilateral only with a finite bound: a winch's row counts (loaded-winch: 3 for 3 winches),
+	// a taut rope's does not (cradle-tangent-start).
+	const oneSided = (owner, hi) => ({ ...row("Normal", owner, 0, true), hi });
+	assert.deepEqual(reeCounts([oneSided("5:0", 416.7), oneSided("6:0", null)]).rows, { linear: 2, angular: 0, unilateral: 1 });
 	const step = (extra) => JSON.stringify({ solver: "nextgen", f: 1, phase: 0, solve: 0, island: 0, dt: 1 / 240, bodies: 2, constraints: 5,
 		rows: { linear: 6, angular: 2, unilateral: 1 }, mass: { total: 1, min: 0.5, max: 0.5 }, stages: {}, ...extra });
 	const [listed] = parseReeTrace(step({ rowList }));

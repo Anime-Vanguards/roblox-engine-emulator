@@ -73,19 +73,33 @@ export function parseStudioTrace(text) {
 	return [...solves.values()].filter(s => s.dt != null).sort((a, b) => a.solve - b.solve || a.island - b.island);
 }
 
-// ree's constraint and row counts from a step's rowList, by trace.rs's rule (a contact's Normal row is one constraint and
-// one unilateral row besides its linear row; each joint row block is one constraint), leaving out Prescribed rows: ree
-// solves Torque and RocketPropulsion as rows of a fixed impulse, Studio applies them outside the solve and counts none.
-// A spring's Force rows stay: Studio counts the spring (spring-stop-limits-off: 1 constraint on both sides).
+// ree's constraint and row counts from a step's rowList. A row that carries `constraint` was counted by ree itself
+// (trace.rs's studio_counts): the constraint it counts under, null for a row Studio logs none for. That rule keeps a
+// hinge's axial friction row, Prescribed on its first solve, under the hinge's alignment constraint. Older traces are
+// counted here: a contact's Normal row is one constraint and one unilateral row besides its linear row (a joint's
+// one-sided row is unilateral only with a finite bound, a winch's; a taut rope or an engaged limit is not); each joint row block is one constraint; Prescribed
+// rows are left out: ree solves Torque and RocketPropulsion as rows of a fixed impulse, Studio applies them outside the
+// solve and counts none. A spring's Force rows stay: Studio counts the spring (spring-stop-limits-off: 1 constraint on
+// both sides).
 // -> { constraints, rows, prescribedRows }.
 export const UNCOUNTED_KINDS = new Set(["Prescribed"]);
 export function reeCounts(rowList) {
 	const rows = { linear: 0, angular: 0, unilateral: 0 };
 	let constraints = 0, prescribedRows = 0, group = null;
+	if (rowList.length > 0 && "constraint" in rowList[0]) {
+		const seen = new Set();
+		for (const r of rowList) {
+			if (r.constraint == null) { prescribedRows++; continue; }
+			if (r.angular) rows.angular++; else rows.linear++;
+			if (r.kind === "Normal" && (!r.joint || r.hi != null)) rows.unilateral++;
+			seen.add(r.constraint);
+		}
+		return { constraints: seen.size, rows, prescribedRows };
+	}
 	for (const r of rowList) {
 		if (UNCOUNTED_KINDS.has(r.kind)) { prescribedRows++; continue; }
 		if (r.angular) rows.angular++; else rows.linear++;
-		if (r.kind === "Normal") rows.unilateral++;
+		if (r.kind === "Normal" && (!r.joint || r.hi != null)) rows.unilateral++;
 		if (r.joint) {
 			const key = `${r.owner}/${r.block}`;
 			if (group !== key) { constraints++; group = key; }
