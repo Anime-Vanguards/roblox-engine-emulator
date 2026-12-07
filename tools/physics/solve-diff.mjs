@@ -214,15 +214,28 @@ export function alignSolves(a, b, tol = 1e-6) {
 }
 
 // Pairs one frame's solves. Islands come in another order on each side (hinge-pairs2: Studio solves the 3-body island
-// first, ree eighth), so solves of the same mass (total, min and max, float32 close) pair first, the k-th of a mass on
-// one side with the k-th on the other (an island's substeps in order); the rest go through alignSolves by shape. Pairs
-// come back in Studio's solve order; a solve only ree has goes right after the Studio solve paired with ree's solve before it.
+// first, ree eighth), so solves of the same mass (total, min and max, float32 close) pair first, step by step (an
+// island's substeps in order): each Studio solve with the same-mass island of ree's earliest unpaired step whose logged
+// terms are nearest (plane-offset-clock: seven 2-body arms of mass 2, all terms 0 but the position stage's; Studio's
+// first island is the gap-1 arm and ree's the gap-2 one, so pairing in order put the gap-2 arm's position term, 4x,
+// against the gap-1 arm's). The rest go through alignSolves by shape. Pairs come back in Studio's solve order; a solve
+// only ree has goes right after the Studio solve paired with ree's solve before it.
 export const sameMass = (a, b) => a.mass != null && b.mass != null && ["total", "min", "max"].every(k => close(a.mass[k], b.mass[k], 1e-5));
+const terms = s => [s.its?.[0]?.inertialBefore, s.its?.[0]?.alBefore, s.its?.[0]?.inertialAfter, s.its?.[0]?.alAfter, s.position?.inertialAfter, s.end?.maxSpeed, s.end?.maxCorr];
+const termDistance = (a, b) => {
+	const y = terms(b);
+	return terms(a).reduce((d, x, k) => x == null || y[k] == null || x === y[k] ? d : d + Math.abs(x - y[k]) / Math.max(Math.abs(x), Math.abs(y[k])), 0);
+};
 export function pairFrame(studio, ree, tol = 1e-6) {
 	const used = new Set(), byMass = new Map();
 	for (const [i, s] of studio.entries()) {
-		const j = ree.findIndex((r, j) => !used.has(j) && sameMass(s, r));
-		if (j >= 0) { used.add(j); byMass.set(i, j); }
+		const first = ree.findIndex((r, j) => !used.has(j) && sameMass(s, r));
+		if (first < 0) continue;
+		let j = first;
+		for (let k = first + 1; k < ree.length; k++) {
+			if (!used.has(k) && ree[k].solve === ree[first].solve && sameMass(s, ree[k]) && termDistance(s, ree[k]) < termDistance(s, ree[j])) j = k;
+		}
+		used.add(j); byMass.set(i, j);
 	}
 	const restS = studio.filter((_, i) => !byMass.has(i)), restR = ree.filter((_, j) => !used.has(j));
 	const pairs = [...[...byMass].map(([i, j]) => [studio[i], ree[j]]), ...alignSolves(restS, restR, tol)];
