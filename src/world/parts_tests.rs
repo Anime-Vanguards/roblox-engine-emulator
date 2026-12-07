@@ -513,6 +513,12 @@ fn part_methods_answer_as_a_client_does() {
         Lid.CFrame, Lid.CanCollide, Grown.CanCollide = CFrame.new(600, 63.5, 40), true, true
         Is(Grown:Resize(Enum.NormalId.Top, 3), false, "blocked")
         Is(Grown.Size, Vector3.new(4, 3, 4), "unchanged")
+        -- Studio assembly-apis/resize-overlap: up to 0.01 stud into a part that can collide is allowed, the whole box counts
+        Lid.CFrame = CFrame.new(600, 63.995, 40)
+        Is(Grown:Resize(Enum.NormalId.Top, 1), true, "0.005 into the lid")
+        Is(Grown:Resize(Enum.NormalId.Right, 1), true, "sideways, still 0.005 into the lid")
+        Lid.CFrame = CFrame.new(600, 64.985, 40)
+        Is(Grown:Resize(Enum.NormalId.Top, 1), false, "0.015 into the lid")
         -- BreakJoints: the part's rigid joints, MakeJoints nothing
         local H, L1, L2 = Part("H"), Part("L1"), Part("L2")
         local W1 = Join("Weld", H, L1)

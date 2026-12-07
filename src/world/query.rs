@@ -1202,6 +1202,22 @@ fn unit_frame(frame: &Affine3A) -> Affine3A {
     Affine3A::from_mat3_translation(Mat3::from_cols(m.x_axis.normalize_or(Vec3::X), m.y_axis.normalize_or(Vec3::Y), m.z_axis.normalize_or(Vec3::Z)), frame::translation(frame))
 }
 
+/// Whether `solid` overlaps the box (`frame`, `size`) by more than `by` studs: a ball's sphere by its distance past the box,
+/// anything else by the least overlap along the separating axes of its convex shape ([`Solid::polytope`]) and the box. A touching
+/// solid (overlap 0) never counts.
+pub fn overlaps_box_by(solid: &Solid, frame: &Affine3A, size: Vec3, by: f32) -> bool {
+    let unit = unit_frame(frame);
+    let half = size * 0.5;
+    match solid.shape {
+        Shape::Ball(radius) => {
+            let local = unit.inverse().transform_point3(frame::translation(&solid.frame));
+            let closest = local.clamp(-half, half);
+            local == closest || (local - closest).length() < radius - by
+        }
+        _ => convex::depth(&solid.polytope(), &convex::Polytope::of_box(&unit, half)) > by,
+    }
+}
+
 /// Whether `solid` overlaps the box (`frame`, `size`).
 pub fn overlaps_box(solid: &Solid, frame: &Affine3A, size: Vec3) -> bool {
     let query = Oriented::of(&unit_frame(frame), size * 0.5);

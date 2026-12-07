@@ -951,16 +951,35 @@ fn resize_part(engine: &Engine, id: InstanceId, normal: &str, delta: f32) -> boo
     true
 }
 
-/// Whether the box (`frame`, `size`) in `world` overlaps a part other than `id` that can collide (Resize's check), by the world's
-/// index as a spatial query reads it (taking in what came in first: world/query.rs take_in_of).
+/// How deep the resized box may overlap a part that can collide before Resize refuses. Studio 0.749 assembly-apis/resize-overlap
+/// (CORE-O, r0, 2 takes): a 2-stud box sunk 0.01 into its floor (0.00999999 in float32) grows away from it, grows sideways and
+/// shrinks, and one sunk 0.02 refuses all three; a box grown 0.005 into a lid succeeds and one grown 0.0100002 into it refuses.
+/// The whole resized box counts, not only the added slab, and a part that overlapped the box before the resize counts too. A
+/// touching part and one that cannot collide never refuse.
+const RESIZE_OVERLAP: f32 = 0.01;
+
+/// Whether Resize uses [`RESIZE_OVERLAP`] (`REE_RESIZE_OVERLAP=0`: any overlap or touch refuses, as before).
+fn resize_overlap() -> bool {
+    static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    *ON.get_or_init(|| std::env::var("REE_RESIZE_OVERLAP").as_deref() != Ok("0"))
+}
+
+/// Whether the box (`frame`, `size`) in `world` overlaps a part other than `id` that can collide by more than
+/// [`RESIZE_OVERLAP`] (Resize's check), by the world's index as a spatial query reads it (taking in what came in first:
+/// world/query.rs take_in_of).
 fn box_blocked(engine: &Engine, world: InstanceId, id: InstanceId, frame: &Affine3A, size: Vec3) -> bool {
     let Some(index) = super::query::take_in_of(engine, world) else { return false };
     let m = glam::Mat3::from(frame.matrix3);
     let half = size * 0.5;
     let extent = m.x_axis.abs() * half.x + m.y_axis.abs() * half.y + m.z_axis.abs() * half.z;
     let center = frame::translation(frame);
+    let tolerant = resize_overlap();
     super::query::walk_box(engine, index, center - extent, center + extent, 0, |near, _| {
-        near.iter().any(|(other, entry)| *other != id && entry.can_collide && super::query::overlaps_box(&entry.solid, frame, size))
+        near.iter().any(|(other, entry)| *other != id && entry.can_collide && if tolerant {
+            super::query::overlaps_box_by(&entry.solid, frame, size, RESIZE_OVERLAP)
+        } else {
+            super::query::overlaps_box(&entry.solid, frame, size)
+        })
     })
 }
 
