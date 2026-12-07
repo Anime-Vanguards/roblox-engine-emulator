@@ -1029,6 +1029,20 @@ struct Inner {
     /// Sorted copy of [`Inner::sampled`] maintained lazily so `sample_changes` does not collect + sort every frame
     sampled_sorted: Vec<usize>,
     sampled_dirty: bool,
+    /// O(1) lookup table mirroring `tracked[class]` -> `(found_track, has_views)` per `(ClassId, NameId)`
+    tracked_lookup: FxHashMap<(ClassId, NameId), (Option<Track>, bool)>,
+    /// Dependency index for `sampled_sorted` when `!walk && fast_paths`: maps each ancestor/self `InstanceId`
+    /// (`Bone`, `Attachment`, carrier `BasePart`) to positions in `sampled_sorted`
+    sampled_by_dep: FxHashMap<InstanceId, Vec<usize>>,
+    /// Positions in `sampled_sorted` always checked (Model-rooted or unrecorded ancestor)
+    sampled_always: Vec<usize>,
+    /// Positions in `sampled_sorted` with `record.attachment && record.motion.is_empty()` pending backfill
+    sampled_unbackfilled: Vec<usize>,
+    /// Whether `sampled_by_dep`/`sampled_always`/`sampled_unbackfilled` need rebuilding from `sampled_sorted`
+    sampled_index_stale: bool,
+    /// Reusable per-frame scratch vectors for dirty-dependency `sampled_sorted` filtering
+    dirty_ids: Vec<InstanceId>,
+    sampled_candidates: Vec<usize>,
     /// Cached reflection ids for fast memoized `drawn_cframe_cached`
     frame_ids: FrameIds,
     /// Reusable per-frame world CFrame cache for `sampled` attachments/bones
@@ -1662,6 +1676,7 @@ impl Inner {
         if self.sampled.insert(index) {
             self.sampled_sorted.push(index);
             self.sampled_dirty = true;
+            self.sampled_index_stale = true;
         }
     }
 
@@ -2668,6 +2683,12 @@ fn tracked(inner: &mut Inner, engine: &Engine, class: ClassId) -> TrackedList {
         }
     }
     let list: Arc<[(NameId, Track, Option<NameId>)]> = list.into();
+    for &(n, track, sibling) in list.iter() {
+        inner.tracked_lookup.entry((class, n)).or_default().0 = Some(track);
+        if let Some(sib) = sibling {
+            inner.tracked_lookup.entry((class, sib)).or_default().1 = true;
+        }
+    }
     inner.tracked.insert(class, list.clone());
     list
 }
@@ -3736,7 +3757,7 @@ fn sample(inner: &mut Inner, engine: &Rc<Engine>) {
     } else {
         inner.walked = Some((state.dom.structure_version, inner.drawn_camera));
     }
-    crate::timing::time("frames: sample: changes", || sample_changes(inner, &state, engine, lighting));
+    crate::timing::time("frames: sample: changes", || sample_changes(inner, &state, engine, lighting, walk));
     // (styled GUI: the pseudo-instances a client draws)
     if !inner.pseudo.is_empty() || !inner.pseudo_dirty.is_empty() {
         sample_pseudo(inner, &state, engine, walk);
@@ -4522,22 +4543,101 @@ fn mark_seen(inner: &mut Inner, found: &mut Vec<usize>, index: usize, walk: u32)
     }
 }
 
+/// Rebuilds the dirty-dependency index over `sampled` (`sampled_by_dep`, `sampled_always`,
+/// `sampled_unbackfilled`) so steady `!walk` frames only recompute world CFrames for `Bone`s and
+/// `Attachment`s whose own `id`, ancestor `Attachment`/`Bone`, or carrier `BasePart` was dirty.
+fn rebuild_sampled_deps(inner: &mut Inner, state: &State, engine: &Engine, sampled: &[usize]) {
+    inner.sampled_by_dep.clear();
+    inner.sampled_always.clear();
+    inner.sampled_unbackfilled.clear();
+    let reflection = &engine.reflection;
+    let ids = inner.frame_ids;
+    let is_cls = |class: ClassId, want: Option<ClassId>| want.is_some_and(|w| class == w || reflection.class(class).is_a(w));
+    let mut deps: Vec<InstanceId> = Vec::with_capacity(16);
+    for (pos, &index) in sampled.iter().enumerate() {
+        if !inner.present.get(index).copied().unwrap_or(false) {
+            continue;
+        }
+        let record = &inner.records[index];
+        let id = record.id;
+        if record.attachment && record.motion.is_empty() {
+            inner.sampled_unbackfilled.push(pos);
+        }
+        deps.clear();
+        let mut always = false;
+        let class = state.dom.at(id).class;
+        if !is_cls(class, ids.attachment) {
+            if is_cls(class, ids.basepart) {
+                deps.push(id);
+            }
+        } else {
+            let mut cur = id;
+            loop {
+                deps.push(cur);
+                let mut at = state.dom.parent_of(cur);
+                let mut next_att = None;
+                while let Some(ancestor) = at {
+                    let anc_class = state.dom.at(ancestor).class;
+                    if is_cls(anc_class, ids.attachment) {
+                        next_att = Some(ancestor);
+                        break;
+                    }
+                    if is_cls(anc_class, ids.basepart) {
+                        deps.push(ancestor);
+                        break;
+                    }
+                    if is_cls(anc_class, ids.model) && !is_cls(anc_class, ids.worldroot) {
+                        always = true;
+                        break;
+                    }
+                    if is_cls(anc_class, ids.pv) {
+                        break;
+                    }
+                    at = state.dom.parent_of(ancestor);
+                }
+                match next_att {
+                    Some(att) => cur = att,
+                    None => break,
+                }
+            }
+        }
+        if always || deps.iter().any(|dep| !inner.by_id.contains_key(dep)) {
+            inner.sampled_always.push(pos);
+        } else {
+            for &dep in &deps {
+                inner.sampled_by_dep.entry(dep).or_default().push(pos);
+            }
+        }
+    }
+    inner.sampled_index_stale = false;
+}
+
 /// What changed in the world this frame: property writes, emits and clears, attachments that move by
 /// their own CFrame, sounds, the camera.
 #[inline(never)]
-fn sample_changes(inner: &mut Inner, state: &State, engine: &Rc<Engine>, lighting: Option<InstanceId>) {
+fn sample_changes(inner: &mut Inner, state: &State, engine: &Rc<Engine>, lighting: Option<InstanceId>, walk: bool) {
     let frame = inner.frame;
     let fast_paths = inner.fast_paths;
+    if walk {
+        inner.sampled_index_stale = true;
+    }
 
     // Property writes of what was already there
     let dirty = std::mem::take(&mut inner.dirty);
     inner.dirty_set.clear();
+    let collect_dirty_ids = !walk && fast_paths;
+    let mut dirty_ids = std::mem::take(&mut inner.dirty_ids);
+    dirty_ids.clear();
     let lighting_id = lighting;
+    let has_viewports = !inner.viewports.is_empty();
     let camera_names = (engine.reflection.name_id("CFrame"), engine.reflection.name_id("FieldOfView"), engine.reflection.name_id("CurrentCamera"));
     for (id, name) in dirty {
+        if collect_dirty_ids {
+            dirty_ids.push(id);
+        }
         // a moved camera moves the ViewportFrames that look through it; a frame given another camera
         // looks through that one
-        if (Some(name) == camera_names.0 || Some(name) == camera_names.1) && let Some(frames) = inner.viewports.get(&id).cloned() {
+        if has_viewports && (Some(name) == camera_names.0 || Some(name) == camera_names.1) && let Some(frames) = inner.viewports.get(&id).cloned() {
             for index in frames {
                 if inner.present.get(index).copied().unwrap_or(false) {
                     for (property, _, json) in camera_values(state, engine, id) {
@@ -4620,20 +4720,7 @@ fn sample_changes(inner: &mut Inner, state: &State, engine: &Rc<Engine>, lightin
         if !inner.tracked.contains_key(&class) {
             let _ = tracked(inner, engine, class);
         }
-        let (found_track, has_views) = {
-            let list = &inner.tracked[&class];
-            let mut found = None;
-            let mut views = false;
-            for &(n, track, sibling) in list.iter() {
-                if n == name {
-                    found = Some(track);
-                }
-                if sibling == Some(name) {
-                    views = true;
-                }
-            }
-            (found, views)
-        };
+        let (found_track, has_views) = inner.tracked_lookup.get(&(class, name)).copied().unwrap_or((None, false));
         if has_views {
             for (view, track) in content_views(inner, engine, class, name) {
                 if let Some(value) = current(state, engine, id, view, track) {
@@ -4718,36 +4805,80 @@ fn sample_changes(inner: &mut Inner, state: &State, engine: &Rc<Engine>, lightin
         if inner.sampled_dirty {
             crate::sort::ord(&mut inner.sampled_sorted);
             inner.sampled_dirty = false;
+            inner.sampled_index_stale = true;
         }
         let sampled = std::mem::take(&mut inner.sampled_sorted);
         let mut cache = std::mem::take(&mut inner.cframe_cache);
         cache.clear();
         let frame_ids = inner.frame_ids;
         let mut warnings = std::mem::take(&mut inner.warnings);
-        for &index in &sampled {
-            if !inner.present.get(index).copied().unwrap_or(false) {
-                continue;
+        if walk || !fast_paths {
+            inner.sampled_index_stale = true;
+            for &index in &sampled {
+                if !inner.present.get(index).copied().unwrap_or(false) {
+                    continue;
+                }
+                let id = inner.records[index].id;
+                if inner.records[index].attachment && inner.records[index].motion.is_empty() && frame > inner.records[index].appear + 1 {
+                    inner.warnings = warnings;
+                    backfill_carried(inner, state, engine, index, frame);
+                    warnings = std::mem::take(&mut inner.warnings);
+                }
+                let cframe = if fast_paths {
+                    drawn_cframe_cached(state, engine, id, frame_ids, &mut cache)
+                } else {
+                    drawn_cframe(state, engine, id)
+                };
+                let handed = if fast_paths { inner.stream.as_deref().and_then(|s| s.cursor_of(index)).map_or(0, |c| c.motion) } else { 0 };
+                if add_motion_with_cursor(&mut inner.records[index], frame, cframe, &mut warnings, handed) {
+                    inner.mark_touched(index);
+                }
             }
-            let id = inner.records[index].id;
-            if inner.records[index].attachment && inner.records[index].motion.is_empty() && frame > inner.records[index].appear + 1 {
-                inner.warnings = warnings;
-                backfill_carried(inner, state, engine, index, frame);
-                warnings = std::mem::take(&mut inner.warnings);
+        } else {
+            if inner.sampled_index_stale {
+                rebuild_sampled_deps(inner, state, engine, &sampled);
             }
-            let cframe = if fast_paths {
-                drawn_cframe_cached(state, engine, id, frame_ids, &mut cache)
-            } else {
-                drawn_cframe(state, engine, id)
-            };
-            let handed = if fast_paths { inner.stream.as_deref().and_then(|s| s.cursor_of(index)).map_or(0, |c| c.motion) } else { 0 };
-            if add_motion_with_cursor(&mut inner.records[index], frame, cframe, &mut warnings, handed) {
-                inner.mark_touched(index);
+            let mut candidates = std::mem::take(&mut inner.sampled_candidates);
+            candidates.clear();
+            candidates.extend_from_slice(&inner.sampled_always);
+            candidates.extend_from_slice(&inner.sampled_unbackfilled);
+            for &id in &dirty_ids {
+                if let Some(list) = inner.sampled_by_dep.get(&id) {
+                    candidates.extend_from_slice(list);
+                }
             }
+            if !candidates.is_empty() {
+                crate::sort::ord(&mut candidates);
+                candidates.dedup();
+                for &pos in &candidates {
+                    let index = sampled[pos];
+                    if !inner.present.get(index).copied().unwrap_or(false) {
+                        continue;
+                    }
+                    let id = inner.records[index].id;
+                    if inner.records[index].attachment && inner.records[index].motion.is_empty() && frame > inner.records[index].appear + 1 {
+                        inner.warnings = warnings;
+                        backfill_carried(inner, state, engine, index, frame);
+                        warnings = std::mem::take(&mut inner.warnings);
+                    }
+                    let cframe = drawn_cframe_cached(state, engine, id, frame_ids, &mut cache);
+                    let handed = inner.stream.as_deref().and_then(|s| s.cursor_of(index)).map_or(0, |c| c.motion);
+                    if add_motion_with_cursor(&mut inner.records[index], frame, cframe, &mut warnings, handed) {
+                        inner.mark_touched(index);
+                    }
+                }
+                if !inner.sampled_unbackfilled.is_empty() {
+                    let records = &inner.records;
+                    inner.sampled_unbackfilled.retain(|&pos| records[sampled[pos]].motion.is_empty());
+                }
+            }
+            inner.sampled_candidates = candidates;
         }
         inner.warnings = warnings;
         inner.cframe_cache = cache;
         inner.sampled_sorted = sampled;
     }
+    inner.dirty_ids = dirty_ids;
 
     // Sounds: the rows since the last sample were taken at their changes (Inner::hear); this sample seeds, reconciles and dates them
     sound_frame(inner, state, engine, frame);

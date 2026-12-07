@@ -5000,3 +5000,94 @@ fn a_recording_keeps_a_faces_values() {
     let mouth_sets = sets("Head.FaceControls").into_iter().filter(|(_, name, _)| name == "MouthLeft").count();
     assert!(!tweens.is_empty() || mouth_sets > 0, "MouthLeft is followed: {}", playback);
 }
+
+/// Dirty-dependency filtering over `sampled_sorted` on steady `!walk` frames produces byte-identical
+/// playback and scene output to walking every frame across idle/moving bone chains, carrier part motion,
+/// late-backfilled attachments/bones, Model-rooted attachments, and mid-recording reparenting.
+#[test]
+fn dirty_sampled_deps_match_full_walk_for_bones_attachments_and_backfill() {
+    let source = r#"
+        local RootA = Instance.new("Part")
+        RootA.Name = "RootA"
+        RootA.Anchored = true
+        RootA.CFrame = CFrame.new(0, 5, 0)
+        RootA.Parent = workspace
+
+        local Bone0 = Instance.new("Bone")
+        Bone0.Name = "Bone0"
+        Bone0.CFrame = CFrame.new(0, 1, 0)
+        Bone0.Parent = RootA
+
+        local Bone1 = Instance.new("Bone")
+        Bone1.Name = "Bone1"
+        Bone1.CFrame = CFrame.new(0, 1, 0)
+        Bone1.Parent = Bone0
+
+        local Bone2 = Instance.new("Bone")
+        Bone2.Name = "Bone2"
+        Bone2.CFrame = CFrame.new(0, 1, 0)
+        Bone2.Parent = Bone1
+
+        local LateBone = Instance.new("Bone")
+        LateBone.Name = "LateBone"
+        LateBone.CFrame = CFrame.new(1, 0, 0)
+        LateBone.Parent = RootA
+
+        local RootB = Instance.new("Part")
+        RootB.Name = "RootB"
+        RootB.Anchored = true
+        RootB.CFrame = CFrame.new(20, 5, 0)
+        RootB.Parent = workspace
+
+        local IdleBones = {}
+        for I = 1, 10 do
+            local B = Instance.new("Bone")
+            B.Name = "Idle" .. I
+            B.CFrame = CFrame.new(I, 0, 0)
+            B.Transform = CFrame.new(0, 0.25, 0)
+            B.Parent = RootB
+            IdleBones[I] = B
+        end
+
+        local PivotModel = Instance.new("Model")
+        PivotModel.Name = "PivotModel"
+        PivotModel.Parent = workspace
+        local ModelPart = Instance.new("Part")
+        ModelPart.Name = "Hull"
+        ModelPart.Anchored = true
+        ModelPart.CFrame = CFrame.new(-10, 2, 0)
+        ModelPart.Parent = PivotModel
+        local ModelAtt = Instance.new("Attachment")
+        ModelAtt.Name = "ModelAtt"
+        ModelAtt.CFrame = CFrame.new(0, 2, 0)
+        ModelAtt.Parent = PivotModel
+
+        local Step = 0
+        game:GetService("RunService").Heartbeat:Connect(function()
+            Step += 1
+            if Step == 1 then
+                Bone0.Transform = CFrame.Angles(0, 0.2, 0)
+                Bone2.Transform = CFrame.new(0, 0.5, 0)
+            elseif Step == 3 then
+                RootA.CFrame = CFrame.new(Step, 5, 0)
+            elseif Step == 5 then
+                Bone1.Transform = CFrame.Angles(0.3, 0, 0)
+                ModelPart.CFrame = CFrame.new(-10 + Step, 2, 0)
+            elseif Step == 7 then
+                LateBone.Transform = CFrame.new(0, 0, 2)
+            elseif Step == 9 then
+                RootA.CFrame = CFrame.new(Step, 6, 0)
+            elseif Step == 11 then
+                Bone2.Parent = RootB
+            elseif Step == 13 then
+                RootB.CFrame = CFrame.new(25, 5, 0)
+            elseif Step == 15 then
+                IdleBones[3].Transform = CFrame.new(0, 1.5, 0)
+            end
+        end)
+    "#;
+    let (fast_playback, _, _, _, fast_scene) = record_with(source, 18, false);
+    let (walk_playback, _, _, _, walk_scene) = record_with(source, 18, true);
+    assert_eq!(fast_playback, walk_playback);
+    assert_eq!(fast_scene, walk_scene);
+}
