@@ -116,7 +116,6 @@ export function rowMemory(describe = () => ({})) {
 		add(row) {
 			const { frame, meta, fields } = prepare(row);
 			const i = frames.push(frame) - 1;
-			lastIndex = i; last = fields;
 			return slimOf(fields, i, meta);
 		},
 		// A row stored earlier (stored(row) gave its parts): its compressed bytes, its meta and its other fields as JSON

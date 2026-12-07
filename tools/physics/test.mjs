@@ -2578,6 +2578,7 @@ test("boards share the worker budget fairly, a board whose process ended leaves 
 	assert.equal(machineBudget(4000, 32), 2);
 	assert.equal(machineBudget(64000, 32), 24);
 	assert.equal(machineBudget(64000, 12), 4);
+	assert.equal(machineBudget(64000, 8, 32), 8);
 	assert.equal(machineBudget(6000, 32), 3);
 	const dir = fs.mkdtempSync(path.join(os.tmpdir(), "board-pool-"));
 	try {
@@ -2616,4 +2617,70 @@ test("boards share the worker budget fairly, a board whose process ended leaves 
 		.concat(serial.submit({ weight: 1, group: "other", run: async packet => { packets.push("other" + packet.length); return [0]; } })));
 	assert.ok(packets.some(n => n > 1), "no shared process: " + packets.join(", "));
 	assert.ok(packets.includes("other1"), packets.join(", "));
+	// Heavy-output jobs stay below maxPacketBytes rather than packing into one giant response.
+	const sized = [];
+	const capped = jobQueue(() => 1, { maxPerProcess: 8, maxPacketBytes: 100 });
+	await Promise.all([1, 2, 3].map(n => capped.submit({ weight: 0.1, bytes: 60, group: "g", run: async packet => { sized.push(packet.length); return packet.map(() => n); } })));
+	assert.deepEqual(sized, [1, 1, 1], "heavy-output jobs should not pack past maxPacketBytes: " + sized.join(", "));
+});
+
+test("atomic pool leases hold the sum of concurrent boards within the machine budget as boards join and leave", async () => {
+	const dir = fs.mkdtempSync(path.join(os.tmpdir(), "board-pool-cap-"));
+	const traceDir = path.join(dir, "trace");
+	fs.mkdirSync(traceDir);
+	try {
+		const { spawn } = await import("node:child_process");
+		const href = JSON.stringify(pathToFileURL(path.join(here, "board-pool.mjs")).href);
+		const env = { ...process.env, AV_BOARD_POOL_DIR: dir, AV_BOARD_POOL_TRACE: traceDir };
+		delete env.AV_BOARD_WORKERS;
+		// Four concurrent processes sharing budget 10, two joining 200 ms late and one leaving early.
+		const runChild = (jobs, delayMs) => new Promise((resolve, reject) => {
+			const code = `import(${href}).then(async m => {
+				if (${delayMs}) await new Promise(r => setTimeout(r, ${delayMs}));
+				const p = m.joinPool({ budget: () => 10 });
+				const q = m.jobQueue(p, { maxPerProcess: 1 });
+				await Promise.all(Array.from({ length: ${jobs} }, (_, i) => q.submit({ weight: 5, group: "g" + i, run: async pk => { await new Promise(r => setTimeout(r, 40)); return pk.map(() => 1); } })));
+				p.leave();
+			})`;
+			const c = spawn(process.execPath, ["-e", code], { env, windowsHide: true, stdio: ["ignore", "pipe", "pipe"] });
+			let err = "";
+			c.stderr.on("data", d => { err += d; });
+			c.on("close", code => (code === 0 ? resolve() : reject(new Error(err || "exit " + code))));
+		});
+		await Promise.all([runChild(18, 0), runChild(8, 0), runChild(18, 200), runChild(14, 200)]);
+		const events = [];
+		for (const f of fs.readdirSync(traceDir).filter(f => f.endsWith(".trace"))) {
+			const pid = f.replace(".trace", "");
+			for (const line of fs.readFileSync(path.join(traceDir, f), "utf8").split("\n")) {
+				const [t, n] = line.split(" ").map(Number);
+				if (Number.isFinite(t) && Number.isFinite(n)) events.push({ t, pid, n });
+			}
+		}
+		events.sort((a, b) => a.t - b.t);
+		const now = new Map();
+		let total = 0, max = 0;
+		for (const e of events) { total += e.n - (now.get(e.pid) ?? 0); now.set(e.pid, e.n); if (total > max) max = total; }
+		assert.ok(max > 0 && max <= 10, `concurrent pool workers peaked at ${max}, budget was 10`);
+		// A board waiting with running === 0 when the budget is full must stay alive (no exit 13) until a slot frees.
+		const holder = joinPool({ env, budget: () => 2 });
+		assert.equal(holder.claim(0, 2, 2), 2);
+		const waiterDone = new Promise((resolve, reject) => {
+			const code = `import(${href}).then(async m => {
+				const p = m.joinPool({ budget: () => 2 });
+				const q = m.jobQueue(p, { maxPerProcess: 1 });
+				const out = await q.submit({ weight: 1, group: "w", run: async pk => pk.map(() => "ok") });
+				p.leave();
+				console.log(out);
+			})`;
+			const c = spawn(process.execPath, ["-e", code], { env, windowsHide: true, stdio: ["ignore", "pipe", "pipe"] });
+			let out = "", err = "";
+			c.stdout.on("data", d => { out += d; });
+			c.stderr.on("data", d => { err += d; });
+			c.on("close", code => (code === 0 ? resolve(out.trim()) : reject(new Error(`exit ${code}: ${err}`))));
+		});
+		await new Promise(r => setTimeout(r, 350));
+		holder.release(0, 0);
+		holder.leave();
+		assert.equal(await waiterDone, "ok");
+	} finally { fs.rmSync(dir, { recursive: true, force: true }); }
 });
