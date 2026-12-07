@@ -28,14 +28,18 @@ import path from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { regressions } from "./regressions.mjs";
 import { readBoard } from "./clusters.mjs";
+import { fixtureKey } from "./board-index.mjs";
 
 const good = status => status === "exact" || status === "within-spread";
 const key = row => `${row.name}|${row.context}`;
 
 // 1. Rows of the kill-switch-off board that are not byte-identical to the base board's (or exist on one side only).
+// The expected-file hash is compared with line endings normalised (fixtureKey): main's board may come from a CRLF
+// checkout and the lane's from an LF one.
+const sameBytes = r => { const { fixtureLF, ...row } = r; return JSON.stringify(row.fixture === undefined ? row : { ...row, fixture: fixtureKey(r) }); };
 export function killSwitchDiff(baseRows, offRows) {
-	const base = new Map(baseRows.map(r => [key(r), JSON.stringify(r)]));
-	const off = new Map(offRows.map(r => [key(r), JSON.stringify(r)]));
+	const base = new Map(baseRows.map(r => [key(r), sameBytes(r)]));
+	const off = new Map(offRows.map(r => [key(r), sameBytes(r)]));
 	const differing = [];
 	for (const k of new Set([...base.keys(), ...off.keys()])) if (base.get(k) !== off.get(k)) differing.push(k.split("|")[0]);
 	return differing;

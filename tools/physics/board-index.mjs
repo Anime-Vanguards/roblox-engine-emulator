@@ -31,11 +31,17 @@ export function indexPath(file) {
 	return /\.json$/i.test(file) ? file.replace(/\.json$/i, ".index.json") : file + ".index.json";
 }
 
+// A row's expected-file hash with line endings normalised to LF, so a board scored on a CRLF checkout and one scored on
+// an LF checkout agree. Rows record it as `fixture`; rows from before this rule recorded the checkout's bytes as
+// `fixture` and, on a CRLF checkout, the LF hash as `fixtureLF`. Compare fixtures only through this.
+export const fixtureKey = row => row?.fixtureLF ?? row?.fixture ?? null;
+
 // A row's index entry, from the row as JSON gives it back.
 export function indexEntry(row) {
 	const entry = {};
 	for (const key of ["name", "context", "status", "error", "first", "max", "final", "spread", "bitExact", "timeCoverage", "matchesBranchB",
-		"branchUnconfirmed", "scoringClass", "missing", "fixture", "source"]) if (row[key] !== undefined) entry[key] = row[key];
+		"branchUnconfirmed", "scoringClass", "missing", "source"]) if (row[key] !== undefined) entry[key] = row[key];
+	if (row.fixture !== undefined) entry.fixture = fixtureKey(row);
 	if (row.reference?.sha256 !== undefined) entry.referenceSha256 = row.reference.sha256;
 	if (row.reference?.coverage !== undefined) entry.referenceCoverage = row.reference.coverage;
 	if (row.remoteBand) entry.remoteBand = { ...(row.remoteBand.status !== undefined ? { status: row.remoteBand.status } : {}) };

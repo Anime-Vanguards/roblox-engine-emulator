@@ -28,7 +28,7 @@ import { rowFile, rowMemory, rowMeta } from "./row-file.mjs";
 import { clusterMove, distanceToStudio, killSwitchDiff, landCheckText, missingGoodRows, verdictOf } from "./land-check.mjs";
 import { close, compareSolve, diffText, pairFrame, parseArgs, parseReeTrace, parseStudioTrace, recordStage, reeCounts, solveDiff, stageEntry, studioTake, takeReplay } from "./solve-diff.mjs";
 import { boardMetrics, clusterBoard, clustersMarkdown, firstDeparture, sizeClass, stageCell, ulp32, valueKey } from "./clusters.mjs";
-import { comparableRows, indexEntry, indexPath, readIndex, writeIndex } from "./board-index.mjs";
+import { comparableRows, fixtureKey, indexEntry, indexPath, readIndex, writeIndex } from "./board-index.mjs";
 import { getRow, openPack, putRow } from "./score-pack.mjs";
 import { DatabaseSync } from "node:sqlite";
 import { replaysAlone, skippedRun, standInRun } from "./pass1-skip.mjs";
@@ -159,6 +159,8 @@ test("score distributions use strict cutoffs, measured first PHs and the same re
 	const prior = rows.slice(0,6).map(row=>({...row, max:{position:.05}, first:{frame:60}}));
 	prior[3].source = "different scene";
 	prior[4].fixture = "different take";
+	// a prior board from a CRLF checkout: its fixture is the CRLF bytes' hash, fixtureLF the LF one the rows carry
+	Object.assign(prior[1], {fixture:"crlf", fixtureLF:"f"});
 	prior[5].roles = {server:{method:"physical",coverage:"partial",throughPH:10}};
 	const report = scoreDistributions(rows,{source:"01234567",rows:prior});
 	const all = report.groups.find(g=>g.kind==="total");
@@ -2226,6 +2228,14 @@ test("land-check turns the review checklist into one verdict", () => {
 	// A base exact row the candidate board does not have is lost too (regressions() only walks the candidate's rows).
 	assert.deepEqual(missingGoodRows(base, candidate.slice(1)), [{ name: "a/one", kind: "lost match", base: "exact", candidate: "missing" }]);
 	assert.deepEqual(killSwitchDiff(base, base.slice(1)), ["a/one"], "a row missing from the kill-switch-off board differs");
+	// A base board scored on a CRLF checkout (fixture: the CRLF bytes' hash, fixtureLF: the LF hash) against a board from an
+	// LF checkout (fixture: the LF hash) is the same board; a different expected file still differs.
+	const crlf = base.map(r => ({ ...r, source: "s", fixture: "crlf", fixtureLF: "lf" }));
+	const lf = base.map(r => ({ ...r, source: "s", fixture: "lf" }));
+	assert.deepEqual(killSwitchDiff(crlf, lf), [], "line endings of the checkout are not a change");
+	assert.deepEqual(killSwitchDiff(lf, crlf), []);
+	assert.deepEqual(killSwitchDiff(crlf, [lf[0], { ...lf[1], fixture: "other" }, lf[2], lf[3]]), ["a/two"]);
+	assert.deepEqual([fixtureKey(crlf[0]), fixtureKey(lf[0]), fixtureKey({}), indexEntry(crlf[0]).fixture], ["lf", "lf", null, "lf"]);
 	const riser = { name: "a/four", kind: "peak position", base: 1, candidate: 3 };
 	const riser2 = { ...riser, kind: "peak rotation" };
 	assert.equal(verdictOf({ offDiffering: [], found: [] }).verdict, "PASS");

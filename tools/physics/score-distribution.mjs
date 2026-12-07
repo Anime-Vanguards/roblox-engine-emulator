@@ -1,6 +1,7 @@
 import fs from "node:fs";
 import path from "node:path";
 import { here } from "./scenario.mjs";
+import { fixtureKey } from "./board-index.mjs";
 
 const limits = [0.001, 0.01, 0.1, 1];
 const measured = new Set(["exact", "within-spread", "diverged"]);
@@ -124,7 +125,7 @@ export function scoreDistributions(rows, reference, {fromV2=false} = {}) {
 			const d = row.fromV2;
 			if (d?.sameGrid) point.prior = measurements({timeCoverage:row.timeCoverage ?? row.coverage,status:d.prior,max:{position:d.priorPeak},first:{frame:d.priorFirstPH}});
 		} else if (old && row.source && row.fixture && row.source === old.source &&
-			(row.fixture === old.fixture || row.fixtureLF === old.fixture) && (row[rowMeta]?.grid ?? JSON.stringify(grid(row))) === JSON.stringify(grid(old))) {
+			fixtureKey(row) === fixtureKey(old) && (row[rowMeta]?.grid ?? JSON.stringify(grid(row))) === JSON.stringify(grid(old))) {
 			point.prior = measurements(old);
 		}
 		add("total","All scenarios",point);

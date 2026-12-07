@@ -2069,8 +2069,8 @@ export async function main(argv) {
 					: { ...row, birthWitness };
 			}
 			const ref = prefetched?.get(s.name);
-			row = { ...row, missing, source:s.hash, fixture:ref?.hash ?? null,
-				...(ref?.hashLF && ref.hashLF !== ref.hash ? {fixtureLF:ref.hashLF} : {}) };
+			// fixture: the expected file's hash with LF line endings (board-index.mjs fixtureKey), the same on any checkout
+			row = { ...row, missing, source:s.hash, fixture:ref?.hashLF ?? ref?.hash ?? null };
 			if (scored && cacheDir && !usePack) stage("cacheWrite", () => writeCachedRow(cacheDir, key, { ...row, perf: null }));
 			const added = rowStore.add(row);
 			if (pairedWrite) pairedEntries.set(s.name, { failed: [run, ...(replays?.values() ?? [])].some(r => r.errors.length), missing });
