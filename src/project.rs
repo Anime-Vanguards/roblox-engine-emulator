@@ -4934,13 +4934,48 @@ fn mount_http(engine: &Engine, target: InstanceId, http: Option<bool>) {
     core::raw_set_silent(&mut engine.state.borrow_mut(), &engine.reflection, target, name, Value::Bool(on));
 }
 
+const SNAPSHOT_PLAN_MAGIC: &[u8; 8] = b"REESNAP1";
+const SNAPSHOT_ROOT_KEY: &[u8] = b"snap";
+
+fn snapshot_plan_cache_enabled() -> bool {
+    std::env::var("REE_SNAPSHOT_PLAN_CACHE").ok().as_deref() != Some("0")
+}
+
+fn snapshot_plan_norm(path: &Path) -> String {
+    let mut norm = normalize(&path.to_string_lossy());
+    #[cfg(windows)]
+    norm.make_ascii_lowercase();
+    norm
+}
+
+fn snapshot_plan_path(engine: &Engine, path: &Path) -> Option<PathBuf> {
+    if !snapshot_plan_cache_enabled() {
+        return None;
+    }
+    let state = crate::try_state_dir(&engine.options.repo).ok()?;
+    let mut material = snapshot_plan_norm(path);
+    material.push('\0');
+    material.push_str(model_assets::conversion_digest());
+    let digest = crate::lua::modules::store::sha256(material.as_bytes());
+    let mut hex = String::with_capacity(16);
+    for byte in &digest[..8] {
+        use std::fmt::Write;
+        let _ = write!(&mut hex, "{byte:02x}");
+    }
+    Some(state.join("snapshot-plans").join(format!("{hex}.splan")))
+}
+
+fn snapshot_plan_key(path: &Path, stamp: crate::files::Stamp) -> Vec<u8> {
+    format!("snapshot {}|{}|{}|{}", model_assets::conversion_digest(), snapshot_plan_norm(path), stamp.len, stamp.modified).into_bytes()
+}
+
 struct SnapshotRoot {
     name: String,
     stepping: WorkspaceStart,
     http: Option<bool>,
     class: String,
-    as_root: ModelPlan,
-    as_children: Option<ModelPlan>,
+    is_service: bool,
+    plan: ModelPlan,
 }
 
 struct SnapshotPlan {
@@ -4948,46 +4983,225 @@ struct SnapshotPlan {
 }
 
 impl SnapshotPlan {
-    fn from_dom(reflection: &Reflection, dom: &WeakDom) -> SnapshotPlan {
+    fn from_dom(reflection: &Reflection, dom: &WeakDom, compact: bool) -> SnapshotPlan {
         let roots = dom
             .root()
             .children()
             .iter()
             .map(|&root| {
                 let source = dom.get_by_ref(root).unwrap();
-                let as_root = ModelPlan::clone_compacted(&ModelPlan::new(reflection, dom, &[root]));
+                let raw = ModelPlan::new(reflection, dom, &[root]);
+                let plan = if compact { ModelPlan::clone_compacted(&raw) } else { raw };
                 let is_service = reflection.class_by_name(source.class.as_str()).is_some_and(|c| c.service);
-                let as_children = is_service.then(|| ModelPlan::clone_compacted(&ModelPlan::new(reflection, dom, source.children())));
                 SnapshotRoot {
                     name: source.name.clone(),
                     stepping: workspace_stepping(reflection, source),
                     http: place_http(source),
                     class: source.class.to_string(),
-                    as_root,
-                    as_children,
+                    is_service,
+                    plan,
                 }
             })
             .collect();
         SnapshotPlan { roots }
     }
 
+    fn compacted(self) -> SnapshotPlan {
+        let roots = self
+            .roots
+            .into_iter()
+            .map(|root| SnapshotRoot {
+                name: root.name,
+                stepping: root.stepping,
+                http: root.http,
+                class: root.class,
+                is_service: root.is_service,
+                plan: ModelPlan::clone_compacted(&root.plan),
+            })
+            .collect();
+        SnapshotPlan { roots }
+    }
+
+    fn encode(&self, key: &[u8]) -> Option<Vec<u8>> {
+        if cfg!(target_endian = "big") {
+            return None;
+        }
+        let mut out = Vec::new();
+        out.extend_from_slice(SNAPSHOT_PLAN_MAGIC);
+        out.extend_from_slice(&(key.len() as u32).to_le_bytes());
+        out.extend_from_slice(key);
+        let check_pos = out.len();
+        out.extend_from_slice(&0u64.to_le_bytes());
+        let payload_start = out.len();
+        out.extend_from_slice(&(self.roots.len() as u32).to_le_bytes());
+        for root in &self.roots {
+            out.extend_from_slice(&(root.name.len() as u32).to_le_bytes());
+            out.extend_from_slice(root.name.as_bytes());
+            out.extend_from_slice(&(root.class.len() as u32).to_le_bytes());
+            out.extend_from_slice(root.class.as_bytes());
+            out.push(root.is_service as u8);
+            out.push(match root.http {
+                None => 0,
+                Some(false) => 1,
+                Some(true) => 2,
+            });
+            let st = root.stepping;
+            let mut flags = 0u8;
+            if st.stepping.is_some() {
+                flags |= 1 << 0;
+            }
+            if st.solver.is_some() {
+                flags |= 1 << 1;
+            }
+            if st.touch_groups.is_some() {
+                flags |= 1 << 2;
+            }
+            if st.fluid.is_some() {
+                flags |= 1 << 3;
+            }
+            if st.density.is_some() {
+                flags |= 1 << 4;
+            }
+            if st.wind.is_some() {
+                flags |= 1 << 5;
+            }
+            out.push(flags);
+            if let Some(v) = st.stepping {
+                out.extend_from_slice(&v.to_le_bytes());
+            }
+            if let Some(v) = st.solver {
+                out.extend_from_slice(&v.to_le_bytes());
+            }
+            if let Some(v) = st.touch_groups {
+                out.push(v as u8);
+            }
+            if let Some(v) = st.fluid {
+                out.extend_from_slice(&v.to_le_bytes());
+            }
+            if let Some(v) = st.density {
+                out.extend_from_slice(&v.to_bits().to_le_bytes());
+            }
+            if let Some(v) = st.wind {
+                out.extend_from_slice(&v.x.to_bits().to_le_bytes());
+                out.extend_from_slice(&v.y.to_bits().to_le_bytes());
+                out.extend_from_slice(&v.z.to_bits().to_le_bytes());
+            }
+            while !out.len().is_multiple_of(4) {
+                out.push(0);
+            }
+            let encoded_plan = root.plan.encode(SNAPSHOT_ROOT_KEY)?;
+            out.extend_from_slice(&(encoded_plan.len() as u32).to_le_bytes());
+            out.extend_from_slice(&encoded_plan);
+        }
+        let check = crate::lua::modules::store::payload_check(&out[payload_start..]);
+        out[check_pos..check_pos + 8].copy_from_slice(&check.to_le_bytes());
+        Some(out)
+    }
+
+    fn decode_from(bytes: &[u8], mapped: Option<&std::sync::Arc<plan::Mapping>>, key: &[u8]) -> Option<SnapshotPlan> {
+        if cfg!(target_endian = "big") {
+            return None;
+        }
+        let mut cursor = 0usize;
+        let take = |cursor: &mut usize, len: usize| -> Option<&[u8]> {
+            let end = cursor.checked_add(len)?;
+            let slice = bytes.get(*cursor..end)?;
+            *cursor = end;
+            Some(slice)
+        };
+        let take_u8 = |cursor: &mut usize| -> Option<u8> { Some(take(cursor, 1)?[0]) };
+        let take_u32 = |cursor: &mut usize| -> Option<u32> { Some(u32::from_le_bytes(take(cursor, 4)?.try_into().ok()?)) };
+        let take_u64 = |cursor: &mut usize| -> Option<u64> { Some(u64::from_le_bytes(take(cursor, 8)?.try_into().ok()?)) };
+        let take_f32 = |cursor: &mut usize| -> Option<f32> { Some(f32::from_bits(take_u32(cursor)?)) };
+
+        if take(&mut cursor, SNAPSHOT_PLAN_MAGIC.len())? != SNAPSHOT_PLAN_MAGIC {
+            return None;
+        }
+        let key_len = take_u32(&mut cursor)? as usize;
+        if take(&mut cursor, key_len)? != key {
+            return None;
+        }
+        let expected_check = take_u64(&mut cursor)?;
+        if crate::lua::modules::store::payload_check(&bytes[cursor..]) != expected_check {
+            return None;
+        }
+        let root_count = take_u32(&mut cursor)? as usize;
+        if root_count > 100_000 {
+            return None;
+        }
+        let mut roots = Vec::with_capacity(root_count);
+        for _ in 0..root_count {
+            let name_len = take_u32(&mut cursor)? as usize;
+            let name = String::from_utf8(take(&mut cursor, name_len)?.to_vec()).ok()?;
+            let class_len = take_u32(&mut cursor)? as usize;
+            let class = String::from_utf8(take(&mut cursor, class_len)?.to_vec()).ok()?;
+            let is_service = match take_u8(&mut cursor)? {
+                0 => false,
+                1 => true,
+                _ => return None,
+            };
+            let http = match take_u8(&mut cursor)? {
+                0 => None,
+                1 => Some(false),
+                2 => Some(true),
+                _ => return None,
+            };
+            let flags = take_u8(&mut cursor)?;
+            let stepping = WorkspaceStart {
+                stepping: if flags & (1 << 0) != 0 { Some(take_u32(&mut cursor)?) } else { None },
+                solver: if flags & (1 << 1) != 0 { Some(take_u32(&mut cursor)?) } else { None },
+                touch_groups: if flags & (1 << 2) != 0 { Some(take_u8(&mut cursor)? != 0) } else { None },
+                fluid: if flags & (1 << 3) != 0 { Some(take_u32(&mut cursor)?) } else { None },
+                density: if flags & (1 << 4) != 0 { Some(take_f32(&mut cursor)?) } else { None },
+                wind: if flags & (1 << 5) != 0 {
+                    Some(rbx_dom_weak::types::Vector3::new(take_f32(&mut cursor)?, take_f32(&mut cursor)?, take_f32(&mut cursor)?))
+                } else {
+                    None
+                },
+            };
+            let pad = (4 - cursor % 4) % 4;
+            let _ = take(&mut cursor, pad)?;
+            let plan_len = take_u32(&mut cursor)? as usize;
+            let plan_offset = cursor;
+            let plan_bytes = take(&mut cursor, plan_len)?;
+            let plan = match mapped {
+                Some(file) => ModelPlan::decode_mapped_slice(file.clone(), plan_offset, plan_len, SNAPSHOT_ROOT_KEY)?,
+                None => ModelPlan::decode(plan_bytes, SNAPSHOT_ROOT_KEY)?,
+            };
+            roots.push(SnapshotRoot { name, stepping, http, class, is_service, plan });
+        }
+        if cursor != bytes.len() {
+            return None;
+        }
+        Some(SnapshotPlan { roots })
+    }
+
+    fn read_disk(cache_path: &Path, key: &[u8]) -> Option<SnapshotPlan> {
+        match plan::Mapping::open(cache_path) {
+            Some(file) => SnapshotPlan::decode_from(file.bytes(), Some(&file), key),
+            None => {
+                let bytes = std::fs::read(cache_path).ok()?;
+                SnapshotPlan::decode_from(&bytes, None, key)
+            }
+        }
+    }
+
     fn instantiate(&self, engine: &Engine, parent: InstanceId) -> Vec<InstanceId> {
         let mut result = Vec::new();
         for root in &self.roots {
-            let existing = root.as_children.as_ref().and_then(|_| {
+            let existing = root.is_service.then(|| {
                 let state = engine.state.borrow();
                 find_child(&state, parent, &root.name).filter(|&e| {
                     let class = state.dom.at(e).class;
                     &*engine.reflection.class(class).name == root.class.as_str() && engine.reflection.class(class).service
                 })
-            });
-            match (existing, &root.as_children) {
-                (Some(existing), Some(children)) => {
-                    mount_stepping(engine, existing, root.stepping);
-                    mount_http(engine, existing, root.http);
-                    result.extend(children.instantiate(engine, Some(existing)));
-                }
-                _ => result.extend(root.as_root.instantiate(engine, Some(parent))),
+            }).flatten();
+            if let Some(existing) = existing {
+                mount_stepping(engine, existing, root.stepping);
+                mount_http(engine, existing, root.http);
+                result.extend(root.plan.instantiate_root_children(engine, existing));
+            } else {
+                result.extend(root.plan.instantiate(engine, Some(parent)));
             }
         }
         result
@@ -5001,59 +5215,86 @@ pub fn load_snapshot(engine: &Engine, path: &Path, parent: InstanceId) -> Result
     static KEPT: std::sync::OnceLock<std::sync::Mutex<FxHashMap<String, Entry>>> = std::sync::OnceLock::new();
     let keep = crate::lua::modules::keeping_between_runs();
     let frozen = crate::lua::modules::is_batch_frozen();
-    if keep {
-        let path_key = path.to_string_lossy();
+    let path_key = path.to_string_lossy();
+    let kept_and_known = if keep {
         let kept = KEPT.get_or_init(|| crate::alloc::long_lived(Default::default));
         let known = kept.lock().ok().and_then(|map| map.get(path_key.as_ref()).cloned());
-        if frozen {
-            if let Some((kept_stamp, plan)) = known {
-                crate::files::note_stamp(path, Some(kept_stamp));
-                return Ok(plan.instantiate(engine, parent));
-            }
+        if frozen
+            && let Some((kept_stamp, plan)) = known
+        {
+            crate::files::note_stamp(path, Some(kept_stamp));
+            return Ok(plan.instantiate(engine, parent));
         }
-        let stamp = crate::files::stamp(path);
-        crate::files::note_stamp(path, stamp);
-        if let Some((kept_stamp, plan)) = known {
-            if Some(kept_stamp) == stamp {
-                return Ok(plan.instantiate(engine, parent));
-            }
-        }
-        let bytes = std::fs::read(path).map_err(|e| e.to_string())?;
-        let (mut dom, notes) = decode_model(&bytes)?;
-        warn_notes(engine, &path_key, &notes);
-        received::as_received(&mut dom);
-        if let (Some(stamp), true) = (stamp, notes.is_empty()) {
-            let plan = crate::alloc::long_lived(|| std::sync::Arc::new(SnapshotPlan::from_dom(&engine.reflection, &dom)));
+        Some((kept, known))
+    } else {
+        None
+    };
+    let stamp = crate::files::stamp(path);
+    crate::files::note_stamp(path, stamp);
+    if let Some((_, Some((kept_stamp, plan)))) = &kept_and_known
+        && Some(*kept_stamp) == stamp
+    {
+        return Ok(plan.instantiate(engine, parent));
+    }
+    let disk_cache = stamp
+        .filter(|s| !s.directory)
+        .and_then(|s| snapshot_plan_path(engine, path).map(|cache_path| (cache_path, snapshot_plan_key(path, s))));
+    if let Some((cache_path, key)) = &disk_cache
+        && let Some(plan) = SnapshotPlan::read_disk(cache_path, key)
+    {
+        if let (Some((kept, _)), Some(s)) = (&kept_and_known, stamp) {
+            let arc = crate::alloc::long_lived(|| std::sync::Arc::new(plan));
             if let Ok(mut map) = kept.lock() {
-                crate::alloc::long_lived(|| map.insert(path_key.into_owned(), (stamp, plan.clone())));
+                crate::alloc::long_lived(|| map.insert(path_key.into_owned(), (s, arc.clone())));
+            }
+            return Ok(arc.instantiate(engine, parent));
+        }
+        return Ok(plan.instantiate(engine, parent));
+    }
+    let bytes = std::fs::read(path).map_err(|e| e.to_string())?;
+    let (mut dom, notes) = decode_model(&bytes)?;
+    drop(bytes);
+    warn_notes(engine, &path_key, &notes);
+    received::as_received(&mut dom);
+    if let (Some(s), true) = (stamp, notes.is_empty()) {
+        if let Some((cache_path, key)) = &disk_cache {
+            let built = SnapshotPlan::from_dom(&engine.reflection, &dom, false);
+            drop(dom);
+            if let Some(encoded) = built.encode(key) {
+                if let Some(dir) = cache_path.parent() {
+                    let _ = std::fs::create_dir_all(dir);
+                }
+                let _ = crate::files::write_atomic(cache_path, &encoded);
+                drop(encoded);
+                if let Some(mapped) = SnapshotPlan::read_disk(cache_path, key) {
+                    if let Some((kept, _)) = &kept_and_known {
+                        let arc = crate::alloc::long_lived(|| std::sync::Arc::new(mapped));
+                        if let Ok(mut map) = kept.lock() {
+                            crate::alloc::long_lived(|| map.insert(path_key.into_owned(), (s, arc.clone())));
+                        }
+                        return Ok(arc.instantiate(engine, parent));
+                    }
+                    return Ok(mapped.instantiate(engine, parent));
+                }
+            }
+            if let Some((kept, _)) = &kept_and_known {
+                let arc = crate::alloc::long_lived(|| std::sync::Arc::new(built.compacted()));
+                if let Ok(mut map) = kept.lock() {
+                    crate::alloc::long_lived(|| map.insert(path_key.into_owned(), (s, arc.clone())));
+                }
+                return Ok(arc.instantiate(engine, parent));
+            }
+            return Ok(built.instantiate(engine, parent));
+        }
+        if let Some((kept, _)) = &kept_and_known {
+            let plan = crate::alloc::long_lived(|| std::sync::Arc::new(SnapshotPlan::from_dom(&engine.reflection, &dom, true)));
+            drop(dom);
+            if let Ok(mut map) = kept.lock() {
+                crate::alloc::long_lived(|| map.insert(path_key.into_owned(), (s, plan.clone())));
             }
             return Ok(plan.instantiate(engine, parent));
         }
-        let mut result = Vec::new();
-        for &root in dom.root().children() {
-            let source = dom.get_by_ref(root).unwrap();
-            let existing = {
-                let state = engine.state.borrow();
-                find_child(&state, parent, &source.name).filter(|&e| {
-                    let class = state.dom.at(e).class;
-                    &*engine.reflection.class(class).name == source.class.as_str() && engine.reflection.class(class).service
-                })
-            };
-            if let Some(existing) = existing {
-                if engine.options.physics { mount_stepping(engine, existing, workspace_stepping(&engine.reflection, source)); }
-                mount_http(engine, existing, place_http(source));
-                result.extend(convert_instances(engine, &dom, source.children(), Some(existing)));
-            } else {
-                result.extend(convert_instances(engine, &dom, &[root], Some(parent)));
-            }
-        }
-        return Ok(result);
     }
-    crate::files::note(path);
-    let bytes = std::fs::read(path).map_err(|e| e.to_string())?;
-    let (mut dom, notes) = decode_model(&bytes)?;
-    warn_notes(engine, &path.to_string_lossy(), &notes);
-    received::as_received(&mut dom);
     let mut result = Vec::new();
     for &root in dom.root().children() {
         let source = dom.get_by_ref(root).unwrap();
@@ -5065,7 +5306,9 @@ pub fn load_snapshot(engine: &Engine, path: &Path, parent: InstanceId) -> Result
             })
         };
         if let Some(existing) = existing {
-            if engine.options.physics { mount_stepping(engine, existing, workspace_stepping(&engine.reflection, source)); }
+            if engine.options.physics {
+                mount_stepping(engine, existing, workspace_stepping(&engine.reflection, source));
+            }
             mount_http(engine, existing, place_http(source));
             result.extend(convert_instances(engine, &dom, source.children(), Some(existing)));
         } else {
@@ -5516,6 +5759,113 @@ mod studio_index_tests {
         std::fs::write(&file, r#"{"ok":true}"#).unwrap();
         let parsed = kept_read_json(&path_str).expect("valid JSON after failed parse must not stay cached as None");
         assert_eq!(parsed["ok"], serde_json::json!(true));
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn snapshot_plan_disk_cache_roundtrip_and_invalidation() {
+        use rbx_dom_weak::{InstanceBuilder, WeakDom, types::{self as dom, Variant}};
+
+        let dir = unique_dir("snapshot-plan-cache");
+        let repo = dir.join("repo");
+        std::fs::create_dir_all(repo.join(".cache")).unwrap();
+        let place = dir.join("world.rbxl");
+
+        let write_place = |part_name: &str, http_enabled: bool| {
+            let mut tree = WeakDom::new(InstanceBuilder::new("DataModel"));
+            let root = tree.root_ref();
+            let ws = tree.insert(
+                root,
+                InstanceBuilder::new("Workspace")
+                    .with_name("Workspace")
+                    .with_property("AirDensity", Variant::Float32(0.25))
+                    .with_property("GlobalWind", dom::Vector3::new(1.0, 2.0, 3.0))
+                    .with_property("TouchesUseCollisionGroups", Variant::Bool(true)),
+            );
+            let p1 = tree.insert(
+                ws,
+                InstanceBuilder::new("Part")
+                    .with_name(part_name)
+                    .with_property("Size", dom::Vector3::new(4.0, 5.0, 6.0))
+                    .with_property("Capabilities", Variant::SecurityCapabilities(dom::SecurityCapabilities::from_bits(7))),
+            );
+            let p2 = tree.insert(ws, InstanceBuilder::new("Part").with_name("AnchorPart"));
+            tree.insert(
+                p1,
+                InstanceBuilder::new("WeldConstraint")
+                    .with_name("Join")
+                    .with_property("Part0", Variant::Ref(p1))
+                    .with_property("Part1", Variant::Ref(p2)),
+            );
+            tree.insert(ws, InstanceBuilder::new("ObjectValue").with_name("WsRef").with_property("Value", Variant::Ref(ws)));
+            tree.insert(ws, InstanceBuilder::new("ObjectValue").with_name("EmptyRef").with_property("Value", Variant::Ref(dom::Ref::none())));
+            tree.insert(
+                ws,
+                InstanceBuilder::new("Terrain")
+                    .with_name("Terrain")
+                    .with_property("MaterialColors", Variant::MaterialColors(dom::MaterialColors::new())),
+            );
+            let sg = tree.insert(root, InstanceBuilder::new("StarterGui").with_name("StarterGui"));
+            tree.insert(
+                sg,
+                InstanceBuilder::new("TextLabel")
+                    .with_name("Banner")
+                    .with_property("FontFace", Variant::Font(dom::Font::new("rbxasset://fonts/families/GothamSSm.json", dom::FontWeight::Bold, dom::FontStyle::Normal))),
+            );
+            tree.insert(
+                root,
+                InstanceBuilder::new("HttpService")
+                    .with_name("HttpService")
+                    .with_property("HttpEnabled", Variant::Bool(http_enabled)),
+            );
+            let mut encoded = Vec::new();
+            rbx_binary::to_writer(&mut encoded, &tree, tree.root().children()).unwrap();
+            std::fs::write(&place, &encoded).unwrap();
+        };
+
+        write_place("SlabA", true);
+        let run_once = || {
+            let options = Options { repo: repo.clone(), physics: true, ..Options::default() };
+            let engine = Engine::new(options).unwrap();
+            let spec = ProjectSpec { snapshots: vec![place.to_string_lossy().replace('\\', "/")], ..ProjectSpec::default() };
+            let emu = Emulator::start(engine, &spec).unwrap();
+            let call = emu
+                .run(
+                    "Inspect",
+                    r#"
+                    local slab = workspace:FindFirstChild("SlabA") or workspace:FindFirstChild("SlabB_Updated")
+                    assert(slab, "slab missing")
+                    local join = slab:FindFirstChild("Join")
+                    assert(join and join.Part0 == slab and join.Part1 == workspace:FindFirstChild("AnchorPart"), "weld refs wrong")
+                    assert(workspace:FindFirstChild("WsRef").Value == nil, "service root ref should stay nil")
+                    assert(workspace:FindFirstChild("EmptyRef").Value == nil, "empty ref should stay nil")
+                    local banner = game:GetService("StarterGui"):FindFirstChild("Banner")
+                    assert(banner and banner.ClassName == "TextLabel", "banner missing")
+                    print(slab.Name, workspace.GlobalWind.X, workspace.GlobalWind.Y, workspace.GlobalWind.Z, game:GetService("HttpService").HttpEnabled)
+                    "#,
+                )
+                .unwrap();
+            assert!(call.is_finished().unwrap(), "inspect script failed");
+            let out: Vec<String> = emu.output().into_iter().map(|l| format!("{}:{}", l.kind, l.message)).collect();
+            (emu.engine.clone(), out)
+        };
+
+        // Pass 1: cold miss populates <state>/snapshot-plans/*.splan
+        let (eng1, out1) = run_once();
+        let cache_file = snapshot_plan_path(&eng1, &place).expect("snapshot cache path");
+        assert!(cache_file.exists(), "snapshot plan cache file should be created at {}", cache_file.display());
+
+        // Pass 2: warm mmap hit produces identical DataModel state
+        let (_, out2) = run_once();
+        assert_eq!(out1, out2);
+        assert!(out1.iter().any(|l| l == "print:SlabA 1 2 3 true"), "unexpected output: {:?}", out1);
+
+        // Pass 3: modifying the snapshot invalidates the cached .splan
+        std::thread::sleep(std::time::Duration::from_millis(20));
+        write_place("SlabB_Updated", false);
+        let (_, out3) = run_once();
+        assert!(out3.iter().any(|l| l == "print:SlabB_Updated 1 2 3 false"), "stale snapshot cache used: {:?}", out3);
+
         let _ = std::fs::remove_dir_all(&dir);
     }
 }

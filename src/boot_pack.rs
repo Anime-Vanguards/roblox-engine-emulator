@@ -367,6 +367,12 @@ pub(crate) fn lookup_raw(path: &str) -> Option<StoredBytes> {
     pack.payload_slice(entry.offset, entry.len, entry.check)
 }
 
+/// Reads a packed raw file (such as the project asset manifest) from the active boot pack without
+/// opening loose files on disk.
+pub fn lookup_raw_bytes(path: &str) -> Option<Vec<u8>> {
+    lookup_raw(path).map(|bytes| bytes.to_vec())
+}
+
 pub(crate) fn has_file(path: &str) -> Option<bool> {
     let pack = active_pack()?;
     let (_, rel) = pack.split_rel(path)?;

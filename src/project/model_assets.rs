@@ -1438,6 +1438,11 @@ mod conversion_digest {
     }
 }
 
+/// Digest of the conversion rules, reflection dump and decoder versions (build.rs).
+pub(super) fn conversion_digest() -> &'static str {
+    conversion_digest::get()
+}
+
 /// What a converted file must have been written for: the conversion (build.rs digests its code,
 /// the reflection and the dump it resolves names and classes with, and the decoders' versions: a
 /// rebuild that changed none of them keeps every plan) and the bundle file as it is.

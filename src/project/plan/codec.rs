@@ -37,6 +37,9 @@ impl Writer {
     fn i64(&mut self, value: i64) {
         self.0.extend_from_slice(&value.to_le_bytes());
     }
+    fn u64(&mut self, value: u64) {
+        self.0.extend_from_slice(&value.to_le_bytes());
+    }
     fn f32(&mut self, value: f32) {
         self.u32(value.to_bits());
     }
@@ -114,6 +117,9 @@ impl<'a> Reader<'a> {
     }
     fn i64(&mut self) -> Option<i64> {
         Some(i64::from_le_bytes(self.array()?))
+    }
+    fn u64(&mut self) -> Option<u64> {
+        Some(u64::from_le_bytes(self.array()?))
     }
     fn f32(&mut self) -> Option<f32> {
         Some(f32::from_bits(self.u32()?))
@@ -381,7 +387,42 @@ fn write_flat(out: &mut Writer, value: &FlatVariant) -> bool {
             out.u8(8);
             out.span(*span);
         }
-        FlatVariant::Other(_) => return false,
+        FlatVariant::Other(variant) => match variant.as_ref() {
+            Variant::SecurityCapabilities(caps) => {
+                out.u8(9);
+                out.u64(caps.bits());
+            }
+            Variant::MaterialColors(colors) => {
+                out.u8(10);
+                out.bytes(&colors.encode());
+            }
+            Variant::Font(font) => {
+                out.u8(11);
+                out.bytes(font.family.as_bytes());
+                out.u16(font.weight.as_u16());
+                out.u8(font.style.as_u8());
+                match &font.cached_face_id {
+                    Some(id) => {
+                        out.u8(1);
+                        out.bytes(id.as_bytes());
+                    }
+                    None => out.u8(0),
+                }
+            }
+            Variant::Ref(r) if r.is_none() => {
+                out.u8(12);
+            }
+            Variant::NetAssetRef(nar) => {
+                out.u8(13);
+                out.bytes(nar.data());
+            }
+            Variant::EnumItem(item) => {
+                out.u8(14);
+                out.bytes(item.ty.as_bytes());
+                out.u32(item.value);
+            }
+            _ => return false,
+        },
     }
     true
 }
@@ -397,6 +438,26 @@ fn read_flat(input: &mut Reader) -> Option<FlatVariant> {
         6 => FlatVariant::Content(Some(input.span()?)),
         7 => FlatVariant::NumberSequence(input.span()?),
         8 => FlatVariant::ColorSequence(input.span()?),
+        9 => FlatVariant::Other(Box::new(Variant::SecurityCapabilities(dom::SecurityCapabilities::from_bits(input.u64()?)))),
+        10 => FlatVariant::Other(Box::new(Variant::MaterialColors(dom::MaterialColors::decode(input.bytes()?).ok()?))),
+        11 => {
+            let family = String::from_utf8(input.bytes()?.to_vec()).ok()?;
+            let weight = dom::FontWeight::from_u16(input.u16()?)?;
+            let style = dom::FontStyle::from_u8(input.u8()?)?;
+            let cached_face_id = match input.u8()? {
+                0 => None,
+                1 => Some(String::from_utf8(input.bytes()?.to_vec()).ok()?),
+                _ => return None,
+            };
+            FlatVariant::Other(Box::new(Variant::Font(dom::Font { family, weight, style, cached_face_id })))
+        }
+        12 => FlatVariant::Other(Box::new(Variant::Ref(dom::Ref::none()))),
+        13 => FlatVariant::Other(Box::new(Variant::NetAssetRef(dom::NetAssetRef::new(input.bytes()?.to_vec())))),
+        14 => {
+            let ty = String::from_utf8(input.bytes()?.to_vec()).ok()?;
+            let value = input.u32()?;
+            FlatVariant::Other(Box::new(Variant::EnumItem(dom::EnumItem { ty, value })))
+        }
         _ => return None,
     })
 }
@@ -451,6 +512,14 @@ impl ModelPlan {
     /// [`ModelPlan::decode`] of a mapped plan file: its plain arrays are read in place.
     pub(crate) fn decode_mapped(file: Arc<Mapping>, key: &[u8]) -> Option<ModelPlan> {
         ModelPlan::decode_from(file.bytes(), Some(&file), key)
+    }
+
+    /// [`ModelPlan::decode`] of an aligned subslice inside a mapped file: its plain arrays are read
+    /// in place when `offset` is 4-byte aligned in `file`.
+    pub(crate) fn decode_mapped_slice(file: Arc<Mapping>, offset: usize, len: usize, key: &[u8]) -> Option<ModelPlan> {
+        let end = offset.checked_add(len)?;
+        let slice = file.bytes().get(offset..end)?;
+        ModelPlan::decode_from(slice, Some(&file), key)
     }
 
     fn decode_from(bytes: &[u8], file: Option<&Arc<Mapping>>, key: &[u8]) -> Option<ModelPlan> {

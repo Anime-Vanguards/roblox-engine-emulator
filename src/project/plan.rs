@@ -1207,6 +1207,48 @@ impl ModelPlan {
         result
     }
 
+    /// Instantiates only the children (and descendants) of the plan's single root directly under
+    /// `parent`, skipping node 0 itself. Any property reference targeting node 0 resolves to `Nil`,
+    /// matching converting `source.children()` into an existing service root.
+    pub(crate) fn instantiate_root_children(&self, engine: &Engine, parent: InstanceId) -> Vec<InstanceId> {
+        if self.nodes.len() <= 1 {
+            return Vec::new();
+        }
+        let reflection = &engine.reflection;
+        let mut texts = Texts::default();
+        let mut ids: Vec<InstanceId> = Vec::with_capacity(self.nodes.len());
+        ids.push(UNMADE);
+        let mut result = Vec::new();
+        {
+            let mut state = engine.state.borrow_mut();
+            for node in self.nodes.iter().skip(1) {
+                let name = texts.get(self, node.name);
+                let id = core::create_named_str(&mut state, reflection, node.class, name);
+                match node.parent() {
+                    Some(0) | None => {
+                        state.dom.attach(id, parent);
+                        result.push(id);
+                    }
+                    Some(index) => state.dom.attach(id, ids[index as usize]),
+                }
+                ids.push(id);
+            }
+        }
+        for warning in &self.warnings {
+            engine.warn(warning.clone());
+        }
+        let mut state = engine.state.borrow_mut();
+        for (index, &id) in ids.iter().enumerate().skip(1) {
+            fill(&mut state, reflection, self, index as u32, id, &mut texts, None, |target| ids[target as usize]);
+        }
+        for (index, &id) in ids.iter().enumerate().skip(1) {
+            if self.holds_rojo_ref(index) {
+                crate::project::note_rojo_ref(&mut state, id);
+            }
+        }
+        result
+    }
+
     /// Gives `target` the values of the plan's one root: its properties over the target's (one the root lacks is kept), its
     /// attributes and tags when it has any, its Source in memory, and the values the engine doesn't model over the target's.
     /// The target keeps its class, name, children and identity, and no event fires: what a Rojo meta file or project node sets

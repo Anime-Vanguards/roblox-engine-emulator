@@ -171,23 +171,29 @@ pub(crate) enum Array<T: Pod> {
 
 impl<T: Pod> Array<T> {
     /// `len` items at byte `offset` of `bytes` (in range, `offset` a multiple of 4): a range of `file`
-    /// when the bytes are its own, else copied.
+    /// when `bytes` lies inside `file` and is aligned for `T`, else copied.
     pub(crate) fn read(bytes: &[u8], file: Option<&Arc<Mapping>>, offset: usize, len: usize) -> Array<T> {
         let size = len * std::mem::size_of::<T>();
         debug_assert!(offset + size <= bytes.len() && offset % std::mem::align_of::<T>() == 0);
-        match file {
-            Some(file) if std::ptr::eq(file.bytes().as_ptr(), bytes.as_ptr()) && (file.base as usize + offset) % std::mem::align_of::<T>() == 0 => {
-                Array::Mapped { file: file.clone(), offset, len }
-            }
-            _ => {
-                let mut items: Vec<T> = Vec::with_capacity(len);
-                unsafe {
-                    std::ptr::copy_nonoverlapping(bytes[offset..offset + size].as_ptr(), items.as_mut_ptr() as *mut u8, size);
-                    items.set_len(len);
-                }
-                Array::Owned(items.into_boxed_slice())
+        if let Some(file) = file {
+            let file_base = file.base as usize;
+            let slice_base = bytes.as_ptr() as usize;
+            let file_end = file_base + file.len;
+            if slice_base >= file_base
+                && slice_base + bytes.len() <= file_end
+                && let Some(mapped_offset) = (slice_base - file_base).checked_add(offset)
+                && mapped_offset.checked_add(size).is_some_and(|end| end <= file.len)
+                && (file_base + mapped_offset).is_multiple_of(std::mem::align_of::<T>())
+            {
+                return Array::Mapped { file: file.clone(), offset: mapped_offset, len };
             }
         }
+        let mut items: Vec<T> = Vec::with_capacity(len);
+        unsafe {
+            std::ptr::copy_nonoverlapping(bytes[offset..offset + size].as_ptr(), items.as_mut_ptr() as *mut u8, size);
+            items.set_len(len);
+        }
+        Array::Owned(items.into_boxed_slice())
     }
 
     /// The array in a block of its exact size made now (a mapped one stays mapped).
