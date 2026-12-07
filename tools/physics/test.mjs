@@ -25,6 +25,7 @@ import os from "node:os";
 import path from "node:path";
 import { atomic, coldFirst, keepAcceptedTakes, residueKey, resumeTakes } from "./truth.mjs";
 import { rowFile } from "./row-file.mjs";
+import { clusterMove, killSwitchDiff, landCheckText, verdictOf } from "./land-check.mjs";
 import { close, diffText, parseReeTrace, parseStudioTrace, solveDiff } from "./solve-diff.mjs";
 import { boardMetrics, clusterBoard, clustersMarkdown, firstDeparture, sizeClass, ulp32, valueKey } from "./clusters.mjs";
 
@@ -2151,4 +2152,29 @@ test("solve-diff aligns Studio's and ree's solver traces and names the first sta
 	const float32 = stageOf([ree(1, 0, 1 / 240, [], 1), ree(1, 1, 1 / 240, [], 1.25), ree(2, 2, 1 / 240, its, 2)].join("\n"));
 	assert.deepEqual([float32.stage, float32.what, float32.float32], ["step end (float32 solve)", "maxSpeed", true]);
 	assert.ok(close(0.00416666688, 1 / 240) && !close(1, 1.00001));
+});
+
+test("land-check turns the review checklist into one verdict", () => {
+	const row = (name, status, frame) => ({ name, context: "server", status, first: frame == null ? null : { frame } });
+	const base = [row("a/one", "exact"), row("a/two", "diverged", 5), row("a/three", "diverged", 1), row("a/four", "diverged", 3)];
+	assert.deepEqual(killSwitchDiff(base, base.map(r => ({ ...r }))), []);
+	assert.deepEqual(killSwitchDiff(base, [base[0], { ...base[1], first: { frame: 6 } }, base[2], base[3]]), ["a/two"]);
+	const candidate = [row("a/one", "exact"), row("a/two", "within-spread"), row("a/three", "diverged", 4), row("a/four", "diverged", 2)];
+	assert.deepEqual(clusterMove(["a/two", "a/three", "a/four", "a/gone"], base, candidate),
+		{ closed: ["a/two"], later: ["a/three"], same: [], earlier: ["a/four"], lost: ["a/gone"] });
+	const riser = { name: "a/four", kind: "peak position", base: 1, candidate: 3 };
+	assert.equal(verdictOf({ offDiffering: [], found: [] }).verdict, "PASS");
+	assert.deepEqual(verdictOf({ offDiffering: null, found: [] }), { verdict: "PASS", reasons: ["kill switch not checked (no --off board)"] });
+	assert.equal(verdictOf({ offDiffering: ["a/two"], found: [] }).verdict, "FAIL");
+	assert.equal(verdictOf({ offDiffering: [], found: [{ name: "a/one", kind: "lost match" }] }).verdict, "FAIL");
+	assert.equal(verdictOf({ offDiffering: [], found: [riser], certificates: null }).verdict, "FAIL");
+	assert.equal(verdictOf({ offDiffering: [], found: [riser], certificates: new Map([["a/four", { offStudio: false }]]) }).verdict, "FAIL");
+	assert.equal(verdictOf({ offDiffering: [], found: [riser], certificates: new Map([["a/four", { offStudio: true }]]) }).verdict, "REVIEW");
+	const text = landCheckText({ verdict: "REVIEW", reasons: ["1 riser"], off: [], found: [riser], notComparable: 0, good: [1, 2],
+		cluster: { ids: ["V3"], rows: 4, moved: clusterMove(["a/two"], base, candidate) },
+		certificates: [{ name: "a/four", parted: true, worldPhase: 1, frame: 9, body: "Box", field: "px", baseDistance: 0.2, candidateDistance: 0.3, ratio: 1.5, offStudio: true }] });
+	assert.match(text, /^LAND-CHECK: REVIEW/);
+	assert.match(text, /identical to the base board/);
+	assert.match(text, /closed 1, departing later 0/);
+	assert.match(text, /arms part at frame 9 \(world phase 1, Box px\); distance to Studio there: base 0.2, candidate 0.3, ratio 1.5/);
 });
