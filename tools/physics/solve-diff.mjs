@@ -258,7 +258,7 @@ async function traceRee(scene, exe, take, keep) {
 }
 
 // A traced Studio take of a scene: from --studio <dir> (capture --solver-trace's <dir>/<scene>/<n>.flog), or by default
-// from the truth cache, where probe-group captures keep theirs (run.mjs storeSolverTraces:
+// from the truth cache, where probe-group captures keep theirs (run.mjs keepSolverTraces:
 // <cache>/solver-trace/<studio>/<scene>/<key>.flog.zst, default startup profile). --take is the take's number in the
 // folder (0 newest) or its key; with `hash`, takes of an older version of the scene are skipped. -> { file, flog, take }.
 export async function studioTake(scene, dir, which = 0, hash = null) {

@@ -10,7 +10,7 @@ import { compareBirthPhases, effectivePhase, phaseGroups } from "./birth-compari
 import { close32, rotationExcess, spacing } from "./precision.mjs";
 import { prepareTimeComparison } from "./time-alignment.mjs";
 import { base32, fromBase32, bytes, bytesAsync, checkTruthClients, decode, expandFixture, fixture, matchingRecording, readTimingTruth, serializeFixture, timingTakes, useExpected } from "./truth.mjs";
-import { captureLoopbackSessions, loopbackResidues, markdown, options, regression, timingSamplesKey, timingSelection, traceBirth, emptyTrace, agreementText, updateKnown, storeSolverTraces } from "./run.mjs";
+import { captureLoopbackSessions, loopbackResidues, markdown, options, regression, timingSamplesKey, timingSelection, traceBirth, emptyTrace, agreementText, updateKnown, keepSolverTraces, splitTraceLog } from "./run.mjs";
 import { compareBoards, scenarioLine } from "./solver-boards.mjs";
 import { explainedRegressions, notComparableLines, regressions, regressionLines } from "./regressions.mjs";
 import { scoreDistributions } from "./score-distribution.mjs";
@@ -2237,7 +2237,7 @@ test("solve-diff pairs a solve one side lacks as a gap, and its CLI reads frame 
 	assert.throws(() => takeReplay({ context: "server" }, { cadence: { server: { dt: [0.01] } }, birth: { server: { setupPosts: 2 } } }), /setup frame/);
 });
 
-test("probe-group truth captures keep their solver traces in the truth cache, and an empty trace is a note", async () => {
+test("probe scenes keep a traced take's trace only when it matches a published take, and an empty trace is a note", async () => {
 	assert.ok(solverTraceScene({ name: "measure-contact/a", context: "server" }));
 	assert.ok(solverTraceScene({ name: "fuzz-reduce-c1/r1", context: "server" }));
 	assert.ok(solverTraceScene({ name: "solver-probes/x", context: "server" }));
@@ -2250,21 +2250,23 @@ test("probe-group truth captures keep their solver traces in the truth cache, an
 		const tag = (s, n) => `${s} take ${n} attempt 1`;
 		const line = text => `1 4 x,6,Info [FLog::${text}`;
 		const raw = (s, n, clockId = "c1") => ({ clockId, hash: "h1", traceTag: tag(s, n), birth: { server: null } });
-		for (const [s, n] of [["measure-contact/a", 0], ["measure-contact/a", 1], ["measure-contact/b", 0], ["friction/c", 0]]) {
+		for (const [s, n] of [["measure-contact/a", 0], ["measure-contact/a", 1], ["measure-contact/b", 0], ["friction/c", 0], ["measure-contact/e", 0]]) {
 			fs.mkdirSync(path.join(scratch, s), { recursive: true });
 			fs.writeFileSync(path.join(scratch, s, n + ".json"), JSON.stringify(raw(s, n)));
 		}
-		// A take resumed from an earlier session (another clockId) is skipped even when this log has its tag.
-		fs.mkdirSync(path.join(scratch, "measure-contact/d"), { recursive: true });
-		fs.writeFileSync(path.join(scratch, "measure-contact/d", "0.json"), JSON.stringify(raw("measure-contact/a", 0, "c0")));
-		items.push({ name: "measure-contact/d", context: "server" });
-		fs.writeFileSync(path.join(scratch, "clock.json"), JSON.stringify({ id: "c1" }));
+		items.push({ name: "measure-contact/e", context: "server" });
 		fs.writeFileSync(path.join(scratch, "solver-trace.log"), [
 			line(`CreatorOutput] PHX ${tag("measure-contact/a", 0)} BEGIN`), line('PrimalConvergenceTrace] primal_trace {"ev":"step","solve":1}'), line(`CreatorOutput] PHX ${tag("measure-contact/a", 0)} END`),
 			line(`CreatorOutput] PHX ${tag("measure-contact/a", 1)} ARMED True True`), line(`CreatorOutput] PHX ${tag("measure-contact/a", 1)} BEGIN`), line(`CreatorOutput] PHX ${tag("measure-contact/a", 1)} END`),
-		].join("\n"));
-		const notes = storeSolverTraces(items, scratch, 2, cache);
-		assert.match(notes[0], /^Solver traces: 1 take\(s\) kept in .*; 1 take\(s\) from earlier sessions have none\.$/);
+			line(`CreatorOutput] PHX ${tag("measure-contact/e", 0)} BEGIN`), line('PrimalConvergenceTrace] primal_trace {"ev":"step","solve":1}'), line(`CreatorOutput] PHX ${tag("measure-contact/e", 0)} END`),
+		].join("\r\n"));
+		// The trace moved measure-contact/e's take: it leaves every published take, so its trace is never kept.
+		const agree = s => s.name === "measure-contact/e" ? { compared: 2, residue: 0, firstDifference: { take: 1, frame: 1, label: "free-2.a", field: "px" } } : { compared: 2, residue: 0, matches: 1 };
+		const notes = keepSolverTraces(items, scratch, 2, cache, agree);
+		assert.match(notes[0], /^Solver traces: 1 take\(s\) kept in .*; 1 not kept: not bit-identical to a published take\.$/);
+		assert.ok(notes.some(n => /measure-contact\/e take 0 attempt 1: trace not kept: WARNING: leaves every untraced take/.test(n)), "a moved take keeps no trace");
+		assert.ok(!fs.existsSync(path.join(cache, "solver-trace", studio, "measure-contact/e")));
+		assert.ok(!fs.existsSync(path.join(scratch, "trace-sections")), "the split sections are removed");
 		assert.ok(notes.some(n => /measure-contact\/a take 1 attempt 1: Studio solved no island/.test(n)), "an empty trace is a note");
 		assert.ok(notes.some(n => /measure-contact\/b take 0 attempt 1: no solver-trace markers/.test(n)));
 		assert.ok(!notes.some(n => /friction\/c/.test(n)), "only probe scenes keep traces");
@@ -2272,7 +2274,9 @@ test("probe-group truth captures keep their solver traces in the truth cache, an
 		assert.deepEqual(fs.readdirSync(folder).sort(), ["c1-0.flog.zst", "c1-0.json.zst"]);
 		const found = await studioTake("measure-contact/a", path.join(cache, "solver-trace", studio), 0);
 		assert.match(found.flog, /"ev":"step","solve":1/);
+		assert.ok(!found.flog.includes("\r"), "lines are written without the log's CR");
 		assert.equal(found.take.traceTag, tag("measure-contact/a", 0));
+		assert.equal(found.take.traceAgreement.matches, 1);
 		await assert.rejects(studioTake("measure-contact/a", path.join(cache, "solver-trace", studio), 3), /no take 3/);
 		// The newest take first, and only takes of the scene as it is now.
 		const { zstdCompressSync } = await import("node:zlib");
@@ -2283,7 +2287,42 @@ test("probe-group truth captures keep their solver traces in the truth cache, an
 		assert.equal((await studioTake("measure-contact/a", path.join(cache, "solver-trace", studio), 0, "h1")).flog, "newer\n");
 		assert.equal((await studioTake("measure-contact/a", path.join(cache, "solver-trace", studio), "c1-0", "h1")).take.clockId, "c1");
 		await assert.rejects(studioTake("measure-contact/a", path.join(cache, "solver-trace", studio), 0, "h2"), /older version of the scene/);
-		assert.deepEqual(storeSolverTraces(items, scratch, 2, null), ["Solver traces not kept: set REE_PHYSICS_TRUTH_CACHE to keep them."]);
+		assert.deepEqual(keepSolverTraces(items, scratch, 2, null, agree), ["Solver traces not kept: set REE_PHYSICS_TRUTH_CACHE to keep them."]);
+	} finally {
+		fs.rmSync(root, { recursive: true, force: true });
+	}
+});
+
+test("a solver-trace log is split by take as it streams, never read whole", () => {
+	const root = fs.mkdtempSync(path.join(os.tmpdir(), "trace-split-"));
+	try {
+		const log = path.join(root, "solver-trace.log"), tags = ["s/a take 0 attempt 1 clock c", "s/a take 1 attempt 1 clock c", "s/b take 0 attempt 1 clock c"];
+		// ~20 MB: sections cross the reader's 8 MB chunks, with CRLF line ends and a multi-byte character on a boundary.
+		const filler = "1 4 x,6,Info [FLog::PrimalConvergenceTrace] primal_trace {\"ev\":\"iter\",\"note\":\"é\"}";
+		const fd = fs.openSync(log, "w");
+		const write = text => fs.writeSync(fd, text + "\r\n");
+		write("noise before");
+		write(`PHX ${tags[0]} ARMED True True`);
+		write(`PHX ${tags[0]} BEGIN`);
+		for (let i = 0; i < 150_000; i++) write(filler);
+		write(`PHX ${tags[0]} END`);
+		write(`PHX ${tags[1]} BEGIN`);
+		write("no solver line here");
+		write(`PHX ${tags[1]} END`);
+		write(`PHX ${tags[2]} BEGIN`);
+		for (let i = 0; i < 100_000; i++) write(filler);
+		fs.closeSync(fd);
+		const sections = splitTraceLog(log, tags, path.join(root, "sections"));
+		const a = sections.get(tags[0]), b = sections.get(tags[1]), c = sections.get(tags[2]);
+		assert.equal(a.lines, 150_002);
+		assert.ok(a.complete && a.solved);
+		assert.match(a.armed, /ARMED True True/);
+		const text = fs.readFileSync(a.file, "utf8").split("\n");
+		assert.equal(text[0], `PHX ${tags[0]} BEGIN`);
+		assert.equal(text[150_001], `PHX ${tags[0]} END`);
+		assert.ok(text.slice(1, 150_001).every(l => l === filler), "every line whole, no CR");
+		assert.ok(b.complete && !b.solved && b.lines === 3);
+		assert.ok(!c.complete, "a take whose END never came is incomplete");
 	} finally {
 		fs.rmSync(root, { recursive: true, force: true });
 	}

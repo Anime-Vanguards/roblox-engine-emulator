@@ -7,6 +7,7 @@ import { spawn, spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import { fileURLToPath } from "node:url";
 import { zstdCompressSync } from "node:zlib";
+import { StringDecoder } from "node:string_decoder";
 import { runBatch } from "../parity/run.mjs";
 import { compareNativeBranches, nativeBranchEvidence, matchesWarm } from "./branch-scoring.mjs";
 import { here, scenarios, scenariosAsync, scenariosDirect, reeRun, studio, solver, digest, useSolver, oneClientCount } from "./scenario.mjs";
@@ -473,11 +474,7 @@ function capture(items, opts, scratch) {
 	if (accepted) console.log(`Reused ${accepted} individually attested takes from earlier sessions.`);
 	if (!items.length) { console.log("All selected truth is current."); return; }
 	const manifest = path.join(scratch, "capture.json");
-	// Probe groups record Studio's solver trace with their truth (capture.mjs solverTraceScene), in server-only sessions.
-	const traceProbes = solver.name === "nextgen" && !opts.perf && !opts["no-solver-trace"] && items.every(solverTraceScene);
-	if (!traceProbes && solver.name === "nextgen" && !opts.perf && !opts["no-solver-trace"] && items.some(solverTraceScene))
-		console.log("Solver traces skipped: probe scenes share this session with other scenes. Capture the server probe scenes on their own to keep their traces.");
-	atomic(manifest, JSON.stringify({ solver: opts.solver, startup: solver.startup, studio, names: items.map(s => s.name), takes: opts.takes, resumed, workers: opts.workers, scratch, timing: Boolean(opts.perf), birthWitness: opts["birth-witness"] || false, creationResidue:opts.creationResidue, ree: opts.ree && path.resolve(opts.ree), ...(traceProbes ? { traceProbes } : {}) }));
+	atomic(manifest, JSON.stringify({ solver: opts.solver, startup: solver.startup, studio, names: items.map(s => s.name), takes: opts.takes, resumed, workers: opts.workers, scratch, timing: Boolean(opts.perf), birthWitness: opts["birth-witness"] || false, creationResidue:opts.creationResidue, ree: opts.ree && path.resolve(opts.ree) }));
 	throughQueue(manifest, Boolean(opts.perf));
 	const problems = read(path.join(scratch, "capture-errors.json"));
 	for (const s of items) {
@@ -485,9 +482,10 @@ function capture(items, opts, scratch) {
 		try { saveCaptures(s, scratch, opts.takes, cache); }
 		catch (err) { problems[s.name] = err.message; }
 	}
-	// (after publishing: a trace that cannot be kept is a note, never a lost capture)
-	if (traceProbes) {
-		try { for (const note of storeSolverTraces(items, scratch, opts.takes, cache)) console.log(note); }
+	// Probe scenes keep Studio's solver trace from a traced session of their own, after publishing (traceProbeTakes).
+	const probes = solver.name === "nextgen" && !opts.perf && !opts["no-solver-trace"] ? items.filter(s => solverTraceScene(s) && !problems[s.name]) : [];
+	if (probes.length) {
+		try { for (const note of traceProbeTakes(probes, opts, scratch, cache)) console.log(note); }
 		catch (error) { console.log(`Note: solver traces not kept: ${error.message}`); }
 	}
 	if (Object.keys(problems).length) throw new Error(Object.entries(problems).map(([name, error]) => name + ": " + error).join("\n"));
@@ -562,29 +560,22 @@ function traceCapture(items, opts, scratch) {
 		timing: false, birthWitness: opts["birth-witness"] || true, creationResidue: opts.creationResidue, trace: true, ree: opts.ree && path.resolve(opts.ree) }));
 	let failure = null;
 	try { throughQueue(manifest, false); } catch (error) { failure = error; }
-	const log = path.join(scratch, "solver-trace.log");
-	const lines = fs.existsSync(log) ? fs.readFileSync(log, "utf8").split(/\r?\n/) : [];
 	const written = [], empty = [];
-	for (const s of items) for (let n = 0; n < opts.takes; n++) {
-		const file = path.join(scratch, s.name, n + ".json");
-		if (!fs.existsSync(file)) continue;
-		const raw = read(file);
-		const tag = raw.traceTag;
-		const begin = lines.findIndex(line => line.includes(`PHX ${tag} BEGIN`)), end = lines.findIndex(line => line.includes(`PHX ${tag} END`));
-		if (begin < 0 || end < begin) throw new Error(`${tag}: the solver trace has no BEGIN/END markers. Check that ROBLOX_SIM_FAST_LOG reached the server.`);
-		const body = lines.slice(begin, end + 1);
+	for (const { s, n, raw, tag, section } of tracedTakes(items, opts.takes, scratch)) {
+		if (!section?.complete) throw new Error(`${tag}: the solver trace has no BEGIN/END markers. Check that ROBLOX_SIM_FAST_LOG reached the server.`);
 		// An empty take is reported, never written as an empty .flog; the other takes and scenes still publish theirs.
-		if (!body.some(line => /PrimalConvergenceTrace|PrimalObjective/.test(line))) { empty.push(emptyTrace(tag, lines)); continue; }
+		if (!section.solved) { empty.push(emptyTrace(tag, section.armed ? [section.armed] : [])); continue; }
 		const target = path.join(out, s.name);
 		fs.mkdirSync(target, { recursive: true });
-		atomic(path.join(target, n + ".flog"), body.join("\n") + "\n");
+		fs.copyFileSync(section.file, path.join(target, n + ".flog"));
 		let agreement = null;
 		try { agreement = traceAgreement(s, raw, readTruth(s)); }
 		catch (error) { if (error.message !== "missing truth") agreement = { error: error.message }; }
 		atomic(path.join(target, n + ".json"), JSON.stringify({ ...raw, traceBirth: traceBirth(raw.birth?.server), traceAgreement: agreement }));
 		// (the clock the take's session ran: "frame" once its witness passed and its frames were held)
-		written.push(`${s.name} take ${n + 1}: ${body.length} lines, ${raw.clock === "frame" ? "frame-locked" : `${raw.clock ?? "unknown"} clock, not frame-locked`}, residue ${timeResidue(raw.birth?.server?.sceneDgt)}, ${agreementText(agreement)}`);
+		written.push(`${s.name} take ${n + 1}: ${section.lines} lines, ${raw.clock === "frame" ? "frame-locked" : `${raw.clock ?? "unknown"} clock, not frame-locked`}, residue ${timeResidue(raw.birth?.server?.sceneDgt)}, ${agreementText(agreement)}`);
 	}
+	fs.rmSync(path.join(scratch, "trace-sections"), { recursive: true, force: true });
 	for (const line of written) (line.includes("WARNING") ? console.warn : console.log)(line);
 	// An empty trace (no island with contact or joint rows) is a note: that scene has no solve to compare.
 	for (const note of empty) console.log("Note: " + note);
@@ -592,36 +583,113 @@ function traceCapture(items, opts, scratch) {
 	if (failure) throw failure;
 }
 
-// Probe-group truth sessions trace their takes (capture.mjs solverTraceScene). Each take's trace lines between its
-// markers, and the raw take with its traceBirth, go zstd-compressed into the truth cache (too big for the repository,
-// ~0.6 MB a take): <cache>/solver-trace/<studio>/<scene>/<clockId>-<n>.flog.zst and .json.zst. solve-diff.mjs reads
-// them there by default. Returns notes; an empty trace or a missing cache is a note, never a capture failure.
-export function storeSolverTraces(items, scratch, takes, cache) {
-	const log = path.join(scratch, "solver-trace.log");
-	if (!fs.existsSync(log)) return ["Solver traces: the session wrote no trace log."];
-	if (!cache) return ["Solver traces not kept: set REE_PHYSICS_TRUTH_CACHE to keep them."];
-	const lines = fs.readFileSync(log, "utf8").split(/\r?\n/);
-	const session = fs.existsSync(path.join(scratch, "clock.json")) ? read(path.join(scratch, "clock.json")).id ?? null : null;
-	const notes = [];
-	let stored = 0, earlier = 0;
-	for (const s of items.filter(solverTraceScene)) for (let n = 0; n < takes; n++) {
+// Studio's solver-trace log, split by take without ever holding it whole: one session's log runs to hundreds of MB
+// (measure-constraints/pivot-startup-threshold alone wrote 151 MB for 2 takes) and one string stops at ~512 MB. The
+// lines of each wanted tag, from its BEGIN marker to its END marker, stream into <dir>/<n>.flog (n: the tag's index).
+// Returns tag -> { file, lines, solved (a solver line in it), armed (its ARMED line), complete (BEGIN and END seen) }.
+export function splitTraceLog(log, tags, dir) {
+	const sections = new Map();
+	for (const tag of tags) if (!sections.has(tag)) sections.set(tag, { tag, file: path.join(dir, sections.size + ".flog"), lines: 0, solved: false, armed: null, complete: false, fd: null, pending: [], size: 0 });
+	fs.mkdirSync(dir, { recursive: true });
+	const open = new Set();
+	const flush = t => { if (t.pending.length) { fs.writeSync(t.fd, t.pending.join("")); t.pending = []; t.size = 0; } };
+	const onLine = line => {
+		const marker = line.includes("PHX ");
+		if (marker) for (const t of sections.values()) {
+			if (t.fd == null && !t.complete && line.includes(`PHX ${t.tag} BEGIN`)) { t.fd = fs.openSync(t.file, "w"); open.add(t); }
+			else if (t.armed == null && line.includes(`PHX ${t.tag} ARMED`)) t.armed = line;
+		}
+		for (const t of open) {
+			t.pending.push(line + "\n");
+			t.size += line.length + 1;
+			t.lines++;
+			if (!t.solved && /PrimalConvergenceTrace|PrimalObjective/.test(line)) t.solved = true;
+			if (t.size > 1 << 22) flush(t);
+		}
+		if (marker) for (const t of [...open]) if (line.includes(`PHX ${t.tag} END`)) {
+			flush(t);
+			fs.closeSync(t.fd);
+			t.fd = null;
+			t.complete = true;
+			open.delete(t);
+		}
+	};
+	const fd = fs.openSync(log, "r"), buffer = Buffer.alloc(1 << 23);
+	try {
+		let carry = "", read;
+		const decoder = new StringDecoder("utf8");
+		while ((read = fs.readSync(fd, buffer, 0, buffer.length, null)) > 0) {
+			const parts = (carry + decoder.write(buffer.subarray(0, read))).split("\n");
+			carry = parts.pop();
+			for (const part of parts) onLine(part.endsWith("\r") ? part.slice(0, -1) : part);
+		}
+		carry += decoder.end();
+		if (carry) onLine(carry.endsWith("\r") ? carry.slice(0, -1) : carry);
+	} finally {
+		fs.closeSync(fd);
+		for (const t of open) { flush(t); fs.closeSync(t.fd); t.fd = null; }
+	}
+	const result = new Map();
+	for (const { tag, file, lines, solved, armed, complete } of sections.values()) result.set(tag, { file, lines, solved, armed, complete });
+	return result;
+}
+
+// Every traced take a session left in <scratch>, with its section of the session's trace log (splitTraceLog).
+function tracedTakes(items, takes, scratch) {
+	const list = [];
+	for (const s of items) for (let n = 0; n < takes; n++) {
 		const file = path.join(scratch, s.name, n + ".json");
 		if (!fs.existsSync(file)) continue;
-		const raw = read(file), tag = raw.traceTag;
-		if (!tag) continue;
-		// A take resumed from an earlier session was traced (or not) in that session's log, not this one.
-		if (session && raw.clockId !== session) { earlier++; continue; }
-		const begin = lines.findIndex(line => line.includes(`PHX ${tag} BEGIN`)), end = lines.findIndex(line => line.includes(`PHX ${tag} END`));
-		if (begin < 0 || end < begin) { notes.push(`Note: ${tag}: no solver-trace markers in the log; this take keeps no trace.`); continue; }
-		const body = lines.slice(begin, end + 1);
-		if (!body.some(line => /PrimalConvergenceTrace|PrimalObjective/.test(line))) { notes.push("Note: " + emptyTrace(tag, lines)); continue; }
+		const raw = read(file);
+		if (raw.traceTag) list.push({ s, n, raw, tag: raw.traceTag });
+	}
+	const log = path.join(scratch, "solver-trace.log");
+	const sections = list.length && fs.existsSync(log) ? splitTraceLog(log, list.map(t => t.tag), path.join(scratch, "trace-sections")) : new Map();
+	return list.map(t => ({ ...t, section: sections.get(t.tag) ?? null }));
+}
+
+// Probe-group truth captures (capture.mjs solverTraceScene) also keep Studio's solver trace, from one extra take per
+// scene in a session of its own once the truth is published. Truth sessions never trace: the trace's FLog output can
+// move a take's physics (measure-constraints/plane-offset-clock left every untraced take from PH 1 on, 2026-12-07),
+// so a traced take is never published as truth. Its trace is kept only when the take matches a published take at its
+// residue bit for bit (keepSolverTraces); otherwise it is dropped with a note. A failure here is a note, never a lost
+// capture.
+export function traceProbeTakes(items, opts, scratch, cache) {
+	if (!cache) return ["Solver traces not kept: set REE_PHYSICS_TRUTH_CACHE to keep them."];
+	const folder = path.join(scratch, "solver-trace");
+	fs.mkdirSync(folder, { recursive: true });
+	const manifest = path.join(folder, "capture.json");
+	atomic(manifest, JSON.stringify({ solver: opts.solver, startup: solver.startup, studio, names: items.map(s => s.name), takes: 1, resumed: {}, workers: 1, scratch: folder,
+		timing: false, birthWitness: opts["birth-witness"] || true, creationResidue: opts.creationResidue, trace: true, ree: opts.ree && path.resolve(opts.ree) }));
+	let failure = null;
+	try { throughQueue(manifest, false); } catch (error) { failure = error; }
+	const notes = keepSolverTraces(items, folder, 1, cache);
+	if (failure) notes.push(`Note: the traced session stopped early (${failure.message}); only the takes it finished were checked.`);
+	return notes;
+}
+
+// The takes of a trace session go zstd-compressed into the truth cache, trace lines and raw take with its traceBirth
+// and traceAgreement: <cache>/solver-trace/<studio>/<scene>/<clockId>-<n>.flog.zst and .json.zst (~0.6 MB a take, too
+// big for the repository). Only a take bit-identical to a published take is kept, so a cached trace is always of a run
+// the truth recorded. solve-diff.mjs reads them there by default. Returns notes.
+export function keepSolverTraces(items, scratch, takes, cache, agree = (s, raw) => traceAgreement(s, raw, readTruth(s))) {
+	if (!cache) return ["Solver traces not kept: set REE_PHYSICS_TRUTH_CACHE to keep them."];
+	const notes = [];
+	let stored = 0, dropped = 0;
+	for (const { s, n, raw, tag, section } of tracedTakes(items.filter(solverTraceScene), takes, scratch)) {
+		if (!section?.complete) { notes.push(`Note: ${tag}: no solver-trace markers in the log; this take keeps no trace.`); continue; }
+		if (!section.solved) { notes.push("Note: " + emptyTrace(tag, section.armed ? [section.armed] : [])); continue; }
+		let agreement;
+		try { agreement = agree(s, raw); } catch (error) { agreement = { error: error.message }; }
+		if (!agreement?.matches) { dropped++; notes.push(`Note: ${tag}: trace not kept: ${agreementText(agreement)}.`); continue; }
 		const target = path.join(cache, "solver-trace", studio, s.name), key = `${raw.clockId ?? "session"}-${n}`;
 		fs.mkdirSync(target, { recursive: true });
-		atomic(path.join(target, key + ".flog.zst"), zstdCompressSync(Buffer.from(body.join("\n") + "\n")));
-		atomic(path.join(target, key + ".json.zst"), zstdCompressSync(Buffer.from(JSON.stringify({ ...raw, traceBirth: traceBirth(raw.birth?.server) }))));
+		atomic(path.join(target, key + ".flog.zst"), zstdCompressSync(fs.readFileSync(section.file)));
+		atomic(path.join(target, key + ".json.zst"), zstdCompressSync(Buffer.from(JSON.stringify({ ...raw, traceBirth: traceBirth(raw.birth?.server), traceAgreement: agreement }))));
 		stored++;
 	}
-	notes.unshift(`Solver traces: ${stored} take(s) kept in ${path.join(cache, "solver-trace", studio)}${earlier ? `; ${earlier} take(s) from earlier sessions have none` : ""}.`);
+	fs.rmSync(path.join(scratch, "trace-sections"), { recursive: true, force: true });
+	notes.unshift(`Solver traces: ${stored} take(s) kept in ${path.join(cache, "solver-trace", studio)}${dropped ? `; ${dropped} not kept: not bit-identical to a published take` : ""}.`);
 	return notes;
 }
 
