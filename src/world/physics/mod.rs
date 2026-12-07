@@ -429,6 +429,15 @@ fn impact_wakes_loads() -> bool {
     *ON.get_or_init(|| std::env::var_os("REE_IMPACT_WAKES_LOADS").is_none_or(|v| v != "0"))
 }
 
+/// A sleeper keeps its velocity reading, so a striker closes on it at their relative speed, spin at the contact point
+/// included. Studio 0.749 scratch/tower30-all, residues 1 and 2: layers reporting up to 2.39 stud/s settle onto sleeping
+/// layers reporting 0.20-0.32 stud/s less and don't wake them, while a 1.5 stud/s strike on a still sleeper does
+/// (scratch/cellwake). NextGen only. `REE_IMPACT_RELATIVE=0` closes at the striker's own speed.
+fn impact_relative() -> bool {
+    static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    *ON.get_or_init(|| std::env::var_os("REE_IMPACT_RELATIVE").is_none_or(|v| v != "0"))
+}
+
 /// Emit each convex piece with its pose relative to the part and its own local bounds centre and half extents, with the
 /// Next Generation solver's mesh and union surfaces when `next_generation`. With `floor`, a Block collides at least
 /// [`COLLISION_MIN_HALF`] along each axis.
@@ -1402,8 +1411,9 @@ impl Physics {
             self.broad.find(&self.bodies, frame.dt, solver::MARGIN, updated.then_some(frame.gravity), self.events.touch_groups(state, frame.workspace));
             if next_generation && !self.broad.wake.is_empty() {
                 self.broad.wake.clear();
+                let relative = impact_relative();
                 for &pair in &self.broad.pairs {
-                    if let Some(id) = self.sleep.impacted_assembly(&self.bodies, pair, frame.dt, updated) { self.broad.wake.push(id); }
+                    if let Some(id) = self.sleep.impacted_assembly(&self.bodies, pair, frame.dt, updated, relative) { self.broad.wake.push(id); }
                 }
             }
             if self.broad.wake.is_empty() { break; }

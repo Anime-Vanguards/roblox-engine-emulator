@@ -67,7 +67,9 @@ impl Sleep {
         m.last_linear.length_squared() > 0.48 * 0.48 || m.last_spin.length_squared() * m.radius.powi(2) > 0.59 * 0.59
     }
 
-    pub fn impacted_assembly(&self, bodies: &Bodies, pair: super::broad::Pair, dt: f32, updated: bool) -> Option<BodyId> {
+    /// The sleeping body of `pair` that its awake partner strikes, if any. With `relative`, the striker closes at its
+    /// speed relative to the sleeper's reported velocity and spin at the contact point.
+    pub fn impacted_assembly(&self, bodies: &Bodies, pair: super::broad::Pair, dt: f32, updated: bool, relative: bool) -> Option<BodyId> {
         let a = &bodies.shapes[pair.0];
         let b = &bodies.shapes[pair.1];
         let (moving, resting, direction) = match (self.sleeping(a.body), self.sleeping(b.body)) {
@@ -84,8 +86,9 @@ impl Sleep {
         let mut manifold = super::collide::Manifold::default();
         if !super::collide::collide(&a.shape, &a.pose, &b.shape, &b.pose, bound * dt, &mut manifold) { return None; }
         let toward = manifold.normal * direction;
+        let (rv, rw) = if relative { (bodies.velocity.linear[resting], bodies.velocity.spin[resting]) } else { (Vec3::ZERO, Vec3::ZERO) };
         manifold.points[..manifold.len as usize].iter().any(|point| {
-            let closing = (v + w.cross(point.pos - bodies.pos[moving])).dot(toward);
+            let closing = (v + w.cross(point.pos - bodies.pos[moving]) - rv - rw.cross(point.pos - bodies.pos[resting])).dot(toward);
             closing > 1.0 && point.depth + closing * dt >= 0.0
         }).then_some(resting)
     }

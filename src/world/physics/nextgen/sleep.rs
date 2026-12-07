@@ -299,6 +299,35 @@ mod tests {
     }
 
     #[test]
+    fn nextgen_sleep_a_layer_settling_onto_a_sleeping_one_closes_at_their_relative_speed() {
+        // Studio 0.749 scratch/tower30-all, residues 1 and 2, two takes each: the tower sleeps from the floor up, and each
+        // awake layer settles onto the sleeping one below it while reporting 1.07-2.39 stud/s down (the sleeper keeps its
+        // own reported velocity, 0.2-0.3 stud/s less), without waking it. No layer wakes before f115 at any residue.
+        let (vm, engine) = test_world(1);
+        run(&vm, &engine, r#"
+            local floor = Instance.new("Part")
+            floor.Size, floor.Position, floor.Anchored = Vector3.new(180, 2, 180), Vector3.new(0, -1, 0), true
+            floor.Parent = workspace
+            for level = 1, 30 do
+                local p = Instance.new("Part")
+                p.Name, p.Size, p.Material = "Layer" .. level, Vector3.new(6, 1, 6), Enum.Material.Wood
+                p.Position = Vector3.new(0, level - 0.5 + 0.015 * level, 0)
+                p.Parent = workspace
+            end
+            workspace:SetAttribute("Fewest", 30)
+        "#);
+        for frame in 1..=110 {
+            scheduler::step(&vm, &engine, Some(1.0 / 60.0)).unwrap();
+            run(&vm, &engine, &format!(r#"
+                local awake = workspace:GetNumAwakeParts()
+                assert(awake <= workspace:GetAttribute("Fewest"), "a sleeping layer woke at f{frame}: " .. awake .. " awake")
+                workspace:SetAttribute("Fewest", awake)
+            "#));
+        }
+        run(&vm, &engine, r#"assert(workspace:GetNumAwakeParts() <= 24, "the lower layers should be asleep by f110")"#);
+    }
+
+    #[test]
     fn nextgen_sleep_ages_the_ten_box_stack_on_world_starts_after_contact_promotion() {
         let (vm, engine) = test_world(0);
         run(&vm, &engine, r#"
