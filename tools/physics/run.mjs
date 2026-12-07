@@ -33,6 +33,7 @@ import { distributionGrid, distributionMarkdown, latestDiagnostic, scoreDistribu
 import { rowFile, rowMemory, rowMeta } from "./row-file.mjs";
 import { indexEntry, writeIndex } from "./board-index.mjs";
 import { joinPool, jobQueue, poolOff } from "./board-pool.mjs";
+import { sessionYield } from "./session-yield.mjs";
 import { pass1SkipOff, replaysAlone, skippedRun, standInRun } from "./pass1-skip.mjs";
 import { clockMemo } from "./truth-slab.mjs";
 import { flushPack, getRow, packDirectory, packOff, putRow, scorePack } from "./score-pack.mjs";
@@ -84,6 +85,7 @@ export const optionTable = [
 	{ name: "fluid-forces", arity: 1, leading: true },
 	{ name: "full", arity: 0 },
 	{ name: "help", arity: 0 },
+	{ name: "ignore-exclusive", arity: 0 },
 	{ name: "import-timing", arity: 1 },
 	{ name: "independent-clock", arity: 0 },
 	{ name: "json", arity: 1 },
@@ -958,6 +960,8 @@ const SUMMARY_EXITS = [0, 1, 126];
 
 // The board pool's job queue while a board runs (board-pool.mjs), null when the pool is off.
 let boardJobs = null;
+// While a board runs, its wait for exclusive timing sessions (session-yield.mjs), null when it does not wait.
+let boardYield = null;
 
 // Scenes scored per chunk (main()): about 140 MB of traces and decoded truths each on a full NextGen board.
 const scoreChunk = 128;
@@ -1059,6 +1063,7 @@ export async function runPhysicsBatchAsync(ree, items, scratch, extra, birthTick
 		// Avoid nested Rayon oversubscription when running multiple scenarios concurrently in one batch process.
 		const batchEnv = { ...controlledEnv };
 		if (workers > 1 && !batchEnv.RAYON_NUM_THREADS) batchEnv.RAYON_NUM_THREADS = "1";
+		await boardYield?.wait();
 		const results = await spawnBatch(ree, slice.map(idx => runSpecs[idx]), workers, batchEnv, label);
 		slice.forEach((idx, k) => { resultsByIdx[idx] = results[k]; });
 	}
@@ -1859,6 +1864,9 @@ export async function main(argv) {
 			console.log("Next: " + command); return;
 		}
 		const timed = new Set(opts.perf ? timingSelection(items, requested.length > 0) : []);
+		// (no ree work while an exclusive timing session runs or is next: one line says so)
+		boardYield = sessionYield(opts);
+		await boardYield?.refresh();
 		const ree = reePath(opts);
 		if (key === solver.name) process.env.REE_PHYSICS_SOLVER = solver.name;
 		else delete process.env.REE_PHYSICS_SOLVER; // Replay the saved Workspace rollout setting.
@@ -1870,6 +1878,7 @@ export async function main(argv) {
 			fs.mkdirSync(path.join(scratch, "empty"));
 			const rows = [];
 			for (const s of timed) {
+				await boardYield?.wait();
 				try { rows.push(localPerformance(s, ree, scratch, ["--physics", "on"])); }
 				catch (error) { rows.push({ name: s.name, sourceHash: s.hash, error: error.message }); }
 			}
@@ -1945,7 +1954,7 @@ export async function main(argv) {
 		// pin other scenes' decoded truths and traces in RAM; without the pool, scenes go in 128-scene chunks as before.
 		const pool = timed.size || poolOff() ? null : joinPool({ label: "physics board " + opts.solver });
 		boardPool = pool;
-		boardJobs = pool ? jobQueue(pool) : null;
+		boardJobs = pool ? jobQueue(pool, { held: () => boardYield?.held() ?? false }) : null;
 		pool?.reportLoad(() => boardJobs?.stats().running ?? 0);
 		const timesPack = pool && !packOff() ? scorePack() : null;
 		if (pool) { loadJobSeconds(timesPack, solver.key ?? solver.name); fitJobSeconds(items); }
@@ -2526,6 +2535,7 @@ export async function main(argv) {
 		flushPack();
 		boardPool?.leave();
 		boardJobs = null;
+		boardYield = null;
 		// mkdtemp above created this folder solely for this invocation.
 		if (!keep && path.dirname(fs.realpathSync(scratch)) === fs.realpathSync(os.tmpdir())) fs.rmSync(scratch, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 });
 	}

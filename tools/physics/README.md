@@ -12,7 +12,7 @@ When a take records the scene’s DistributedGameTime, `run` and `explain` use i
 
 | Command | Result |
 | --- | --- |
-| `node tools/physics/run.mjs` | Scores the corpus and prints the totals and worst case. |
+| `node tools/physics/run.mjs` | Scores the corpus and prints the totals and worst case. While an exclusive timing session (session-queue `--exclusive`) runs or is next in the queue, a board starts no ree work and says so in one line (`session-yield.mjs`); `--ignore-exclusive` or `AV_BOARD_YIELD=0` runs anyway. |
 | `node tools/physics/run.mjs run --solver both --out results` | Replays each scenario on the same ree executable with each solver and its own Studio recordings. Writes the comparison at `results/scoreboard.md` and the full boards under `results/legacy/` and `results/nextgen/`. |
 | `node tools/physics/run.mjs run --solver both --out new --previous results` | Shows changes within each solver for cases with matching source, reference and time coverage, and lists regressions: a lost match, an earlier first divergence, or a peak position or rotation error that at least doubled and grew by 0.05 stud or 3°. The command fails on any regression. |
 | `node tools/physics/run.mjs run --solver both --out new --previous results --explained why.txt` | The same, but fails only on regressions `why.txt` does not list (one `scene` or `scene: kind` per line, `#` comments). |

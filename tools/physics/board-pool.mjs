@@ -253,25 +253,33 @@ export function joinPool({ env = process.env, budget = machineBudget, label = ""
 // share() function). A job: { weight, bytes (estimated stdout size), threads (workers it can use), group (jobs with
 // one group may share a process), run(jobs, threads) -> Promise<results[]> }. submit() resolves with the job's result.
 // Up to maxPerProcess light jobs of one group go to one process, while their total weight stays under maxPacketWeight
-// (and estimated stdout under maxPacketBytes) so packets stay small in RAM while amortizing ree startup.
-export function jobQueue(shareOrPool, { maxPerProcess = 64, minPacket = 2, maxPacketWeight = 8, maxPacketBytes = 8 * 1024 * 1024, trace = process.env.AV_BOARD_POOL_TRACE } = {}) {
+// (and estimated stdout under maxPacketBytes) so packets stay small in RAM while amortizing ree startup. While held()
+// answers true (session-yield.mjs: an exclusive timing session), no job starts; running ones finish.
+export function jobQueue(shareOrPool, { maxPerProcess = 64, minPacket = 2, maxPacketWeight = 8, maxPacketBytes = 8 * 1024 * 1024, trace = process.env.AV_BOARD_POOL_TRACE, held = null } = {}) {
 	const pool = shareOrPool && typeof shareOrPool.claim === "function" ? shareOrPool : null;
 	const share = pool ? () => pool.share() : shareOrPool;
 	const queued = [];
-	let running = 0, peak = 0, retryTimer = null;
+	let running = 0, peak = 0, retryTimer = null, wantDropped = false;
 	// (AV_BOARD_POOL_TRACE=<folder>: each change in the workers running, as "<ms since epoch> <running>" lines in
 	// <folder>/<pid>.trace, so a measurement can add up every board exactly)
 	const traced = () => { if (trace) try { fs.appendFileSync(path.join(trace, process.pid + ".trace"), Date.now() + " " + running + "\n"); } catch {} };
-	const scheduleRetry = () => {
+	const scheduleRetry = (ms = 150) => {
 		if (!queued.length || retryTimer) return;
 		// Keep this timer ref'd: a waiting board with running === 0 relies on it to keep the event loop alive.
-		retryTimer = setTimeout(() => { retryTimer = null; pump(); }, 150);
+		retryTimer = setTimeout(() => { retryTimer = null; pump(); }, ms);
 	};
 	const clearRetry = () => {
 		if (retryTimer) { clearTimeout(retryTimer); retryTimer = null; }
 	};
 	const pump = () => {
 		while (queued.length) {
+			if (held?.()) {
+				// (a held board asks the ledger for no more workers than it runs, so boards that do not wait get them)
+				if (!wantDropped) { pool?.release(running, 0); wantDropped = true; }
+				scheduleRetry(1000);
+				break;
+			}
+			wantDropped = false;
 			queued.sort((a, b) => b.job.weight - a.job.weight || a.seq - b.seq);
 			const head = queued[0];
 			const wantThreads = head.job.threads ?? 1;
@@ -307,6 +315,7 @@ export function jobQueue(shareOrPool, { maxPerProcess = 64, minPacket = 2, maxPa
 				// Record the lower count before releasing the ledger slot so another board's trace never overlaps ours.
 				traced();
 				pool?.release(running, queued.length);
+				wantDropped = false;
 				pump();
 			});
 		}

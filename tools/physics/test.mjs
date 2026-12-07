@@ -33,6 +33,7 @@ import { getRow, openPack, putRow } from "./score-pack.mjs";
 import { DatabaseSync } from "node:sqlite";
 import { replaysAlone, skippedRun, standInRun } from "./pass1-skip.mjs";
 import { jobQueue, joinPool, machineBudget } from "./board-pool.mjs";
+import { exclusiveSession, sessionYield, yieldOff } from "./session-yield.mjs";
 import { createHash, randomBytes } from "node:crypto";
 import { pathToFileURL } from "node:url";
 
@@ -2707,4 +2708,61 @@ test("atomic pool leases hold the sum of concurrent boards within the machine bu
 		holder.leave();
 		assert.equal(await waiterDone, "ok");
 	} finally { fs.rmSync(dir, { recursive: true, force: true }); }
+});
+
+test("a board waits for an exclusive timing session running or next in the queue, and only then", async () => {
+	const ticket = (who, exclusive) => ({ who, shared: !exclusive, ...(exclusive ? { exclusive } : {}) });
+	const status = (sim = {}, studio = {}) => ({ kinds: { sim: { holder: null, shared: [], queue: [], ...sim }, studio: { holder: null, shared: [], queue: [], ...studio } } });
+	assert.equal(exclusiveSession(status()), null);
+	assert.equal(exclusiveSession(status({ holder: ticket("lane-a"), queue: [ticket("lane-b"), ticket("lane-c", "timing")] })), null, "an exclusive session behind a shared one is not next");
+	assert.equal(exclusiveSession(status({ queue: [{ ...ticket("lane-b"), waiting: "ram" }, ticket("lane-c", "timing")] })).who, "lane-c",
+		"an exclusive session goes before a shared one waiting for RAM");
+	assert.deepEqual(exclusiveSession(status({ queue: [ticket("playx-1", "PLAY-X timing")] })), { kind: "sim", who: "playx-1", reason: "PLAY-X timing", state: "next in the queue" });
+	assert.deepEqual(exclusiveSession(status({}, { holder: ticket("studio-1", "fps") })), { kind: "studio", who: "studio-1", reason: "fps", state: "running" });
+	assert.equal(exclusiveSession(status({}, { holder: { who: "rur", pid: 1 } })), null, "a Studio holder without a timing reason");
+	assert.equal(exclusiveSession(null), null);
+
+	assert.equal(yieldOff({}, {}), null);
+	assert.equal(yieldOff({ "ignore-exclusive": true }, {}), "--ignore-exclusive");
+	assert.equal(yieldOff({}, { AV_BOARD_YIELD: "0" }), "AV_BOARD_YIELD=0");
+	assert.equal(yieldOff({}, { AV_SESSION_LEASE_SIM: "12:lock" }), "inside a session-queue session", "a board inside a session never waits on the queue it holds");
+	assert.equal(yieldOff({}, { AV_MERGETRAIN: "1" }), "merge train or gate", "exclusive sessions wait for train work");
+	assert.equal(yieldOff({}, { CI: "true" }), "CI");
+	assert.equal(yieldOff({ ci: true }, {}), "--ci");
+	assert.equal(yieldOff({}, { CARGO_MANIFEST_DIR: "ree" }), "started by cargo", "the train's land runs a board from cargo test");
+	assert.equal(sessionYield({ "ignore-exclusive": true }, { env: {}, read: () => status() }), null);
+
+	// Held while the session runs; one line when the wait starts and one when it ends; a status it cannot read holds nothing.
+	let t = 0, reading = status({ holder: ticket("playx-1", "PLAY-X timing") });
+	const lines = [];
+	const gate = sessionYield({}, { env: {}, read: () => reading, log: line => lines.push(line), now: () => t, refreshMs: 5 });
+	await gate.refresh();
+	assert.equal(gate.held(), true);
+	assert.equal(lines.length, 1);
+	assert.ok(lines[0].startsWith("Board waits: exclusive sim session playx-1 (PLAY-X timing) is running;"), lines[0]);
+	const waited = gate.wait();
+	await new Promise(r => setTimeout(r, 20));
+	assert.equal(lines.length, 1, "one line while it waits");
+	t = 180_000;
+	reading = status();
+	await waited;
+	assert.equal(gate.held(), false);
+	assert.deepEqual(lines.slice(1), ["Board goes on: the exclusive session ended after 3 min of waiting."]);
+	const broken = sessionYield({}, { env: {}, read: () => { throw new Error("no queue"); }, log: () => {}, now: () => 0 });
+	await broken.refresh();
+	assert.equal(broken.held(), false);
+
+	// The job queue starts nothing while held, and everything once released.
+	let held = true;
+	const started = [];
+	const wants = [];
+	const pool = { share: () => 2, claim: (running, want) => Math.max(0, Math.min(want, 2 - running)), release: (running, queued) => wants.push(running + queued) };
+	const queue = jobQueue(pool, { held: () => held });
+	const done = Promise.all([1, 2, 3].map(n => queue.submit({ weight: 1, group: String(n), run: async packet => { started.push(n); return packet.map(() => n); } })));
+	await new Promise(r => setTimeout(r, 50));
+	assert.deepEqual(started, [], "a held queue started a job");
+	assert.equal(queue.stats().queued, 3);
+	assert.deepEqual(wants, [0], "a held board asks the ledger for no workers, once");
+	held = false;
+	assert.deepEqual(await done, [1, 2, 3]);
 });

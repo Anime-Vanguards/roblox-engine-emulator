@@ -53,6 +53,8 @@ export function scenarioLine(row) {
 // missing-truth rows from that list instead of running those scenes again (run.mjs). Each board writes its scoreboard
 // once (--out, or --json without one), and the comparison reads each board's scoreboard.index.json (board-index.mjs).
 // Their output is shown as before, legacy's then NextGen's. AV_BOARD_FAST=0 runs them one after the other as before.
+const YIELD_LINE = /^Board (waits|goes on): /;
+
 export async function pairedBoards(argv, opts) {
 	if (process.env.AV_BOARD_FAST === "0") return pairedBoardsInTurn(argv, opts);
 	const scratch = fs.mkdtempSync(path.join(os.tmpdir(), "ree-solver-boards-"));
@@ -71,17 +73,24 @@ export async function pairedBoards(argv, opts) {
 			if (solver === "nextgen") env.AV_PAIRED_RUNS_WRITE = runsFile;
 			else { env.AV_PAIRED_RUNS_READ = runsFile; env.AV_PAIRED_PEER_PID = String(children.nextgen.child.pid ?? 0); }
 			const child = spawn(process.execPath, [path.join(here, "run.mjs"), ...args, "--solver", solver, ...outputs], { env, windowsHide: true, stdio: ["ignore", "pipe", "pipe"] });
-			const entry = { child, target: out ? path.join(out, solver, "scoreboard.json") : file, stdout: [], stderr: [] };
-			child.stdout.on("data", chunk => entry.stdout.push(chunk));
+			const entry = { child, target: out ? path.join(out, solver, "scoreboard.json") : file, stdout: [], stderr: [], partial: "" };
+			child.stdout.on("data", chunk => {
+				entry.stdout.push(chunk);
+				// (a board's wait for an exclusive session, session-yield.mjs, is told at once, not when the board ends)
+				const lines = (entry.partial + chunk.toString("utf8")).split(/\r?\n/);
+				entry.partial = lines.pop();
+				for (const line of lines) if (YIELD_LINE.test(line)) console.log(solver + ": " + line);
+			});
 			child.stderr.on("data", chunk => entry.stderr.push(chunk));
 			entry.done = new Promise(resolve => { child.on("error", error => resolve({ error })); child.on("close", code => resolve({ code })); });
 			children[solver] = entry;
 		}
 		const compact = !opts?.full && process.env.AV_COMPACT_BOARD !== "0";
 		const relayStdout = buf => {
-			if (!compact) return buf;
-			const lines = buf.toString("utf8").split(/\r?\n/).filter(l => l !== "" && !/^Next: /.test(l));
-			return lines.length ? lines.join("\n") + "\n" : "";
+			const lines = buf.toString("utf8").split(/\r?\n/).filter(l => !YIELD_LINE.test(l));
+			if (!compact) return lines.join("\n");
+			const kept = lines.filter(l => l !== "" && !/^Next: /.test(l));
+			return kept.length ? kept.join("\n") + "\n" : "";
 		};
 		const reports = [];
 		for (const solver of names) {
