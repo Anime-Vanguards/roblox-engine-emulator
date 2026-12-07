@@ -457,6 +457,10 @@ pub(super) struct NextGen {
     /// REE_BALL_CONTACT_CARRY=0 (kill switch): a ball pair's point keeps its carried impulse only when the cache matches
     /// its feature or anchors, as before, instead of across a feature change (`carry_ball_point`). False by default.
     ball_feature_strict: bool,
+    /// REE_TANGENT_BASIS_CARRY=0 (kill switch): a warm point's tangent rows start from its carried world-space friction
+    /// force projected on this step's basis, as before, instead of from the components it had in its last basis.
+    /// False by default.
+    tangent_world_carry: bool,
 }
 
 fn mat(m: Mat3) -> [f64; 9] {
@@ -556,6 +560,7 @@ impl NextGen {
             warm_tangent_shared: std::env::var("REE_WARM_TANGENT_RHO").as_deref() == Ok("0"),
             cold_tangent_uncapped: std::env::var("REE_COLD_TANGENT_CAP").as_deref() == Ok("0"),
             ball_feature_strict: std::env::var("REE_BALL_CONTACT_CARRY").as_deref() == Ok("0"),
+            tangent_world_carry: std::env::var("REE_TANGENT_BASIS_CARRY").as_deref() == Ok("0"),
             ..Self::default() }
     }
 
@@ -579,12 +584,33 @@ impl NextGen {
         }
     }
 
+    /// A warm point's starting friction forces along this step's [t1, t2].
+    /// Studio carries a point's friction as its components in its last basis and starts this step's rows
+    /// from them as they are, also where the basis has turned. Where it flips between n × X and n × Z (as the
+    /// larger of |n.x| and |n.y| changes, which a roller does every few steps) the warm start points the
+    /// friction in an unrelated direction for one step. That is Studio's, not a bug to fix: kkt al_start
+    /// stationarity, Studio / ree projected / ree components, fo-probe/link-land-motor f20 1.520/1.291,
+    /// 0.9435/0.5909, 1.520/1.290; belt-train-transfer f4 1.022/12.17, 0.8727/12.26, 1.022/12.12. The warm
+    /// tangent penalty (share_tangent_penalties) sizes from these μ, so a turned contact's |F_t| is the
+    /// components' length, not its projection's (shorter by the normal's turn). That matches Studio if Studio
+    /// sizes from the μ it carries, which is untraced on a turned contact. Which way a flip points the friction
+    /// depends on the two regimes' relative sign (friction_basis), which those stationarities, being norms, cannot see.
+    /// `world` (REE_TANGENT_BASIS_CARRY=0) projects the carried world-space force on this step's basis instead.
+    fn warm_tangents(warm: &Impulse, t1: Vec3, t2: Vec3, world: bool) -> [f32; 2] {
+        if world { [warm.tangent.dot(t1), warm.tangent.dot(t2)] } else { warm.basis }
+    }
+
     /// A contact's two friction tangents. Studio 0.749 takes t1 = normalize(n × Z) when |n.x| is the normal's largest
-    /// component and normalize(n × X) otherwise, then t2 = n × t1. FRICTION-O's wall captures (16 lanes, two
+    /// component and normalize(X × n) otherwise, then t2 = n × t1. FRICTION-O's wall captures (16 lanes, two
     /// bit-identical takes each, a box started sliding on a tilted wall), replayed per basis: every x-largest lane fits
     /// n × Z, 26 to 70 times closer at ψ45 (|n.x| 0.60 to 0.985) and 4.1 to 4.3 times at ψ60; the y-largest lanes fit
     /// n × X by 4.7 to 5.1 times; the +Z controls (z largest, |x| > |y|) fit n × X (pz-t20 5.2e-4 against n × Z 7.3e-3
-    /// and n × Y 2.4e-3), so the switch is not |n.x| > |n.y|. Ties are not measured and take n × X. The tangents are
+    /// and n × Y 2.4e-3), so the switch is not |n.x| > |n.y|. Ties are not measured and take X × n. Those fits project
+    /// the carried force, so they fix each regime's axis and not its sign; the sign shows once friction carries as basis
+    /// components across a flip (warm_tangents). belt-train-transfer's Marker rides links whose normals cross
+    /// |n.x| = |n.y| in the xy plane and moves out of plane at Studio's speed and direction with X × n (vz f4 -1.3e-3,
+    /// f7 +6.6e-3, Studio -1.3e-3, +6.5e-3) and at the same speed the other way with n × X; its Parcel ends 0.36 off
+    /// Studio at f105 with X × n and 11 with n × X. Negating only t1 or only t2 misses on some of f4-f8. The tangents are
     /// built on the unit direction, so they stay square to a float32 face normal 0.99999994 long (a ball resting on a
     /// floor keeps qx exactly 0, measure-contact/supported-restitution; a basis built on the shorter normal tilts t1 by
     /// 1.19e-7 into it, and the resting creep then turns the ball by 2.3e-12 at frame 4). `glam` keeps the previous
@@ -596,8 +622,7 @@ impl NextGen {
             return (t1, direction.cross(t1));
         }
         let a = direction.abs();
-        let axis = if a.x > a.y && a.x > a.z { Vec3::Z } else { Vec3::X };
-        let t1 = direction.cross(axis).normalize();
+        let t1 = if a.x > a.y && a.x > a.z { direction.cross(Vec3::Z) } else { Vec3::X.cross(direction) }.normalize();
         (t1, direction.cross(t1))
     }
 
@@ -655,6 +680,7 @@ impl NextGen {
         let gravity = tick.gravity;
         let roll_plain = self.roll_plain;
         let ball_feature_strict = self.ball_feature_strict;
+        let tangent_world_carry = self.tangent_world_carry;
         let mut manifold = Manifold::default();
         for (pair_index, (pair, cache)) in contacts.current.iter_mut().enumerate() {
             let (a, b) = (&bodies.shapes[pair.0], &bodies.shapes[pair.1]);
@@ -766,8 +792,9 @@ impl NextGen {
                 let mut second = make(t2, 0.0, Kind::TangentSecond, lagged);
                 first.lo = f64::NEG_INFINITY;
                 second.lo = f64::NEG_INFINITY;
-                first.mu = f64::from(warm.tangent.dot(t1) * dt);
-                second.mu = f64::from(warm.tangent.dot(t2) * dt);
+                let carried = Self::warm_tangents(&warm, t1, t2, tangent_world_carry);
+                first.mu = f64::from(carried[0] * dt);
+                second.mu = f64::from(carried[1] * dt);
                 self.eqs.extend([n, first, second]);
             }
             for (side, &id) in ends.iter().enumerate() {
@@ -1296,11 +1323,13 @@ impl NextGen {
                     if in_float32 {
                         impulse.normal = self.forces32[e];
                         impulse.tangent = t1 * self.forces32[e + 1] + t2 * self.forces32[e + 2];
+                        impulse.basis = [self.forces32[e + 1], self.forces32[e + 2]];
                         continue;
                     }
                     impulse.normal = (eqs[e].mu / dt) as f32;
                     let (a, b) = (eqs.get(e + 1).map_or(0.0, |t| t.mu), eqs.get(e + 2).map_or(0.0, |t| t.mu));
                     impulse.tangent = (t1 * a as f32 + t2 * b as f32) / dt32;
+                    impulse.basis = [a as f32 / dt32, b as f32 / dt32];
                 }
                 Write::Row(index) | Write::Distance { row: index, .. } => {
                     let row = &mut rows[index as usize];

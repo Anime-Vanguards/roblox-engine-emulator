@@ -32,6 +32,9 @@ pub(super) struct Impulse {
     pub feature: u32,
     pub normal: f32,
     pub tangent: Vec3,
+    /// NextGen: the friction force's components in the point's own basis (t1, t2) on its last step, which Studio
+    /// carries as they are into the next step's basis (`tangent` is the same force in world space).
+    pub basis: [f32; 2],
     /// NextGen: the point's start-of-step slip speed on its last step, 0 when new (the rolling allowance's gate).
     pub slip: f32,
 }

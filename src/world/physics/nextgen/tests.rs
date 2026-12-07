@@ -1801,22 +1801,22 @@ fn nextgen_a_saturated_spring_applies_its_full_max_force() {
 
 #[test]
 fn nextgen_friction_basis_crosses_z_only_when_the_normal_leads_along_x() {
-    // Studio's tangents: t1 = normalize(n × Z) when |n.x| is the largest component, normalize(n × X) otherwise.
+    // Studio's tangents: t1 = normalize(n × Z) when |n.x| is the largest component, normalize(X × n) otherwise.
     use glam::Vec3;
     let basis = |n: Vec3| super::NextGen::friction_basis(n, false);
     // A float32 floor normal 0.99999994 long still gets tangents exactly square to it.
     let floor = Vec3::new(0.0, 0.99999994, 0.0);
-    assert_eq!(basis(floor), (Vec3::new(0.0, 0.0, -1.0), Vec3::new(-1.0, 0.0, 0.0)));
+    assert_eq!(basis(floor), (Vec3::new(0.0, 0.0, 1.0), Vec3::new(1.0, 0.0, 0.0)));
     for n in [Vec3::new(0.8, 0.6, 0.0), Vec3::new(-0.70710677, 0.5, 0.5), Vec3::new(0.3, 0.1, 0.95), Vec3::new(0.6, 0.64, -0.48)] {
         let (t1, t2) = basis(n);
         let d = n.normalize();
         let a = d.abs();
-        let expected = if a.x > a.y && a.x > a.z { d.cross(Vec3::Z) } else { d.cross(Vec3::X) }.normalize();
+        let expected = if a.x > a.y && a.x > a.z { d.cross(Vec3::Z) } else { Vec3::X.cross(d) }.normalize();
         assert_eq!(t1, expected, "{n}");
         assert!(t1.dot(d).abs() < 1e-7 && t2.dot(d).abs() < 1e-7 && t1.dot(t2).abs() < 1e-7, "{n}");
         assert!((t1.length() - 1.0).abs() < 1e-6 && (t2.length() - 1.0).abs() < 1e-6, "{n}");
     }
-    // x largest: n × Z lies in the xy plane; z largest with |x| > |y| still takes n × X, which has no x.
+    // x largest: n × Z lies in the xy plane; z largest with |x| > |y| still takes X × n, which has no x.
     assert_eq!(basis(Vec3::new(0.8, 0.6, 0.0)).0.z, 0.0);
     assert_eq!(basis(Vec3::new(0.3, 0.1, 0.95).normalize()).0.x, 0.0);
     // The kill switch keeps main's basis: glam's on the unit normal, square to the short floor normal too.
@@ -1866,4 +1866,58 @@ fn nextgen_lying_cylinder_rolls_and_rocks_from_its_first_witness() {
             end
         "#));
     }
+}
+
+#[test]
+fn nextgen_friction_carries_as_its_basis_components() {
+    // FRICTION-O (fo-probe/link-land-motor f20, belt-train-transfer f4): Studio starts a warm point's tangent rows from
+    // the components its friction had in the point's last basis, as they are, also where the basis flips between n × X
+    // and n × Z. A contact crossing |n.x| = |n.y| in the xy plane: the slope friction, carried along the old t2, starts
+    // along the new t2 (-Z), not along the new t1 down the slope as the projection would.
+    use super::super::contact::Impulse;
+    use glam::Vec3;
+    let basis = |n: Vec3| super::NextGen::friction_basis(n, false);
+    let warm_on = |before: Vec3, after: Vec3, components: [f32; 2]| {
+        let (o1, o2) = basis(before);
+        let warm = Impulse { basis: components, tangent: o1 * components[0] + o2 * components[1], ..Default::default() };
+        let (t1, t2) = basis(after);
+        (super::NextGen::warm_tangents(&warm, t1, t2, false), super::NextGen::warm_tangents(&warm, t1, t2, true))
+    };
+    let (rule, world) = warm_on(Vec3::new(0.70, 0.714, 0.0).normalize(), Vec3::new(0.714, 0.70, 0.0).normalize(), [0.0, 112.0]);
+    assert!((basis(Vec3::new(0.714, 0.70, 0.0)).1 - Vec3::NEG_Z).length() < 1e-6);
+    // Studio's relative sign (belt-train-transfer's Marker): friction down the slope before the flip is -Z after it.
+    assert!(basis(Vec3::new(0.70, 0.714, 0.0)).1.x > 0.0 && basis(Vec3::new(0.70, 0.714, 0.0)).1.y < 0.0);
+    assert_eq!(rule, [0.0, 112.0]);
+    assert!((world[0] - 111.98).abs() < 0.01 && world[1].abs() < 1e-4, "the kill switch projects: {world:?}");
+    // Without a flip the two differ only by the turn: 1.1° here.
+    let (rule, world) = warm_on(Vec3::new(0.3, 0.95, 0.0).normalize(), Vec3::new(0.32, 0.947, 0.0).normalize(), [30.0, 112.0]);
+    assert_eq!(rule, [30.0, 112.0]);
+    assert!((world[0] - 30.0).abs() < 0.01 && (world[1] - 112.0).abs() < 0.03, "{world:?}");
+
+    // The solve stores the components with the world-space force: a ball resting on an anchored ball, its slope
+    // friction up the slope, against t2 = n × (X × n).
+    let (vm, engine) = make(Some(PhysicsSolver::NextGeneration));
+    run(&vm, &engine, r#"
+        local function ball(name, d, pos, anchored)
+            local p = Instance.new("Part")
+            p.Name, p.Shape, p.Size, p.Position, p.Anchored = name, Enum.PartType.Ball, Vector3.one * d, pos, anchored
+            p.Parent = workspace
+        end
+        ball("Hill", 22, Vector3.new(0, 20, 0), true)
+        local a = math.rad(47)
+        ball("Ball", 2, Vector3.new(0, 20, 0) + Vector3.new(math.cos(a), math.sin(a), 0) * 11.999, false)
+    "#);
+    let mut checked = 0;
+    for _ in 0..12 {
+        crate::scheduler::step(&vm, &engine, Some(1.0 / 240.0)).unwrap();
+        let state = engine.state.borrow();
+        let Some((_, cache)) = state.physics.as_ref().unwrap().contacts.current.first() else { continue };
+        let p = cache.points[0];
+        if cache.len != 1 || p.tangent == Vec3::ZERO { continue; }
+        let (t1, t2) = basis(cache.normal);
+        assert!((t1 * p.basis[0] + t2 * p.basis[1] - p.tangent).length() <= 1e-5 * p.tangent.length(), "{:?} {}", p.basis, p.tangent);
+        assert!(p.basis[0].abs() < 1e-3 && p.basis[1] < -100.0, "{:?}", p.basis);
+        checked += 1;
+    }
+    assert!(checked >= 8, "{checked}");
 }
