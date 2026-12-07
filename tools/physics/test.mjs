@@ -2146,7 +2146,7 @@ test("clusters group diverged rows by their first departure and count the plan's
 	const now = rows.map(r => (r.name === "drop/a" ? { ...r, status: "exact" } : r.name === "gravity/g" ? { ...r, status: "diverged", first: creep(2) } : r));
 	const metrics = boardMetrics(now, previous);
 	assert.equal(metrics.exactOrWithin, 2);
-	assert.deepEqual(metrics.closed, { total: 1, byLane: [["L2 contacts", 1]], lost: ["gravity/g"] });
+	assert.deepEqual(metrics.closed, { total: 1, byLane: [["L2 contacts", 1]], lost: ["gravity/g"], rows: [{ name: "drop/a", lane: "L2 contacts" }] });
 	const fresh = boardMetrics(rows);
 	assert.equal(fresh.near, 1);
 	assert.equal(fresh.departAfter10, 1);

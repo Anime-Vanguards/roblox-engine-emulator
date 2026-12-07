@@ -205,7 +205,7 @@ export function boardMetrics(rows, previousRows = null) {
 			if (good(r) && !good(b)) closed.push({ name: r.name, lane: laneOf(b, firstDeparture(b)) });
 			if (!good(r) && good(b)) lost.push(r.name);
 		}
-		metrics.closed = { total: closed.length, byLane: tally(closed.map(c => c.lane)), lost };
+		metrics.closed = { total: closed.length, byLane: tally(closed.map(c => c.lane)), lost, rows: closed };
 	}
 	return metrics;
 }
@@ -247,7 +247,7 @@ export function readStages(file) {
 	return JSON.parse(fs.readFileSync(file, "utf8"));
 }
 
-export function clustersMarkdown({ file, board, clusters, metrics, top = 40, stages = null }) {
+export function clustersMarkdown({ file, board, clusters, metrics, top = 40, stages = null, ledger = "" }) {
 	const lines = [];
 	lines.push(`# Clusters by first departure`, "");
 	lines.push(`Board \`${file.replace(/\\/g, "/")}\` (${board.solver ?? "?"} solver, ree build ${typeof board.build === "string" ? board.build.slice(0, 12) : "?"}).`);
@@ -268,6 +268,7 @@ export function clustersMarkdown({ file, board, clusters, metrics, top = 40, sta
 		: `- Closed since the previous board: no previous board given (\`--previous\`).`);
 	lines.push("", "| Domain group | Rows | Exact |", "|---|---:|---:|");
 	for (const g of metrics.byGroup) lines.push(`| ${g.group} | ${g.rows} | ${g.exact} |`);
+	if (ledger) lines.push("", ledger.trimEnd());
 	const covered = clusters.slice(0, top).reduce((n, c) => n + c.rows.length, 0);
 	lines.push("", `## Top ${Math.min(top, clusters.length)} of ${clusters.length} clusters (${covered} of ${clusters.reduce((n, c) => n + c.rows.length, 0)} diverged rows)`, "");
 	lines.push("| # | Rows | Signature | Bodies | Example scenes | Lane | Domain groups | Stage |", "|---|---:|---|---|---|---|---|---|");
@@ -287,7 +288,8 @@ function parseArgs(argv) {
 	const rest = [];
 	for (let i = 0; i < argv.length; i++) {
 		const a = argv[i];
-		if (a === "--md" || a === "--json" || a === "--top" || a === "--previous" || a === "--solver" || a === "--stages") opts[a.slice(2)] = argv[++i];
+		if (a === "--md" || a === "--json" || a === "--top" || a === "--previous" || a === "--solver" || a === "--stages" || a === "--train") opts[a.slice(2)] = argv[++i];
+		else if (a === "--no-ledger") opts.ledger = false;
 		else if (a === "--help" || a === "-h") opts.help = true;
 		else rest.push(a);
 	}
@@ -299,7 +301,8 @@ function parseArgs(argv) {
 if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
 	const opts = parseArgs(process.argv.slice(2));
 	if (opts.help || !opts.board) {
-		console.log("usage: node tools/physics/clusters.mjs <scoreboard.json | board folder> [--md <file>] [--json <file>] [--top <n>] [--previous <board>] [--solver nextgen|legacy] [--stages <stages.json>]");
+		console.log("usage: node tools/physics/clusters.mjs <scoreboard.json | board folder> [--md <file>] [--json <file>] [--top <n>] [--previous <board>] [--solver nextgen|legacy] [--stages <stages.json>] [--train <merge-train home>] [--no-ledger]");
+		console.log("With --json, CLUSTERS.md also gets the rows closed per lane (lane-ledger.mjs) over the clusters-*.json published beside it.");
 		process.exit(opts.help ? 0 : 2);
 	}
 	const { file, board } = readBoard(opts.board, opts.solver);
@@ -307,9 +310,21 @@ if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.me
 	const { clusters, entries } = clusterBoard(board.rows);
 	const metrics = boardMetrics(board.rows, previous);
 	const stages = readStages(opts.stages ? path.resolve(opts.stages) : opts.md ? path.join(path.dirname(path.resolve(opts.md)), "stages.json") : null);
-	const md = clustersMarkdown({ file, board, clusters, metrics, top: opts.top, stages });
+	if (opts.json) fs.writeFileSync(opts.json, JSON.stringify({ board: file, metrics, clusters: clusters.map(({ rows, ...c }) => ({ ...c, stage: stageCell({ rows }, stages), rows: rows.map(e => ({ ...e, ...(stages?.[e.name] ? { stage: stages[e.name].stage } : {}) })) })), unclustered: entries.length - clusters.reduce((n, c) => n + c.rows.length, 0) }, null, 1));
+	// Rows closed per lane over the boards published beside --json (the train's results folder, this one included).
+	// Loaded here, so a clusters.mjs copied out alone (the train's fallback) still writes the rest of CLUSTERS.md.
+	let ledger = "";
+	if (opts.json && opts.ledger !== false) {
+		try {
+			const { ledger: laneLedger, ledgerMarkdown, trainHome } = await import("./lane-ledger.mjs");
+			const dir = path.dirname(path.resolve(opts.json));
+			ledger = ledgerMarkdown(laneLedger(dir, trainHome(dir, opts.train), { boardMetrics, readBoard }), { exactOrWithin: metrics.exactOrWithin });
+		} catch (e) {
+			console.error(`clusters: no rows-closed-per-lane table: ${e.message}`);
+		}
+	}
+	const md = clustersMarkdown({ file, board, clusters, metrics, top: opts.top, stages, ledger });
 	if (opts.md) fs.writeFileSync(opts.md, md);
 	else process.stdout.write(md);
-	if (opts.json) fs.writeFileSync(opts.json, JSON.stringify({ board: file, metrics, clusters: clusters.map(({ rows, ...c }) => ({ ...c, stage: stageCell({ rows }, stages), rows: rows.map(e => ({ ...e, ...(stages?.[e.name] ? { stage: stages[e.name].stage } : {}) })) })), unclustered: entries.length - clusters.reduce((n, c) => n + c.rows.length, 0) }, null, 1));
 	if (opts.md) console.log(`clusters: ${clusters.length} clusters over ${entries.length} diverged rows -> ${opts.md}`);
 }
