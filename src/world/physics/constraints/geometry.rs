@@ -533,9 +533,13 @@ mod tests {
         let mut rows = Rows { output: &mut output, warm: &mut warm };
         pair.pin(&mut rows);
         pair.align_axis(Mat3::IDENTITY, &mut rows);
-        assert_eq!(output.len(), 5);
+        // Three point rows, two alignment rows, and the axial friction row Studio counts from the first solve, with a
+        // zero bound until the alignment carries an impulse.
+        assert_eq!(output.len(), 6);
         assert!(output[..3].iter().all(|row| row.block == POINT && row.target == 0.0));
-        assert!(output[3..].iter().all(|row| row.block == ALIGNMENT && row.target == 0.0));
+        assert!(output[3..5].iter().all(|row| row.block == ALIGNMENT && row.target == 0.0));
+        assert_eq!(output[5].block, AXIAL_FRICTION_BLOCK);
+        assert_eq!((output[5].min_impulse, output[5].max_impulse), (0.0, 0.0));
         let error = Vec3::from_array(std::array::from_fn(|i| output[i].error.unwrap()));
         assert!((error - Vec3::new(0.0, 0.18, 0.24)).length() < 1e-6);
         assert_eq!(output[3].error, Some(0.0));
@@ -602,6 +606,9 @@ mod tests {
                 warm.begin(0);
                 output.clear();
                 pair.align_axis(Mat3::IDENTITY, &mut Rows { output: &mut output, warm: &mut warm });
+                // The penalty is the two alignment rows'; the zero-bound axial friction row has no error.
+                output.retain(|row| row.block == ALIGNMENT);
+                assert_eq!(output.len(), 2);
                 let trace: f32 = output.iter().map(|r| r.jacobian[1].angular.length_squared()).sum();
                 let bending: f32 = output.iter().map(|r| r.jacobian[1].angular.dot(axis).powi(2)).sum();
                 let rhs: f32 = output.iter().map(|r| r.error.unwrap() * r.jacobian[1].angular.dot(axis)).sum();
