@@ -41,6 +41,13 @@ export function compareBoards(legacy, nextgen) {
 	return { build: legacy.build, ...(nextgen.scope ? { nextgenScope: nextgen.scope } : {}), solvers, rows };
 }
 
+// One row of the paired scoreboard's scenario table.
+export function scenarioLine(row) {
+	const cell = text => text.split("\n")[0].replace(/\\/g, "\\\\").replace(/\|/g, "\\|");
+	return "| " + [row.name, ...names.map(name => row[name] ? cell(row[name].reason ?? row[name].status) : "—"),
+		row.nextgen?.matchesBranchB == null ? "—" : row.nextgen.matchesBranchB ? "yes" : "no"].join(" | ") + " |";
+}
+
 export function pairedBoards(argv, opts) {
 	const scratch = fs.mkdtempSync(path.join(os.tmpdir(), "ree-solver-boards-"));
 	const out = opts.out ? path.resolve(opts.out) : !opts.ci && !opts.json ? path.join(here, "solver-boards","v2") : null;
@@ -72,7 +79,7 @@ export function pairedBoards(argv, opts) {
 		if (out) {
 			lines.push("", "[Full legacy results](legacy/scoreboard.md) · [Full NextGen results](nextgen/scoreboard.md)", "",
 				"| Scenario | Legacy | NextGen | Matches branch B |", "| --- | --- | --- | --- |");
-			for (const row of board.rows) lines.push("| " + [row.name, ...names.map(name => row[name] ? (row[name].reason ?? row[name].status).split("\n")[0].replaceAll("|","\\|") : "—"),row.nextgen?.matchesBranchB == null ? "—" : row.nextgen.matchesBranchB ? "yes" : "no"].join(" | ") + " |");
+			for (const row of board.rows) lines.push(scenarioLine(row));
 			atomic(path.join(out, "scoreboard.md"), lines.join("\n") + "\n");
 			atomic(path.join(out, "scoreboard.json"), JSON.stringify(board) + "\n");
 		}

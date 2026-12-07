@@ -11,7 +11,7 @@ import { close32, rotationExcess, spacing } from "./precision.mjs";
 import { prepareTimeComparison } from "./time-alignment.mjs";
 import { base32, fromBase32, bytes, bytesAsync, checkTruthClients, decode, expandFixture, fixture, matchingRecording, readTimingTruth, serializeFixture, timingTakes, useExpected } from "./truth.mjs";
 import { captureLoopbackSessions, loopbackResidues, markdown, options, regression, timingSamplesKey, timingSelection, traceBirth, emptyTrace, agreementText, updateKnown } from "./run.mjs";
-import { compareBoards } from "./solver-boards.mjs";
+import { compareBoards, scenarioLine } from "./solver-boards.mjs";
 import { explainedRegressions, notComparableLines, regressions, regressionLines } from "./regressions.mjs";
 import { scoreDistributions } from "./score-distribution.mjs";
 import { timingWindow } from "./performance.mjs";
@@ -537,6 +537,22 @@ test("a coverage matrix cell holding a backslash and a pipe stays one Markdown t
 	assert.equal(cells.length, 7);
 	assert.equal(cells[0], label);
 	assert.equal(cells[6], "test/cube");
+});
+
+test("cluster and paired-board cells holding a backslash and a pipe stay one Markdown table cell", () => {
+	const value = "a\\|b\\";
+	const split = (line) => line.slice(1, -1).match(/(?:\\.|[^|\\])+/g).map((c) => c.trim().replace(/\\(.)/g, "$1"));
+
+	const { clusters } = clusterBoard([{ name: "drop/a", context: "server", status: "diverged", max: { position: 1 },
+		first: { side: "server", frame: 1, label: value, field: "vy", ree: 1, roblox: [2] } }]);
+	const md = clustersMarkdown({ file: "board/scoreboard.json", board: { solver: "nextgen" }, clusters, metrics: boardMetrics([]) });
+	const clustered = split(md.split("\n").find((l) => l.startsWith("| S1 ")));
+	assert.equal(clustered.length, 8);
+	assert.equal(clustered[3], value + " 1");
+
+	const paired = split(scenarioLine({ name: "test/cube", legacy: { status: "exact", reason: null },
+		nextgen: { status: "error", reason: value + "\nstack", matchesBranchB: null } }));
+	assert.deepEqual(paired, ["test/cube", "exact", value, "—"]);
 });
 
 test("a configured scheduler reports both ends of a run and rejects a stale status", t => {

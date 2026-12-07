@@ -220,7 +220,7 @@ export function readBoard(target, solver = "nextgen") {
 	return { file, board };
 }
 
-const cell = s => String(s).replace(/\|/g, "\\|");
+const cell = s => String(s).replace(/\\/g, "\\\\").replace(/\|/g, "\\|");
 
 export function clustersMarkdown({ file, board, clusters, metrics, top = 40 }) {
 	const lines = [];
