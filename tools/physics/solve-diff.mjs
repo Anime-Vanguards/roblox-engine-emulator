@@ -6,7 +6,7 @@
 //
 // Studio's side is a take traced by `run.mjs capture <scene> --solver nextgen --solver-trace <dir>` (<dir>/<scene>/<n>.flog,
 // with <n>.json beside it). ree's side is the JSON-lines trace ree writes with REE_PHYSICS_SOLVER_TRACE=<file>; with a
-// scene name and --ree, this tool runs the scene once at the take's world phase and birth ticks to make it.
+// scene name and --ree, this tool replays the scene on the take's own frame schedule (takeReplay) to make it.
 //
 // Both traces log every island solve: dt, bodies, rows, the velocity stage's budgets, per AL (dual) iteration the
 // objective terms and the linear solve, the position stage, and the step's end. The two solve sequences are aligned
@@ -27,7 +27,6 @@
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import { execFileSync } from "node:child_process";
 import { fileURLToPath, pathToFileURL } from "node:url";
 
 const number = v => (Array.isArray(v) ? Number(v[0]) : Number(v));
@@ -123,51 +122,69 @@ export function compareSolve(studio, ree, tol = 1e-6) {
 		if (!close(s.alAfter, r.alAfter, tol)) return diff(`iteration ${d}`, "AL term after", s.alAfter, r.alAfter);
 	}
 	if (!float32 && studio.its.length !== ree.its.length) return diff("iterations", "AL iterations", studio.its.length, ree.its.length);
+	if (!float32 && Boolean(studio.position) !== Boolean(ree.position)) return diff("position stage", "logged by one side only", Boolean(studio.position), Boolean(ree.position));
 	if (!float32 && studio.position && ree.position && !close(studio.position.inertialAfter, ree.position.inertialAfter, tol)) return diff("position stage", "inertial term after", studio.position.inertialAfter, ree.position.inertialAfter);
 	for (const k of ["maxSpeed", "maxCorr", "maxDisp"]) if (studio.end && ree.end && !close(studio.end[k], ree.end[k], tol)) return { ...diff(float32 ? "step end (float32 solve)" : "step end", k, studio.end[k], ree.end[k]), float32 };
 	return null;
 }
 
-// Aligns the two solve sequences and compares the pairs. A traced Studio take runs on Studio's own clock, so its frames
-// hold other solves than ree's frame-locked ones; the sequences are aligned instead, as an edit script over each solve's
-// shape (dt, bodies, constraints, rows) and outcome (alignSolves): equal shapes pair, a changed shape pairs as a substitution
-// (a rate or row-set difference), and an inserted or dropped solve is `missing in ree` / `missing in Studio`. --frames limits both sides
-// by ree's frame; Studio's solves are taken from its first frame on, up to as many as ree's window plus a margin.
-// -> { solves: [studio, ree], matched, differing: [{ frame, studioSolve, reeSolve, stage, what, studio, ree }], first, byStage }.
+
+// Solve shape: what a pair must share to be the same solve (dt, bodies, constraints, rows by kind).
 export const shape = s => [Number(s.dt).toPrecision(6), s.bodies, s.constraints, s.rows?.linear ?? 0, s.rows?.angular ?? 0, s.rows?.unilateral ?? 0].join(",");
 
-// Edit costs: a pair of equal shape whose speed after the step and first inertial term agree 0, equal shape otherwise 1,
-// another shape 2, a gap 2. The content term picks the right partner among a run of same-shaped solves.
+// Edit costs (a gap costs 4): equal shape and outcome (speed after the step, first inertial term) 0; equal shape 1; the
+// same dt and bodies with other rows 5; anything else 7. A pair of strangers (7) is cheaper than two gaps (8) but
+// dearer than one, so a solve one side lacks shows as a gap rather than shifting every later pair. The scripts are
+// built over the reversed sequences, so of equal-cost scripts the one that pairs early solves and leaves gaps late wins:
+// the first reported difference is then the earliest real one.
 export function alignSolves(a, b, tol = 1e-6) {
-	const n = a.length, m = b.length, ka = a.map(shape), kb = b.map(shape);
-	const sub = (x, y) => (ka[x] !== kb[y] ? 2 : close(a[x].end?.maxSpeed, b[y].end?.maxSpeed, tol) && close(a[x].its[0]?.inertialBefore, b[y].its[0]?.inertialBefore ?? a[x].its[0]?.inertialBefore, tol) ? 0 : 1);
-	const cost = new Uint32Array((n + 1) * (m + 1)), W = m + 1;
-	for (let i = 0; i <= n; i++) cost[i * W] = 2 * i;
-	for (let j = 0; j <= m; j++) cost[j] = 2 * j;
+	const ra = [...a].reverse(), rb = [...b].reverse();
+	const n = ra.length, m = rb.length, ka = ra.map(shape), kb = rb.map(shape);
+	const sub = (x, y) => {
+		if (ka[x] === kb[y]) return close(ra[x].end?.maxSpeed, rb[y].end?.maxSpeed, tol) && close(ra[x].its[0]?.inertialBefore, rb[y].its[0]?.inertialBefore ?? ra[x].its[0]?.inertialBefore, tol) ? 0 : 1;
+		return close(ra[x].dt, rb[y].dt, tol) && ra[x].bodies === rb[y].bodies ? 5 : 7;
+	};
+	const W = m + 1, cost = new Uint32Array((n + 1) * W);
+	for (let i = 0; i <= n; i++) cost[i * W] = 4 * i;
+	for (let j = 0; j <= m; j++) cost[j] = 4 * j;
 	for (let i = 1; i <= n; i++) for (let j = 1; j <= m; j++)
-		cost[i * W + j] = Math.min(cost[(i - 1) * W + j - 1] + sub(i - 1, j - 1), cost[(i - 1) * W + j] + 2, cost[i * W + j - 1] + 2);
+		cost[i * W + j] = Math.min(cost[(i - 1) * W + j - 1] + sub(i - 1, j - 1), cost[(i - 1) * W + j] + 4, cost[i * W + j - 1] + 4);
 	const pairs = [];
 	let i = n, j = m;
 	while (i > 0 || j > 0) {
-		if (i > 0 && j > 0 && cost[i * W + j] === cost[(i - 1) * W + j - 1] + sub(i - 1, j - 1)) { pairs.push([a[i - 1], b[j - 1]]); i--; j--; }
-		else if (i > 0 && cost[i * W + j] === cost[(i - 1) * W + j] + 2) { pairs.push([a[i - 1], null]); i--; }
-		else { pairs.push([null, b[j - 1]]); j--; }
+		if (i > 0 && j > 0 && cost[i * W + j] === cost[(i - 1) * W + j - 1] + sub(i - 1, j - 1)) { pairs.push([ra[i - 1], rb[j - 1]]); i--; j--; }
+		else if (i > 0 && cost[i * W + j] === cost[(i - 1) * W + j] + 4) { pairs.push([ra[i - 1], null]); i--; }
+		else { pairs.push([null, rb[j - 1]]); j--; }
 	}
-	return pairs.reverse();
+	return pairs;
 }
 
+// Aligns the two traces and compares each pair (compareSolve). When both traces mark frames on the same clock (a
+// frame-locked take, or ree replayed on the take's own frame schedule by --ree), solves are aligned frame by frame;
+// otherwise, or when fewer than half the shorter trace's frames are shared, the whole sequences are aligned at once (at most 6000 solves a side).
+// --frames limits both sides to those frames. Unpaired solves are `missing in ree` / `missing in Studio`.
+// -> { solves: [studio, ree], anchored, matched, differing: [{ frame, studioFrame, studioSolve, reeSolve, stage, what,
+// studio, ree }], first, byStage }.
 export function solveDiff(studioSolves, reeSolves, { tol = 1e-6, from = -Infinity, to = Infinity } = {}) {
-	const ree = reeSolves.filter(s => s.frame >= from && s.frame <= to);
-	let studio = studioSolves;
-	if (Number.isFinite(from) || Number.isFinite(to)) {
-		const start = studioSolves.findIndex(s => s.frame >= from);
-		studio = start < 0 ? [] : studioSolves.slice(start, start + Math.ceil(ree.length * 1.5) + 8);
+	const inside = s => s.frame != null && s.frame >= from && s.frame <= to;
+	const studio = studioSolves.filter(inside), ree = reeSolves.filter(inside);
+	const framesOf = list => new Set(list.map(s => s.frame));
+	const [fs1, fs2] = [framesOf(studio), framesOf(ree)];
+	const shared = [...fs1].filter(f => fs2.has(f)).length;
+	const anchored = shared >= Math.max(1, 0.5 * Math.min(fs1.size, fs2.size));
+	let pairs;
+	if (anchored) {
+		pairs = [];
+		for (const frame of [...new Set([...fs1, ...fs2])].sort((x, y) => x - y))
+			pairs.push(...alignSolves(studio.filter(s => s.frame === frame), ree.filter(s => s.frame === frame), tol));
+	} else {
+		if (studio.length > 6000 || ree.length > 6000) throw new Error(`the traces' frames do not line up and they are too long to align whole (${studio.length} and ${ree.length} solves): pass --frames`);
+		pairs = alignSolves(studio, ree, tol);
 	}
 	const differing = [];
-	let matched = 0, lastFrame = ree[0]?.frame ?? null;
-	for (const [s, r] of alignSolves(studio, ree, tol)) {
-		if (r) lastFrame = r.frame;
-		const at = { frame: lastFrame, studioFrame: s?.frame ?? null, studioSolve: s ? `${s.solve}:${s.island}` : null, reeSolve: r ? `${r.solve}:${r.island}` : null };
+	let matched = 0;
+	for (const [s, r] of pairs) {
+		const at = { frame: (r ?? s).frame, studioFrame: s?.frame ?? null, studioSolve: s ? `${s.solve}:${s.island}` : null, reeSolve: r ? `${r.solve}:${r.island}` : null };
 		if (!s || !r) {
 			const one = s ?? r;
 			differing.push({ ...at, stage: s ? "missing in ree" : "missing in Studio", what: `dt ${Number(one.dt).toPrecision(4)}, ${one.bodies} bodies, ${one.constraints} constraints` });
@@ -179,77 +196,115 @@ export function solveDiff(studioSolves, reeSolves, { tol = 1e-6, from = -Infinit
 	}
 	const byStage = {};
 	for (const d of differing) byStage[d.stage] = (byStage[d.stage] ?? 0) + 1;
-	return { solves: [studio.length, ree.length], matched, differing, first: differing[0] ?? null, byStage };
+	return { solves: [studio.length, ree.length], anchored, matched, differing, first: differing[0] ?? null, byStage };
 }
 
 export function diffText(result, { all = false } = {}) {
 	const lines = [];
 	const fmt = v => (typeof v === "number" ? String(+v.toPrecision(10)) : String(v));
-	const one = d => `ree frame ${d.frame} (Studio solve ${d.studioSolve ?? "-"}, ree solve ${d.reeSolve ?? "-"}): ${d.stage}: ${d.what}${"studio" in d ? ` (Studio ${fmt(d.studio)}, ree ${fmt(d.ree)})` : ""}`;
-	lines.push(`${result.solves[0]} Studio solves, ${result.solves[1]} ree solves, ${result.matched} paired, ${result.differing.length} differ.`);
+	const where = d => (d.studioSolve && d.reeSolve ? (d.studioFrame === d.frame ? `frame ${d.frame}` : `Studio frame ${d.studioFrame}, ree frame ${d.frame}`)
+		: d.studioSolve ? `Studio frame ${d.studioFrame}` : `ree frame ${d.frame}`);
+	const one = d => `${where(d)} (Studio solve ${d.studioSolve ?? "-"}, ree solve ${d.reeSolve ?? "-"}): ${d.stage}: ${d.what}${"studio" in d ? ` (Studio ${fmt(d.studio)}, ree ${fmt(d.ree)})` : ""}`;
+	lines.push(`${result.solves[0]} Studio solves, ${result.solves[1]} ree solves, ${result.matched} paired ${result.anchored ? "frame by frame" : "as whole sequences (the frames do not line up)"}, ${result.differing.length} differ.`);
 	lines.push(result.first ? `First difference: ${one(result.first)}` : "No difference: every logged solve quantity agrees.");
 	if (result.differing.length) lines.push(`By stage: ${Object.entries(result.byStage).map(([k, v]) => `${k} ${v}`).join(", ")}`);
 	if (all) for (const d of result.differing) lines.push("  " + one(d));
 	return lines.join("\n");
 }
 
-// Runs one scene on ree with the solver trace on, at the traced take's world phase and birth ticks.
+// The ree replay of a traced take: the scene on the take's own frame schedule (its cadence, so a take on Studio's own
+// clock replays on that clock too), with the birth witness, at the take's world phase (no birth-tick count, as the
+// board's world-phase replays), frozen clock for a frame-locked take. -> the spec runPhysicsBatchAsync takes and its phase.
+export function takeReplay(s, take) {
+	const side = s.context;
+	const witness = take.birth?.[side];
+	const dt = take.cadence?.[side]?.dt;
+	if (!Array.isArray(dt) || !dt.length) throw new Error("the traced take has no frame cadence to replay");
+	if (witness?.setupPosts) throw new Error(`the traced take has ${witness.setupPosts} setup frame(s); their schedule is not in the raw take`);
+	return {
+		spec: { ...s, replayDt: dt.map(Math.fround), setupDt: [], replayFrameClock: take.clock === "frame", witnessHeight: witness?.born?.p?.[1], independentClock: Boolean(witness?.independentClock) },
+		worldPhase: take.traceBirth?.worldPhase ?? null,
+		observeSteps: Boolean(witness),
+	};
+}
+
 async function traceRee(scene, exe, take, keep) {
 	const here = path.dirname(fileURLToPath(import.meta.url));
-	const { scenariosDirect, reeRun, useSolver } = await import(pathToFileURL(path.join(here, "scenario.mjs")).href);
+	const imp = f => import(pathToFileURL(path.join(here, f)).href);
+	const { scenariosDirect, useSolver } = await imp("scenario.mjs");
+	const { runPhysicsBatchAsync } = await imp("run.mjs");
 	useSolver("nextgen");
 	const [s] = scenariosDirect([scene]);
 	if (!s) throw new Error(`no scenario ${scene}`);
+	if (s.context !== "server") throw new Error("capture --solver-trace records server scenes only");
+	const { spec, worldPhase, observeSteps } = takeReplay(s, take);
 	const scratch = fs.mkdtempSync(path.join(os.tmpdir(), "solve-diff-"));
+	const saved = { trace: process.env.REE_PHYSICS_SOLVER_TRACE, physics: process.env.REE_PHYSICS };
 	try {
 		fs.mkdirSync(path.join(scratch, "empty"), { recursive: true });
-		const birth = take.traceBirth ?? {};
-		const run = reeRun(s, scratch, ["--physics", "on"], 1, false, Boolean(take.birth));
-		fs.writeFileSync(run.harness, run.text);
 		const trace = keep ?? path.join(scratch, "trace.jsonl");
 		fs.rmSync(trace, { force: true });
-		const env = { ...process.env, REE_PHYSICS: "1", REE_PHYSICS_SOLVER: "nextgen", REE_PHYSICS_SOLVER_TRACE: trace, REE_PHYSICS_WORLD_PHASE: String(birth.worldPhase ?? 0) };
-		if (Number.isFinite(birth.ticks)) env.REE_PHYSICS_BIRTH_TICKS = String(birth.ticks); else delete env.REE_PHYSICS_BIRTH_TICKS;
-		execFileSync(exe, ["run", "--harness", run.harness, ...run.args], { env, encoding: "utf8", maxBuffer: 1 << 28, stdio: ["ignore", "pipe", "pipe"] });
+		process.env.REE_PHYSICS_SOLVER_TRACE = trace;
+		process.env.REE_PHYSICS = "1";
+		const [run] = await runPhysicsBatchAsync(exe, [spec], scratch, ["--physics", "on"], null, observeSteps, worldPhase);
+		if (run.errors.length) throw new Error(run.errors[0]);
 		return fs.readFileSync(trace, "utf8");
 	} finally {
+		for (const [k, name] of [["trace", "REE_PHYSICS_SOLVER_TRACE"], ["physics", "REE_PHYSICS"]]) if (saved[k] == null) delete process.env[name]; else process.env[name] = saved[k];
 		fs.rmSync(scratch, { recursive: true, force: true });
 	}
 }
 
-function parseArgs(argv) {
+export function parseArgs(argv) {
 	const opts = { tol: 1e-6, take: 0 }, rest = [];
 	for (let i = 0; i < argv.length; i++) {
 		const a = argv[i];
-		if (["--frames", "--tol", "--json", "--studio", "--take", "--ree", "--keep"].includes(a)) opts[a.slice(2)] = argv[++i];
-		else if (a === "--all") opts.all = true;
+		if (["--frames", "--tol", "--json", "--studio", "--take", "--ree", "--keep"].includes(a)) {
+			if (i + 1 >= argv.length) throw new Error(`${a} needs a value`);
+			opts[a.slice(2)] = argv[++i];
+		} else if (a === "--all") opts.all = true;
 		else if (a === "--help" || a === "-h") opts.help = true;
 		else rest.push(a);
 	}
 	opts.tol = Number(opts.tol);
+	if (!(opts.tol >= 0)) throw new Error("--tol takes a number >= 0");
+	opts.from = -Infinity;
+	opts.to = Infinity;
+	if (opts.frames != null) {
+		const m = /^(\d*)(?:-(\d*))?$/.exec(opts.frames);
+		if (!m || (m[1] === "" && !m[2])) throw new Error("--frames takes a, a-b, a- or -b");
+		opts.from = m[1] === "" ? -Infinity : Number(m[1]);
+		opts.to = m[2] === undefined ? opts.from : m[2] === "" ? Infinity : Number(m[2]);
+	}
 	opts.rest = rest;
 	return opts;
 }
 
 if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
-	const opts = parseArgs(process.argv.slice(2));
 	const usage = "usage: node tools/physics/solve-diff.mjs <studio.flog> <ree-trace.jsonl> [--frames a-b] [--tol 1e-6] [--all] [--json <file>]\n" +
 		"       node tools/physics/solve-diff.mjs <group/name> --studio <trace dir> [--take 0] --ree <exe> [--keep <trace.jsonl>]";
-	if (opts.help || !opts.rest.length) { console.log(usage); process.exit(opts.help ? 0 : 2); }
-	let studioText, reeText;
-	if (opts.studio) {
-		const scene = opts.rest[0], base = path.join(opts.studio, scene, String(opts.take));
-		studioText = fs.readFileSync(base + ".flog", "utf8");
-		if (!opts.ree) { console.error("--ree <exe> runs the scene for ree's side"); process.exit(2); }
-		const take = fs.existsSync(base + ".json") ? JSON.parse(fs.readFileSync(base + ".json", "utf8")) : {};
-		reeText = await traceRee(scene, path.resolve(opts.ree), take, opts.keep && path.resolve(opts.keep));
-	} else {
-		if (opts.rest.length < 2) { console.log(usage); process.exit(2); }
-		studioText = fs.readFileSync(opts.rest[0], "utf8");
-		reeText = fs.readFileSync(opts.rest[1], "utf8");
+	let opts, studioText, reeText, result;
+	try {
+		opts = parseArgs(process.argv.slice(2));
+		if (opts.help) { console.log(usage); process.exit(0); }
+		if (!opts.rest.length) throw new Error("nothing to compare");
+		if (opts.studio) {
+			const scene = opts.rest[0], base = path.join(opts.studio, scene, String(opts.take));
+			studioText = fs.readFileSync(base + ".flog", "utf8");
+			if (!opts.ree) throw new Error("--ree <exe> runs the scene for ree's side");
+			if (!fs.existsSync(opts.ree)) throw new Error(`no executable ${opts.ree}`);
+			const take = JSON.parse(fs.readFileSync(base + ".json", "utf8"));
+			reeText = await traceRee(scene, path.resolve(opts.ree), take, opts.keep && path.resolve(opts.keep));
+		} else {
+			if (opts.rest.length < 2) throw new Error("give a Studio .flog and a ree trace");
+			studioText = fs.readFileSync(opts.rest[0], "utf8");
+			reeText = fs.readFileSync(opts.rest[1], "utf8");
+		}
+		result = solveDiff(parseStudioTrace(studioText), parseReeTrace(reeText), { tol: opts.tol, from: opts.from, to: opts.to });
+	} catch (error) {
+		console.error(`solve-diff: ${error.message}\n${usage}`);
+		process.exit(2);
 	}
-	const [from, to] = opts.frames ? opts.frames.split("-").map(Number) : [-Infinity, Infinity];
-	const result = solveDiff(parseStudioTrace(studioText), parseReeTrace(reeText), { tol: opts.tol, from, to: to ?? from });
 	console.log(diffText(result, opts));
 	if (opts.json) fs.writeFileSync(opts.json, JSON.stringify(result, null, 1));
 	process.exit(result.first ? 1 : 0);

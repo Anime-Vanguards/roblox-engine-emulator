@@ -25,8 +25,8 @@ import os from "node:os";
 import path from "node:path";
 import { atomic, coldFirst, keepAcceptedTakes, residueKey, resumeTakes } from "./truth.mjs";
 import { rowFile } from "./row-file.mjs";
-import { clusterMove, killSwitchDiff, landCheckText, verdictOf } from "./land-check.mjs";
-import { close, diffText, parseReeTrace, parseStudioTrace, solveDiff } from "./solve-diff.mjs";
+import { clusterMove, distanceToStudio, killSwitchDiff, landCheckText, missingGoodRows, verdictOf } from "./land-check.mjs";
+import { close, diffText, parseArgs, parseReeTrace, parseStudioTrace, solveDiff, takeReplay } from "./solve-diff.mjs";
 import { boardMetrics, clusterBoard, clustersMarkdown, firstDeparture, sizeClass, ulp32, valueKey } from "./clusters.mjs";
 
 const s = { name: "test/cube", context: "server", frames: 2, tags: new Set(), hash: "fixture" };
@@ -2178,19 +2178,61 @@ test("land-check turns the review checklist into one verdict", () => {
 	const candidate = [row("a/one", "exact"), row("a/two", "within-spread"), row("a/three", "diverged", 4), row("a/four", "diverged", 2)];
 	assert.deepEqual(clusterMove(["a/two", "a/three", "a/four", "a/gone"], base, candidate),
 		{ closed: ["a/two"], later: ["a/three"], same: [], earlier: ["a/four"], lost: ["a/gone"] });
+	assert.deepEqual(clusterMove(["a/three"], base, [{ ...candidate[2], status: "error" }]).lost, ["a/three"], "an error on the candidate is lost, not unchanged");
+	// A base exact row the candidate board does not have is lost too (regressions() only walks the candidate's rows).
+	assert.deepEqual(missingGoodRows(base, candidate.slice(1)), [{ name: "a/one", kind: "lost match", base: "exact", candidate: "missing" }]);
+	assert.deepEqual(killSwitchDiff(base, base.slice(1)), ["a/one"], "a row missing from the kill-switch-off board differs");
 	const riser = { name: "a/four", kind: "peak position", base: 1, candidate: 3 };
+	const riser2 = { ...riser, kind: "peak rotation" };
 	assert.equal(verdictOf({ offDiffering: [], found: [] }).verdict, "PASS");
-	assert.deepEqual(verdictOf({ offDiffering: null, found: [] }), { verdict: "PASS", reasons: ["kill switch not checked (no --off board)"] });
+	assert.deepEqual(verdictOf({ offDiffering: null, found: [] }), { verdict: "REVIEW", reasons: ["kill switch not checked (give --off <board>)"] }, "no PASS without the kill switch");
 	assert.equal(verdictOf({ offDiffering: ["a/two"], found: [] }).verdict, "FAIL");
 	assert.equal(verdictOf({ offDiffering: [], found: [{ name: "a/one", kind: "lost match" }] }).verdict, "FAIL");
 	assert.equal(verdictOf({ offDiffering: [], found: [riser], certificates: null }).verdict, "FAIL");
-	assert.equal(verdictOf({ offDiffering: [], found: [riser], certificates: new Map([["a/four", { offStudio: false }]]) }).verdict, "FAIL");
-	assert.equal(verdictOf({ offDiffering: [], found: [riser], certificates: new Map([["a/four", { offStudio: true }]]) }).verdict, "REVIEW");
-	const text = landCheckText({ verdict: "REVIEW", reasons: ["1 riser"], off: [], found: [riser], notComparable: 0, good: [1, 2],
+	assert.equal(verdictOf({ offDiffering: [], found: [riser], certificates: new Map([["a/four", { certified: false }]]) }).verdict, "FAIL");
+	const certified = verdictOf({ offDiffering: [], found: [riser, riser2], certificates: new Map([["a/four", { certified: true }]]) });
+	assert.deepEqual([certified.verdict, certified.reasons[0].startsWith("1 riser row")], ["REVIEW", true], "risers count by row");
+	// distanceToStudio: the nearest take, the largest body distance in it; nothing comparable is Infinity, never certified.
+	const item = rows => ({ kind: "f", rows: new Map(rows) });
+	const at = p => [...p, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0];
+	const arm = { items: new Map([["A", item([[3, at([0, 1, 0])]])], ["B", item([[3, at([0, 0, 0])]])]]) };
+	const takes = [{ items: new Map([["A", item([[3, at([0, 0, 0])]])], ["B", item([[3, at([0, 0, 0])]])]]) }, { items: new Map([["A", item([[3, at([0, 0.5, 0])]])], ["B", item([[3, at([0, 0, 0.25])]])]]) }];
+	assert.equal(distanceToStudio(arm, takes, 3), 0.5);
+	assert.equal(distanceToStudio(arm, takes, 4), Infinity);
+	const text = landCheckText({ verdict: "REVIEW", reasons: ["1 riser"], off: [], found: [riser, riser2], notComparable: 0, good: [1, 2],
 		cluster: { ids: ["V3"], rows: 4, moved: clusterMove(["a/two"], base, candidate) },
-		certificates: [{ name: "a/four", parted: true, worldPhase: 1, frame: 9, body: "Box", field: "px", baseDistance: 0.2, candidateDistance: 0.3, ratio: 1.5, offStudio: true }] });
+		certificates: [{ name: "a/four", parted: true, side: "server", worldPhase: 1, frame: 9, body: "Box", field: "px", baseFirst: 4, baseDistance: 0.2, candidateDistance: 0.3, ratio: 1.5, certified: true }] });
 	assert.match(text, /^LAND-CHECK: REVIEW/);
 	assert.match(text, /identical to the base board/);
+	assert.match(text, /regressions: 2 in 1 row\(s\)/);
 	assert.match(text, /closed 1, departing later 0/);
-	assert.match(text, /arms part at frame 9 \(world phase 1, Box px\); distance to Studio there: base 0.2, candidate 0.3, ratio 1.5/);
+	assert.match(text, /a\/four: certified: arms part at frame 9 \(server, world phase 1, Box px\); the base left Studio at frame 4; distance to Studio at the parting: base 0.2, candidate 0.3, ratio 1.5/);
+});
+
+test("solve-diff pairs a solve one side lacks as a gap, and its CLI reads frame windows strictly", () => {
+	const solve = (solve, constraints, frame = 1) => ({ frame, solve, island: 0, dt: 1 / 240, bodies: 2, constraints, rows: { linear: 3 * constraints, angular: 0, unilateral: constraints }, its: [], end: null });
+	// Studio has an extra solve in the middle: the others pair with their own kind, the extra one is the gap.
+	const studio = [solve(1, 18), solve(2, 17), solve(3, 16), solve(4, 15), solve(5, 14)];
+	const ree = [solve(0, 18), solve(1, 16), solve(2, 15), solve(3, 14)];
+	const result = solveDiff(studio, ree);
+	assert.deepEqual([result.matched, result.first.stage, result.first.studioSolve], [4, "missing in ree", "2:0"]);
+	// Strangers at the end: the gap goes last, so the first difference is the first real one.
+	const tail = solveDiff([solve(1, 18), solve(2, 9)], [solve(0, 18)]);
+	assert.deepEqual([tail.matched, tail.first.stage, tail.first.studioSolve], [1, "missing in ree", "2:0"]);
+	// Frames anchor the alignment when the traces share them.
+	const anchored = solveDiff([solve(1, 18, 1), solve(2, 18, 2)], [solve(0, 18, 2), solve(1, 18, 3)]);
+	assert.equal(anchored.anchored, true);
+	assert.deepEqual(anchored.differing.map(d => d.stage), ["missing in ree", "missing in Studio"]);
+	assert.match(diffText(anchored, { all: true }), /Studio frame 1 \(Studio solve 1:0, ree solve -\): missing in ree/);
+	assert.deepEqual([parseArgs(["a", "--frames", "10-"]).from, parseArgs(["a", "--frames", "10-"]).to], [10, Infinity]);
+	assert.deepEqual([parseArgs(["a", "--frames", "7"]).from, parseArgs(["a", "--frames", "7"]).to], [7, 7]);
+	assert.deepEqual([parseArgs(["a", "--frames", "-4"]).from, parseArgs(["a", "--frames", "-4"]).to], [-Infinity, 4]);
+	assert.throws(() => parseArgs(["a", "--tol", "abc"]), /--tol/);
+	assert.throws(() => parseArgs(["a", "--frames", "x"]), /--frames/);
+	assert.throws(() => parseArgs(["a", "--ree"]), /needs a value/);
+	// The replay of a traced take runs on the take's own cadence, at its world phase, with the witness.
+	const replay = takeReplay({ name: "g/s", context: "server", frames: 3 }, { clock: "normal", cadence: { server: { dt: [0.0083333, 0.0666667, 0.0166667] } },
+		birth: { server: { setupPosts: 0, born: { p: [0, 32, 0] } } }, traceBirth: { worldPhase: 1 } });
+	assert.deepEqual([replay.spec.replayDt.length, replay.spec.replayFrameClock, replay.spec.witnessHeight, replay.worldPhase, replay.observeSteps], [3, false, 32, 1, true]);
+	assert.throws(() => takeReplay({ context: "server" }, { cadence: { server: { dt: [0.01] } }, birth: { server: { setupPosts: 2 } } }), /setup frame/);
 });

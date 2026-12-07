@@ -23,7 +23,7 @@ import { firstBitDifference } from "./precision.mjs";
 import { localPerformance, performance as timePhysics, performanceFromCohorts } from "./performance.mjs";
 import { heavyCpuPercent, referenceClockGhz, storedTiming, timingFlag, timingLaneNotice } from "./timing-host.mjs";
 import { cohortEvidence, compactCohorts, importCohorts } from "./cohorts.mjs";
-import { compareBirthPhases, replayBirthPhases } from "./birth-comparison.mjs";
+import { compareBirthPhases, phaseGroups, replayBirthPhases } from "./birth-comparison.mjs";
 import { prepareTimeComparison } from "./time-alignment.mjs";
 import { setupDeltas, setupYields, creationInventory, birthMeasurement, stepMeasurement, timeResidue } from "./birth.mjs";
 import { distributionMarkdown, latestDiagnostic, scoreDistributions } from "./score-distribution.mjs";
@@ -1703,6 +1703,32 @@ export async function main(argv) {
 		// mkdtemp above created this folder solely for this invocation.
 		if (!keep && path.dirname(fs.realpathSync(scratch)) === fs.realpathSync(os.tmpdir())) fs.rmSync(scratch, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 });
 	}
+}
+
+// One scene replayed exactly as the scored board replays it: Pass 1, then each birth-phase cohort replayBirthPhases
+// replays (schedule, witness, frame clock). For tools that compare executables (land-check.mjs). Call useSolver and
+// useExpected first. -> { s, entry (decodedBySide, clocks), cohorts: [{ side, cohort, run }], pass1 }; a cohort that
+// needs no replay of its own is scored from Pass 1, so its run is Pass 1's. A scene without birth cohorts gives one
+// entry per side with cohort null.
+export async function sceneReplays(ree, name, scratch) {
+	const [s] = scenariosDirect([name]);
+	if (!s) throw new Error(`no scenario ${name}`);
+	fs.mkdirSync(path.join(scratch, "empty"), { recursive: true });
+	process.env.REE_PHYSICS = "1";
+	const extra = ["--physics", "on"];
+	const [runs, { prepared }] = await Promise.all([runPhysicsBatchAsync(ree, [s], scratch, extra, null), prepareTruthsAsync([s], new Set())]);
+	const entry = prepared.get(s.name);
+	if (!entry?.ok) throw entry?.error ?? new Error("missing truth");
+	const replays = (await replayBirthPhases([s], runs, prepared, null,
+		(members, count, observeSteps, worldPhase) => runPhysicsBatchAsync(ree, members, scratch, extra, count, observeSteps, worldPhase))).get(s) ?? new Map();
+	const cohorts = [];
+	for (const side of s.context === "loopback" ? ["server", "client"] : [s.context]) {
+		const clocks = entry.clocks.map(t => t[side]);
+		const groups = clocks.some(c => c?.birth) ? [...phaseGroups(clocks).cohorts.values()] : [];
+		if (!groups.length) cohorts.push({ side, cohort: null, run: runs[0] });
+		for (const cohort of groups) cohorts.push({ side, cohort, run: replays.get(cohort.key) ?? runs[0] });
+	}
+	return { s, entry, cohorts, pass1: runs[0] };
 }
 
 if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {

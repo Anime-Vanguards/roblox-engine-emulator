@@ -109,6 +109,18 @@ export function compareBirthPhases(clocks, requested, getClock, compareGroup, co
 
 const replayGroups = 4;
 
+// The scene as one birth-phase cohort replays it: its frame clock, witness and, with a known world phase, its recorded
+// step schedule (runPhysicsBatchAsync turns replayDt into --frame-times).
+export function cohortSpec(s, cohort) {
+	return {...s, replayFrameClock:cohort.frameClock && cohort.schedule != null, witnessHeight:cohort.height, independentClock:cohort.independentClock,
+		...(cohort.worldPhase != null && cohort.schedule ? {replayDt:cohort.schedule,setupDt:cohort.setupSchedule,setupYields:cohort.setupYields} : {})};
+}
+
+// Whether replayBirthPhases replays a scene with the birth witness (observeSteps).
+export function observesSteps(clocks) {
+	return clocks.some(t => Object.values(t).some(c => c.physicalSteps || c.birth?.witness?.sceneDgt != null || c.recordedCreationResidue != null));
+}
+
 export async function replayBirthPhases(items, runs, prepared, requested, runPhase) {
 	const replays = new Map();
 	if (!runs.some(r => r.physicsClock || r.physicsClockBySide || !Object.hasOwn(r, "physicsClock"))) return replays;
@@ -117,7 +129,7 @@ export async function replayBirthPhases(items, runs, prepared, requested, runPha
 		const clocks = prepared.get(s.name)?.clocks;
 		if (!clocks?.length || !clocks.some(t => Object.values(t).some(v => v.birth))) continue;
 		const needed = new Map();
-		const observeSteps = clocks.some(t => Object.values(t).some(c => c.physicalSteps || c.birth?.witness?.sceneDgt != null || c.recordedCreationResidue != null));
+		const observeSteps = observesSteps(clocks);
 		try {
 			for (const side of Object.keys(clocks[0])) {
 				const { cohorts } = phaseGroups(clocks.map(t => t[side]));
@@ -146,8 +158,7 @@ export async function replayBirthPhases(items, runs, prepared, requested, runPha
 	await Promise.all(Array.from({ length: Math.min(replayGroups, batches.length) }, async () => {
 		while (next < batches.length) {
 			const g = next++, {count, phase, members, observeSteps} = batches[g];
-			const specs = members.map(({s,cohort}) => ({...s, replayFrameClock:cohort.frameClock && cohort.schedule != null, witnessHeight:cohort.height, independentClock:cohort.independentClock,
-				...(cohort.worldPhase != null && cohort.schedule ? {replayDt:cohort.schedule,setupDt:cohort.setupSchedule,setupYields:cohort.setupYields} : {})}));
+			const specs = members.map(({s,cohort}) => cohortSpec(s, cohort));
 			results[g] = await runPhase(specs, count, observeSteps, phase);
 		}
 	}));
