@@ -1380,11 +1380,9 @@ impl NextGen {
                 // A soft row (an AnimationConstraint's) weighs its own effective mass, not its block's mean: Studio 0.749
                 // nextgen-triage/animation-constraint-pull logs constraint_al 3057.39 on its first iterate, which the two
                 // pulled rows give at 1/w = 0.2 each (3057.38) and not at the block's 3/trace = 0.175 (2672).
-                for r in e..end {
-                    if eqs[r].soft > 0.0 {
-                        let w = Self::inverse_mass(local, &eqs[r]);
-                        eqs[r].mass = if w > 0.0 { 1.0 / w } else { 0.0 };
-                    }
+                for row in eqs[e..end].iter_mut().filter(|row| row.soft > 0.0) {
+                    let w = Self::inverse_mass(local, row);
+                    row.mass = if w > 0.0 { 1.0 / w } else { 0.0 };
                 }
             }
             e = end;
