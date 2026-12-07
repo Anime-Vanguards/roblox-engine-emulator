@@ -2,8 +2,9 @@
 // Compares ree's NextGen solves with Studio's, solve by solve, and names the first stage where they part.
 //
 //   node tools/physics/solve-diff.mjs <studio.flog> <ree-trace.jsonl> [--frames a-b] [--tol 1e-6] [--all] [--json <file>]
-//   node tools/physics/solve-diff.mjs <group/name> --studio <trace dir> [--take 0] --ree <exe> [--keep <trace.jsonl>]
+//   node tools/physics/solve-diff.mjs <group/name> --ree <exe> [--studio <trace dir>] [--take 0] [--keep <trace.jsonl>]
 //
+// Without --studio the take comes from the truth cache, where probe-group captures keep their traces (studioTake).
 // Studio's side is a take traced by `run.mjs capture <scene> --solver nextgen --solver-trace <dir>` (<dir>/<scene>/<n>.flog,
 // with <n>.json beside it). ree's side is the JSON-lines trace ree writes with REE_PHYSICS_SOLVER_TRACE=<file>; with a
 // scene name and --ree, this tool replays the scene on the take's own frame schedule (takeReplay) to make it.
@@ -28,6 +29,7 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
+import { zstdDecompressSync } from "node:zlib";
 
 const number = v => (Array.isArray(v) ? Number(v[0]) : Number(v));
 
@@ -255,6 +257,34 @@ async function traceRee(scene, exe, take, keep) {
 	}
 }
 
+// A traced Studio take of a scene: from --studio <dir> (capture --solver-trace's <dir>/<scene>/<n>.flog), or by default
+// from the truth cache, where probe-group captures keep theirs (run.mjs storeSolverTraces:
+// <cache>/solver-trace/<studio>/<scene>/<key>.flog.zst). --take is the take's number in the folder (0 first, by name) or
+// its key. -> { file, flog, take }.
+export async function studioTake(scene, dir, which = 0) {
+	if (!dir) {
+		const here = path.dirname(fileURLToPath(import.meta.url));
+		const scenario = await import(pathToFileURL(path.join(here, "scenario.mjs")).href);
+		const { cacheDirectory } = await import(pathToFileURL(path.join(here, "truth.mjs")).href);
+		scenario.useSolver("nextgen");
+		if (!cacheDirectory()) throw new Error("no truth cache: give --studio <dir>");
+		// (studio is a live binding: read it after useSolver)
+		dir = path.join(cacheDirectory(), "solver-trace", scenario.studio);
+	}
+	const folder = path.join(dir, scene);
+	if (!fs.existsSync(folder)) throw new Error(`no traced take of ${scene} in ${dir}`);
+	const keys = [...new Set(fs.readdirSync(folder).filter(n => /\.flog(\.zst)?$/.test(n)).map(n => n.replace(/\.flog(\.zst)?$/, "")))].sort();
+	const key = keys.includes(String(which)) ? String(which) : keys[Number(which)];
+	if (key == null) throw new Error(`no take ${which} of ${scene} (${keys.length} traced: ${keys.join(", ") || "none"})`);
+	const read = name => {
+		const plain = path.join(folder, name);
+		if (fs.existsSync(plain)) return fs.readFileSync(plain, "utf8");
+		if (fs.existsSync(plain + ".zst")) return zstdDecompressSync(fs.readFileSync(plain + ".zst")).toString("utf8");
+		throw new Error(`missing ${plain}`);
+	};
+	return { file: path.join(folder, key + ".flog"), flog: read(key + ".flog"), take: JSON.parse(read(key + ".json")) };
+}
+
 export function parseArgs(argv) {
 	const opts = { tol: 1e-6, take: 0 }, rest = [];
 	for (let i = 0; i < argv.length; i++) {
@@ -282,19 +312,20 @@ export function parseArgs(argv) {
 
 if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
 	const usage = "usage: node tools/physics/solve-diff.mjs <studio.flog> <ree-trace.jsonl> [--frames a-b] [--tol 1e-6] [--all] [--json <file>]\n" +
-		"       node tools/physics/solve-diff.mjs <group/name> --studio <trace dir> [--take 0] --ree <exe> [--keep <trace.jsonl>]";
+		"       node tools/physics/solve-diff.mjs <group/name> --ree <exe> [--studio <trace dir>] [--take 0] [--keep <trace.jsonl>]";
 	let opts, studioText, reeText, result;
 	try {
 		opts = parseArgs(process.argv.slice(2));
 		if (opts.help) { console.log(usage); process.exit(0); }
 		if (!opts.rest.length) throw new Error("nothing to compare");
-		if (opts.studio) {
-			const scene = opts.rest[0], base = path.join(opts.studio, scene, String(opts.take));
-			studioText = fs.readFileSync(base + ".flog", "utf8");
+		if (opts.studio || opts.ree) {
+			const scene = opts.rest[0];
 			if (!opts.ree) throw new Error("--ree <exe> runs the scene for ree's side");
 			if (!fs.existsSync(opts.ree)) throw new Error(`no executable ${opts.ree}`);
-			const take = JSON.parse(fs.readFileSync(base + ".json", "utf8"));
-			reeText = await traceRee(scene, path.resolve(opts.ree), take, opts.keep && path.resolve(opts.keep));
+			const found = await studioTake(scene, opts.studio, opts.take);
+			studioText = found.flog;
+			console.log(`Studio take: ${found.file}`);
+			reeText = await traceRee(scene, path.resolve(opts.ree), found.take, opts.keep && path.resolve(opts.keep));
 		} else {
 			if (opts.rest.length < 2) throw new Error("give a Studio .flog and a ree trace");
 			studioText = fs.readFileSync(opts.rest[0], "utf8");

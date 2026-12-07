@@ -6,10 +6,11 @@ import path from "node:path";
 import { spawn, spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import { fileURLToPath } from "node:url";
+import { zstdCompressSync } from "node:zlib";
 import { runBatch } from "../parity/run.mjs";
 import { compareNativeBranches, nativeBranchEvidence, matchesWarm } from "./branch-scoring.mjs";
 import { here, scenarios, scenariosAsync, scenariosDirect, reeRun, studio, solver, digest, useSolver, oneClientCount } from "./scenario.mjs";
-import { attestedSession, throughQueue } from "./capture.mjs";
+import { attestedSession, solverTraceScene, throughQueue } from "./capture.mjs";
 import { useExpected, truthPath, atomic, budget, bytes, bytesAsync, cacheDirectory, cachedResidueSessions, publishCaptures, compactCorpus, decode, keepAcceptedTakes, prefetchTruths, protectFixture, readPrefetchedTimingTruth, readPrefetchedTruth, readTimingTruth, readTruth, recordedTimings, referenceLocation, restoreCapture, restoreStoredCapture, resumeTakes, storeMeasuredClocks, saveCaptures, timingTakes } from "./truth.mjs";
 import { partialMotionSummary } from "./partial-motion.mjs";
 import { pairedBoards } from "./solver-boards.mjs";
@@ -78,6 +79,7 @@ export const optionTable = [
 	{ name: "independent-clock", arity: 0 },
 	{ name: "json", arity: 1 },
 	{ name: "no-birth-witness", arity: 0 },
+	{ name: "no-solver-trace", arity: 0 },
 	{ name: "out", arity: 1 },
 	{ name: "pending", arity: 0 },
 	{ name: "perf", arity: 0 },
@@ -471,9 +473,14 @@ function capture(items, opts, scratch) {
 	if (accepted) console.log(`Reused ${accepted} individually attested takes from earlier sessions.`);
 	if (!items.length) { console.log("All selected truth is current."); return; }
 	const manifest = path.join(scratch, "capture.json");
-	atomic(manifest, JSON.stringify({ solver: opts.solver, startup: solver.startup, studio, names: items.map(s => s.name), takes: opts.takes, resumed, workers: opts.workers, scratch, timing: Boolean(opts.perf), birthWitness: opts["birth-witness"] || false, creationResidue:opts.creationResidue, ree: opts.ree && path.resolve(opts.ree) }));
+	// Probe groups record Studio's solver trace with their truth (capture.mjs solverTraceScene), in server-only sessions.
+	const traceProbes = solver.name === "nextgen" && !opts.perf && !opts["no-solver-trace"] && items.every(s => s.context === "server") && items.some(solverTraceScene);
+	if (!traceProbes && solver.name === "nextgen" && !opts.perf && !opts["no-solver-trace"] && items.some(solverTraceScene))
+		console.log("Solver traces skipped: probe scenes share this session with client or loopback scenes. Capture the server probe scenes on their own to keep their traces.");
+	atomic(manifest, JSON.stringify({ solver: opts.solver, startup: solver.startup, studio, names: items.map(s => s.name), takes: opts.takes, resumed, workers: opts.workers, scratch, timing: Boolean(opts.perf), birthWitness: opts["birth-witness"] || false, creationResidue:opts.creationResidue, ree: opts.ree && path.resolve(opts.ree), ...(traceProbes ? { traceProbes } : {}) }));
 	throughQueue(manifest, Boolean(opts.perf));
 	const problems = read(path.join(scratch, "capture-errors.json"));
+	if (traceProbes) for (const note of storeSolverTraces(items, scratch, opts.takes, cache)) console.log(note);
 	for (const s of items) {
 		if (problems[s.name]) continue;
 		try { saveCaptures(s, scratch, opts.takes, cache); }
@@ -575,9 +582,40 @@ function traceCapture(items, opts, scratch) {
 		written.push(`${s.name} take ${n + 1}: ${body.length} lines, ${raw.clock === "frame" ? "frame-locked" : `${raw.clock ?? "unknown"} clock, not frame-locked`}, residue ${timeResidue(raw.birth?.server?.sceneDgt)}, ${agreementText(agreement)}`);
 	}
 	for (const line of written) (line.includes("WARNING") ? console.warn : console.log)(line);
+	// An empty trace (no island with contact or joint rows) is a note: that scene has no solve to compare.
+	for (const note of empty) console.log("Note: " + note);
 	console.log(`Solver traces in ${out}; nothing was published as truth.`);
 	if (failure) throw failure;
-	if (empty.length) throw new Error(empty.join("\n"));
+}
+
+// Probe-group truth sessions trace their takes (capture.mjs solverTraceScene). Each take's trace lines between its
+// markers, and the raw take with its traceBirth, go zstd-compressed into the truth cache (too big for the repository,
+// ~0.6 MB a take): <cache>/solver-trace/<studio>/<scene>/<clockId>-<n>.flog.zst and .json.zst. solve-diff.mjs reads
+// them there by default. Returns notes; an empty trace or a missing cache is a note, never a capture failure.
+export function storeSolverTraces(items, scratch, takes, cache) {
+	const log = path.join(scratch, "solver-trace.log");
+	if (!fs.existsSync(log)) return ["Solver traces: the session wrote no trace log."];
+	if (!cache) return ["Solver traces not kept: set REE_PHYSICS_TRUTH_CACHE to keep them."];
+	const lines = fs.readFileSync(log, "utf8").split(/\r?\n/);
+	const notes = [];
+	let stored = 0;
+	for (const s of items.filter(solverTraceScene)) for (let n = 0; n < takes; n++) {
+		const file = path.join(scratch, s.name, n + ".json");
+		if (!fs.existsSync(file)) continue;
+		const raw = read(file), tag = raw.traceTag;
+		if (!tag) continue;
+		const begin = lines.findIndex(line => line.includes(`PHX ${tag} BEGIN`)), end = lines.findIndex(line => line.includes(`PHX ${tag} END`));
+		if (begin < 0 || end < begin) { notes.push(`Note: ${tag}: no solver-trace markers in the log; this take keeps no trace.`); continue; }
+		const body = lines.slice(begin, end + 1);
+		if (!body.some(line => /PrimalConvergenceTrace|PrimalObjective/.test(line))) { notes.push("Note: " + emptyTrace(tag, lines)); continue; }
+		const target = path.join(cache, "solver-trace", studio, s.name), key = `${raw.clockId ?? "session"}-${n}`;
+		fs.mkdirSync(target, { recursive: true });
+		atomic(path.join(target, key + ".flog.zst"), zstdCompressSync(Buffer.from(body.join("\n") + "\n")));
+		atomic(path.join(target, key + ".json.zst"), zstdCompressSync(Buffer.from(JSON.stringify({ ...raw, traceBirth: traceBirth(raw.birth?.server) }))));
+		stored++;
+	}
+	notes.unshift(`Solver traces: ${stored} take(s) kept in ${path.join(cache, "solver-trace", studio)}.`);
+	return notes;
 }
 
 // Several creation residues: one shared session per residue for the scenes the raw cache lacks at that residue,

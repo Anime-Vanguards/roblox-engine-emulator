@@ -10,13 +10,13 @@ import { compareBirthPhases, effectivePhase, phaseGroups } from "./birth-compari
 import { close32, rotationExcess, spacing } from "./precision.mjs";
 import { prepareTimeComparison } from "./time-alignment.mjs";
 import { base32, fromBase32, bytes, bytesAsync, checkTruthClients, decode, expandFixture, fixture, matchingRecording, readTimingTruth, serializeFixture, timingTakes, useExpected } from "./truth.mjs";
-import { captureLoopbackSessions, loopbackResidues, markdown, options, regression, timingSamplesKey, timingSelection, traceBirth, emptyTrace, agreementText, updateKnown } from "./run.mjs";
+import { captureLoopbackSessions, loopbackResidues, markdown, options, regression, timingSamplesKey, timingSelection, traceBirth, emptyTrace, agreementText, updateKnown, storeSolverTraces } from "./run.mjs";
 import { compareBoards, scenarioLine } from "./solver-boards.mjs";
 import { explainedRegressions, notComparableLines, regressions, regressionLines } from "./regressions.mjs";
 import { scoreDistributions } from "./score-distribution.mjs";
 import { timingWindow } from "./performance.mjs";
 import { atReferenceClock, measureRee, qualifyTiming, storedTiming, timingFlag, timingHost } from "./timing-host.mjs";
-import { session, attestStudio, selectClock, settleFrames, settleScript, witnessSteps, sameGravitySteps, seedClockComparison, joinBirthPages } from "./capture.mjs";
+import { session, attestStudio, selectClock, settleFrames, settleScript, witnessSteps, sameGravitySteps, seedClockComparison, joinBirthPages, solverTraceScene } from "./capture.mjs";
 import { readPeFileVersion } from "./pe-version.mjs";
 import { ArchiveUnavailable, descriptor, readArchived, storeArchived } from "./archive.mjs";
 import { followFrameClock, frameClockFailure, nativeJobTimeout, recoverTimeouts } from "./capture-recovery.mjs";
@@ -26,7 +26,7 @@ import path from "node:path";
 import { atomic, coldFirst, keepAcceptedTakes, residueKey, resumeTakes } from "./truth.mjs";
 import { rowFile } from "./row-file.mjs";
 import { clusterMove, distanceToStudio, killSwitchDiff, landCheckText, missingGoodRows, verdictOf } from "./land-check.mjs";
-import { close, diffText, parseArgs, parseReeTrace, parseStudioTrace, solveDiff, takeReplay } from "./solve-diff.mjs";
+import { close, diffText, parseArgs, parseReeTrace, parseStudioTrace, solveDiff, studioTake, takeReplay } from "./solve-diff.mjs";
 import { boardMetrics, clusterBoard, clustersMarkdown, firstDeparture, sizeClass, ulp32, valueKey } from "./clusters.mjs";
 
 const s = { name: "test/cube", context: "server", frames: 2, tags: new Set(), hash: "fixture" };
@@ -2235,4 +2235,42 @@ test("solve-diff pairs a solve one side lacks as a gap, and its CLI reads frame 
 		birth: { server: { setupPosts: 0, born: { p: [0, 32, 0] } } }, traceBirth: { worldPhase: 1 } });
 	assert.deepEqual([replay.spec.replayDt.length, replay.spec.replayFrameClock, replay.spec.witnessHeight, replay.worldPhase, replay.observeSteps], [3, false, 32, 1, true]);
 	assert.throws(() => takeReplay({ context: "server" }, { cadence: { server: { dt: [0.01] } }, birth: { server: { setupPosts: 2 } } }), /setup frame/);
+});
+
+test("probe-group truth captures keep their solver traces in the truth cache, and an empty trace is a note", async () => {
+	assert.ok(solverTraceScene({ name: "measure-contact/a", context: "server" }));
+	assert.ok(solverTraceScene({ name: "fuzz-reduce-c1/r1", context: "server" }));
+	assert.ok(solverTraceScene({ name: "solver-probes/x", context: "server" }));
+	assert.ok(!solverTraceScene({ name: "measure-humanoid/client/a", context: "client" }), "server scenes only");
+	assert.ok(!solverTraceScene({ name: "friction/a", context: "server" }));
+	const root = fs.mkdtempSync(path.join(os.tmpdir(), "solver-traces-"));
+	try {
+		const scratch = path.join(root, "scratch"), cache = path.join(root, "cache");
+		const items = [{ name: "measure-contact/a", context: "server" }, { name: "measure-contact/b", context: "server" }, { name: "friction/c", context: "server" }];
+		const tag = (s, n) => `${s} take ${n} attempt 1`;
+		const line = text => `1 4 x,6,Info [FLog::${text}`;
+		const raw = (s, n) => ({ clockId: "c1", traceTag: tag(s, n), birth: { server: null } });
+		for (const [s, n] of [["measure-contact/a", 0], ["measure-contact/a", 1], ["measure-contact/b", 0], ["friction/c", 0]]) {
+			fs.mkdirSync(path.join(scratch, s), { recursive: true });
+			fs.writeFileSync(path.join(scratch, s, n + ".json"), JSON.stringify(raw(s, n)));
+		}
+		fs.writeFileSync(path.join(scratch, "solver-trace.log"), [
+			line(`CreatorOutput] PHX ${tag("measure-contact/a", 0)} BEGIN`), line('PrimalConvergenceTrace] primal_trace {"ev":"step","solve":1}'), line(`CreatorOutput] PHX ${tag("measure-contact/a", 0)} END`),
+			line(`CreatorOutput] PHX ${tag("measure-contact/a", 1)} ARMED True True`), line(`CreatorOutput] PHX ${tag("measure-contact/a", 1)} BEGIN`), line(`CreatorOutput] PHX ${tag("measure-contact/a", 1)} END`),
+		].join("\n"));
+		const notes = storeSolverTraces(items, scratch, 2, cache);
+		assert.match(notes[0], /^Solver traces: 1 take\(s\) kept in /);
+		assert.ok(notes.some(n => /measure-contact\/a take 1 attempt 1: Studio solved no island/.test(n)), "an empty trace is a note");
+		assert.ok(notes.some(n => /measure-contact\/b take 0 attempt 1: no solver-trace markers/.test(n)));
+		assert.ok(!notes.some(n => /friction\/c/.test(n)), "only probe scenes keep traces");
+		const folder = path.join(cache, "solver-trace", studio, "measure-contact/a");
+		assert.deepEqual(fs.readdirSync(folder).sort(), ["c1-0.flog.zst", "c1-0.json.zst"]);
+		const found = await studioTake("measure-contact/a", path.join(cache, "solver-trace", studio), 0);
+		assert.match(found.flog, /"ev":"step","solve":1/);
+		assert.equal(found.take.traceTag, tag("measure-contact/a", 0));
+		await assert.rejects(studioTake("measure-contact/a", path.join(cache, "solver-trace", studio), 3), /no take 3/);
+		assert.deepEqual(storeSolverTraces(items, scratch, 2, null), ["Solver traces not kept: set REE_PHYSICS_TRUTH_CACHE to keep them."]);
+	} finally {
+		fs.rmSync(root, { recursive: true, force: true });
+	}
 });

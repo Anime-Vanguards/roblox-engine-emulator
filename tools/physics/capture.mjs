@@ -319,6 +319,10 @@ remote.Parent = game:GetService("ReplicatedStorage")`;
 // Studio's solver trace (spec: the engine's own solver trace). The flags are switched on inside the take's own job,
 // so no extra job shifts the creation residue, and off again before the job returns.
 export const traceFlags = ["DFFlagDebugSimPrimalConvergenceLogging", "DFFlagDebugSimPrimalObjectiveLogging"];
+// Probe groups record Studio's solver trace with their truth by default (PLAN-SCALE §2: a traced take matched its
+// untraced twin bit for bit in 72 of 72 takes, and cost no measurable capture time). Only their own takes switch the
+// trace on; run.mjs storeSolverTraces keeps each take's trace in the truth cache.
+export const solverTraceScene = s => s.context === "server" && /^(measure-[^/]+|solver-probes|fuzz-reduce-[^/]+)\//.test(s.name);
 const traceSwitch = on => traceFlags.map(flag => `setfflag("${flag}", "${on ? "True" : "False"}")`).join("\n");
 // The flags as Studio reads them back once switched on: "PHX <tag> ARMED <value> <value>", so a take whose trace stays
 // empty tells a switch that did not take from a take Studio solved nothing for.
@@ -591,7 +595,7 @@ async function capture(file) {
 	await recoverTimeouts(manifest, items, attempt => captureSession(attempt, items));
 }
 
-async function captureSession({ takes, resumed = {}, scratch, ree: requestedRee, timing, calibration, birthWitness, creationResidue, trace }, items) {
+async function captureSession({ takes, resumed = {}, scratch, ree: requestedRee, timing, calibration, birthWitness, creationResidue, trace, traceProbes }, items) {
 	let exe = process.env.REE_PHYSICS_SIM, studioExe = process.env.REE_PHYSICS_STUDIO;
 	if (!exe) throw new Error("Simulator executable unavailable. Check the simulator installation and retry capture.");
 	if (!studioExe || !fs.existsSync(studioExe)) throw new Error("Set REE_PHYSICS_STUDIO to the simulator’s Studio " + studioBuild + " executable and retry capture");
@@ -623,7 +627,10 @@ fs.writeFile(args[2], roblox.serializePlace(roblox.deserializePlace(fs.readFile(
 	}
 	const serverOnly = !timing && !calibration && items.length > 0 && items.every(s => s.context === "server");
 	if (trace && !serverOnly) throw new Error("capture --solver-trace records server scenes in a server-only session.");
-	const traceLog = trace ? path.join(scratch, "solver-trace.log") : null;
+	// A truth session traces its probe-group takes when it is server-only (run.mjs decides traceProbes).
+	const tracing = Boolean(trace || (traceProbes && serverOnly && !timing && !calibration));
+	const traceLog = tracing ? path.join(scratch, "solver-trace.log") : null;
+	const traceTag = (s, n, attempt) => trace || (tracing && solverTraceScene(s)) ? `${s.name} take ${n} attempt ${attempt}` : null;
 	// (a clients=2 scene's second player joins too and runs no job; the first client records: run.mjs keeps such scenes apart)
 	const clients = serverOnly ? 0 : Math.max(1, ...items.map(s => s.clients ?? 1));
 	let idlePercent = null;
@@ -646,7 +653,7 @@ fs.writeFile(args[2], roblox.serializePlace(roblox.deserializePlace(fs.readFile(
 	const clockArgs = timing ? ["--role-env", "ROBLOX_SIM_TIME_SCALE=", "--role-env", "ROBLOX_SIM_FRAME_CLOCK_SHARE="] : ["--frame-clock"];
 	const sim = session(exe, ["session", place, "--studio", studioExe, "--clients", String(clients), ...(clients ? ["--launch-delay-ms", "500"] : []),
 		"--trim-every-s", "0", ...clockArgs, ...(solver.identity ? ["--identity", String(solver.identity)] : []),
-		...(trace ? ["--exploit", "--role-env", "ROBLOX_SIM_FAST_LOG=" + traceLog] : []), "--server-script", server, "--session-dir", sessionDir], !timing && !calibration ? sessionDir : null);
+		...(tracing ? ["--exploit", "--role-env", "ROBLOX_SIM_FAST_LOG=" + traceLog] : []), "--server-script", server, "--session-dir", sessionDir], !timing && !calibration ? sessionDir : null);
 	const errors = {};
 	let completed = 0, lastProgress = Date.now();
 	const clientReason = "The leading client acknowledged the frame clock and reproduced 60 Hz physical steps.";
@@ -708,9 +715,10 @@ return solverWitness()`;
 			const attempts = 4;
 			for (let attempt = 1; attempt <= attempts; attempt++) {
 				await selectResidue(s.name, n);
-				const result = attempt === 1 && initial ? initial : await take(sim, 1, s, timing, birthWitness, serverOnly, trace ? `${s.name} take ${n} attempt ${attempt}` : null);
+				const tag = traceTag(s, n, attempt);
+				const result = attempt === 1 && initial ? initial : await take(sim, 1, s, timing, birthWitness, serverOnly, tag);
 				sim.checkClock();
-				if (trace) result.traceTag = `${s.name} take ${n} attempt ${attempt}`;
+				if (tag) result.traceTag = tag;
 				if (creationResidue != null && timeResidue(result.birth?.[s.context]?.sceneDgt)!==creationResidue) {
 					if (attempt===attempts) throw new Error(`Native scene creation missed the requested residue on all ${attempts} attempts.`);
 					continue;
