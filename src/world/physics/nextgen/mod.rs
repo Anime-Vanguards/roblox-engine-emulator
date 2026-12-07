@@ -1444,26 +1444,37 @@ impl NextGen {
                 local.v[l] = float32::solve(eqs, &self.rows32[l], &body, stride, &mut self.forces32, record).map(f64::from);
             }
             // The solver trace: each recorded iterate's objective terms, as the float64 path logs them (logging only;
-            // the final velocities and multipliers are put back).
+            // the final velocities and multipliers are put back). Studio logs every body of the solve from its velocity
+            // before gravity, so a body with no row (kept at ṽ) starts there too: iteration 0's inertial term carries its
+            // ½·m·(g·dt)² (the harness clock part's 3.742 at 60 Hz on drop/ball-flat-low). The AL term after is the Newton
+            // step's velocity with the multipliers it was taken with, before the dual update, as Studio and the float64 path
+            // log it.
             if let Some(log) = log.as_mut() {
                 let (final_v, final_mu): (Vec<[f64; 6]>, Vec<f64>) = (local.v.clone(), eqs.iter().map(|eq| eq.mu).collect());
                 let count = self.iterates32.iter().take(n).map(Vec::len).max().unwrap_or(0);
-                let set = |k: usize, local: &mut Local, eqs: &mut [Eq], iterates: &[Vec<float32::Iterate>], rows32: &[Vec<usize>]| {
-                    for (l, (record, rows)) in iterates.iter().zip(rows32).enumerate().take(n) {
-                        let Some((v, lams)) = record.get(k.min(record.len().saturating_sub(1))) else { continue };
-                        local.v[l] = v.map(f64::from);
-                        for (&e, &lam) in rows.iter().zip(lams) { eqs[e].mu = f64::from(lam) * dt; }
+                // Iterate `kv`'s velocities and iterate `kmu`'s multipliers.
+                let set = |kv: usize, kmu: usize, local: &mut Local, eqs: &mut [Eq], iterates: &[Vec<float32::Iterate>], rows32: &[Vec<usize>]| {
+                    for (l, rows) in rows32.iter().enumerate().take(n) {
+                        if rows.is_empty() {
+                            local.v[l] = if kv == 0 { local.v0[l] } else { final_v[l] };
+                            continue;
+                        }
+                        let Some(record) = iterates.get(l) else { continue };
+                        let at = |k: usize| record.get(k.min(record.len().saturating_sub(1)));
+                        if let Some((v, _)) = at(kv) { local.v[l] = v.map(f64::from); }
+                        if let Some((_, lams)) = at(kmu) { for (&e, &lam) in rows.iter().zip(lams) { eqs[e].mu = f64::from(lam) * dt; } }
                     }
                 };
                 for k in 0..count.saturating_sub(1) {
-                    set(k, local, eqs, &self.iterates32, &self.rows32);
+                    set(k, k, local, eqs, &self.iterates32, &self.rows32);
                     let before = Self::objective(local, eqs, &local.v, dt);
                     let stats = Self::kkt(local, eqs, dt);
-                    set(k + 1, local, eqs, &self.iterates32, &self.rows32);
+                    set(k + 1, k, local, eqs, &self.iterates32, &self.rows32);
                     let after = Self::objective(local, eqs, &local.v, dt);
                     let error = eqs.iter().filter(|eq| eq.kind != Kind::TangentSecond && eq.kind != Kind::Tangent)
                         .map(|eq| (Self::jv(local, eq, &local.v) - eq.target).abs() * dt).fold(0.0, f64::max);
                     log.iteration(k, stats, (0, 0.0, 0.0), trace::Solver::BlockDiagonal, before, after, error);
+                    set(k + 1, k + 1, local, eqs, &self.iterates32, &self.rows32);
                     log.row_state(local, eqs);
                 }
                 local.v.clone_from(&final_v);
