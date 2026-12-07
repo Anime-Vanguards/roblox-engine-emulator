@@ -1,5 +1,5 @@
 use glam::DVec3;
-use super::{Eq, FIXED, Kind, Local, NextGen, point::AngularPoint};
+use super::{Eq, FIXED, Kind, Local, NextGen, outer, point::AngularPoint};
 use crate::world::physics::rows::DistanceGeometry;
 
 pub(super) struct ActiveDistance {
@@ -69,15 +69,24 @@ impl ActiveDistance {
     }
 
     /// The transverse point Jacobians factor the positive Hessian of
-    /// axial tension, whose weight is impulse times dt / radius.
-    pub(super) fn add_tension(&self, eqs: &[Eq], mut add: impl FnMut(usize, &Eq, f64)) {
+    /// axial tension, whose weight is impulse times dt / radius. With the
+    /// projector rows the rope's rows are summed into one block per pair of
+    /// ends before they reach the island's Hessian, so two mirrored ropes on
+    /// one body (games/pendulum-cradle's paired hangers) add exactly opposite
+    /// cross terms and leave its out-of-plane coupling exactly 0, as in Studio.
+    pub(super) fn add_tension(&self, eqs: &[Eq], mut add: impl FnMut(usize, &Eq, Tension<'_>)) {
         let mut row = eqs[self.at];
         let tension = -self.sign * row.p;
         if tension <= 0.0 { return; }
         let weight = self.curvature * tension;
+        if projector_rows() {
+            let sums = tension_sums(&self.transverse[..self.rows], weight);
+            add(self.at, &row, Tension::Blocks(&sums));
+            return;
+        }
         for j in &self.transverse[..self.rows] {
             row.j = *j;
-            add(self.at, &row, weight);
+            add(self.at, &row, Tension::Row(weight));
         }
     }
 
@@ -129,6 +138,23 @@ pub(super) fn step_fraction(distances: &[ActiveDistance], eqs: &[Eq], rhs: &[f64
         fraction *= 0.5;
     }
     fraction
+}
+
+/// A distance row's tension Hessian as it reaches the island's Hessian: one
+/// transverse row at a time (REE_DISTANCE_PROJECTOR=0), or the rope's rows
+/// already summed into one 6x6 block per pair of ends, [side][side].
+pub(super) enum Tension<'a> { Row(f64), Blocks(&'a [[[f64; 36]; 2]; 2]) }
+
+/// Every transverse row's `weight * J[a]^T J[b]`, summed per pair of ends
+/// before anything else is added to them.
+fn tension_sums(transverse: &[[[f64; 6]; 2]], weight: f64) -> [[[f64; 36]; 2]; 2] {
+    let mut sums = [[[0.0; 36]; 2]; 2];
+    for j in transverse {
+        for (a, blocks) in sums.iter_mut().enumerate() {
+            for (b, block) in blocks.iter_mut().enumerate() { outer(block, weight, &j[a], &j[b]); }
+        }
+    }
+    sums
 }
 
 /// Second-order distance derivative measured on the centred rod and single-bob hangers.
@@ -184,6 +210,34 @@ mod tests {
         // Exact zeros: nothing couples the z direction to x or y.
         for i in 0..2 { assert_eq!((sum[i][2], sum[2][i]), (0.0, 0.0)); }
         assert_eq!(rows[2], DVec3::Z);
+    }
+
+    #[test]
+    fn mirrored_ropes_leave_no_out_of_plane_coupling() {
+        // games/pendulum-cradle: Bob1 (released at 42 degrees) hangs from two ropes at z = -1.5 and 1.5.
+        // Studio keeps its pz exactly 0. Added one row at a time, the two ropes' cross terms cancel
+        // only to rounding; summed per rope first, they cancel exactly.
+        let bob = DVec3::new(-5.3530448508708659, 6.0548413961808460, 0.0);
+        let rows = |z: f64| {
+            let gap = bob - DVec3::new(0.0, 12.0, z);
+            let (tangents, n) = transverse_basis(gap * gap.length_recip());
+            tangents[..n].iter()
+                .map(|t| [[-t.x, -t.y, -t.z, 0.0, 0.0, 0.0], [t.x, t.y, t.z, 0.0, 0.0, 0.0]])
+                .collect::<Vec<[[f64; 6]; 2]>>()
+        };
+        let (left, right) = (rows(-1.5), rows(1.5));
+        let weight = 0.37;
+        let coupling = |h: &[f64; 36]| [h[2], h[8], h[12], h[13]];
+        let mut by_row = [0.0; 36];
+        for j in left.iter().chain(&right) { outer(&mut by_row, weight, &j[1], &j[1]); }
+        assert_ne!(coupling(&by_row), [0.0; 4], "the per-row sum should show the rounding this guards against");
+        let mut grouped = [0.0; 36];
+        for rope in [&left, &right] {
+            let sums = tension_sums(rope, weight);
+            for (cell, s) in grouped.iter_mut().zip(&sums[1][1]) { *cell += s; }
+        }
+        assert_eq!(coupling(&grouped), [0.0; 4]);
+        for k in [0, 1, 6, 7, 14] { assert!((grouped[k] - by_row[k]).abs() < 1e-15, "{k}"); }
     }
 
     #[test]

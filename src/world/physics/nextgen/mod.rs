@@ -291,6 +291,19 @@ impl Blocks {
         }
     }
 
+    /// Add a row's per-end-pair blocks (`sums[a][b]`, see distance::Tension), as `add` would its outer products.
+    fn add_sums(&mut self, block: u32, x: &Eq, sums: &[[[f64; 36]; 2]; 2]) {
+        let add = |cells: &mut [f64; 36], sum: &[f64; 36]| for (cell, s) in cells.iter_mut().zip(sum) { *cell += s; };
+        for side in 0..2 {
+            let l = x.local[side];
+            if l != FIXED { add(&mut self.diag[l as usize], &sums[side][side]); }
+        }
+        if block != FIXED {
+            let (lo, hi) = if x.local[0] < x.local[1] { (0, 1) } else { (1, 0) };
+            add(&mut self.off[block as usize], &sums[lo][hi]);
+        }
+    }
+
     /// The nominal weights of a row (or of a tangent pair, on its first row: each tangent row at its own stiffness).
     fn nominal(eqs: &[Eq], e: usize) -> [f64; 3] {
         let eq = &eqs[e];
@@ -1756,7 +1769,10 @@ impl NextGen {
                 dense[(6 * body + r) * dof + 6 * body + c] += value;
             });
             for distance in distances {
-                distance.add_tension(eqs, |_, row, weight| Self::add_outer(dense, dof, row, row, weight));
+                distance.add_tension(eqs, |_, row, tension| match tension {
+                    distance::Tension::Row(weight) => Self::add_outer(dense, dof, row, row, weight),
+                    distance::Tension::Blocks(sums) => Self::add_sums(dense, dof, row, sums),
+                });
             }
             delta.copy_from_slice(rhs);
             for (l, g) in extra {
@@ -1772,7 +1788,10 @@ impl NextGen {
             blocks.diag[body][6 * r + c] += value;
         });
         for distance in distances {
-            distance.add_tension(eqs, |index, row, weight| blocks.add(blocks.eq_block[index], row, row, weight));
+            distance.add_tension(eqs, |index, row, tension| match tension {
+                distance::Tension::Row(weight) => blocks.add(blocks.eq_block[index], row, row, weight),
+                distance::Tension::Blocks(sums) => blocks.add_sums(blocks.eq_block[index], row, sums),
+            });
         }
         for (l, g) in extra {
             for (c, g) in g.iter().enumerate() { blocks.diag[*l][7 * c] += g; }
@@ -1819,6 +1838,22 @@ impl NextGen {
         };
         let result = pcr.solve(dof, rhs, delta, stop, precondition, |x, y| blocks.product(n, x, y));
         (result.iterations, result.residual, gradient)
+    }
+
+    /// Add a row's per-end-pair blocks (`sums[a][b]`, see distance::Tension) into the dense Hessian.
+    fn add_sums(dense: &mut [f64], dof: usize, row: &Eq, sums: &[[[f64; 36]; 2]; 2]) {
+        for sa in 0..2 {
+            if row.local[sa] == FIXED { continue; }
+            let la = row.local[sa] as usize;
+            for sb in 0..2 {
+                if row.local[sb] == FIXED { continue; }
+                let lb = row.local[sb] as usize;
+                for r in 0..6 {
+                    let cells = &mut dense[(6 * la + r) * dof + 6 * lb..(6 * la + r) * dof + 6 * lb + 6];
+                    for (cell, s) in cells.iter_mut().zip(&sums[sa][sb][6 * r..6 * r + 6]) { *cell += s; }
+                }
+            }
+        }
     }
 
     fn add_outer(dense: &mut [f64], dof: usize, a: &Eq, b: &Eq, weight: f64) {
