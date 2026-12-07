@@ -8,7 +8,8 @@ pub(super) struct ActiveDistance {
     axis: DVec3,
     inverse_radius: f64,
     sign: f64,
-    transverse: [[[f64; 6]; 2]; 2],
+    transverse: [[[f64; 6]; 2]; 3],
+    rows: usize,
     curvature: f64,
     start_j: [[f64; 6]; 2],
     start_target: f64,
@@ -19,15 +20,15 @@ impl ActiveDistance {
         let gap = geometry.gap.as_dvec3();
         let inverse_radius = gap.length_recip();
         let axis = gap * inverse_radius;
-        let tangent = axis.any_orthonormal_vector();
-        let transverse = [tangent, axis.cross(tangent)].map(|tangent| {
+        let (tangents, rows) = transverse_basis(axis);
+        let transverse = tangents.map(|tangent| {
             std::array::from_fn(|end| {
                 let t = if end == 0 { -tangent } else { tangent };
                 let angular = geometry.arms[end].as_dvec3().cross(t);
                 [t.x, t.y, t.z, angular.x, angular.y, angular.z]
             })
         });
-        Self { at, geometry: *geometry, axis, inverse_radius, transverse, curvature: dt * inverse_radius,
+        Self { at, geometry: *geometry, axis, inverse_radius, transverse, rows, curvature: dt * inverse_radius,
             sign: if eq.kind == Kind::Normal { -1.0 } else { 1.0 },
             start_j: eq.j, start_target: eq.target }
     }
@@ -67,14 +68,14 @@ impl ActiveDistance {
         eq.target = NextGen::jv(local, eq, &local.v) - self.sign * speed + f64::from(self.geometry.target);
     }
 
-    /// The two transverse point Jacobians factor the positive Hessian of
+    /// The transverse point Jacobians factor the positive Hessian of
     /// axial tension, whose weight is impulse times dt / radius.
     pub(super) fn add_tension(&self, eqs: &[Eq], mut add: impl FnMut(usize, &Eq, f64)) {
         let mut row = eqs[self.at];
         let tension = -self.sign * row.p;
         if tension <= 0.0 { return; }
         let weight = self.curvature * tension;
-        for j in &self.transverse {
+        for j in &self.transverse[..self.rows] {
             row.j = *j;
             add(self.at, &row, weight);
         }
@@ -131,6 +132,27 @@ pub(super) fn step_fraction(distances: &[ActiveDistance], eqs: &[Eq], rhs: &[f64
 }
 
 /// Second-order distance derivative measured on the centred rod and single-bob hangers.
+/// The rows whose outer products sum to the projector I - a a^T off the axis.
+/// By default these are the projected unit axes, e_i - a_i a, so an axis with
+/// no component along a world axis couples nothing into it: a pendulum swinging
+/// in the xy plane keeps z exactly 0, as Studio 0.749 does (L3-CONSTRAINTS §6,
+/// cradle-tangent-start). REE_DISTANCE_PROJECTOR=0 restores the two
+/// any_orthonormal_vector tangents, whose cross terms cancel only to rounding.
+fn transverse_basis(axis: DVec3) -> ([DVec3; 3], usize) {
+    if projector_rows() {
+        let a = axis.to_array();
+        (std::array::from_fn(|i| DVec3::from_array(std::array::from_fn(|k| f64::from(u8::from(i == k)) - a[i] * a[k]))), 3)
+    } else {
+        let tangent = axis.any_orthonormal_vector();
+        ([tangent, axis.cross(tangent), DVec3::ZERO], 2)
+    }
+}
+
+pub(super) fn projector_rows() -> bool {
+    static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    *ON.get_or_init(|| std::env::var("REE_DISTANCE_PROJECTOR").as_deref() != Ok("0"))
+}
+
 fn radial_motion(axis: DVec3, inverse_radius: f64, velocity: DVec3, dt: f64) -> (DVec3, f64) {
     let radial = axis.dot(velocity);
     let transverse = velocity - radial * axis;
@@ -141,6 +163,28 @@ fn radial_motion(axis: DVec3, inverse_radius: f64, velocity: DVec3, dt: f64) -> 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn projector_rows_span_the_transverse_plane_without_leaving_it() {
+        // cradle-tangent-start: a bob swinging in the xy plane, Studio keeps pz exactly 0.
+        let axis = DVec3::new(0.199562967, -7.0, 0.0).normalize();
+        let (rows, n) = transverse_basis(axis);
+        assert_eq!(n, 3);
+        let mut sum = [[0.0f64; 3]; 3];
+        for t in &rows[..n] {
+            for i in 0..3 { for k in 0..3 { sum[i][k] += t[i] * t[k]; } }
+        }
+        let a = axis.to_array();
+        for i in 0..3 {
+            for k in 0..3 {
+                let projector = f64::from(u8::from(i == k)) - a[i] * a[k];
+                assert!((sum[i][k] - projector).abs() < 1e-15, "{i}{k}");
+            }
+        }
+        // Exact zeros: nothing couples the z direction to x or y.
+        for i in 0..2 { assert_eq!((sum[i][2], sum[2][i]), (0.0, 0.0)); }
+        assert_eq!(rows[2], DVec3::Z);
+    }
 
     #[test]
     fn swinging_bob_uses_the_second_order_distance_derivative() {
