@@ -1,9 +1,13 @@
 // run.mjs's run modes that change no score: the auto-detach rule, --sweep-env's switch sets and table, --canary's
 // selection. node --test tools/physics/run-modes.test.mjs
 import assert from "node:assert/strict";
+import fs from "node:fs";
+import os from "node:os";
+import path from "node:path";
 import { spawnSync } from "node:child_process";
 import test from "node:test";
-import { canarySelection, foregroundReason, options, sweepMatrix, sweepTable } from "./run.mjs";
+import { fileURLToPath } from "node:url";
+import { boardMovers, canarySelection, compactMode, compactReport, foregroundReason, options, sweepMatrix, sweepTable, topPerfRows } from "./run.mjs";
 
 const agent = { T3CODE_THREAD_ID: "thread-1" };
 
@@ -95,4 +99,201 @@ test("--canary picks about 60 scenes over every group, skips timing workloads an
 	assert.equal(canarySelection(items.slice(0, 10)).length, 10);
 	const untaken = new Set(items.filter(s => s.name.startsWith("drop/")).map(s => s.name));
 	assert.ok(!canarySelection(items, { untaken }).some(s => s.name.startsWith("drop/")), "scenes the board lists without truth are skipped");
+});
+
+test("compactReport caps terminal output, keeps errors and Next: intact, saves every line to board.txt, and honors --full / AV_COMPACT_BOARD=0", () => {
+	const dir = fs.mkdtempSync(path.join(os.tmpdir(), "compact-board-test-"));
+	try {
+		assert.equal(compactMode(options(["run"]), {}), true);
+		assert.equal(compactMode(options(["run", "--full"]), {}), false);
+		assert.equal(compactMode(options(["explain", "seed/ball-drop"]), {}), false);
+		assert.equal(compactMode(options(["run"]), { AV_COMPACT_BOARD: "0" }), false);
+
+		const boardFile = path.join(dir, "board.txt");
+		const origLog = console.log, origErr = console.error;
+		const out = [], err = [];
+		const captureOrig = fn => {
+			console.log = (...a) => out.push(a.join(" "));
+			console.error = (...a) => err.push(a.join(" "));
+			try { fn(); } finally { console.log = origLog; console.error = origErr; }
+		};
+
+		const longErr = "WARNING: " + "e".repeat(340);
+		const longSummary = "1602 scenarios: " + "s".repeat(320);
+		captureOrig(() => {
+			const done = compactReport(boardFile, { full: false, max: 12, env: {} });
+			try {
+				console.error(longErr);
+				done.section(
+					["10 regressions against the previous board:", ...Array.from({ length: 10 }, (_, i) => `  reg/s${i}: lost match exact → diverged`)],
+					["10 regressions against the previous board (top 5):", ...Array.from({ length: 5 }, (_, i) => `  reg/s${i}: lost match exact → diverged`)],
+				);
+				console.log(longSummary);
+				console.log("Used 1602 full references.");
+				console.log("band-scored: 18 (0 outside)");
+				for (let i = 0; i < 20; i++) console.log(`detail/row-${i}: extra line ${i}`);
+				console.log("Next: node tools/physics/run.mjs explain reg/s0");
+			} finally {
+				done();
+			}
+		});
+
+		assert.deepEqual(err, [longErr], "error lines are never truncated");
+		assert.ok(out.includes(longSummary), "scenarios summary line is never truncated");
+		assert.match(out.at(-1), /^Next: /, "Next: stays the final terminal line");
+		assert.match(out.at(-2), /^\.\.\. \d+ more lines in .*board\.txt \(--full prints them here; AV_COMPACT_BOARD=0 always does\)$/);
+		assert.ok(out.length + err.length <= 13, `terminal lines bounded (${out.length + err.length})`);
+		const saved = fs.readFileSync(boardFile, "utf8");
+		assert.ok(saved.includes("reg/s9: lost match"), "board.txt keeps every omitted regression");
+		assert.ok(saved.includes("detail/row-19: extra line 19"), "board.txt keeps every omitted detail line");
+
+		// AV_COMPACT_BOARD=0 and --full restore exact full output and write no board.txt.
+		for (const [label, opts] of [["env", { full: false, env: { AV_COMPACT_BOARD: "0" } }], ["flag", { full: true, env: {} }]]) {
+			const fullFile = path.join(dir, `unused-${label}.txt`);
+			const fullOut = [];
+			console.log = (...a) => fullOut.push(a.join(" "));
+			try {
+				const done = compactReport(fullFile, opts);
+				assert.equal(done.active, false);
+				done.section(["line-a", "line-b", "line-c"], ["line-a"]);
+				done();
+			} finally { console.log = origLog; }
+			assert.deepEqual(fullOut, ["line-a", "line-b", "line-c"], label);
+			assert.equal(fs.existsSync(fullFile), false, `${label} writes no board.txt`);
+		}
+	} finally {
+		fs.rmSync(dir, { recursive: true, force: true });
+	}
+});
+
+test("boardMovers ranks regressions worst-first and improvements best-first, and ignores truth-changed scenes", () => {
+	const mk = (name, status, frame, pos, extra = {}) => ({
+		name, status, source: "s1", reference: { sha256: "t1" },
+		...(frame != null ? { first: { frame } } : {}),
+		...(pos != null ? { max: { position: pos, rotation: 0 } } : {}),
+		...extra,
+	});
+	const prior = [
+		mk("a/lost", "exact", null, 0),
+		mk("b/earlier-small", "diverged", 20, 1),
+		mk("c/earlier-big", "diverged", 50, 1),
+		mk("d/peak-big", "diverged", 10, 0.1),
+		mk("e/peak-small", "diverged", 10, 0.2),
+		mk("f/gained", "diverged", 5, 2.0),
+		mk("g/later-big", "diverged", 5, 1.0),
+		mk("h/later-small", "diverged", 5, 1.0),
+		mk("i/lower-peak", "diverged", 5, 2.0),
+		mk("j/truth-changed", "diverged", 5, 2.0, { reference: { sha256: "old" } }),
+	];
+	const cand = [
+		mk("a/lost", "diverged", 3, 0.5),
+		mk("b/earlier-small", "diverged", 18, 1),
+		mk("c/earlier-big", "diverged", 10, 1),
+		mk("d/peak-big", "diverged", 10, 2.0),
+		mk("e/peak-small", "diverged", 10, 0.5),
+		mk("f/gained", "exact", null, 0),
+		mk("g/later-big", "diverged", 40, 1.0),
+		mk("h/later-small", "diverged", 10, 1.0),
+		mk("i/lower-peak", "diverged", 5, 0.2),
+		mk("j/truth-changed", "exact", null, 0, { reference: { sha256: "new" } }),
+	];
+	const found = [
+		{ name: "e/peak-small", kind: "peak position", base: 0.2, candidate: 0.5 },
+		{ name: "b/earlier-small", kind: "earlier divergence", base: 20, candidate: 18 },
+		{ name: "d/peak-big", kind: "peak position", base: 0.1, candidate: 2.0 },
+		{ name: "c/earlier-big", kind: "earlier divergence", base: 50, candidate: 10 },
+		{ name: "a/lost", kind: "lost match", base: "exact", candidate: "diverged" },
+	];
+	const { regressions: regs, improvements } = boardMovers(cand, prior, found);
+	assert.deepEqual(regs.map(r => r.name), ["a/lost", "c/earlier-big", "b/earlier-small", "d/peak-big", "e/peak-small"]);
+	assert.deepEqual(improvements.map(r => `${r.name}:${r.kind}`), [
+		"f/gained:gained match",
+		"g/later-big:later divergence",
+		"h/later-small:later divergence",
+		"i/lower-peak:lower peak position",
+	]);
+});
+
+test("topPerfRows prioritizes flagged rows then slowest ratios/ms, and sweepTable caps movers when maxMovers is given", () => {
+	const ok = { status: "comparable" };
+	const perfRows = [
+		{ name: "p/fast", perf: { ratio: 0.1, reeMs: 5, host: ok } },
+		{ name: "p/slow1", perf: { ratio: 0.9, reeMs: 50, host: ok } },
+		{ name: "p/flag", perf: { ratio: 0.2, reeMs: 10, host: { status: "heavy-load", cpuBusyRange: [70, 92] } } },
+		{ name: "p/slow2", perf: { ratio: 0.7, reeMs: 40, host: ok } },
+		{ name: "p/slow3", perf: { ratio: 0.5, reeMs: 30, host: ok } },
+		{ name: "p/slow4", perf: { ratio: 0.4, reeMs: 20, host: ok } },
+		{ name: "p/slow5", perf: { ratio: 0.3, reeMs: 15, host: ok } },
+	];
+	assert.deepEqual(topPerfRows(perfRows, 5).map(r => r.name), ["p/flag", "p/slow1", "p/slow2", "p/slow3", "p/slow4"]);
+
+	const mkRows = statuses => statuses.map((status, i) => ({ name: `g/s${i}`, status }));
+	const base = Array(8).fill("diverged"), arm = Array(8).fill("exact");
+	const compactSweep = sweepTable([
+		{ label: "base", env: {}, build: "abc", seconds: 1, totals: { exact: 0, "within-spread": 0, diverged: 8, error: 0 }, rows: mkRows(base) },
+		{ label: "REE_X=1", env: { REE_X: "1" }, build: "abc", seconds: 1, totals: { exact: 8, "within-spread": 0, diverged: 0, error: 0 }, rows: mkRows(arm) },
+	], { maxMovers: 5 });
+	assert.match(compactSweep.lines.at(-1), /g\/s4 \(diverged→exact\), and 3 more$/);
+});
+
+test("compact board mode leaves scoreboard.json, scoreboard.index.json and scoreboard.md identical, writes board.txt, and stays compatible with clusters/land-check/regressions/both", (t) => {
+	const here = path.dirname(fileURLToPath(import.meta.url));
+	const ree = process.env.REE_BIN || path.join(here, "../../target/release", process.platform === "win32" ? "ree.exe" : "ree");
+	if (!fs.existsSync(ree)) return t.skip("set REE_BIN to a built ree");
+	const names = ["drop/block-flat-low", "events/touch-mute", "shapes/cylinder-on-cylinder"];
+	const dir = fs.mkdtempSync(path.join(os.tmpdir(), "compact-board-e2e-"));
+	try {
+		const env = Object.fromEntries(Object.entries(process.env).filter(([k]) => !/^GATE_|^AV_MERGE_?TRAIN|^AV_COMPACT_BOARD/i.test(k)));
+		const stripMtime = raw => { const o = JSON.parse(raw); delete o.scoreboard.mtimeMs; return JSON.stringify(o); };
+		const runArm = (arm, extraArgs, extraEnv) => {
+			const outDir = path.join(dir, arm);
+			const res = spawnSync(process.execPath, [path.join(here, "run.mjs"), "run", "--fg", "--solver", "nextgen", ...names, "--ree", ree, "--out", outDir, ...extraArgs],
+				{ encoding: "utf8", env: { ...env, AV_SCORE_CACHE: "0", ...extraEnv } });
+			assert.equal(res.status, 0, res.stdout + res.stderr);
+			return {
+				outDir,
+				out: res.stdout,
+				json: fs.readFileSync(path.join(outDir, "scoreboard.json")),
+				index: stripMtime(fs.readFileSync(path.join(outDir, "scoreboard.index.json"), "utf8")),
+				md: fs.readFileSync(path.join(outDir, "scoreboard.md")),
+				boardTxt: fs.existsSync(path.join(outDir, "board.txt")) ? fs.readFileSync(path.join(outDir, "board.txt"), "utf8") : null,
+			};
+		};
+		const compact = runArm("compact", [], {});
+		const fullFlag = runArm("full-flag", ["--full"], {});
+		const envOff = runArm("env-off", [], { AV_COMPACT_BOARD: "0" });
+		assert.ok(compact.json.equals(envOff.json), "scoreboard.json byte-identical");
+		assert.equal(compact.index, envOff.index, "scoreboard.index.json identical (modulo mtimeMs)");
+		assert.ok(compact.md.equals(envOff.md), "scoreboard.md byte-identical");
+		assert.ok(fullFlag.json.equals(envOff.json), "--full scoreboard.json byte-identical");
+		assert.ok(compact.boardTxt != null && compact.boardTxt.includes("3 scenarios:"), "board.txt saved in compact mode");
+		assert.equal(fullFlag.boardTxt, null, "--full does not write board.txt");
+		assert.equal(envOff.boardTxt, null, "AV_COMPACT_BOARD=0 does not write board.txt");
+		assert.match(compact.out, /^3 scenarios: /m);
+		assert.match(compact.out.trim().split(/\r?\n/).at(-1), /^Next: /);
+
+		// Downstream tools (regressions.mjs, clusters.mjs, land-check.mjs) parse compact boards identically.
+		const reg = spawnSync(process.execPath, [path.join(here, "regressions.mjs"), envOff.outDir, compact.outDir], { encoding: "utf8", env });
+		assert.equal(reg.status, 0, reg.stdout + reg.stderr);
+		const cl = spawnSync(process.execPath, [path.join(here, "clusters.mjs"), compact.outDir], { encoding: "utf8", env });
+		assert.equal(cl.status, 0, cl.stdout + cl.stderr);
+		const lc = spawnSync(process.execPath, [path.join(here, "land-check.mjs"), "--base", envOff.outDir, "--candidate", compact.outDir, "--off", compact.outDir], { encoding: "utf8", env });
+		assert.equal(lc.status, 0, lc.stdout + lc.stderr);
+		assert.match(lc.stdout, /^LAND-CHECK: PASS/m);
+
+		// --solver both keeps every scoreboard JSON identical and ends with the nextgen comparison row.
+		const bothCompact = path.join(dir, "both-compact"), bothOff = path.join(dir, "both-off");
+		const b1 = spawnSync(process.execPath, [path.join(here, "run.mjs"), "run", "--fg", "--solver", "both", ...names, "--ree", ree, "--out", bothCompact],
+			{ encoding: "utf8", env: { ...env, AV_SCORE_CACHE: "0" } });
+		const b2 = spawnSync(process.execPath, [path.join(here, "run.mjs"), "run", "--fg", "--solver", "both", ...names, "--ree", ree, "--out", bothOff],
+			{ encoding: "utf8", env: { ...env, AV_SCORE_CACHE: "0", AV_COMPACT_BOARD: "0" } });
+		assert.equal(b1.status, 0, b1.stdout + b1.stderr);
+		assert.equal(b2.status, 0, b2.stdout + b2.stderr);
+		for (const rel of ["scoreboard.json", "legacy/scoreboard.json", "nextgen/scoreboard.json"])
+			assert.ok(fs.readFileSync(path.join(bothCompact, rel)).equals(fs.readFileSync(path.join(bothOff, rel))), `${rel} differs`);
+		assert.match(b1.stdout.trim().split(/\r?\n/).at(-1), /^\| nextgen \| /, "merge-train-gates tail line preserved");
+		assert.doesNotMatch(b1.stdout, /^Next: /m, "duplicate child Next: lines suppressed in compact --solver both");
+	} finally {
+		fs.rmSync(dir, { recursive: true, force: true });
+	}
 });

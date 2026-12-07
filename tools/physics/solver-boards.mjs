@@ -77,11 +77,17 @@ export async function pairedBoards(argv, opts) {
 			entry.done = new Promise(resolve => { child.on("error", error => resolve({ error })); child.on("close", code => resolve({ code })); });
 			children[solver] = entry;
 		}
+		const compact = !opts?.full && process.env.AV_COMPACT_BOARD !== "0";
+		const relayStdout = buf => {
+			if (!compact) return buf;
+			const lines = buf.toString("utf8").split(/\r?\n/).filter(l => l !== "" && !/^Next: /.test(l));
+			return lines.length ? lines.join("\n") + "\n" : "";
+		};
 		const reports = [];
 		for (const solver of names) {
 			const { done, stdout, stderr, target } = children[solver];
 			const { code, error } = await done;
-			process.stdout.write(Buffer.concat(stdout));
+			process.stdout.write(relayStdout(Buffer.concat(stdout)));
 			process.stderr.write(Buffer.concat(stderr));
 			if (error) throw error;
 			if (!fs.existsSync(target)) throw new Error(solver + " produced no scoreboard (exit " + code + ").");

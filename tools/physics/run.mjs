@@ -111,37 +111,123 @@ export const optionTable = [
 ];
 const optionByName = new Map(optionTable.map(row => [row.name, row]));
 
-// A scoring run's report in at most 30 terminal lines: every line still goes to <out>/board.txt (the whole report as
-// before), the terminal keeps the errors and warnings, the scenario summary, the regression count, the reference and
-// band lines, Next: and the --profile-stages line, then fills up in order and ends with where the rest is. explain prints in full (it is the
-// detail asked for); --full or AV_COMPACT_BOARD=0 prints everything as before.
-function compactReport(file, { full = false, max = 30 } = {}) {
-	if (full || process.env.AV_COMPACT_BOARD === "0") return () => {};
-	const lines = [];
+// Compact terminal reporting (default; --full or AV_COMPACT_BOARD=0 prints everything as before).
+// Every full line goes to <out>/board.txt (or a temp file kept for a day without --out), while the terminal keeps all
+// errors and warnings untrimmed, the scenario/timing/reference/band/canary/profile summaries, top-5 movers or top-5
+// perf rows, a pointer to board.txt when lines are omitted, and Next: last. explain always prints in full.
+export const compactMode = (opts, env = process.env) => !opts?.full && !opts?.explain && env.AV_COMPACT_BOARD !== "0";
+
+const regPriority = { "lost match": 0, "remote band": 1, "earlier divergence": 2, "peak position": 3, "peak rotation": 4 };
+function regSeverity(r) {
+	if (r.kind === "earlier divergence") return (Number(r.base) || 0) - (Number(r.candidate) || 0);
+	if (r.kind === "peak position" || r.kind === "peak rotation") {
+		const b = Number(r.base) || 0, c = Number(r.candidate) || 0;
+		return (c / Math.max(b, 1e-12)) * 1e6 + (c - b);
+	}
+	return 0;
+}
+
+// Ranked regressions (worst first) and improvements (best first) against a previous board of the same solver.
+export function boardMovers(rows, priorRows, foundRegressions = []) {
+	const regs = [...(foundRegressions ?? [])].sort((a, b) =>
+		(regPriority[a.kind] ?? 9) - (regPriority[b.kind] ?? 9) || regSeverity(b) - regSeverity(a) || a.name.localeCompare(b.name, "en") || a.kind.localeCompare(b.kind, "en"));
+	const base = new Map((priorRows ?? []).map(row => [row.name, row]));
+	const improvements = [];
+	const matched = r => passes(r.status) && r.timeCoverage !== "partial";
+	const truth = r => r.reference?.sha256;
+	for (const row of rows ?? []) {
+		const before = base.get(row.name);
+		if (!before) continue;
+		if ((before.source && row.source && before.source !== row.source) || (truth(before) && truth(row) && truth(before) !== truth(row))) continue;
+		if (!matched(before) && matched(row)) {
+			improvements.push({ name: row.name, kind: "gained match", base: before.error ?? before.status, candidate: row.status, priority: 0, score: before.status === "diverged" ? 2 : 1 });
+			continue;
+		}
+		if (before.status !== "diverged" || row.status !== "diverged") continue;
+		const a = before.first?.frame, b = row.first?.frame;
+		if (Number.isInteger(a) && Number.isInteger(b) && b > a) {
+			improvements.push({ name: row.name, kind: "later divergence", base: a, candidate: b, priority: 1, score: b - a });
+			continue;
+		}
+		const p = before.max?.position, q = row.max?.position;
+		if (Number.isFinite(p) && Number.isFinite(q) && p >= regressionThresholds.factor * Math.max(q, 0) && p - q >= regressionThresholds.position)
+			improvements.push({ name: row.name, kind: "lower peak position", base: p, candidate: q, priority: 2, score: (p / Math.max(q, 1e-12)) * 1e6 + (p - q) });
+	}
+	improvements.sort((a, b) => a.priority - b.priority || b.score - a.score || a.name.localeCompare(b.name, "en"));
+	return { regressions: regs, improvements };
+}
+
+// Ranked perf rows (flagged first, then highest ree/Roblox ratio or ree ms/s) for compact --perf / --ree-only summaries.
+export function topPerfRows(rows, limit = 5) {
+	const score = r => {
+		if (r.perf) return { flag: timingFlag(r.perf) ? 1 : 0, ratio: Number.isFinite(r.perf.ratio) ? r.perf.ratio : -1, ms: Number.isFinite(r.perf.reeMs) ? r.perf.reeMs : -1 };
+		const sides = Object.values(r.bySide ?? {});
+		return { flag: sides.some(d => timingFlag(d)) ? 1 : 0, ratio: -1, ms: Math.max(-1, ...sides.map(d => Number.isFinite(d.reeMs) ? d.reeMs : -1)) };
+	};
+	return [...rows].sort((a, b) => {
+		const sa = score(a), sb = score(b);
+		return sb.flag - sa.flag || sb.ratio - sa.ratio || sb.ms - sa.ms || a.name.localeCompare(b.name, "en");
+	}).slice(0, limit);
+}
+
+function defaultBoardFile(opts, prefix = "") {
+	if (opts?.out) return path.join(path.resolve(opts.out), prefix ? `${prefix}board.txt` : "board.txt");
+	return path.join(os.tmpdir(), "ree-physics-boards", `${prefix}${new Date().toISOString().replace(/[:.]/g, "-")}-${process.pid}.txt`);
+}
+
+export function compactReport(file, { full = false, max = 30, env = process.env } = {}) {
+	if (full || env.AV_COMPACT_BOARD === "0") {
+		const finish = () => {};
+		return Object.assign(finish, {
+			active: false, file, finish,
+			section(fullLines) { for (const l of fullLines) console.log(l); },
+		});
+	}
+	const fileLines = [];
+	const termLines = [];
+	let omitted = 0;
 	const orig = { log: console.log, error: console.error };
 	const take = stream => (...args) => {
-		for (const l of args.map(a => (typeof a === "string" ? a : String(a))).join(" ").split("\n")) lines.push({ stream, l });
+		for (const l of args.map(a => (typeof a === "string" ? a : String(a))).join(" ").split("\n")) {
+			const entry = { stream, l };
+			fileLines.push(entry);
+			termLines.push(entry);
+		}
 	};
 	console.log = take("log");
 	console.error = take("error");
-	return () => {
+	const section = (fullLines, compactLines) => {
+		const split = list => list.flatMap(s => String(s).split("\n"));
+		const fl = split(fullLines), cl = split(compactLines);
+		for (const l of fl) fileLines.push({ stream: "log", l });
+		for (const l of cl) termLines.push({ stream: "log", l });
+		omitted += Math.max(0, fl.filter(l => l.trim()).length - cl.filter(l => l.trim()).length);
+	};
+	const finish = () => {
 		console.log = orig.log;
 		console.error = orig.error;
 		try {
 			fs.mkdirSync(path.dirname(file), { recursive: true });
-			fs.writeFileSync(file, lines.map(x => x.l).join("\n") + "\n");
+			fs.writeFileSync(file, fileLines.map(x => x.l).join("\n") + "\n");
 			const dir = path.dirname(file), old = Date.now() - 86_400_000;
 			if (path.basename(dir) === "ree-physics-boards") for (const n of fs.readdirSync(dir)) if (n.endsWith(".txt") && fs.statSync(path.join(dir, n)).mtimeMs < old) fs.unlinkSync(path.join(dir, n));
 		} catch {}
-		const must = x => x.stream === "error" || /^\d+ scenarios: |^\d+ timed with |regressions? against the previous board|^Used \d+ full references|^band-scored: |^Next: |^Canary |^Profile: /.test(x.l);
-		const cut = l => (l.length > 300 ? l.slice(0, 297) + "..." : l);
-		const room = max - 1 - lines.filter(must).length;
+		const must = x => x.stream === "error" || /^\d+ scenarios: |^\d+ timed (?:with|locally with) |(?:regressions?|improvements?) against the previous board|^Used \d+ full references|^band-scored: |^Next: |^Canary |^Profile: |^Stored measured step clocks |^Restored \d+ of |^Sweep over one ree build/.test(x.l);
+		const keepWhole = x => x.stream === "error" || /^\d+ scenarios: |^\d+ timed (?:with|locally with) |^Next: /.test(x.l);
+		const cut = x => (keepWhole(x) || x.l.length <= 300 ? x.l : x.l.slice(0, 297) + "...");
+		const mustCount = termLines.filter(x => must(x) && x.l.trim()).length;
+		const room = Math.max(0, max - 1 - mustCount);
 		let extra = 0;
-		const shown = lines.filter(x => must(x) || (x.l.trim() && extra++ < room));
-		const hidden = lines.filter(x => x.l.trim()).length - shown.length;
-		for (const x of shown) (x.stream === "error" ? orig.error : orig.log)(cut(x.l));
+		const shown = termLines.filter(x => (must(x) && x.l.trim()) || (x.l.trim() && extra++ < room));
+		const shownSet = new Set(shown);
+		const hidden = omitted + termLines.filter(x => x.l.trim() && !shownSet.has(x)).length;
+		const nextIdx = shown.length && /^Next: /.test(shown[shown.length - 1].l) ? shown.length - 1 : -1;
+		const body = nextIdx >= 0 ? shown.slice(0, nextIdx) : shown;
+		for (const x of body) (x.stream === "error" ? orig.error : orig.log)(cut(x));
 		if (hidden > 0) orig.log(`... ${hidden} more line${hidden === 1 ? "" : "s"} in ${file} (--full prints them here; AV_COMPACT_BOARD=0 always does)`);
+		if (nextIdx >= 0) orig.log(cut(shown[nextIdx]));
 	};
+	return Object.assign(finish, { active: true, file, finish, section });
 }
 
 
@@ -420,33 +506,57 @@ const statusRank = Object.fromEntries(statuses.map((s, i) => [s, i]));
 async function sweep(argv, opts) {
 	const skip = new Set(["--sweep-env", "--json"]);
 	const base = argv.filter((arg, i) => !skip.has(arg) && !skip.has(argv[i - 1]) && arg !== "--fg");
+	const compact = compactMode(opts);
 	const dir = fs.mkdtempSync(path.join(os.tmpdir(), "ree-physics-sweep-"));
 	const arms = [];
+	const fullArmLog = [];
 	let exitCode = 0;
 	try {
 		for (const [i, arm] of opts.sweep.entries()) {
-			console.log(`== sweep arm ${i + 1}/${opts.sweep.length}: ${arm.label}`);
+			if (!compact) console.log(`== sweep arm ${i + 1}/${opts.sweep.length}: ${arm.label}`);
 			const before = Object.fromEntries(Object.keys(arm.env).map(k => [k, process.env[k]]));
 			for (const [k, v] of Object.entries(arm.env)) { if (v === "") delete process.env[k]; else process.env[k] = v; }
 			const file = path.join(dir, i + ".json"), started = Date.now();
 			process.exitCode = 0;
-			try { await main([...base, "--fg", "--json", file]); }
-			finally { for (const [k, v] of Object.entries(before)) { if (v === undefined) delete process.env[k]; else process.env[k] = v; } }
+			const origLog = console.log;
+			const captured = [];
+			if (compact) console.log = (...a) => captured.push(a.map(x => (typeof x === "string" ? x : String(x))).join(" "));
+			try { await main([...base, "--fg", ...(compact ? ["--full"] : []), "--json", file]); }
+			finally {
+				console.log = origLog;
+				for (const [k, v] of Object.entries(before)) { if (v === undefined) delete process.env[k]; else process.env[k] = v; }
+			}
 			exitCode ||= process.exitCode ?? 0;
 			const report = read(file);
-			arms.push({ ...arm, seconds: (Date.now() - started) / 1000, build: report.build, totals: report.totals, rows: report.rows });
+			const seconds = (Date.now() - started) / 1000;
+			if (compact) {
+				const t = report.totals;
+				console.log(`== sweep arm ${i + 1}/${opts.sweep.length}: ${arm.label} (${t.exact} exact, ${t["within-spread"]} within, ${t.diverged} diverged, ${t.error} error, ${seconds.toFixed(0)} s)`);
+				fullArmLog.push(`== sweep arm ${i + 1}/${opts.sweep.length}: ${arm.label}`, ...captured);
+			}
+			arms.push({ ...arm, seconds, build: report.build, totals: report.totals, rows: report.rows });
 		}
 	} finally {
 		fs.rmSync(dir, { recursive: true, force: true });
 	}
 	if (new Set(arms.map(a => a.build)).size > 1) throw new Error("The sweep's arms ran different ree builds.");
-	const result = sweepTable(arms);
-	for (const line of result.lines) console.log(line);
+	const fullResult = sweepTable(arms);
+	const result = compact ? sweepTable(arms, { maxMovers: 5 }) : fullResult;
+	if (compact) {
+		const reportDone = compactReport(defaultBoardFile(opts, "sweep-"), { full: false });
+		try {
+			reportDone.section([...fullArmLog, ...fullResult.lines], result.lines);
+		} finally {
+			reportDone();
+		}
+	} else {
+		for (const line of result.lines) console.log(line);
+	}
 	if (opts.json) atomic(path.resolve(opts.json), JSON.stringify({ solver: opts.solver, studio, build: arms[0]?.build, arms: result.arms }) + "\n");
 	process.exitCode = exitCode;
 }
 
-export function sweepTable(arms) {
+export function sweepTable(arms, { maxMovers = 12 } = {}) {
 	const baseRows = new Map(arms[0].rows.map(r => [r.name, r.status]));
 	const width = Math.max(4, ...arms.map(a => a.label.length));
 	const lines = [`Sweep over one ree build (${String(arms[0].build).slice(0, 12)}), ${arms[0].rows.length} scenes, ${arms.length} arms:`,
@@ -460,7 +570,7 @@ export function sweepTable(arms) {
 		out.push({ label: arm.label, env: arm.env, seconds: arm.seconds, totals: t, better, worse });
 	}
 	for (const arm of out.slice(1)) for (const [kind, list] of [["better", arm.better], ["worse", arm.worse]]) if (list.length)
-		lines.push(`${arm.label} ${kind}: ${list.slice(0, 12).map(m => `${m.name} (${m.from}→${m.to})`).join(", ")}${list.length > 12 ? `, and ${list.length - 12} more` : ""}`);
+		lines.push(`${arm.label} ${kind}: ${list.slice(0, maxMovers).map(m => `${m.name} (${m.from}→${m.to})`).join(", ")}${list.length > maxMovers ? `, and ${list.length - maxMovers} more` : ""}`);
 	return { lines, arms: out };
 }
 
@@ -1647,7 +1757,7 @@ export async function main(argv) {
 	};
 	if (key !== solver.name && opts.perf && !opts.names.length) throw new Error("Select the workload for startup-profile timing.");
 	if (opts.help) {
-		console.log(guide + "\n\nOptions: --takes N, --workers 1..4, --ree executable, --out directory, --json file, --ci. Use perf --ree-only for local timing, or --capture to retake the full selection.");
+		console.log(guide + "\n\nOptions: --takes N, --workers 1..4, --ree executable, --out directory, --json file, --ci, --full. Use perf --ree-only for local timing, or --capture to retake the full selection.");
 		return;
 	}
 	if (opts.bodies) {
@@ -1699,18 +1809,23 @@ export async function main(argv) {
 	let keep = false, rowStore = null, boardPool = null;
 	try {
 		if (opts.restore) {
-			let changed = 0;
-			if (opts.solver === "nextgen") {
-				for (const s of items) {
-					const stored = storeMeasuredClocks(s, cacheDirectory());
-					if (stored) { changed++; console.log(`${s.name}: stored the measured step clock of ${stored} take role${stored === 1 ? "" : "s"}.`); }
+			const reportDone = compactReport(defaultBoardFile(opts, "restore-"), { full: opts.full, max: 10 });
+			try {
+				let changed = 0;
+				if (opts.solver === "nextgen") {
+					for (const s of items) {
+						const stored = storeMeasuredClocks(s, cacheDirectory());
+						if (stored) { changed++; console.log(`${s.name}: stored the measured step clock of ${stored} take role${stored === 1 ? "" : "s"}.`); }
+					}
+					console.log(`Stored measured step clocks in ${changed} of ${items.length} fixtures. ${items.length - changed} already decode the same clock without the raw cache.`);
+					console.log("Next: " + command + " run"); return;
 				}
-				console.log(`Stored measured step clocks in ${changed} of ${items.length} fixtures. ${items.length - changed} already decode the same clock without the raw cache.`);
+				for (const s of items) if (restoreStoredCapture(s, cacheDirectory(), opts.takes)) changed++;
+				console.log(`Restored ${changed} of ${items.length} recordings from the raw cache. ${items.length - changed} already retained every measured value.`);
 				console.log("Next: " + command + " run"); return;
+			} finally {
+				reportDone();
 			}
-			for (const s of items) if (restoreStoredCapture(s, cacheDirectory(), opts.takes)) changed++;
-			console.log(`Restored ${changed} of ${items.length} recordings from the raw cache. ${items.length - changed} already retained every measured value.`);
-			console.log("Next: " + command + " run"); return;
 		}
 		if (opts.clock) {
 			const manifest = path.join(scratch, "capture.json");
@@ -1759,11 +1874,17 @@ export async function main(argv) {
 				catch (error) { rows.push({ name: s.name, sourceHash: s.hash, error: error.message }); }
 			}
 			const errors = rows.filter(r => r.error);
-			console.log(`${rows.length - errors.length} timed locally with one ree worker, ${errors.length} timing errors.`);
-			for (const row of rows) {
-				if (row.error) { console.error(row.name + ": " + row.error); continue; }
-				for (const [side, data] of Object.entries(row.bySide))
-					console.log(`${row.name} ${side}: ${fmt(data.reeMs)} ms per simulated second${atClock(data)} (PH ${row.firstPH}–${row.lastPH}, ${timingFlag(data) ?? "comparable"}).`);
+			const reportDone = compactReport(defaultBoardFile(opts, "perf-"), { full: opts.full });
+			try {
+				console.log(`${rows.length - errors.length} timed locally with one ree worker, ${errors.length} timing errors.`);
+				for (const row of errors) console.error(row.name + ": " + row.error);
+				const okRows = rows.filter(r => !r.error);
+				const formatRow = row => Object.entries(row.bySide).map(([side, data]) => `${row.name} ${side}: ${fmt(data.reeMs)} ms per simulated second${atClock(data)} (PH ${row.firstPH}–${row.lastPH}, ${timingFlag(data) ?? "comparable"}).`);
+				const fullLines = okRows.flatMap(formatRow);
+				const compactLines = topPerfRows(okRows, 5).flatMap(formatRow);
+				reportDone.section(fullLines, compactLines);
+			} finally {
+				reportDone();
 			}
 			if (opts.json) atomic(path.resolve(opts.json), JSON.stringify({ solver: opts.solver, startup: solver.startup, studio, engine: "physics on", build, rows }) + "\n");
 			if (errors.length) process.exitCode = 1;
@@ -2284,12 +2405,14 @@ export async function main(argv) {
 		report = { scoreVersion, solver: opts.solver, startup: solver.startup, studio, flagFile: solver.flagFile ?? null, engine: active ? "physics on" : "legacy free flight", build,
 			...(roundTwo ? {timingReference: "round-2"} : {}),
 			...(opts.birthTicks != null ? { requestedBirthTicks: opts.birthTicks } : {}), ...(gateScope ? { scope: "regression gate" } : {}), totals, rows };
+		let priorRows = null;
 		if (writeScoreboard || opts.json) {
 			let reference = previous?.studio === studio && (previous.scoreVersion ?? 1) === report.scoreVersion ? {source: previous.build, rows: previous.rows} : {};
 			if (opts.previous) {
 				const prior = read(path.join(opts.previous, "scoreboard.json"));
 				if ((prior.scoreVersion ?? 1) !== report.scoreVersion || (prior.solver ?? "legacy") !== opts.solver || prior.studio !== studio || !Array.isArray(prior.rows))
 					throw new Error("The previous scoreboard must use the same solver and Studio pin.");
+				priorRows = prior.rows;
 				reference = {source: prior.build, rows: prior.rows};
 				// (a scene can get much worse and stay diverged: regressions.mjs)
 				const found = regressions(rows, prior.rows);
@@ -2299,12 +2422,30 @@ export async function main(argv) {
 			report.distributions = scoreDistributions(rows, reference);
 		}
 		// (the run's scratch folder goes when it ends: without --out the report waits in the temp folder for a day)
-		const reportDone = compactReport(opts.out ? path.join(path.resolve(opts.out), "board.txt") : path.join(os.tmpdir(), "ree-physics-boards", `${new Date().toISOString().replace(/[:.]/g, "-")}-${process.pid}.txt`), { full: opts.full || Boolean(opts.explain) });
+		const reportDone = compactReport(defaultBoardFile(opts), { full: opts.full || Boolean(opts.explain) });
 		try {
+		const movers = reportDone.active && priorRows ? boardMovers(rows, priorRows, report.regressions?.rows ?? []) : null;
 		if (report.regressions?.rows.length) {
 			const lines = regressionLines(report.regressions.rows);
-			console.log(`${lines.length} regression${lines.length === 1 ? "" : "s"} against the previous board:\n  ${lines.slice(0, 20).join("\n  ")}${lines.length > 20 ? `\n  and ${lines.length - 20} more (scoreboard.json regressions)` : ""}`);
+			if (movers) {
+				const ranked = regressionLines(movers.regressions);
+				const top = ranked.slice(0, 5);
+				reportDone.section(
+					[`${lines.length} regression${lines.length === 1 ? "" : "s"} against the previous board:`, ...lines.map(l => "  " + l)],
+					[`${lines.length} regression${lines.length === 1 ? "" : "s"} against the previous board${ranked.length > 5 ? " (top 5)" : ""}:`, ...top.map(l => "  " + l)],
+				);
+			} else {
+				console.log(`${lines.length} regression${lines.length === 1 ? "" : "s"} against the previous board:\n  ${lines.slice(0, 20).join("\n  ")}${lines.length > 20 ? `\n  and ${lines.length - 20} more (scoreboard.json regressions)` : ""}`);
+			}
 		} else if (report.regressions) console.log("No regressions against the previous board.");
+		if (movers?.improvements.length) {
+			const impLines = regressionLines(movers.improvements);
+			const topImp = impLines.slice(0, 5);
+			reportDone.section(
+				[`${impLines.length} improvement${impLines.length === 1 ? "" : "s"} against the previous board:`, ...impLines.map(l => "  " + l)],
+				[`${impLines.length} improvement${impLines.length === 1 ? "" : "s"} against the previous board${impLines.length > 5 ? " (top 5)" : ""}:`, ...topImp.map(l => "  " + l)],
+			);
+		}
 		// A gate fails on a regression the package has not explained (--explained <file>, one "scene" or "scene: kind" per line).
 		const unexplained = (report.regressions?.rows ?? []).filter(r => !report.regressions.explained?.includes(r.name + ": " + r.kind));
 		if (unexplained.length) {
@@ -2342,13 +2483,18 @@ export async function main(argv) {
 			stage("jsonWrite", () => { atomic(path.join(out, "scoreboard.md"), markdown(report)); writeBoard(path.join(out, "scoreboard.json")); });
 		}
 		const timingErrors = rows.filter(r => r.perf?.error);
-		if (opts.perf) for (const r of rows.filter(r => r.perf)) {
-			if (r.perf.error) console.error(`${r.name} timing failed: ${r.perf.error}`);
-			else {
-				console.log(`${r.name}: ${timingFlag(r.perf) ?? fmt(r.perf.ratio) + "× Roblox"} (${fmt(r.perf.reeMs)} / ${fmt(r.perf.robloxMs)} ms per simulated second${atClock(r.perf)})${r.perf.coverage ? " across " + r.perf.coverage : ""}${r.perf.reason ? " — " + r.perf.reason : ""}`);
-				for (const [side, data] of Object.entries(r.perf.bySide)) for (const c of data.cohorts ?? [])
-					console.log(`  ${side} ${r.perf.unit ? r.perf.unit + "=" : ""}${c.label}, PH ${c.first}–${c.last}: ${timingFlag(c) ?? fmt(c.ratio) + "×"} (${fmt(c.reeMs)} / ${fmt(c.robloxMs)} ms/s)`);
-			}
+		if (opts.perf) {
+			const perfRows = rows.filter(r => r.perf);
+			for (const r of perfRows) if (r.perf.error) console.error(`${r.name} timing failed: ${r.perf.error}`);
+			const okPerf = perfRows.filter(r => !r.perf.error);
+			const formatPerf = (r, withCohorts) => [
+				`${r.name}: ${timingFlag(r.perf) ?? fmt(r.perf.ratio) + "× Roblox"} (${fmt(r.perf.reeMs)} / ${fmt(r.perf.robloxMs)} ms per simulated second${atClock(r.perf)})${r.perf.coverage ? " across " + r.perf.coverage : ""}${r.perf.reason ? " — " + r.perf.reason : ""}`,
+				...(withCohorts ? Object.entries(r.perf.bySide).flatMap(([side, data]) => (data.cohorts ?? []).map(c =>
+					`  ${side} ${r.perf.unit ? r.perf.unit + "=" : ""}${c.label}, PH ${c.first}–${c.last}: ${timingFlag(c) ?? fmt(c.ratio) + "×"} (${fmt(c.reeMs)} / ${fmt(c.robloxMs)} ms/s)`)) : []),
+			];
+			const fullPerf = okPerf.flatMap(r => formatPerf(r, true));
+			const compactPerf = topPerfRows(okPerf, 5).flatMap(r => formatPerf(r, false));
+			reportDone.section(fullPerf, compactPerf);
 		}
 		if (profiling()) console.log(stageLine());
 		if (!argv.length) console.log("\n" + guide);
