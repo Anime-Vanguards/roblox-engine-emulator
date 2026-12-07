@@ -2280,7 +2280,7 @@ test("land-check turns the review checklist into one verdict", () => {
 });
 
 test("solve-diff pairs a solve one side lacks as a gap, and its CLI reads frame windows strictly", () => {
-	const solve = (solve, constraints, frame = 1) => ({ frame, solve, island: 0, dt: 1 / 240, bodies: 2, constraints, rows: { linear: 3 * constraints, angular: 0, unilateral: constraints }, its: [], end: null });
+	const solve = (solve, constraints, frame = 1, bodies = 2) => ({ frame, solve, island: 0, dt: 1 / 240, bodies, constraints, rows: { linear: 3 * constraints, angular: 0, unilateral: constraints }, its: [], end: null });
 	// Studio has an extra solve in the middle: the others pair with their own kind, the extra one is the gap.
 	const studio = [solve(1, 18), solve(2, 17), solve(3, 16), solve(4, 15), solve(5, 14)];
 	const ree = [solve(0, 18), solve(1, 16), solve(2, 15), solve(3, 14)];
@@ -2294,6 +2294,40 @@ test("solve-diff pairs a solve one side lacks as a gap, and its CLI reads frame 
 	assert.equal(anchored.anchored, true);
 	assert.deepEqual(anchored.differing.map(d => d.stage), ["missing in ree", "missing in Studio"]);
 	assert.match(diffText(anchored, { all: true }), /Studio frame 1 \(Studio solve 1:0, ree solve -\): missing in ree/);
+	// A solve on one side only is named by its cause: ree wakes the island a frame late, Studio puts it to sleep first.
+	assert.deepEqual(anchored.differing.map(d => d.cause), ["wake", "sleep"]);
+	assert.match(anchored.differing[0].what, /wake: ree first solves an island of 2 bodies at frame 2$/);
+	assert.match(anchored.differing[1].what, /sleep: Studio last solves an island of 2 bodies at frame 2$/);
+	const gap = solveDiff([1, 2, 3, 4].map(f => solve(f, 6, f)), [solve(1, 6, 1), solve(2, 6, 4)]);
+	assert.deepEqual(gap.differing.map(d => [d.studioFrame, d.cause]), [[2, "sleep"], [3, "sleep"]]);
+	assert.match(gap.first.what, /ree solves no island of 2 bodies from frame 2 to 3$/);
+	// ree splits Studio's 3-body island into 2 + 1; ree steps an island once where Studio steps it twice.
+	const split = solveDiff([solve(1, 6, 1, 3), solve(2, 6, 2, 3)], [solve(1, 6, 1, 3), solve(2, 3, 2, 2), solve(3, 1, 2, 1)]);
+	assert.deepEqual(split.differing.map(d => [d.stage, d.cause ?? null]), [["row set", null], ["missing in Studio", "island split"]]);
+	assert.match(split.differing[1].what, /island split: Studio solves those 3 bodies as 3 that frame, not 2 \+ 1$/);
+	// Not a split when the two sides' islands that frame hold different bodies (2 + 4 against 5).
+	const unrelated = solveDiff([{ ...solve(1, 6, 1), bodies: 2 }, { ...solve(1, 6, 1, 4), island: 1 }], [solve(1, 6, 1, 5)]);
+	assert.deepEqual(unrelated.differing.filter(d => d.stage === "missing in ree").map(d => d.cause ?? null), [null]);
+	const substeps = solveDiff([solve(1, 6, 1), solve(2, 6, 1), solve(3, 6, 2)], [solve(1, 6, 1), solve(2, 6, 2)]);
+	assert.deepEqual(substeps.differing.map(d => d.cause), ["substeps"]);
+	assert.match(substeps.first.what, /substeps: ree solves an island of 2 bodies in 1 steps that frame, not 2$/);
+	// Two islands of as many bodies in one step, one of them missing: a sleeping island, not a substep.
+	const twin = f => [solve(f, 6, f), { ...solve(f, 6, f), island: 1 }];
+	const asleep = solveDiff([1, 2, 3].flatMap(twin), [...twin(1), ...twin(2), solve(3, 6, 3)]);
+	assert.deepEqual(asleep.differing.map(d => [d.studioFrame, d.cause]), [[3, "sleep"]]);
+	// Both sides sleep from frame 4; Studio wakes at 7, ree only at 9: frames 7 and 8 are a late wake, not a sleep.
+	const frames = list => list.map(f => solve(f, 6, f));
+	const late = solveDiff(frames([1, 2, 3, 7, 8, 9]), frames([1, 2, 3, 9]));
+	assert.deepEqual(late.differing.map(d => [d.studioFrame, d.cause]), [[7, "wake"], [8, "wake"]]);
+	assert.match(late.first.what, /wake: ree wakes an island of 2 bodies only at frame 9$/);
+	// The cause reads the whole traces, so --frames does not change it.
+	const gapped = [frames([...Array(20).keys()].map(i => i + 1)), frames([1, 2, 3, 4, 5, 6, 7, 8, 9, 15, 16, 17, 18, 19, 20])];
+	const whole = solveDiff(...gapped).differing, windowed = solveDiff(...gapped, { from: 10, to: 12 }).differing;
+	assert.deepEqual(windowed.map(d => d.what), whole.filter(d => d.studioFrame >= 10 && d.studioFrame <= 12).map(d => d.what));
+	assert.match(windowed[0].what, /sleep: ree solves no island of 2 bodies from frame 10 to 14$/);
+	// Without shared frames the cause is left out: frames on the two sides mean different moments.
+	const unanchored = solveDiff([solve(1, 18, 1), solve(2, 9, 2)], [solve(0, 18, 5)]);
+	assert.deepEqual([unanchored.anchored, unanchored.first.stage, unanchored.first.cause], [false, "missing in ree", undefined]);
 	assert.deepEqual([parseArgs(["a", "--frames", "10-"]).from, parseArgs(["a", "--frames", "10-"]).to], [10, Infinity]);
 	assert.deepEqual([parseArgs(["a", "--frames", "7"]).from, parseArgs(["a", "--frames", "7"]).to], [7, 7]);
 	assert.deepEqual([parseArgs(["a", "--frames", "-4"]).from, parseArgs(["a", "--frames", "-4"]).to], [-Infinity, 4]);

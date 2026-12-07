@@ -23,8 +23,8 @@
 //   position stage  the position stage's inertial term
 //   step end      max speed, correction or displacement after the step (integration and write-back); "step end
 //                 (float32 solve)" when ree solved the island on its float32 path, which logs no iterations to compare
-// and unmatched solves are `missing in ree` / `missing in Studio` (sleep, wake, or an island split differently).
-// Sleep filters themselves are not modelled here (CORE-O's domreplay.mjs replays them for one scene).
+// and unmatched solves are `missing in ree` / `missing in Studio`, each named by its cause when the frames line up
+// (missingCause): sleep, wake, or an island split differently. The sleep filters themselves are not replayed here.
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
@@ -257,16 +257,21 @@ export function pairFrame(studio, ree, tol = 1e-6) {
 // Aligns the two traces and compares each pair (compareSolve). When both traces mark frames on the same clock (a
 // frame-locked take, or ree replayed on the take's own frame schedule by --ree), solves are paired frame by frame (pairFrame);
 // otherwise, or when fewer than half the shorter trace's frames are shared, the whole sequences are aligned at once (at most 6000 solves a side).
-// --frames limits both sides to those frames. Unpaired solves are `missing in ree` / `missing in Studio`.
+// --frames limits both sides to those frames. Unpaired solves are `missing in ree` / `missing in Studio`, with a
+// `cause` (missingCause) when the frames line up.
 // -> { solves: [studio, ree], anchored, matched, differing: [{ frame, studioFrame, studioSolve, reeSolve, stage, what,
-// studio, ree }], first, byStage }.
+// cause?, studio, ree }], first, byStage }.
 export function solveDiff(studioSolves, reeSolves, { tol = 1e-6, from = -Infinity, to = Infinity } = {}) {
 	const inside = s => s.frame != null && s.frame >= from && s.frame <= to;
 	const studio = studioSolves.filter(inside), ree = reeSolves.filter(inside);
 	const framesOf = list => new Set(list.map(s => s.frame));
+	// The traces line up when they share at least half the shorter one's frames.
+	const linedUp = (a, b) => {
+		const [fa, fb] = [framesOf(a), framesOf(b)];
+		return [...fa].filter(f => fb.has(f)).length >= Math.max(1, 0.5 * Math.min(fa.size, fb.size));
+	};
 	const [fs1, fs2] = [framesOf(studio), framesOf(ree)];
-	const shared = [...fs1].filter(f => fs2.has(f)).length;
-	const anchored = shared >= Math.max(1, 0.5 * Math.min(fs1.size, fs2.size));
+	const anchored = linedUp(studio, ree);
 	let pairs;
 	if (anchored) {
 		pairs = [];
@@ -278,11 +283,18 @@ export function solveDiff(studioSolves, reeSolves, { tol = 1e-6, from = -Infinit
 	}
 	const differing = [];
 	let matched = 0;
+	// A side's solves that pair with none or with an island of another size: it grouped those bodies differently.
+	const regrouped = k => pairs.filter(p => p[k] && p[1 - k]?.bodies !== p[k].bodies).map(p => p[k]);
+	// A missing solve's cause reads the whole traces, and needs their frames to line up (not just the window's).
+	const regroupedBoth = [regrouped(0), regrouped(1)], whole = [studioSolves, reeSolves].map(list => list.filter(s => s.frame != null));
+	const named = linedUp(...whole);
 	for (const [s, r] of pairs) {
 		const at = { frame: (r ?? s).frame, studioFrame: s?.frame ?? null, studioSolve: s ? `${s.solve}:${s.island}` : null, reeSolve: r ? `${r.solve}:${r.island}` : null };
 		if (!s || !r) {
 			const one = s ?? r;
-			differing.push({ ...at, stage: s ? "missing in ree" : "missing in Studio", what: `dt ${Number(one.dt).toPrecision(4)}, ${one.bodies} bodies, ${one.constraints} constraints${!s && one.prescribedRows ? ` and ${one.prescribedRows} Prescribed rows Studio applies as forces` : ""}` });
+			const k = s ? 0 : 1;
+			const why = named ? missingCause(one, { mine: whole[k], other: whole[1 - k], regroupedMine: regroupedBoth[k], regroupedOther: regroupedBoth[1 - k], side: k ? "Studio" : "ree" }) : null;
+			differing.push({ ...at, stage: s ? "missing in ree" : "missing in Studio", what: `dt ${Number(one.dt).toPrecision(4)}, ${one.bodies} bodies, ${one.constraints} constraints${!s && one.prescribedRows ? ` and ${one.prescribedRows} Prescribed rows Studio applies as forces` : ""}${why ? `; ${why.cause}: ${why.detail}` : ""}`, ...(why ? { cause: why.cause } : {}) });
 			continue;
 		}
 		matched++;
@@ -292,6 +304,46 @@ export function solveDiff(studioSolves, reeSolves, { tol = 1e-6, from = -Infinit
 	const byStage = {};
 	for (const d of differing) byStage[d.stage] = (byStage[d.stage] ?? 0) + 1;
 	return { solves: [studio.length, ree.length], anchored, matched, differing, first: differing[0] ?? null, byStage };
+}
+
+// Why a solve (`one`) is on one side only, from both sides' whole traces (not just the --frames window), so the cause
+// doesn't change with the window. `mine` is the side with the solve, `other` the side without it; `regroupedMine` and
+// `regroupedOther` are each side's solves that pair with none or with an island of another size. Frames are compared
+// as they are, so the two traces' frames must line up. In order:
+// - "island split": that frame, both sides' regrouped solves hold the same number of bodies in islands of other sizes;
+// - "substeps": the other side solves an island of as many bodies that frame, in fewer steps;
+// - "sleep": the other side solves fewer islands of as many bodies that frame, or stopped solving one while this side
+//   kept solving it;
+// - "wake": the other side solves none since both stopped (or never had), and starts later than this side or never.
+// Null when the other side never solves an island of that size.
+export function missingCause(one, { mine, other, regroupedMine, regroupedOther, side = "the other side" }) {
+	const here = list => list.filter(o => o.frame === one.frame);
+	const total = list => list.reduce((n, o) => n + o.bodies, 0);
+	const splitOther = here(regroupedOther), splitMine = here(regroupedMine);
+	if (splitOther.length && total(splitOther) === total(splitMine))
+		return { cause: "island split", detail: `${side} solves those ${total(splitMine)} bodies as ${splitOther.map(o => o.bodies).join(" + ")} that frame, not ${splitMine.map(o => o.bodies).join(" + ")}` };
+	const n = one.bodies, sameMine = mine.filter(o => o.bodies === n), sameOther = other.filter(o => o.bodies === n);
+	const otherHere = here(sameOther), mineHere = here(sameMine);
+	if (otherHere.length) {
+		const steps = list => new Set(list.map(o => o.solve)).size;
+		if (steps(otherHere) < steps(mineHere)) return { cause: "substeps", detail: `${side} solves an island of ${n} bodies in ${steps(otherHere)} steps that frame, not ${steps(mineHere)}` };
+		return { cause: "sleep", detail: `${side} solves ${otherHere.length} islands of ${n} bodies that frame, not ${mineHere.length}` };
+	}
+	let last = -Infinity, next = Infinity;
+	for (const o of sameOther) {
+		if (o.frame < one.frame && o.frame > last) last = o.frame;
+		if (o.frame > one.frame && o.frame < next) next = o.frame;
+	}
+	if (last === -Infinity && next === Infinity) return null;
+	// The first frame of this side's unbroken run of solves up to this one: after a frame where both sides solved none,
+	// both slept and this side woke first.
+	const frames = new Set(sameMine.map(o => o.frame));
+	let start = one.frame;
+	while (frames.has(start - 1)) start--;
+	if (start > last + 1)
+		return { cause: "wake", detail: last === -Infinity ? `${side} first solves an island of ${n} bodies at frame ${next}`
+			: next < Infinity ? `${side} wakes an island of ${n} bodies only at frame ${next}` : `${side} does not solve an island of ${n} bodies again after frame ${last}` };
+	return { cause: "sleep", detail: next < Infinity ? `${side} solves no island of ${n} bodies from frame ${last + 1} to ${next - 1}` : `${side} last solves an island of ${n} bodies at frame ${last}` };
 }
 
 // --record: the scene's first differing stage goes into a stages file (results/stages.json beside CLUSTERS.md), which
