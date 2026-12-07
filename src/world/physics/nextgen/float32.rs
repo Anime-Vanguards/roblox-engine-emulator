@@ -19,7 +19,8 @@
 //! compliance, and a disc of radius μ·p_n checked for sticking first (FRICTION-O rules 5-7); their float32 order is not
 //! fitted yet.
 use glam::{Mat3, Vec3};
-use super::{Eq, Kind, CONTACT_COMPLIANCE, DUAL_ITERATIONS, FINE, FIXED, PENALTY, PENALTY_FLOOR, PENALTY_MAX};
+use super::{Eq, Kind, CONTACT_COMPLIANCE, CONTACT_POSITION_COMPLIANCE, DUAL_ITERATIONS, FINE, FIXED, PENALTY, PENALTY_FLOOR, PENALTY_MAX,
+    POSITION_ANGULAR, POSITION_EXPONENT};
 
 /// Which islands take the float32 order: `REE_NG_FLOAT32=0` none (kill switch), `=single` one-body islands only (the
 /// first form), otherwise every island with no body-body row whose bodies all qualify.
@@ -270,6 +271,101 @@ fn project(t: &mut [Row32], v: &[f32; 6], update: bool) {
     }
 }
 
+/// Whether a float32 island's position stage takes Studio's float32 order (kill switch `REE_NG_FLOAT32_POSITION=0`).
+pub(super) fn position_on() -> bool {
+    static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    crate::env_track::cached(crate::env_track::Key::REE_NG_FLOAT32_POSITION, &ON, |v| !matches!(v, Some("0" | "off")))
+}
+
+/// A body of a float32 island, for its position stage: the solver mass, the principal inertia and frame, and the world
+/// inertia.
+#[derive(Clone, Copy)]
+pub(super) struct Pose32 { pub m: f32, pub principal: Vec3, pub rot: Mat3, pub inertia: Mat3 }
+
+/// Studio's float32 position stage for an island of contact rows only, each body alone (Direct_BlockDiagonal): one
+/// Newton step from no correction, built as the velocity stage's. Fitted on solver-probes/pen-recovery's 13 single-body
+/// position stages, the correction u (from Studio's inertial_term_after = ½·W·u²) and its logged residual |grad|/W both
+/// exact on all 13:
+/// - weights W = m^0.3 and the inertia scaled by W·20/m (as the float64 stage); per row `w = 1/W + Σ (Rᵀ(r×n))ᵢ²/Iᵢ`,
+///   `P = max(min(750·F, 1e9)/240², 1/w)` with F = max(force, m·g), `ρ = P·rate²`, `α = c_pos·(h²·w)`,
+///   `sc = 1/(1 + ρ·α)`, `k = (ρ·sc)·h²`;
+/// - a row with a shift pushes `p = (ρ·shift)·sc`; gradient `−J·(h·p)` row by row; Hessian W and the inertia, then
+///   `Σ k·JᵀJ`; an LDLᵀ with each pivot inverted once and multiplied (dividing misses one of the 13 by an ulp).
+///
+/// Returns each body's correction velocity, as Studio writes it.
+pub(super) fn position(rows: &[Eq], bodies: &[Pose32], g: f64, dt: f64) -> Vec<[f32; 6]> {
+    let stride = (dt * FINE).round().max(1.0);
+    let (h, rate) = (stride as f32 / FINE as f32, FINE as f32 / stride as f32);
+    let h2 = h * h;
+    let compliance = CONTACT_POSITION_COMPLIANCE as f32;
+    bodies.iter().enumerate().map(|(l, body)| {
+        let weight = (f64::from(body.m).powf(POSITION_EXPONENT)) as f32;
+        let scale = (weight * POSITION_ANGULAR as f32) / body.m;
+        let principal = body.principal * scale;
+        let inertia = (body.inertia * scale).to_cols_array_2d();
+        let mut hess = [[0.0f32; 6]; 6];
+        for (c, line) in hess.iter_mut().enumerate().take(3) { line[c] = weight; }
+        for (c, column) in inertia.iter().enumerate() { for (r, &x) in column.iter().enumerate() { hess[3 + r][3 + c] += x; } }
+        let mut grad = [0.0f32; 6];
+        for row in rows {
+            let Some(side) = (0..2).find(|&side| row.local[side] != FIXED && row.local[side] as usize == l) else { continue };
+            let j: [f32; 6] = std::array::from_fn(|c| row.j[side][c] as f32);
+            let rb = body.rot.transpose() * Vec3::new(j[3], j[4], j[5]);
+            let w = 1.0 / weight + (rb.x * rb.x) / principal.x + (rb.y * rb.y) / principal.y + (rb.z * rb.z) / principal.z;
+            let force = row.force.max(row.mass * g) as f32;
+            let p = ((PENALTY as f32 * force).min(PENALTY_MAX as f32) / (FINE * FINE) as f32).max(1.0 / w);
+            let rho = p * (rate * rate);
+            let sc = 1.0 / (1.0 + rho * (compliance * (h2 * w)));
+            let k = (rho * sc) * h2;
+            // The row's float32 position target as Studio forms it where the row has one (`Eq::shift32`).
+            let shift = if row.shift32 != 0.0 { row.shift32 } else { row.shift as f32 };
+            if shift != 0.0 {
+                let hp = h * ((rho * shift) * sc);
+                for (g, &jc) in grad.iter_mut().zip(&j) { if jc != 0.0 { *g -= jc * hp; } }
+            }
+            for (line, &ja) in hess.iter_mut().zip(&j) {
+                let x = k * ja;
+                if x == 0.0 { continue; }
+                for (cell, &jb) in line.iter_mut().zip(&j) { *cell += x * jb; }
+            }
+        }
+        ldlt_inverse_pivots(&hess, grad.map(|g| -g)).unwrap_or([0.0; 6])
+    }).collect()
+}
+
+/// `ldlt` with each pivot inverted once and multiplied, as Studio's position stage solves.
+#[allow(clippy::needless_range_loop, clippy::neg_cmp_op_on_partial_ord)]
+fn ldlt_inverse_pivots(a: &[[f32; 6]; 6], b: [f32; 6]) -> Option<[f32; 6]> {
+    let mut l = [[0.0f32; 6]; 6];
+    let mut inv = [0.0f32; 6];
+    let mut d = [0.0f32; 6];
+    for j in 0..6 {
+        let mut s = a[j][j];
+        for k in 0..j { s -= l[j][k] * l[j][k] * d[k]; }
+        if !(s > 0.0) { return None; }
+        d[j] = s;
+        inv[j] = 1.0 / s;
+        for i in j + 1..6 {
+            let mut s = a[i][j];
+            for k in 0..j { s -= l[i][k] * l[j][k] * d[k]; }
+            l[i][j] = s * inv[j];
+        }
+    }
+    let mut z = [0.0f32; 6];
+    for i in 0..6 {
+        let mut s = b[i];
+        for k in 0..i { s -= l[i][k] * z[k]; }
+        z[i] = s;
+    }
+    let mut x = [0.0f32; 6];
+    for i in (0..6).rev() {
+        let mut s = z[i] * inv[i];
+        for k in i + 1..6 { s -= l[k][i] * x[k]; }
+        x[i] = s;
+    }
+    Some(x)
+}
+
 /// Dense LDLᵀ: `L D Lᵀ x = b` with a unit lower `L`, each sum accumulated in index order and each pivot divided once.
 /// Studio 0.749's single-body iterates (3×1×2 boxes of nine materials, residues 0 and 3) fit it: a decoupled axis moves by
 /// `−grad/H` in one rounding, where a Cholesky's `(−grad·r)·r` lands an ulp off (first contact steps 3/406 → 77/406
@@ -387,4 +483,24 @@ mod tests {
         a[2][2] = 0.0;
         assert!(ldlt(&a, b).is_none());
     }
+
+    /// Studio 0.749, solver-probes/pen-recovery (traced): a 2×2×2 box (5.6) overlapping a floor on its four corners. Its
+    /// position stage's correction, decoded from Studio's inertial_term_after = ½·m^0.3·u², at 240 Hz (0.3 deep at
+    /// birth) and at 60 Hz as it rises out, for the float32 position target `f32(f32(depth − 0.05)·0.1)`. The birth step
+    /// is a new contact, fitted here but gated off in `position_stage` for now (its impact force, see there).
+    #[test]
+    fn studio_position_stage_corrects_a_box_out_of_the_floor() {
+        let m = 5.6f32;
+        let principal = Vec3::splat(m * 8.0 / 12.0);
+        let body = Pose32 { m, principal, rot: Mat3::IDENTITY, inertia: Mat3::from_diagonal(principal) };
+        for (stride, shift, studio) in [(1.0, 0.024_999_997, 5.744_75), (4.0, 0.001_545_019_1, 0.088_757_49), (4.0, 0.000_956_614, 0.054_955_084)] {
+            let rows: Vec<Eq> = [(1.0, 1.0), (1.0, -1.0), (-1.0, 1.0), (-1.0, -1.0)].iter().map(|&(rx, rz)| Eq {
+                body: [FIXED, 0], local: [FIXED, 0], j: [[0.0; 6], [0.0, 1.0, 0.0, -rz, 0.0, rx]], mass: f64::from(m),
+                shift: f64::from(shift as f32), shift32: shift as f32, ..super::super::tests::equation(Kind::Normal, false, 0.0) }).collect();
+            let u = position(&rows, &[body], f64::from(196.2f32), stride / 240.0);
+            assert_eq!(u[0][1], studio as f32, "stride {stride}");
+            assert_eq!(u[0][0], 0.0);
+        }
+    }
+
 }

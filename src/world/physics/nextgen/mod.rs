@@ -173,6 +173,9 @@ struct Eq {
     force: f64,
     /// Position-stage displacement along the row, zero for none.
     shift: f64,
+    /// A contact normal's shift as Studio forms it in float32, `f32(f32(depth − allowance)·0.1)`, for the float32
+    /// position stage; 0 where `shift` isn't that alone.
+    shift32: f32,
     /// The row's error was clamped to its source's position cap (a RodConstraint's 72·dt).
     capped: bool,
     angular: bool,
@@ -840,9 +843,10 @@ impl NextGen {
                 }
                 cache.points[point].slip = slip as f32;
                 let shift = if depth > allowance { (depth - allowance) * RESOLUTION } else { 0.0 };
+                let shift32 = if depth > allowance { (p.depth - allowance as f32) * RESOLUTION as f32 } else { 0.0 };
                 let make = |axis: Vec3, target: f64, kind: Kind, lagged: f64| {
                     let mut eq = Eq { body: [FIXED; 2], local: [FIXED; 2], j: [[0.0; 6]; 2], target, lo: 0.0, hi: f64::INFINITY, capped: false,
-                        alpha: 0.0, rho: 0.0, k: 0.0, mu: 0.0, kind, curved: false, friction: f64::from(friction), mass, lagged, shift: 0.0,
+                        alpha: 0.0, rho: 0.0, k: 0.0, mu: 0.0, kind, curved: false, friction: f64::from(friction), mass, lagged, shift: 0.0, shift32: 0.0,
                         force: 0.0,
                         exits: false,
                         left: false,
@@ -875,6 +879,7 @@ impl NextGen {
                 };
                 let lagged = f64::from(warm.normal);
                 let mut n = make(normal, bounce, Kind::Normal, lagged);
+                n.shift32 = if n.shift == 0.0 { shift32 } else { 0.0 };
                 n.shift += shift;
                 n.mu = lagged * f64::from(dt);
                 n.write = Write::Point { pair: pair_index as u32, point: point as u8, t1, t2 };
@@ -961,7 +966,7 @@ impl NextGen {
             let ticks = (240.0 * dt).round().max(1.0) as i32;
             let fraction = if angular { 1.0 } else { 1.0 - (1.0f64 / 9.0).powi(ticks) };
             let capped = limit.is_finite() && row.error.is_some_and(|error| f64::from(error).abs() > limit);
-            let mut eq = Eq { body: [FIXED; 2], local: [FIXED; 2], j: [[0.0; 6]; 2], target: f64::from(row.target), capped,
+            let mut eq = Eq { body: [FIXED; 2], local: [FIXED; 2], j: [[0.0; 6]; 2], target: f64::from(row.target), capped, shift32: 0.0,
                 lo: f64::from(row.min_impulse), hi: f64::from(row.max_impulse), alpha: 0.0, rho: 0.0, k: 0.0, mu: 0.0, kind: Kind::Bounded,
                 friction: 0.0, mass, curved: row.pivot_start && row.error.is_some(), lagged: 0.0, shift: row.error.map(|error| -f64::from(error))
                     .or_else(|| row.position_target.map(|t| f64::from(t) * f64::from(dt) / fraction)).map_or(0.0, |shift| shift.clamp(-limit, limit)),
@@ -1560,7 +1565,11 @@ impl NextGen {
         // The local index of the body Studio numbers first in a two-body island (body::Rank), for Direct_TwoBody's order.
         let ranked = usize::from(n == 2 && !bodies.meta[local.id[0]].rank.before(&bodies.meta[local.id[1]].rank));
         if any_shift {
-            (position, correction32) = Self::position_stage(local, eqs, g, dt, &mut self.grad, &mut self.delta, &mut self.dense, &mut self.diag, &mut self.pcr, &mut self.blocks, n, cap, ranked);
+            // A float32 island's position stage takes Studio's float32 order too (`float32::position`).
+            let pose32: Option<Vec<float32::Pose32>> = (in_float32 && float32::position_on()).then(|| local.id.iter().map(|&id| float32::Pose32 {
+                m: 1.0 / bodies.inv_mass[id], principal: float32::principal(bodies.local_inertia(id)), rot: Mat3::from_quat(bodies.rot[id]),
+                inertia: bodies.world_body(id).inertia }).collect());
+            (position, correction32) = Self::position_stage(local, eqs, g, dt, &mut self.grad, &mut self.delta, &mut self.dense, &mut self.diag, &mut self.pcr, &mut self.blocks, n, cap, ranked, pose32.as_deref());
             if let Some(log) = log.as_mut() { log.position(local, eqs, &position, dt); }
         } else if let Some(log) = log.as_mut() {
             // Studio logs a position stage on every step, an empty one where nothing moves (all 31 traced scenes in
@@ -2168,7 +2177,8 @@ impl NextGen {
     /// displacements, and for a float32 Direct_TwoBody solve the correction velocities to write as they are.
     #[allow(clippy::too_many_arguments)]
     fn position_stage(local: &Local, eqs: &mut [Eq], g: f64, dt: f64, grad: &mut Vec<f64>, delta: &mut Vec<f64>, dense: &mut Vec<f64>,
-        diag: &mut Vec<f64>, pcr: &mut linear::Pcr, blocks: &mut Blocks, n: usize, cap: usize, ranked: usize) -> (Vec<[f64; 6]>, Option<Vec<[f32; 6]>>) {
+        diag: &mut Vec<f64>, pcr: &mut linear::Pcr, blocks: &mut Blocks, n: usize, cap: usize, ranked: usize,
+        pose32: Option<&[float32::Pose32]>) -> (Vec<[f64; 6]>, Option<Vec<[f32; 6]>>) {
         // Position weights stand in for the masses: a local copy with W in place of M.
         let mut weights = Local::default();
         for l in 0..n {
@@ -2294,6 +2304,23 @@ impl NextGen {
         // Exact arithmetic is unchanged: the same solution as the f64 solve of u = Δx/dt, scaled; only the rounding moves.
         // A curved island (`extra` non-empty) takes the f64 solve; every other two-body joint island keeps Direct_TwoBody,
         // in its pin form when a NextGen pin's point rows are in it.
+        // The float32 stage applies a row to its one solved side and leaves out a support's pose term (`boundary_pose`):
+        // any row against another body or an unprepared support keeps the float64 stage.
+        // INTERIM: a step with a new contact (no carried force) keeps the float64 stage too. Studio's position stage takes
+        // a new contact's impact force in its own float32 order, μ·((t − Jṽ)·rate) (or (μ·rate)·(t − Jṽ)), an ulp above
+        // the velocity stage's (μ·(t − Jṽ))·rate on float-probes/first-landing-h5 residue 1 (traced: Studio's u and
+        // residual need 5939.9560546875 for 5939.95556640625); with ree's inputs the float32 stage is exact on the
+        // landings at h5 residue 0 and filters/groups-collide. Lifted when this stage forms that force itself (FLOAT-O).
+        // Re-check set (land-check: moved a pose the float64 stage left on Studio's): bounce/materials-leather f23,
+        // bounce/weights-floor-dominant f24, material-pairs/sample-bounce f18, seed/stack f7, measure-contact/recovery-clock
+        // and client/recovery-clock f15.
+        if let Some(pose32) = pose32 && extra.is_empty()
+            && rows.iter().all(|row| !row.joint && row.local.contains(&FIXED) && row.boundary_pose == 0.0
+                && (row.kind != Kind::Normal || row.lagged > 0.0)) {
+            let correction = float32::position(&rows, pose32, g, dt);
+            let shift = correction.iter().map(|c| std::array::from_fn(|i| f64::from(c[i]) * dt)).collect();
+            return (shift, Some(correction));
+        }
         let pin = pin_d2b() && rows.iter().any(|row| row.pin);
         if n == 2 && !rows.is_empty() && rows.iter().all(|row| row.joint) && extra.is_empty()
             && let Some(correction) = Self::direct_two_body(&weights, &rows, &k32, pin.then_some(&pin32[..]), ranked, dt) {
