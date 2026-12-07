@@ -438,6 +438,7 @@ impl Controllers {
 struct Motors {
     controls: Handle,
     supports: Vec<(BodyId, BodyId)>,
+    speeds: Vec<(BodyId, f32)>,
     redundant: Vec<(usize, BodyId)>,
     // Count only bodies used by this emission. Slots outside the current generation
     // belong to an earlier step, including sleeping mechanisms and destroyed parts.
@@ -502,6 +503,7 @@ impl rows::Source for Motors {
 
     fn emit(&mut self, step: &Step<'_>, rows: &mut Vec<Row>) {
         self.supports.clear();
+        self.speeds.clear();
         self.redundant.clear();
         self.generation += 1;
         let start = rows.len();
@@ -702,7 +704,20 @@ impl rows::Source for Motors {
             let mobile_floor = traction.filter(|s| step.inverse_mass(s.body) != 0.0);
             if let Some(s) = mobile_floor { count_drive(&mut self.uses, self.generation, s.body); }
             if let Some(s) = ground {
-                let next_speed = |v| if lowering {
+                // NextGen (L4-HUMANOID): the support speed is Studio's force law (motion::support_force_speed).
+                let force_law = step.next_generation && motion::support_force_enabled();
+                let support_mass = if force_law { step.grouped_mass(body) } else { mass };
+                let next_speed = |v: f32| if force_law {
+                    let acceleration = if lowering {
+                        motion::lowering_acceleration(lift, v, drive.clearance, drive.gravity)
+                    } else if r.touchdown_brake && lift >= 0.0 {
+                        motion::touchdown_acceleration(lift, v)
+                    } else {
+                        let a = motion::spring_acceleration(lift, v);
+                        if isolated_floor && lift >= 0.0 { a.max(-drive.gravity) } else { a }
+                    };
+                    motion::support_force_speed(acceleration, v, support_mass, drive.gravity, step.dt)
+                } else if lowering {
                     motion::lowering_speed(lift, v, drive.clearance, drive.gravity, step.dt)
                 } else if r.touchdown_brake && lift >= 0.0 {
                     motion::touchdown_speed(lift, v, step.dt)
@@ -751,6 +766,19 @@ impl rows::Source for Motors {
                 if free_floor {
                     row.jacobian[0].linear *= 0.1;
                     row.jacobian[0].angular *= 0.1;
+                }
+                // NextGen (L4-HUMANOID, Studio 0.749): Studio solves no row for a rig standing on its own legs (CORE-O's
+                // L6-rowset: drive-rebuild-probe, rock-burst-ghost-player and ground-stand-drop log no Humanoid rows until
+                // f10-16). Its support is a force inside the root's inertial velocity. ree's solved row kept its 1e-7 joint
+                // compliance, so a standing root held vy -2^-23 (2 ulps of g·h) where Studio holds 0: 79 rows of clusters
+                // S4/S6 on main 20be662ad. On a still anchored floor, with no contact candidate and no incoming impulse, the
+                // speed replaces the root's vertical inertial velocity after gravity, and the row carries no impulse. With a
+                // contact the row stays: walking, climbing-slit-probe-facing and climb-attach-range moved away from Studio
+                // when the speed also went in under contact (crowd-crossing and jump-arc moved toward it).
+                if force_law && incoming.is_none() && step.inverse_mass(s.body) == 0.0 && r.floor_velocity == Vec3::ZERO && !contact {
+                    self.speeds.push((body, target));
+                    row.min_impulse = 0.0;
+                    row.max_impulse = 0.0;
                 }
                 rows.push(row);
                 self.supports.push((body, s.body));
@@ -893,6 +921,8 @@ impl rows::Source for Motors {
     }
 
     fn supports(&self) -> &[(BodyId, BodyId)] { &self.supports }
+
+    fn support_speeds(&self) -> &[(BodyId, f32)] { &self.speeds }
 }
 
 fn floor_row(step: &Step<'_>, body: BodyId, floor: Surface, axis: Vec3, target: f32, limits: [f32; 2]) -> Row {
@@ -951,7 +981,9 @@ pub(in crate::world) fn install(engine: &Rc<Engine>) -> Option<Handle> {
             Ok(crate::lua::values([crate::lua::convert::to_lua(lua, engine, &frame::vector_value(v))?]))
         }));
     }
-    rows::register(engine, Motors { controls: controls.clone(), supports: Vec::new(), redundant: Vec::new(), uses: Vec::new(), generation: 0 });
+    rows::register(engine, Motors { controls: controls.clone(), supports: Vec::new(), redundant: Vec::new(), uses: Vec::new(), generation: 0,
+        speeds: Vec::new(),
+    });
     let properties: Vec<_> = ["RigType", "HipHeight", "WalkSpeed", "AutoRotate", "MaxSlopeAngle",
         "UseJumpPower", "JumpPower", "JumpHeight", "Gravity"].iter().filter_map(|s| engine.reflection.name_id(s)).collect();
     let gravity = controls.borrow().names.gravity;

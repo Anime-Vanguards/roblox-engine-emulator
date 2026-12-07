@@ -1878,6 +1878,10 @@ impl Physics {
                     b.correction.linear[id] = Vec3::ZERO;
                     b.correction.spin[id] = Vec3::ZERO;
                 }
+                // A source's force-driven speeds (a Humanoid's support, L4-HUMANOID) replace the inertial velocity gravity gave.
+                if next_generation {
+                    self.sources.apply_support_speeds(b, |b, id| b.meta[id].near && tick.duration(b.meta[id].clock()).is_some());
+                }
                 if !self.broad.touch_pairs.is_empty() {
                     let sample = if substep == 0 { events::TouchSample::Start } else { events::TouchSample::Step };
                     self.events.substep = substep;

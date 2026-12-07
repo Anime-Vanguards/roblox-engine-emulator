@@ -134,6 +134,32 @@ pub(super) fn walk_velocity(walk: WalkInput, speed: f32, normal: Vec3, slope_cos
     Vec3::new(flat.x, rise / normal.y, flat.z).normalize_or_zero() * (speed * flat.length().min(1.0))
 }
 
+/// The acceleration behind [`lowering_speed`].
+pub(super) fn lowering_acceleration(error: f32, velocity: f32, target: f32, gravity: f32) -> f32 {
+    spring_acceleration(error.max(-0.1 * target), velocity).min(-gravity)
+}
+
+/// The acceleration behind [`touchdown_speed`].
+pub(super) fn touchdown_acceleration(error: f32, relative: f32) -> f32 {
+    spring_acceleration(error, relative).max(-150.0 * relative)
+}
+
+/// NextGen support (L4-HUMANOID, Studio 0.749): the support is a force on the root, integrated with gravity in binary32
+/// like the jump launch: `force = (a + g)·m`, `v += ((force - g·m)·h)·(1/m)`, with `a` the support's acceleration and
+/// `m` the grouped mass. At rest it gives exactly 0 (measure-humanoid/standing-onset holds vy 0 through f31, and so do
+/// game-moves/accessory-add and hipheight-change). From Studio's own frame-start states it reproduces standing-onset
+/// r6-0.25's f33-f40 bit for bit on all four residues. ree's `v + a·h` misses f33, f37, f38 and f40 by 1-2 ulps.
+pub(super) fn support_force_speed(acceleration: f32, v: f32, mass: f32, gravity: f32, h: f32) -> f32 {
+    let force = (acceleration + gravity) * mass;
+    v + ((force - gravity * mass) * h) * (1.0 / mass)
+}
+
+/// `REE_HUMANOID_SUPPORT_FORCE=0` keeps the NextGen support as a solved row with ree's `v + a·h` target (read once).
+pub(super) fn support_force_enabled() -> bool {
+    static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    *ON.get_or_init(|| std::env::var("REE_HUMANOID_SUPPORT_FORCE").as_deref() != Ok("0"))
+}
+
 /// jump-arc and jump-gravity: the default power launches at 53, and height mode
 /// follows sqrt(2gh). Gravity resumes on subsequent substeps.
 pub(super) fn launch_speed(power_mode: bool, setting: f32, gravity: f32) -> f32 {
@@ -232,6 +258,20 @@ mod tests {
         // JumpPower 35 lands on its target in one tick; jump-gravity's +0.000104015242 stand falls one ulp short.
         assert!(!launch_tick(launch_speed(true, 35.0, g), 0.0, mass, g, h).1);
         assert_eq!(launch_tick(launch_speed(true, 50.0, g), 0.00010401524, mass, g, h), (52.999992, true));
+    }
+
+    #[test]
+    fn nextgen_support_force_holds_rest_exactly_and_replays_the_standing_onset() {
+        let (h, g, mass) = (1.0 / 240.0, 196.2_f32, 12.6_f32);
+        assert_eq!(support_force_speed(spring_acceleration(0.0, 0.0), 0.0, mass, g, h).to_bits(), 0);
+        // measure-humanoid/standing-onset r6-0.25 (Studio 0.749, every residue): from f32's end state, four 240 Hz ticks
+        // toward the 35.25 target end f33 at 35.1566124 and +3.51760769; `v + a·h` gives +3.51760745.
+        let (mut y, mut v) = (35.085_625_f32, 5.457_593_f32);
+        for _ in 0..4 {
+            v = support_force_speed(spring_acceleration(35.25 - y, v), v, mass, g, h);
+            y += v * h;
+        }
+        assert_eq!((y, v), (35.156_612, 3.517_607_7));
     }
 
     #[test]

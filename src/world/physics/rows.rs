@@ -873,6 +873,9 @@ pub trait Source {
     fn end_frame(&mut self, _state: &mut State) {}
     /// Riders linked to a floor across a gap in the most recent emission.
     fn supports(&self) -> &[(BodyId, BodyId)] { &[] }
+    /// Next Generation: vertical speeds a source's force gives its bodies over this tick, written over the inertial
+    /// velocity after gravity (the source's own row on that axis carries no impulse).
+    fn support_speeds(&self) -> &[(BodyId, f32)] { &[] }
 }
 
 pub fn register(engine: &Engine, source: impl Source + 'static) {
@@ -929,10 +932,13 @@ pub(super) struct Sources {
     pub invalid_rotations: RefCell<Vec<BodyId>>,
     pub distances: RefCell<Vec<(usize, DistanceGeometry)>>,
     pub next_generation: bool,
+    /// The sources' support speeds belong to the rows in `rows` (cleared with them).
+    speeds_live: bool,
 }
 
 impl Sources {
     pub fn clear_rows(&mut self) {
+        self.speeds_live = false;
         self.rows.clear();
         self.point_starts.clear();
         self.distances.get_mut().clear();
@@ -1000,6 +1006,7 @@ impl Sources {
             if source.active() { source.emit(&step, &mut self.rows); }
             self.ends.push(self.rows.len());
         }
+        self.speeds_live = true;
     }
 
     pub fn solved(&mut self) {
@@ -1020,6 +1027,17 @@ impl Sources {
 
     pub fn end_frame(&mut self, state: &mut State) {
         for source in &mut self.list { source.end_frame(state); }
+    }
+
+    /// Write each active source's support speeds over the inertial velocity of the bodies this tick steps.
+    pub fn apply_support_speeds(&self, bodies: &mut Bodies, steps: impl Fn(&Bodies, BodyId) -> bool) {
+        if !self.speeds_live { return; }
+        for source in &self.list {
+            if !source.active() { continue; }
+            for &(body, speed) in source.support_speeds() {
+                if bodies.live(body) && steps(bodies, body) { bodies.velocity.linear[body].y = speed; }
+            }
+        }
     }
 
     pub fn record_support(&self, bodies: &mut Bodies) {

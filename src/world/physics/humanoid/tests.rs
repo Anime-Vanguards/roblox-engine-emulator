@@ -463,6 +463,24 @@ fn nextgen_platform_standing_rig_knocked_into_the_air_flies_at_240_hz() {
 }
 
 #[test]
+fn nextgen_standing_rig_holds_its_root_at_exactly_zero_vertical_speed() {
+    // Studio 0.749 measure-humanoid/standing-onset, game-moves/accessory-add: a rig standing on an anchored floor holds
+    // vy exactly 0 (L4-HUMANOID); a solved support row with its joint compliance left -2^-23.
+    let engine = Engine::new(Options { physics: true, physics_solver: Some(PhysicsSolver::NextGeneration), mode: "play".into(),
+        run_context: RunContext::Server, local_player: false, ..Options::default() }).unwrap();
+    let lua = mlua::Lua::new();
+    lua::start(&lua, &engine).unwrap();
+    run(&lua, &engine, &format!("{RIG}\n{}", r#"
+        frames(2)
+        for frame = 1, 30 do
+            frames(1)
+            assert(root.AssemblyLinearVelocity.Y == 0, "frame " .. frame .. ": vy " .. root.AssemblyLinearVelocity.Y)
+            assert(root.Position.Y == 3, "frame " .. frame .. ": y " .. root.Position.Y)
+        end
+    "#));
+}
+
+#[test]
 fn nextgen_rig_held_in_midair_stays_awake_past_the_sleep_window() {
     // Studio 0.749 measure-humanoid/vertical-reach: a rig a rigid AlignPosition holds still in midair keeps its
     // controller running well past the 120-tick NextGen sleep age (characters/ferry-passenger: a rider on a ferry).
