@@ -420,6 +420,15 @@ fn thin_floor() -> bool {
     *ON.get_or_init(|| std::env::var_os("REE_NEXTGEN_THIN_FLOOR").is_none_or(|v| v != "0"))
 }
 
+/// Studio 0.749 fo-probe/wake-hard and wake-stack, residues 0-3: a striker that wakes a sleeping plate also wakes the box
+/// asleep on it and the box asleep on that box. All three are in the strike frame's first solve. A velocity write on the
+/// plate leaves its load asleep (fo-probe/hold-slide), and a 0.5 stud/s push wakes nothing (fo-probe/wake-gentle), so
+/// only an impact wake reaches the loads. `REE_IMPACT_WAKES_LOADS=0` wakes the struck body alone.
+fn impact_wakes_loads() -> bool {
+    static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    *ON.get_or_init(|| std::env::var_os("REE_IMPACT_WAKES_LOADS").is_none_or(|v| v != "0"))
+}
+
 /// Emit each convex piece with its pose relative to the part and its own local bounds centre and half extents, with the
 /// Next Generation solver's mesh and union surfaces when `next_generation`. With `floor`, a Block collides at least
 /// [`COLLISION_MIN_HALF`] along each axis.
@@ -1398,8 +1407,14 @@ impl Physics {
                 }
             }
             if self.broad.wake.is_empty() { break; }
-            for &id in &self.broad.wake {
-                self.sleep_changed |= self.sleep.wake(&mut self.bodies, id, &mut self.events);
+            let loads = next_generation && impact_wakes_loads();
+            let mut index = 0;
+            while index < self.broad.wake.len() {
+                let id = self.broad.wake[index];
+                index += 1;
+                let woke = self.sleep.wake(&mut self.bodies, id, &mut self.events);
+                self.sleep_changed |= woke;
+                if woke && loads { self.broad.resting_loads(&self.bodies, id, frame.gravity); }
             }
             if self.next_generation() { self.prepare(state, setup, frame, true); }
         }

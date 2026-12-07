@@ -254,6 +254,50 @@ mod tests {
         "#);
     }
 
+    /// The fo-probe/wake-* rig: a 12x1x4 plate on an anchored ledge, overhanging it by 3, with a 2-stud box and a second
+    /// box on top asleep on the overhang, all frictionless. A striker of mass 100 rests 0.02 right of the plate. Returns
+    /// that `awake` parts are awake one frame after `trigger`.
+    fn assert_awake_after_a_push_on_the_sleeping_plate(trigger: &str, awake: usize, who: &str) {
+        let (vm, engine) = test_world(0);
+        run(&vm, &engine, r#"
+            local function part(name, size, pos, anchored, density)
+                local p = Instance.new("Part")
+                p.Name, p.Size, p.Position, p.Anchored = name, size, pos, anchored
+                p.CustomPhysicalProperties = PhysicalProperties.new(density or 1, 0, 0, 1, 1)
+                p.Parent = workspace
+            end
+            part("Ledge", Vector3.new(30, 4, 6), Vector3.new(15, -2, 0), true)
+            part("Plate", Vector3.new(12, 1, 4), Vector3.new(3, 0.5, 0), false)
+            part("Box", Vector3.one * 2, Vector3.new(-2, 2, 0), false)
+            part("Top", Vector3.one * 2, Vector3.new(-2, 4, 0), false)
+            part("Striker", Vector3.new(1, 1, 4), Vector3.new(9.52, 0.5, 0), true, 25)
+        "#);
+        for _ in 0..80 { scheduler::step(&vm, &engine, Some(1.0 / 60.0)).unwrap(); }
+        run(&vm, &engine, &format!(r#"
+            assert(workspace:GetNumAwakeParts() == 0, "the rig must be asleep before the push")
+            local striker, plate = workspace.Striker, workspace.Plate
+            {trigger}
+        "#));
+        scheduler::step(&vm, &engine, Some(1.0 / 60.0)).unwrap();
+        run(&vm, &engine, &format!(r#"
+            local awake = workspace:GetNumAwakeParts()
+            assert(awake == {awake}, "{who} should be awake, not " .. awake .. " parts")
+        "#));
+    }
+
+    #[test]
+    fn nextgen_sleep_an_impact_wakes_the_loads_asleep_on_the_struck_body() {
+        // Studio 0.749 fo-probe/wake-hard and wake-stack, residues 0-3: the striker freed at 10 stud/s wakes the plate,
+        // the box and the top box in the strike frame. fo-probe/wake-gentle: at 0.5 stud/s it stops against the sleeping
+        // plate, which stays asleep with its loads. fo-probe/hold-slide: a velocity write wakes the plate alone.
+        let strike = "striker.Anchored = false; striker.AssemblyLinearVelocity = Vector3.new(-10, 0, 0)";
+        assert_awake_after_a_push_on_the_sleeping_plate(strike, 4, "the striker, plate, box and top box");
+        let gentle = "striker.Anchored = false; striker.AssemblyLinearVelocity = Vector3.new(-0.5, 0, 0)";
+        assert_awake_after_a_push_on_the_sleeping_plate(gentle, 1, "the striker alone");
+        assert_awake_after_a_push_on_the_sleeping_plate("plate.AssemblyLinearVelocity = Vector3.new(-10, 0, 0)", 1,
+            "the written plate alone");
+    }
+
     #[test]
     fn nextgen_sleep_ages_the_ten_box_stack_on_world_starts_after_contact_promotion() {
         let (vm, engine) = test_world(0);
