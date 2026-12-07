@@ -44,7 +44,8 @@ export function parseStudioTrace(text) {
 		return solves.get(key);
 	};
 	for (const line of text.split(/\r?\n/)) {
-		const marker = line.match(/PHX \S+ take \d+ attempt \d+ (PRE|POST) (\d+)/);
+		// "PHX <scene> take <n> attempt <a> [clock <id>] PRE|POST <frame>": captures since 2026-12-07 name the take's clock
+		const marker = line.match(/PHX \S+ take \d+ attempt \d+(?: clock \S+)? (PRE|POST) (\d+)/);
 		if (marker) { frame = marker[1] === "PRE" ? Number(marker[2]) : frame; continue; }
 		const json = line.indexOf("primal_trace {");
 		if (json >= 0) {
@@ -72,7 +73,32 @@ export function parseStudioTrace(text) {
 	return [...solves.values()].filter(s => s.dt != null).sort((a, b) => a.solve - b.solve || a.island - b.island);
 }
 
-// ree's REE_PHYSICS_SOLVER_TRACE lines -> the same shape.
+// ree's constraint and row counts from a step's rowList, by trace.rs's rule (a contact's Normal row is one constraint and
+// one unilateral row besides its linear row; each joint row block is one constraint), leaving out Prescribed rows: ree
+// solves Torque and RocketPropulsion as rows of a fixed impulse, Studio applies them outside the solve and counts none.
+// A spring's Force rows stay: Studio counts the spring (spring-stop-limits-off: 1 constraint on both sides).
+// -> { constraints, rows, prescribedRows }.
+export const UNCOUNTED_KINDS = new Set(["Prescribed"]);
+export function reeCounts(rowList) {
+	const rows = { linear: 0, angular: 0, unilateral: 0 };
+	let constraints = 0, prescribedRows = 0, group = null;
+	for (const r of rowList) {
+		if (UNCOUNTED_KINDS.has(r.kind)) { prescribedRows++; continue; }
+		if (r.angular) rows.angular++; else rows.linear++;
+		if (r.kind === "Normal") rows.unilateral++;
+		if (r.joint) {
+			const key = `${r.owner}/${r.block}`;
+			if (group !== key) { constraints++; group = key; }
+		} else {
+			group = null;
+			if (r.kind === "Normal") constraints++;
+		}
+	}
+	return { constraints, rows, prescribedRows };
+}
+
+// ree's REE_PHYSICS_SOLVER_TRACE lines -> the same shape. A step that lists its rows (REE_PHYSICS_SOLVER_TRACE_ROWS, which
+// the replay sets) is counted by reeCounts; one that does not keeps ree's own counts, Prescribed rows included.
 export function parseReeTrace(text) {
 	const solves = [];
 	for (const line of text.split(/\r?\n/)) {
@@ -80,8 +106,10 @@ export function parseReeTrace(text) {
 		const t = JSON.parse(line);
 		if (t.solver && t.solver !== "nextgen") continue;
 		const v = t.stages?.velocity;
+		const counted = Array.isArray(t.rowList) ? reeCounts(t.rowList) : { constraints: t.constraints, rows: t.rows, prescribedRows: null };
 		solves.push({
-			frame: t.f, phase: t.phase, solve: t.solve, island: t.island, dt: t.dt, bodies: t.bodies, constraints: t.constraints, rows: t.rows, mass: t.mass,
+			frame: t.f, phase: t.phase, solve: t.solve, island: t.island, dt: t.dt, bodies: t.bodies, constraints: counted.constraints, rows: counted.rows,
+			prescribedRows: counted.prescribedRows, mass: t.mass,
 			budgets: v?.budgets ? { al: v.budgets.al, linear: v.budgets.linear } : null,
 			its: (v?.its ?? []).map(it => ({ al: it.al, inertialBefore: it.obj?.inertial_term_before, inertialAfter: it.obj?.inertial_term_after,
 				alBefore: it.obj?.constraint_al_before, alAfter: it.obj?.constraint_al_after, linearSolver: it.newton?.linear_solver, linearIterations: it.newton?.iterations })),
@@ -114,20 +142,28 @@ export function compareSolve(studio, ree, tol = 1e-6) {
 	const float32 = ree.its.length === 0 && studio.its.length > 0;
 	const [s0, r0] = [studio.its[0], ree.its[0]];
 	if (s0 && r0) {
-		if (!close(s0.inertialBefore, r0.inertialBefore, tol)) return diff("start state", "inertial term before iteration 0", s0.inertialBefore, r0.inertialBefore);
-		if (!close(s0.alBefore, r0.alBefore, tol)) return diff("constraint start", "AL term before iteration 0", s0.alBefore, r0.alBefore);
+		// Studio puts a Torque's or RocketPropulsion's impulse in the inertial term, ree in Prescribed rows: the objective terms
+		// then differ by construction, and the verdict says so.
+		const prescribed = ree.prescribedRows ? ` (ree solves ${ree.prescribedRows} Prescribed rows Studio applies as forces)` : "";
+		if (!close(s0.inertialBefore, r0.inertialBefore, tol)) return diff("start state", `inertial term before iteration 0${prescribed}`, s0.inertialBefore, r0.inertialBefore);
+		if (!close(s0.alBefore, r0.alBefore, tol)) return diff("constraint start", `AL term before iteration 0${prescribed}`, s0.alBefore, r0.alBefore);
 	}
 	for (let d = 0; d < Math.min(studio.its.length, ree.its.length); d++) {
 		const [s, r] = [studio.its[d] ?? {}, ree.its[d] ?? {}];
 		if (s.linearSolver && r.linearSolver && s.linearSolver !== r.linearSolver) return diff("linear solve", `solver at iteration ${d}`, s.linearSolver, r.linearSolver);
 		if (s.linearIterations != null && r.linearIterations != null && s.linearIterations !== r.linearIterations) return diff("linear solve", `linear iterations at iteration ${d}`, s.linearIterations, r.linearIterations);
 		if (!close(s.inertialAfter, r.inertialAfter, tol)) return diff(`iteration ${d}`, "inertial term after", s.inertialAfter, r.inertialAfter);
-		if (!close(s.alAfter, r.alAfter, tol)) return diff(`iteration ${d}`, "AL term after", s.alAfter, r.alAfter);
+		// Studio logs an iteration's constraint_al_after before its dual update and ree after it: Studio's value after the
+		// update is the next iteration's al_before (loaded-winch: Studio dual 1 before 0.1415231, ree dual 0 after 0.1415232,
+		// Studio dual 0 after 0.0472). The last iteration has no Studio counterpart.
+		const sAl = studio.its[d + 1]?.alBefore;
+		if (sAl !== undefined && !close(sAl, r.alAfter, tol)) return diff(`iteration ${d}`, "AL term after the dual update", sAl, r.alAfter);
 	}
 	if (!float32 && studio.its.length !== ree.its.length) return diff("iterations", "AL iterations", studio.its.length, ree.its.length);
 	if (!float32 && Boolean(studio.position) !== Boolean(ree.position)) return diff("position stage", "logged by one side only", Boolean(studio.position), Boolean(ree.position));
 	if (!float32 && studio.position && ree.position && !close(studio.position.inertialAfter, ree.position.inertialAfter, tol)) return diff("position stage", "inertial term after", studio.position.inertialAfter, ree.position.inertialAfter);
-	for (const k of ["maxSpeed", "maxCorr", "maxDisp"]) if (studio.end && ree.end && !close(studio.end[k], ree.end[k], tol)) return { ...diff(float32 ? "step end (float32 solve)" : "step end", k, studio.end[k], ree.end[k]), float32 };
+	// ree's float32 path logs a wrong maxSpeed at the step end (FLOAT-O fixes the logging; then compare it again)
+	for (const k of float32 ? ["maxCorr", "maxDisp"] : ["maxSpeed", "maxCorr", "maxDisp"]) if (studio.end && ree.end && !close(studio.end[k], ree.end[k], tol)) return { ...diff(float32 ? "step end (float32 solve)" : "step end", k, studio.end[k], ree.end[k]), float32 };
 	return null;
 }
 
@@ -162,8 +198,32 @@ export function alignSolves(a, b, tol = 1e-6) {
 	return pairs;
 }
 
+// Pairs one frame's solves. Islands come in another order on each side (hinge-pairs2: Studio solves the 3-body island
+// first, ree eighth), so solves of the same mass (total, min and max, float32 close) pair first, the k-th of a mass on
+// one side with the k-th on the other (an island's substeps in order); the rest go through alignSolves by shape. Pairs
+// come back in Studio's solve order; a solve only ree has goes right after the Studio solve paired with ree's solve before it.
+export const sameMass = (a, b) => a.mass != null && b.mass != null && ["total", "min", "max"].every(k => close(a.mass[k], b.mass[k], 1e-5));
+export function pairFrame(studio, ree, tol = 1e-6) {
+	const used = new Set(), byMass = new Map();
+	for (const [i, s] of studio.entries()) {
+		const j = ree.findIndex((r, j) => !used.has(j) && sameMass(s, r));
+		if (j >= 0) { used.add(j); byMass.set(i, j); }
+	}
+	const restS = studio.filter((_, i) => !byMass.has(i)), restR = ree.filter((_, j) => !used.has(j));
+	const pairs = [...[...byMass].map(([i, j]) => [studio[i], ree[j]]), ...alignSolves(restS, restR, tol)];
+	const si = new Map(studio.map((s, i) => [s, i])), rj = new Map(ree.map((r, j) => [r, j]));
+	const studioAt = new Map(pairs.filter(([s, r]) => s && r).map(([s, r]) => [rj.get(r), si.get(s)]));
+	const key = ([s, r]) => {
+		if (s) return si.get(s);
+		let at = -1;
+		for (const [j, i] of studioAt) if (j < rj.get(r) && i > at) at = i;
+		return at + 0.5 + rj.get(r) / (2 * ree.length + 2);
+	};
+	return pairs.sort((x, y) => key(x) - key(y));
+}
+
 // Aligns the two traces and compares each pair (compareSolve). When both traces mark frames on the same clock (a
-// frame-locked take, or ree replayed on the take's own frame schedule by --ree), solves are aligned frame by frame;
+// frame-locked take, or ree replayed on the take's own frame schedule by --ree), solves are paired frame by frame (pairFrame);
 // otherwise, or when fewer than half the shorter trace's frames are shared, the whole sequences are aligned at once (at most 6000 solves a side).
 // --frames limits both sides to those frames. Unpaired solves are `missing in ree` / `missing in Studio`.
 // -> { solves: [studio, ree], anchored, matched, differing: [{ frame, studioFrame, studioSolve, reeSolve, stage, what,
@@ -179,7 +239,7 @@ export function solveDiff(studioSolves, reeSolves, { tol = 1e-6, from = -Infinit
 	if (anchored) {
 		pairs = [];
 		for (const frame of [...new Set([...fs1, ...fs2])].sort((x, y) => x - y))
-			pairs.push(...alignSolves(studio.filter(s => s.frame === frame), ree.filter(s => s.frame === frame), tol));
+			pairs.push(...pairFrame(studio.filter(s => s.frame === frame), ree.filter(s => s.frame === frame), tol));
 	} else {
 		if (studio.length > 6000 || ree.length > 6000) throw new Error(`the traces' frames do not line up and they are too long to align whole (${studio.length} and ${ree.length} solves): pass --frames`);
 		pairs = alignSolves(studio, ree, tol);
@@ -190,7 +250,7 @@ export function solveDiff(studioSolves, reeSolves, { tol = 1e-6, from = -Infinit
 		const at = { frame: (r ?? s).frame, studioFrame: s?.frame ?? null, studioSolve: s ? `${s.solve}:${s.island}` : null, reeSolve: r ? `${r.solve}:${r.island}` : null };
 		if (!s || !r) {
 			const one = s ?? r;
-			differing.push({ ...at, stage: s ? "missing in ree" : "missing in Studio", what: `dt ${Number(one.dt).toPrecision(4)}, ${one.bodies} bodies, ${one.constraints} constraints` });
+			differing.push({ ...at, stage: s ? "missing in ree" : "missing in Studio", what: `dt ${Number(one.dt).toPrecision(4)}, ${one.bodies} bodies, ${one.constraints} constraints${!s && one.prescribedRows ? ` and ${one.prescribedRows} Prescribed rows Studio applies as forces` : ""}` });
 			continue;
 		}
 		matched++;
@@ -266,18 +326,20 @@ async function traceRee(scene, exe, take, keep) {
 	if (s.context !== "server") throw new Error("capture --solver-trace records server scenes only");
 	const { spec, worldPhase, observeSteps } = takeReplay(s, take);
 	const scratch = fs.mkdtempSync(path.join(os.tmpdir(), "solve-diff-"));
-	const saved = { trace: process.env.REE_PHYSICS_SOLVER_TRACE, physics: process.env.REE_PHYSICS };
+	const saved = { trace: process.env.REE_PHYSICS_SOLVER_TRACE, rows: process.env.REE_PHYSICS_SOLVER_TRACE_ROWS, physics: process.env.REE_PHYSICS };
 	try {
 		fs.mkdirSync(path.join(scratch, "empty"), { recursive: true });
 		const trace = keep ?? path.join(scratch, "trace.jsonl");
 		fs.rmSync(trace, { force: true });
 		process.env.REE_PHYSICS_SOLVER_TRACE = trace;
+		// every step lists its rows, so parseReeTrace can leave out the Prescribed rows Studio does not count
+		process.env.REE_PHYSICS_SOLVER_TRACE_ROWS = "1000000000";
 		process.env.REE_PHYSICS = "1";
 		const [run] = await runPhysicsBatchAsync(exe, [spec], scratch, ["--physics", "on"], null, observeSteps, worldPhase);
 		if (run.errors.length) throw new Error(run.errors[0]);
 		return fs.readFileSync(trace, "utf8");
 	} finally {
-		for (const [k, name] of [["trace", "REE_PHYSICS_SOLVER_TRACE"], ["physics", "REE_PHYSICS"]]) if (saved[k] == null) delete process.env[name]; else process.env[name] = saved[k];
+		for (const [k, name] of [["trace", "REE_PHYSICS_SOLVER_TRACE"], ["rows", "REE_PHYSICS_SOLVER_TRACE_ROWS"], ["physics", "REE_PHYSICS"]]) if (saved[k] == null) delete process.env[name]; else process.env[name] = saved[k];
 		fs.rmSync(scratch, { recursive: true, force: true });
 	}
 }

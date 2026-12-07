@@ -26,7 +26,7 @@ import path from "node:path";
 import { atomic, coldFirst, keepAcceptedTakes, residueKey, resumeTakes } from "./truth.mjs";
 import { rowFile } from "./row-file.mjs";
 import { clusterMove, distanceToStudio, killSwitchDiff, landCheckText, missingGoodRows, verdictOf } from "./land-check.mjs";
-import { close, diffText, parseArgs, parseReeTrace, parseStudioTrace, recordStage, solveDiff, stageEntry, studioTake, takeReplay } from "./solve-diff.mjs";
+import { close, compareSolve, diffText, pairFrame, parseArgs, parseReeTrace, parseStudioTrace, recordStage, reeCounts, solveDiff, stageEntry, studioTake, takeReplay } from "./solve-diff.mjs";
 import { boardMetrics, clusterBoard, clustersMarkdown, firstDeparture, sizeClass, stageCell, ulp32, valueKey } from "./clusters.mjs";
 
 const s = { name: "test/cube", context: "server", frames: 2, tags: new Set(), hash: "fixture" };
@@ -2191,14 +2191,18 @@ test("solve-diff aligns Studio's and ree's solver traces and names the first sta
 	const stageOf = reeText => solveDiff(S, parseReeTrace(reeText)).first;
 	assert.equal(stageOf([ree(1, 0, 1 / 240, [[1.1, 2, 3, 4], its[1]], 1), ree(1, 1, 1 / 240, its, 1.5), ree(2, 2, 1 / 240, its, 2)].join("\n")).stage, "start state");
 	assert.equal(stageOf([ree(1, 0, 1 / 240, [[1, 2, 3.5, 4], its[1]], 1), ree(1, 1, 1 / 240, its, 1.5), ree(2, 2, 1 / 240, its, 2)].join("\n")).stage, "constraint start");
-	const later = stageOf([ree(1, 0, 1 / 240, its, 1), ree(1, 1, 1 / 240, [its[0], [2, 2.5, 4, 1.01]], 1.5), ree(2, 2, 1 / 240, its, 2)].join("\n"));
-	assert.deepEqual([later.stage, later.what, later.reeSolve], ["iteration 1", "AL term after", "1:0"]);
+	// Studio's AL term after the dual update is its next iteration's before (4 here); the last iteration has no counterpart.
+	const later = stageOf([ree(1, 0, 1 / 240, its, 1), ree(1, 1, 1 / 240, [[1, 2, 3, 4.01], its[1]], 1.5), ree(2, 2, 1 / 240, its, 2)].join("\n"));
+	assert.deepEqual([later.stage, later.what, later.reeSolve], ["iteration 0", "AL term after the dual update", "1:0"]);
+	assert.equal(stageOf([ree(1, 0, 1 / 240, its, 1), ree(1, 1, 1 / 240, [its[0], [2, 2.5, 4, 1.01]], 1.5), ree(2, 2, 1 / 240, its, 2)].join("\n")), null);
 	assert.equal(stageOf([ree(1, 0, 1 / 240, its, 1), ree(1, 1, 1 / 120, its, 1.5), ree(2, 2, 1 / 240, its, 2)].join("\n")).stage, "rate");
 	assert.equal(stageOf([ree(1, 0, 1 / 240, its, 1), ree(1, 1, 1 / 240, its, 1.5, { bodies: 2 }), ree(2, 2, 1 / 240, its, 2)].join("\n")).stage, "row set");
 	const dropped = solveDiff(S, parseReeTrace([ree(1, 0, 1 / 240, its, 1), ree(2, 2, 1 / 240, its, 2)].join("\n")));
 	assert.deepEqual([dropped.first.stage, dropped.first.studioSolve, dropped.matched], ["missing in ree", "3:0", 2]);
+	const extra = solveDiff(S, [...parseReeTrace(same), { ...parseReeTrace(same)[0], solve: 9, constraints: 0, prescribedRows: 2, bodies: 3 }]);
+	assert.match(extra.differing.find(d => d.stage === "missing in Studio").what, /3 bodies, 0 constraints and 2 Prescribed rows Studio applies as forces/);
 	const float32 = stageOf([ree(1, 0, 1 / 240, [], 1), ree(1, 1, 1 / 240, [], 1.25), ree(2, 2, 1 / 240, its, 2)].join("\n"));
-	assert.deepEqual([float32.stage, float32.what, float32.float32], ["step end (float32 solve)", "maxSpeed", true]);
+	assert.deepEqual([float32.stage, float32.what, float32.float32], ["step end (float32 solve)", "maxDisp", true]);
 	assert.ok(close(0.00416666688, 1 / 240) && !close(1, 1.00001));
 });
 
@@ -2267,6 +2271,59 @@ test("solve-diff pairs a solve one side lacks as a gap, and its CLI reads frame 
 		birth: { server: { setupPosts: 0, born: { p: [0, 32, 0] } } }, traceBirth: { worldPhase: 1 } });
 	assert.deepEqual([replay.spec.replayDt.length, replay.spec.replayFrameClock, replay.spec.witnessHeight, replay.worldPhase, replay.observeSteps], [3, false, 32, 1, true]);
 	assert.throws(() => takeReplay({ context: "server" }, { cadence: { server: { dt: [0.01] } }, birth: { server: { setupPosts: 2 } } }), /setup frame/);
+});
+
+test("solve-diff pairs a frame's islands by mass before shape, and leaves ree's Prescribed rows out of its counts", () => {
+	const isl = (solve, mass, constraints, bodies = 2) => ({ frame: 1, solve, island: 0, dt: 1 / 240, bodies, constraints, mass: { total: mass, min: mass / bodies, max: mass / bodies },
+		rows: { linear: 3 * constraints, angular: 0, unilateral: 0 }, its: [], end: null });
+	// Studio solves the heavy island first, ree last; by order the shapes would pair the wrong islands.
+	const studio = [isl(10, 22.881, 5, 3), isl(11, 1.4, 1), isl(12, 2.8, 2)];
+	const ree = [isl(0, 1.4, 1), isl(1, 2.8, 2), isl(2, 22.881000001, 6, 3)];
+	const pairs = pairFrame(studio, ree);
+	assert.deepEqual(pairs.map(([s, r]) => [s.solve, r.solve]), [[10, 2], [11, 0], [12, 1]], "in Studio's order, each with its own mass");
+	const result = solveDiff(studio, ree);
+	assert.deepEqual([result.first.studioSolve, result.first.what, result.first.studio, result.first.ree], ["10:0", "constraints", 5, 6]);
+	// Substeps of one island pair in order; a mass only one side has goes through the shape alignment.
+	const sub = pairFrame([isl(1, 4, 1), isl(2, 4, 2)], [isl(0, 4, 1), isl(1, 4, 2), isl(2, 9, 1)]);
+	assert.deepEqual(sub.map(([s, r]) => [s?.solve ?? null, r?.solve ?? null]), [[1, 0], [2, 1], [null, 2]]);
+	// A solve only ree has, first in ree's order, is the first difference (rocket-propulsion-77's extra island).
+	const extra = pairFrame([isl(5, 2, 1), isl(6, 3, 1)], [isl(0, 9, 0, 3), isl(1, 2, 1), isl(2, 9, 0, 3), isl(3, 3, 1)]);
+	assert.deepEqual(extra.map(([s, r]) => [s?.solve ?? null, r?.solve ?? null]), [[null, 0], [5, 1], [null, 2], [6, 3]]);
+	// Without masses (older traces) the frame aligns by shape as before.
+	const bare = s => ({ ...s, mass: undefined });
+	assert.deepEqual(pairFrame([bare(isl(1, 1, 1))], [bare(isl(0, 1, 1))]).map(([s, r]) => [s.solve, r.solve]), [[1, 0]]);
+	// Row counts: a contact (Normal + two tangents) is one constraint; a hinge's blocks and a spring's Force row one each; Torque's
+	// Prescribed row is not counted, as Studio counts none.
+	const row = (kind, owner, block, joint, angular = false) => ({ kind, owner, block, joint, angular });
+	const rowList = [row("Normal", null, 0, false), row("Tangent", null, 0, false), row("TangentSecond", null, 0, false),
+		row("Bounded", "4:0", 0, true), row("Bounded", "4:0", 0, true), row("Bounded", "4:0", 1, true, true),
+		row("Prescribed", "7:0", 0, true, true), row("Force", "8:0", 0, true)];
+	assert.deepEqual(reeCounts(rowList), { constraints: 4, rows: { linear: 6, angular: 1, unilateral: 1 }, prescribedRows: 1 });
+	const step = (extra) => JSON.stringify({ solver: "nextgen", f: 1, phase: 0, solve: 0, island: 0, dt: 1 / 240, bodies: 2, constraints: 5,
+		rows: { linear: 6, angular: 2, unilateral: 1 }, mass: { total: 1, min: 0.5, max: 0.5 }, stages: {}, ...extra });
+	const [listed] = parseReeTrace(step({ rowList }));
+	assert.deepEqual([listed.constraints, listed.rows, listed.prescribedRows], [4, { linear: 6, angular: 1, unilateral: 1 }, 1]);
+	const rocket = { ...isl(0, 1, 1), its: [{ inertialBefore: 1e-9 }], prescribedRows: 2 };
+	assert.match(solveDiff([{ ...isl(1, 1, 1), its: [{ inertialBefore: 27.2 }] }], [rocket]).first.what, /ree solves 2 Prescribed rows Studio applies as forces/);
+	const [unlisted] = parseReeTrace(step({}));
+	assert.deepEqual([unlisted.constraints, unlisted.prescribedRows], [5, null], "a step without its rows keeps ree's counts");
+});
+
+test("solve-diff reads PRE lines naming the take's clock, compares the AL term after the dual update, and skips float32's logged speed", () => {
+	const flog = [
+		"1 4 x,6,Info [FLog::CreatorOutput] PHX g/s take 0 attempt 1 clock 12bf6c35-698b-433c-8a01-137e2e468ea3 PRE 7 6.03",
+		`1 4 x,6,Info [FLog::PrimalConvergenceTrace] primal_trace ${JSON.stringify({ ev: "step", solve: 3, island: 0, dt: 1 / 240, bodies: 1, constraints: 1, rows: { linear: 3, angular: 0, unilateral: 0 } })}`,
+	].join("\n");
+	assert.deepEqual(parseStudioTrace(flog).map(s => [s.frame, s.solve]), [[7, 3]]);
+	const it = (alBefore, alAfter) => ({ inertialBefore: 1, inertialAfter: 1, alBefore, alAfter });
+	const solve = (its, end = null) => ({ frame: 1, solve: 0, island: 0, dt: 1 / 240, bodies: 1, constraints: 1, rows: { linear: 3, angular: 0, unilateral: 0 }, its, end });
+	// Studio's dual-0 after (0.047) is before the update; its dual-1 before (0.1415) is ree's dual-0 after.
+	assert.equal(compareSolve(solve([it(0, 0.047), it(0.1415, 0.0004)]), solve([it(0, 0.1415), it(0.1415, 0.0009)])), null, "the last iteration has no Studio counterpart");
+	assert.deepEqual(Object.values(compareSolve(solve([it(0, 0.047), it(0.1415, 0.0004)]), solve([it(0, 0.2), it(0.2, 0.0004)]))), ["iteration 0", "AL term after the dual update", 0.1415, 0.2]);
+	// ree's float32 path logs no iterations and a wrong speed: only the correction and displacement count.
+	const end = (maxSpeed, maxCorr) => ({ maxSpeed, maxCorr, maxDisp: 0.1 });
+	assert.equal(compareSolve(solve([it(0, 0)], end(2, 0.01)), solve([], end(15, 0.01))), null);
+	assert.equal(compareSolve(solve([it(0, 0)], end(2, 0.01)), solve([], end(15, 0.02))).what, "maxCorr");
 });
 
 test("probe scenes keep a traced take's trace only when it matches a published take, and an empty trace is a note", async () => {
