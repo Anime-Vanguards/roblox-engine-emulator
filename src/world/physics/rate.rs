@@ -705,10 +705,13 @@ mod tests {
     use crate::{Engine, Options, PhysicsSolver, RunContext, world::tests::run};
 
     #[test]
-    fn nextgen_exclusion_wake_keeps_the_frame_clock() {
-        // Studio 0.749 events/filter-switch-causes, TogetherStill: disabling the NoCollisionConstraint that let a
-        // sleeping ball rest inside a wall wakes it into one depenetration step per frame at every residue
-        // (−1.5 → −1.52192307), not the residue-1 release hold's four (−1.58148968).
+    fn nextgen_filter_wake_keeps_the_frame_clock_only_in_the_awake_lag() {
+        // Studio 0.749 events/filter-sleep-frame (residue 1): balls resting inside walls under a NoCollisionConstraint
+        // are released one a frame. Those released while GetNumAwakeParts still counts them (up to the frame after they
+        // froze) push out one depenetration step a frame (−1.5 → −1.52192307); those released once the count dropped take
+        // the residue-1 release hold's four (−1.58148968). The "masked" lanes also write their own ball's group mask in the
+        // same slice, which wakes the ball through its open touch first (events/filter-switch-causes, TogetherStill;
+        // events/filter-group-sleeper): the same split.
         let engine = Engine::new(Options { physics: true, physics_solver: Some(PhysicsSolver::NextGeneration),
             mode: "play".into(), run_context: RunContext::Server, local_player: false, ..Options::default() }).unwrap();
         let vm = mlua::Lua::new();
@@ -716,21 +719,55 @@ mod tests {
         super::super::set_test_clock(&engine, Some(1), None);
         run(&vm, &engine, r#"
             workspace.Gravity = 0
+            local service = game:GetService("PhysicsService")
             local post = game:GetService("RunService").PostSimulation
-            local wall = Instance.new("Part")
-            wall.Size, wall.Position, wall.Anchored, wall.Parent = Vector3.new(2, 8, 8), Vector3.new(0, 100, 0), true, workspace
-            local ball = Instance.new("Part")
-            ball.Shape, ball.Size, ball.Position = Enum.PartType.Ball, Vector3.one * 2, Vector3.new(-1.5, 100, 0)
-            ball.Parent = workspace
-            ball:SetNetworkOwner(nil)
-            local exclusion = Instance.new("NoCollisionConstraint")
-            exclusion.Part0, exclusion.Part1, exclusion.Parent = wall, ball, wall
-            local frames = 0
-            repeat post:Wait(); frames += 1 until workspace:GetNumAwakeParts() == 0 or frames == 90
-            assert(workspace:GetNumAwakeParts() == 0, "the overlapped ball never slept")
-            exclusion.Enabled = false
+            local first, last = 24, 38
+            local lanes = {}
+            for frame = first, last do
+                local group = "Lane" .. frame
+                service:RegisterCollisionGroup(group)
+                for index, kind in { "plain", "masked" } do
+                    local z = (frame * 2 + index) * 24
+                    local wall = Instance.new("Part")
+                    wall.Size, wall.Position, wall.Anchored = Vector3.new(2, 8, 8), Vector3.new(0, 100, z), true
+                    wall.Parent = workspace
+                    local ball = Instance.new("Part")
+                    ball.Shape, ball.Size, ball.Position = Enum.PartType.Ball, Vector3.one * 2, Vector3.new(-1.5, 100, z)
+                    if kind == "masked" then ball.CollisionGroup = group end
+                    ball.Parent = workspace
+                    ball:SetNetworkOwner(nil)
+                    ball.Touched:Connect(function() end)
+                    local exclusion = Instance.new("NoCollisionConstraint")
+                    exclusion.Part0, exclusion.Part1, exclusion.Parent = wall, ball, wall
+                    lanes[kind .. frame] = { ball = ball, exclusion = exclusion, group = group }
+                end
+            end
+            local all, frame, dropped, moved = 2 * (last - first + 1), 0, nil, {}
+            local function read(at)
+                for _, kind in { "plain", "masked" } do moved[kind .. at] = lanes[kind .. at].ball.Position.X end
+            end
+            while frame < last do
+                post:Wait()
+                frame += 1
+                if frame > first then read(frame - 1) end
+                if not dropped and workspace:GetNumAwakeParts() < all then dropped = frame end
+                if frame >= first then
+                    local masked = lanes["masked" .. frame]
+                    lanes["plain" .. frame].exclusion.Enabled = false
+                    masked.exclusion.Enabled = false
+                    service:CollisionGroupSetCollidable(masked.group, masked.group, true)
+                end
+            end
             post:Wait()
-            assert(math.abs(ball.Position.X + 1.52192307) < 1e-5, string.format("%.9g", ball.Position.X))
+            read(last)
+            assert(dropped and dropped > first + 1 and dropped < last, "the count dropped on frame " .. tostring(dropped))
+            for at = first, last do
+                local expected = if at < dropped then -1.52192307 else -1.58148968
+                for _, kind in { "plain", "masked" } do
+                    local x = moved[kind .. at]
+                    assert(math.abs(x - expected) < 1e-5, string.format("%s%d (count dropped on %d) %.9g", kind, at, dropped, x))
+                end
+            end
         "#);
     }
 

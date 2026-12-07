@@ -444,6 +444,32 @@ fn impact_wakes_cells() -> bool {
     crate::env_track::cached_os(crate::env_track::Key::REE_IMPACT_WAKES_CELLS, &ON, |v| v.is_none_or(|v| v != "0"))
 }
 
+/// A filter change (a NoCollisionConstraint edit, or a collision-group mask write through an open touch) wakes a body
+/// without the aligned release hold only while the body still counts as awake: in the frame after it froze, before
+/// GetNumAwakeParts drops it (`awake_lag`). Woken after that, it takes the hold like any other release. Studio 0.749
+/// events/filter-sleep-frame (ten balls resting inside walls, released on frames 25 to 48, residues 1 and 2): balls
+/// released while the count still holds them push out once a frame, the rest four (residue 1) or two (residue 2);
+/// events/filter-group-sleeper: long-asleep balls take the hold whatever the filter edit; events/filter-switch-causes,
+/// TogetherStill: a mask write and a constraint disable in the same slice, in the ball's lag frame, push it out once a
+/// frame at all four residues. `REE_FILTER_WAKE_LAG=0` restores the exemption for every constraint-edit wake and none for
+/// a mask write's.
+fn filter_wake_in_lag() -> bool {
+    static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    crate::env_track::cached(crate::env_track::Key::REE_FILTER_WAKE_LAG, &ON, |value| value != Some("0"))
+}
+
+/// Marks the bodies a filter change woke (`awake[from..]`) as filter wakes: with [`filter_wake_in_lag`], those still
+/// counted awake; without it, every one a constraint edit woke (`edit`) and none a mask write woke.
+fn mark_filter_wakes(bodies: &mut body::Bodies, from: usize, edit: bool) {
+    let lag = filter_wake_in_lag();
+    if !lag && !edit { return; }
+    for index in from..bodies.awake.len() {
+        let id = bodies.awake[index];
+        let m = &mut bodies.meta[id];
+        if !lag || m.published_awake != 0 { m.filter_wake = true; }
+    }
+}
+
 /// [`broad::Broad::remember_moved_load`]: a sleeping load moved by a pose write takes one step on its old support contact,
 /// and a sleeping support under it keeps sleeping. NextGen only. `REE_MOVED_LOAD=0` drops the old contact and wakes the
 /// support.
@@ -585,7 +611,10 @@ impl Physics {
         self.broad.wake.clear();
         self.events.mask_written(&self.bodies, affects, &mut self.broad.wake);
         for &id in &self.broad.wake {
-            if self.sleep.sleeping(id) { self.sleep_changed |= self.sleep.wake(&mut self.bodies, id, &mut self.events); }
+            if !self.sleep.sleeping(id) { continue; }
+            let from = self.bodies.awake.len();
+            self.sleep_changed |= self.sleep.wake(&mut self.bodies, id, &mut self.events);
+            mark_filter_wakes(&mut self.bodies, from, false);
         }
     }
 
@@ -868,7 +897,7 @@ impl Physics {
                     if self.bodies.inv_mass[id] > 0.0 {
                         let from = self.bodies.awake.len();
                         self.sleep_changed |= self.sleep.wake(&mut self.bodies, id, &mut self.events);
-                        for &woken in &self.bodies.awake[from..] { self.bodies.meta[woken].filter_wake = true; }
+                        mark_filter_wakes(&mut self.bodies, from, true);
                     }
                 }
             });
@@ -1188,9 +1217,8 @@ impl Physics {
             if std::mem::take(&mut m.woke_since_prepare) && next_generation {
                 // Removing a support aligns the release to the edit tick. An
                 // approaching body already has a clock for the contact solve,
-                // and so does a sleeping body that a NoCollisionConstraint edit
-                // lets into a part it overlaps (Studio 0.749
-                // events/filter-switch-causes, TogetherStill, residues 1-3).
+                // and so does a body a filter change wakes in its awake lag
+                // ([`filter_wake_in_lag`]).
                 if !contact_wake && !filter_wake {
                     let at = schedule.first + schedule.slice;
                     m.rate_change = rows::RateChange::aligned_hold(at, None);
