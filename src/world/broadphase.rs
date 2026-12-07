@@ -1866,6 +1866,52 @@ fn finish_touch_edits(state: &mut State) {
     });
 }
 
+/// The end of a BulkMoveTo call ([`finish_touch_placement`]), except that a NextGen scene leaves a moved unanchored assembly of
+/// two or more parts marked: the next settle files it, and until then its touches see the cells it held before the call.
+/// Studio 0.749 NextGen events/touch-inline-welded-cells, two takes, a 2-stud block resting
+/// in a 2-stud wall: BulkMoveTo of the block welded to a marker 32 studs away, 65 studs out and back (PH13), keeps its touch, where
+/// a lone block's ends and begins again; BulkMoveTo of the wall and that block together, 64 studs out and back (PH15), ends and
+/// begins it, and the lone block's not. CFrame writes of the same assembly end it inline (PH9, PH10), and a wall welded to a
+/// marker (anchored) is filed at the end like a lone part (PH13, PH15). Any later write or query settles it (whether Studio waits
+/// for the step instead is not measured: capture-queue). Legacy scenes keep the old path: the legacy solver stays as it was,
+/// though its 0.747 takes show the same. `REE_BULK_DEFERS_ASSEMBLIES=0` files every unit there.
+pub(super) fn finish_bulk_touch_placement(state: &mut State) {
+    if !bulk_defers_assemblies() || !state.physics.as_deref().is_some_and(super::physics::events::has_next_generation_placements) {
+        finish_touch_placement(state);
+        return;
+    }
+    if state.spatial.pending.dirty.is_empty() || state.joints.bulk_placing() {
+        return;
+    }
+    let frame = state.sched.frame;
+    let mut dirty = std::mem::take(&mut state.spatial.pending.dirty);
+    dirty.retain(|&(world, unit, generation)| {
+        if loose_assembly(&state.spatial, world, unit, generation) {
+            return true;
+        }
+        refile_dirty(state, world, unit, generation, frame);
+        false
+    });
+    dirty.append(&mut state.spatial.pending.dirty);
+    state.spatial.pending.dirty = dirty;
+    finish_touch_edits(state);
+}
+
+/// Whether `unit` of `world`, marked at `generation`, is an unanchored assembly of two or more parts
+/// ([`finish_bulk_touch_placement`])
+fn loose_assembly(spatial: &Spatial, world: u32, unit: u32, generation: u32) -> bool {
+    let index = spatial.worlds.get(world as usize).and_then(|index| index.as_deref());
+    index.and_then(|index| index.units.get(unit as usize)).is_some_and(|held| {
+        held.generation == generation && held.first != NONE && !held.rest.is_empty() && held.anchored == 0
+    })
+}
+
+/// [`finish_bulk_touch_placement`]: `REE_BULK_DEFERS_ASSEMBLIES=0` turns it off
+fn bulk_defers_assemblies() -> bool {
+    static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    *ON.get_or_init(|| std::env::var_os("REE_BULK_DEFERS_ASSEMBLIES").is_none_or(|v| v != "0"))
+}
+
 /// Commit both ends of a bulk placement before the next script instruction can move them again.
 pub(super) fn finish_touch_placement(state: &mut State) {
     if state.physics.as_deref().is_some_and(super::physics::events::has_placements) {

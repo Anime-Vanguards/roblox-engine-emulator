@@ -3997,7 +3997,7 @@ pub fn bulk_moves(state: &mut State, moving: bool) {
         state.joints.bulk += 1;
     } else {
         state.joints.bulk = state.joints.bulk.saturating_sub(1);
-        super::broadphase::finish_touch_placement(state);
+        super::broadphase::finish_bulk_touch_placement(state);
     }
 }
 

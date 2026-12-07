@@ -495,6 +495,11 @@ pub(in crate::world) fn has_placements(scene: &super::Physics) -> bool {
     !scene.events.touches.placements.is_empty()
 }
 
+/// [`has_placements`] in a NextGen scene (world/broadphase.rs finish_bulk_touch_placement)
+pub(in crate::world) fn has_next_generation_placements(scene: &super::Physics) -> bool {
+    scene.events.next_generation && has_placements(scene)
+}
+
 /// Studio 0.747 events/touch-inline-cell-boundary: only a last shared cell lost during
 /// a script placement ends the pair, even when it returns before the next physics step.
 pub(in crate::world) fn finish_placements(scene: &mut super::Physics, mut separated: impl FnMut([InstanceId; 2]) -> bool) {
