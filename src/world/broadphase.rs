@@ -1927,7 +1927,7 @@ fn bulk_defers_assemblies() -> bool {
 /// [`Spatial::held_place`]: `REE_BULK_HOLDS_TOUCH_CELLS=0` turns it off
 fn bulk_holds_touch_cells() -> bool {
     static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
-    *ON.get_or_init(|| std::env::var_os("REE_BULK_HOLDS_TOUCH_CELLS").is_none_or(|v| v != "0"))
+    crate::env_track::cached_os(crate::env_track::Key::REE_BULK_HOLDS_TOUCH_CELLS, &ON, |v| v.is_none_or(|v| v != "0"))
 }
 
 impl Spatial {

@@ -169,13 +169,13 @@ pub(super) fn support_force_pair_speed(acceleration: impl Fn(f32) -> f32, v: f32
 /// `REE_HUMANOID_IDLE_PAIRS=0` leaves a NextGen rig whose state machine is off to its free assembly's rate (read once).
 pub(super) fn idle_pairs_enabled() -> bool {
     static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
-    *ON.get_or_init(|| std::env::var("REE_HUMANOID_IDLE_PAIRS").as_deref() != Ok("0"))
+    crate::env_track::cached(crate::env_track::Key::REE_HUMANOID_IDLE_PAIRS, &ON, |value| value != Some("0"))
 }
 
 /// `REE_HUMANOID_PAIRS=0` keeps every NextGen Humanoid rig at 240 Hz, as before L4-HUMANOID (read once).
 pub(super) fn pairs_enabled() -> bool {
     static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
-    *ON.get_or_init(|| std::env::var("REE_HUMANOID_PAIRS").as_deref() != Ok("0"))
+    crate::env_track::cached(crate::env_track::Key::REE_HUMANOID_PAIRS, &ON, |value| value != Some("0"))
 }
 
 /// `REE_HUMANOID_SUPPORT_FORCE=0` keeps the NextGen support as a solved row with ree's `v + a·h` target (read once).

@@ -57,6 +57,7 @@ keys! {
     REE_BALL_CONTACT_CARRY,
     REE_BOX_OVERLAP,
     REE_BULK_DEFERS_ASSEMBLIES,
+    REE_BULK_HOLDS_TOUCH_CELLS,
     REE_CLIENT_PROFILE,
     REE_COLD_CONTACT,
     REE_COLD_TANGENT_CAP,
@@ -82,6 +83,7 @@ keys! {
     REE_FORCE_FLAT,
     REE_FRAME_COMPOSE,
     REE_FROZEN_CLOCK,
+    REE_HUMANOID_IDLE_PAIRS,
     REE_HUMANOID_O_AIR,
     REE_HUMANOID_O_BELT,
     REE_HUMANOID_O_CADENCE,
@@ -95,6 +97,7 @@ keys! {
     REE_HUMANOID_O_STATES,
     REE_HUMANOID_O_WALK,
     REE_HUMANOID_PAIRED_TRANSLATION,
+    REE_HUMANOID_PAIRS,
     REE_HUMANOID_STEADY,
     REE_HUMANOID_SUPPORT_FORCE,
     REE_IDLE_LIMIT_ROWS,
@@ -184,7 +187,7 @@ keys! {
 
 /// The variables no run reads during a job, each read with `std::env` where it is: where a process keeps its
 /// state and caches, its service, its asset worker and its host link (read once, before any job), its profilers (which write
-/// /// their own files, never a run's output), the children of tests, and the physics helpers' thread count (world/physics/parallel.rs:
+/// their own files, never a run's output), the children of tests, and the physics helpers' thread count (world/physics/parallel.rs:
 /// the same result bits at any count). A name here is never a [`Key`].
 pub const PROCESS: &[&str] = &[
     "RAYON_NUM_THREADS",
@@ -626,11 +629,9 @@ mod tests {
         out
     }
 
-    /// Scans `src/` for any `REE_`/`RUR_` environment read that bypasses this module (not a key and not in [`PROCESS`]),
-    /// and any `std::env` read in the world or the recorder.
-    ///
-    /// Report-only in this step: nothing may use `envOverrides` or `envReads` for a result until the follow-up turns
-    /// strict enforcement on (otherwise a raw read in an off arm such as `REE_X=0` would silently see the process value).
+    /// Every environment read in `src/` of a `REE_`/`RUR_` variable must go through this module (a [`Key`]) or be listed in
+    /// [`PROCESS`]; in the world and the recorder no raw `std::env` read is left at all (a switch read there by a name a
+    /// scan cannot see would be untracked). Each failure prints the `file:line` and exact one-line fix.
     #[test]
     fn every_switch_read_is_tracked() {
         let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("src");
@@ -647,6 +648,9 @@ mod tests {
             }
         }
         files.sort();
+        // Two controller switches being migrated on separate branches: report-only solely while
+        // not yet in `Key` (once added to `Key`, `Key::from_name` matches first and enforces strictly).
+        const PENDING_MIGRATION: &[&str] = &["REE_CONTROLLER_DISC_F32", "REE_CONTROLLER_RAMP_DT"];
         let mut problems = Vec::new();
         for file in files {
             let relative = file.strip_prefix(&root).unwrap().to_string_lossy().replace('\\', "/");
@@ -671,6 +675,12 @@ mod tests {
                                 "src/{relative}:{}: {variable} read past env_track -> replace with env_track::{read_fn}(Key::{variable}) (or env_track::{cached_fn}(Key::{variable}, &CELL, ...))",
                                 index + 1
                             )),
+                            Some(variable) if PENDING_MIGRATION.contains(&variable) => {
+                                eprintln!(
+                                    "env_track (pending migration): src/{relative}:{}: {variable} not yet migrated -> add `{variable},` in name order to `keys!` in src/env_track.rs and read via env_track::{read_fn}(Key::{variable}) (or env_track::{cached_fn}(Key::{variable}, &CELL, ...))",
+                                    index + 1
+                                );
+                            }
                             Some(variable) if variable.starts_with("REE_") || variable.starts_with("RUR_") => problems.push(format!(
                                 "src/{relative}:{}: {variable} is untracked -> add `{variable},` in name order to `keys!` in src/env_track.rs (or to `PROCESS` if process-only) and read via env_track::{read_fn}(Key::{variable}) (or env_track::{cached_fn}(Key::{variable}, &CELL, ...))",
                                 index + 1
@@ -685,10 +695,10 @@ mod tests {
                 }
             }
         }
-        // Report-only until the follow-up turns strict enforcement on: nothing may use envOverrides or envReads
-        // for a result while this scan is not strict.
-        for problem in &problems {
-            eprintln!("env_track (report-only): {problem}");
-        }
+        assert!(
+            problems.is_empty(),
+            "untracked environment reads (apply each fix below):\n{}",
+            problems.join("\n")
+        );
     }
 }
