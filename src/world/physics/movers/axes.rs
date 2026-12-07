@@ -1,6 +1,6 @@
 //! Scalar rows use the driven body's velocity minus the reference body's velocity.
 use glam::{Mat3, Vec3};
-use super::super::rows::{BodyId, Jacobian, Row, Step};
+use super::super::rows::{BodyId, Jacobian, Logged, Row, Step};
 use super::super::collide::Pose;
 
 #[derive(Clone, Copy)]
@@ -111,6 +111,17 @@ pub(super) enum Limit { Magnitude(f32), PerAxis(Vec3), Unlimited }
 
 impl Limit {
     pub fn drive(self, step: &Step<'_>, rows: &mut Vec<Row>, motion: Axes, axes: &[Vec3], targets: Vec3, dt: f32) {
+        self.drive_axes(step, rows, motion, axes, targets, dt, false);
+    }
+
+    /// BodyVelocity and BodyAngularVelocity: as [`Limit::drive`], but under the Next Generation solver an axis with
+    /// MaxForce or MaxTorque 0 still gets its row, bounded to 0 (`zero_axis_rows`).
+    pub fn drive_legacy(self, step: &Step<'_>, rows: &mut Vec<Row>, motion: Axes, axes: &[Vec3], targets: Vec3, dt: f32) {
+        self.drive_axes(step, rows, motion, axes, targets, dt, step.next_generation && zero_axis_rows());
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    fn drive_axes(self, step: &Step<'_>, rows: &mut Vec<Row>, motion: Axes, axes: &[Vec3], targets: Vec3, dt: f32, keep_zero: bool) {
         let start = rows.len();
         for (i, &axis) in axes.iter().enumerate() {
             let force = match self {
@@ -119,14 +130,26 @@ impl Limit {
                 Self::Unlimited => f32::INFINITY,
             };
             let cap = force.max(0.0) * dt;
-            if cap > 0.0 && axis.is_finite() && axis != Vec3::ZERO && targets[i].is_finite() {
-                rows.push(motion.row(axis, targets[i], [-cap, cap]));
+            if (cap > 0.0 || keep_zero && cap == 0.0 && !force.is_nan()) && axis.is_finite() && axis != Vec3::ZERO && targets[i].is_finite() {
+                let mut row = motion.row(axis, targets[i], [-cap, cap]);
+                if cap == 0.0 { row.logged = Logged::ZeroAxis; }
+                rows.push(row);
             }
         }
         if let Self::Magnitude(force) = self && force.is_finite() && rows.len() - start > 1 {
             step.limit_magnitude(rows, start, force * dt);
         }
     }
+}
+
+/// REE_ZERO_AXIS_ROWS=0: a BodyVelocity or BodyAngularVelocity axis with MaxForce or MaxTorque 0 gets no row, as before.
+/// Studio 0.749 keeps the row: movers/velocity-first-steps' first solve (harness-scale trace, solve 265: 25 bodies, 20
+/// constraints) logs 25 linear and 15 angular rows, three for each of its five BodyVelocity (MaxForce (cap, 0, 0)) and five
+/// BodyAngularVelocity (MaxTorque (cap, 0, 0)) and one for each of its ten LinearVelocity lines; ree emitted 15 and 5. A
+/// row bounded to 0 is inert in the solve (Kind::Prescribed with impulse 0) but counts in the island's row set.
+fn zero_axis_rows() -> bool {
+    static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    crate::env_track::cached(crate::env_track::Key::REE_ZERO_AXIS_ROWS, &ON, |value| value != Some("0"))
 }
 
 pub(super) fn columns(basis: Mat3) -> [Vec3; 3] { [basis.x_axis, basis.y_axis, basis.z_axis] }

@@ -625,6 +625,11 @@ pub enum Logged {
     Idle,
     /// An engaged rod cone: Studio counts it unilateral and leaves it out of `constraint_al` (measure-constraints/rod-cones).
     RodCone,
+    /// A BodyVelocity or BodyAngularVelocity axis with MaxForce or MaxTorque 0 (movers/axes.rs `zero_axis_rows`): ree solves
+    /// it as a fixed zero impulse, and the trace counts it as a row of its mover's constraint, in the mover's block
+    /// (movers/velocity-first-steps: 25 linear and 15 angular rows for ten LinearVelocity lines and five of each mover with
+    /// one capped axis).
+    ZeroAxis,
 }
 
 /// A force along a row, `f = −stiffness·(extension + dt·J v) − damping·J v`, capped at `max_force` in magnitude, solved

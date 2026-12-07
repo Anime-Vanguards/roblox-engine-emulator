@@ -1183,3 +1183,30 @@ fn movers_rocket_terminal_thrust_preserves_position_at_invalid_writeback() {
         assert(finite.AssemblyAngularVelocity.Magnitude < 0.0001)
     "#);
 }
+
+#[test]
+fn nextgen_zero_capacity_legacy_velocity_axes_stay_free() {
+    // Studio 0.749 keeps a row bounded to 0 for each BodyVelocity or BodyAngularVelocity axis with no capacity
+    // (movers/velocity-first-steps): the row must not hold that axis, and a mover with every axis at 0 holds nothing.
+    play_with_solver(r#"
+        workspace.Gravity = 24
+        local free = body(V(0,128,0))
+        local one = body(V(10,128,0))
+        local bv = Instance.new("BodyVelocity")
+        bv.Velocity, bv.MaxForce, bv.Parent = 4*X, V(1e5,0,0), one
+        local none = body(V(20,128,0))
+        local zero = Instance.new("BodyVelocity")
+        zero.Velocity, zero.MaxForce, zero.Parent = 4*X, Vector3.zero, none
+        local spin = body(V(30,128,0))
+        spin.AssemblyAngularVelocity = 2*Y
+        local bav = Instance.new("BodyAngularVelocity")
+        bav.AngularVelocity, bav.MaxTorque, bav.Parent = Vector3.zero, V(1e6,0,0), spin
+        for _ = 1, 3 do step:Wait() end
+        local fall = free.AssemblyLinearVelocity.Y
+        assert(fall < -0.1, tostring(fall))
+        near(one.AssemblyLinearVelocity, V(4, fall, 0))
+        near(none.AssemblyLinearVelocity, V(0, fall, 0))
+        -- Every body's spin takes the physical spin damping (1.9936 after three steps); a held axis would stop at 0.
+        near(spin.AssemblyAngularVelocity, 2*Y, 0.02)
+    "#, false, Some(crate::PhysicsSolver::NextGeneration));
+}

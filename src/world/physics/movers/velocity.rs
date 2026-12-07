@@ -86,6 +86,7 @@ impl Velocity {
         let motion = Axes { pair, at: self.at, reaction: self.reaction };
         let first = rows.len();
         match self.target {
+            Target::Vector(target) if self.legacy => self.limit.drive_legacy(step, rows, motion, &columns(basis), target, dt),
             Target::Vector(target) => self.limit.drive(step, rows, motion, &columns(basis), target, dt),
             Target::Line { axis, speed } => self.limit.drive(step, rows, motion, &[basis * axis], Vec3::new(speed, 0.0, 0.0), dt),
             Target::Plane { axes, speed } => self.limit.drive(step, rows, motion, &[basis * axes[0], basis * axes[1]], speed.extend(0.0), dt),

@@ -86,6 +86,9 @@ pub(super) fn exact(x: f64) -> serde_json::Value {
 /// - A limit Studio keeps while inactive (`Logged::Idle`, a fixed zero impulse in ree) is a row of its block's
 ///   constraint: a limited rod is 2 constraints with 3 linear rows on every solve (rod-cones: 10 and 15 for five rods),
 ///   a limited spring 2 with 2 (constraint-props/spring-stop-inactive, spring-stop-outside).
+/// - A legacy velocity mover's axis with no capacity (`Logged::ZeroAxis`, a fixed zero impulse in ree) is a row of its
+///   mover's own block: a BodyVelocity with MaxForce (cap, 0, 0) is 1 constraint with 3 linear rows
+///   (movers/velocity-first-steps: 25 linear and 15 angular rows).
 fn unilateral(eq: &Eq) -> bool {
     eq.kind == Kind::Normal && (!eq.joint || eq.hi.is_finite() || eq.logged == Logged::RodCone)
 }
@@ -97,7 +100,7 @@ fn studio_counts(eqs: &[Eq]) -> (Vec<Option<usize>>, [usize; 3], usize) {
     let mut group = None;
     for eq in eqs {
         let friction = eq.joint && eq.block == AXIAL_FRICTION_BLOCK && group.is_some_and(|(owner, _)| owner == eq.owner);
-        if eq.kind == Kind::Prescribed && !friction && !(eq.joint && eq.logged == Logged::Idle) {
+        if eq.kind == Kind::Prescribed && !friction && !(eq.joint && matches!(eq.logged, Logged::Idle | Logged::ZeroAxis)) {
             of.push(None);
             group = None;
             continue;
@@ -107,7 +110,7 @@ fn studio_counts(eqs: &[Eq]) -> (Vec<Option<usize>>, [usize; 3], usize) {
         if eq.joint {
             // A limit's rows (a rod's two cones, a spring's stop) are one constraint to Studio, engaged or not; ree gives
             // them their own blocks for the block penalty.
-            let key = (eq.owner, if eq.logged == Logged::AsSolved { eq.block } else { u16::MAX });
+            let key = (eq.owner, if matches!(eq.logged, Logged::AsSolved | Logged::ZeroAxis) { eq.block } else { u16::MAX });
             if group != Some(key) && !friction { constraints += 1; }
             group = Some(key);
         } else {
