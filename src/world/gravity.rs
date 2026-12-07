@@ -808,15 +808,25 @@ fn part_body<const SCALED_INERTIA: bool>(state: &State, setup: &Setup, part: Ins
     let boxed = Vec3::new(size.y * size.y + size.z * size.z, size.x * size.x + size.z * size.z, size.x * size.x + size.y * size.y) / 12.0;
     let volume = size.x * size.y * size.z;
     // (a wedge's or corner wedge's own inertia and centre, per unit of its volume)
-    let own = |kind: super::convex::Kind, part_volume: f32| {
+    let own = |kind: super::convex::Kind, mass: f32| {
         let (exact, centre, inertia) = super::convex::mass_properties(kind, (size * 0.5).max(Vec3::ZERO));
-        let mass = part_volume * density;
         let scale = if exact > 0.0 { f64::from(mass) / exact } else { 0.0 };
         (mass, super::convex::inertia_matrix(&inertia, scale), centre.as_vec3())
     };
+    // Studio 0.749's float32 order for a ball's and a corner wedge's mass and a wedge's centre (FLOAT-O, probe
+    // float-probes/wedge-com: GetMass and CenterOfMass to 9 digits): a 9-stud Metal ball weighs d³·(π/6)·ρ =
+    // 2996.37256 (ree had (4/3)·π·r³·ρ, 2996.37231); a corner wedge (x·y·z·f32(1/3))·ρ: 1493333.38 for 160x200x200
+    // Plastic (ree (x·y·z/3)·ρ, 1493333.25), and its free fall's f1 vy (g·m)·h·(1/m) is Studio's −3.27000022 for a
+    // 200-stud Wood one, 0.2x0.2x0.25 Concrete and 2.8x3.5x4.375 Metal, where ρ before the third misses one or two of
+    // them (fit/rot/corner.mjs: this order alone fits all six cases); a wedge's centre is
+    // (0, −y·f32(1/6), z·f32(1/6)): 33.3333359 on a 200-stud side
+    // (ree's exact centroid rounded once, 33.3333321). REE_MASS_ORDER=0 restores ree's order.
+    let studio_order = mass_order_on();
     let (volume, moments, dimensions, unit) = if shape.is_some() && shape == setup.ball {
         let r = size.min_element() * 0.5;
-        (4.0 / 3.0 * std::f32::consts::PI * r * r * r, Vec3::splat(0.4 * r * r), Vec3::splat(2.0 * r),
+        let d = size.min_element();
+        let volume = if studio_order { (d * d * d) * (std::f32::consts::PI / 6.0) } else { 4.0 / 3.0 * std::f32::consts::PI * r * r * r };
+        (volume, Vec3::splat(0.4 * r * r), Vec3::splat(2.0 * r),
             Vec3::splat((std::f32::consts::PI / 6.0) * 0.1))
     } else if shape.is_some() && shape == setup.cylinder {
         let (r, h) = (size.y.min(size.z) * 0.5, size.x);
@@ -826,9 +836,12 @@ fn part_body<const SCALED_INERTIA: bool>(state: &State, setup: &Setup, part: Ins
         (std::f32::consts::PI * r * r * h, Vec3::new(0.5 * r * r, across, across), Vec3::new(h, 2.0 * r, 2.0 * r),
             Vec3::new(unit_mass * 0.125, unit_across, unit_across))
     } else if (shape.is_some() && shape == setup.wedge_shape) || (shape.is_none() && Some(class) == setup.wedge_part) {
-        return own(super::convex::Kind::Wedge, volume * 0.5);
+        let (mass, inertia, centre) = own(super::convex::Kind::Wedge, (volume * 0.5) * density);
+        let sixth = 1.0f32 / 6.0;
+        return (mass, inertia, if studio_order { Vec3::new(centre.x, -(size.y * sixth), size.z * sixth) } else { centre });
     } else if (shape.is_some() && shape == setup.corner_shape) || (shape.is_none() && Some(class) == setup.corner_part) {
-        return own(super::convex::Kind::CornerWedge, volume / 3.0);
+        let mass = if studio_order { (volume * (1.0 / 3.0)) * density } else { (volume / 3.0) * density };
+        return own(super::convex::Kind::CornerWedge, mass);
     } else {
         (volume, boxed, size, Vec3::splat(1.0 / 6.0))
     };
@@ -1686,6 +1699,13 @@ pub(in crate::world) fn settled_turn(frame: Mat3, local_inertia: Mat3, spin: Vec
 pub(in crate::world) fn still_frame_step_on() -> bool {
     static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
     *ON.get_or_init(|| std::env::var_os("REE_STILL_FRAME_STEP").is_none_or(|v| v != "0"))
+}
+
+/// Kill switch: `REE_MASS_ORDER=0` keeps ree's own float32 order for a ball's and a corner wedge's mass and a wedge's
+/// centre (FLOAT-O, [`part_body`]).
+pub(in crate::world) fn mass_order_on() -> bool {
+    static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    *ON.get_or_init(|| std::env::var_os("REE_MASS_ORDER").is_none_or(|v| v != "0"))
 }
 
 /// Kill switch: `REE_NEARMISS_FRAME_STEP=0` stores a NextGen free single part's scalar turn as before: the frame's steps
