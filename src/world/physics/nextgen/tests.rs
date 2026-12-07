@@ -976,7 +976,7 @@ pub(super) fn equation(kind: super::Kind, joint: bool, k: f64) -> super::Eq {
         exits: false,
         left: false,
         pin: false,
-        scale: JOINT_PENALTY, position_scale: JOINT_PENALTY, positional: false, sign: 1.0, boundary: 0.0, boundary_pose: 0.0, arm: None, span: None, write: Write::None, magnitude_axes: 1, active: true, p: 0.0, h: [0.0; 3] }
+        scale: JOINT_PENALTY, position_scale: JOINT_PENALTY, positional: false, sign: 1.0, boundary: 0.0, boundary_pose: 0.0, arm: None, span: None, write: Write::None, magnitude_axes: 1, active: true, p: 0.0, h: [0.0; 3], logged: super::Logged::AsSolved }
 }
 
 #[test]

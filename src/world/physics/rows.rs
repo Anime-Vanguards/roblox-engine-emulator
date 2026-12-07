@@ -610,6 +610,21 @@ pub struct Row {
     /// Next Generation solver: a mover force (VectorForce, Torque, LineForce, BodyForce, BodyThrust, RocketPropulsion),
     /// a fixed impulse added to its bodies' inertial velocity before the solve instead of solved as a row (`NextGen::step`).
     pub applied: bool,
+    /// How Studio 0.749's Next Generation trace logs the row, where that differs from how it solves. Trace only.
+    pub logged: Logged,
+}
+
+/// How Studio 0.749's Next Generation trace (PrimalConvergenceTrace, PrimalObjective) logs a joint row, where that differs
+/// from what the row solves as. It changes the logged counts and terms only, never the solve.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum Logged {
+    #[default]
+    AsSolved,
+    /// A limit Studio keeps a row for on every solve while it is inactive: ree solves it as a fixed zero impulse, and the
+    /// trace counts it as a row of its block's constraint (rod cones, spring stops).
+    Idle,
+    /// An engaged rod cone: Studio counts it unilateral and leaves it out of `constraint_al` (measure-constraints/rod-cones).
+    RodCone,
 }
 
 /// A force along a row, `f = −stiffness·(extension + dt·J v) − damping·J v`, capped at `max_force` in magnitude, solved
@@ -638,6 +653,7 @@ impl Row {
             disc: 0.0,
             tangent: 0,
             applied: false,
+            logged: Logged::AsSolved,
         }
     }
 
@@ -649,6 +665,7 @@ impl Row {
             disc: 0.0,
             tangent: 0,
             applied: false,
+            logged: Logged::AsSolved,
         }
     }
 

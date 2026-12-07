@@ -1,5 +1,5 @@
 use super::{Pair, Rows};
-use super::distance::{Gains, upper_stop};
+use super::distance::{Gains, idle_limit, idle_limits_on, upper_stop};
 
 pub(super) fn emit(pair: &Pair, rows: &mut Rows<'_>, rest: f32, gains: Gains, travel: Option<[f32; 2]>) {
     let Some((length, axis)) = pair.length_axis() else { return };
@@ -27,7 +27,12 @@ pub(super) fn emit(pair: &Pair, rows: &mut Rows<'_>, rest: f32, gains: Gains, tr
         } else if length >= upper {
             stop.block = 2;
             stop = upper_stop(stop, 0.7 * (length - upper - 0.05).max(0.0), 0.0);
-        } else { return; }
+        } else {
+            // Studio 0.749 keeps the stop's row between the limits too: a limited spring is 2 constraints with 2 linear rows
+            // on every solve (constraint-props/spring-stop-inactive, spring-stop-outside).
+            if pair.next_generation && idle_limits_on() { rows.push(idle_limit(stop, 1)); }
+            return;
+        }
         rows.push(stop);
     }
 }

@@ -26,7 +26,7 @@ mod distance;
 mod trace;
 
 use glam::{Mat3, Vec3};
-use super::{Substep, body::{Bodies, BodyId}, collide::{Manifold, Shape}, contact::{Cache, Contacts, Impulse}, island::Islands, rows::{DistanceGeometry, Row},
+use super::{Substep, body::{Bodies, BodyId}, collide::{Manifold, Shape}, contact::{Cache, Contacts, Impulse}, island::Islands, rows::{DistanceGeometry, Logged, Row},
     solver::SLOP};
 
 /// `Workspace.NextGenerationPhysicsSolver = Default` selects the legacy solver until Roblox's rollout phase 2
@@ -206,6 +206,8 @@ struct Eq {
     left: bool,
     p: f64,
     h: [f64; 3],
+    /// `Row::logged`: how Studio's trace counts the row and whether its AL term logs it.
+    logged: Logged,
 }
 
 impl Eq {
@@ -826,7 +828,7 @@ impl NextGen {
                         exits: false,
                         left: false,
                         pin: false,
-                        angular: false, joint: false, rigid: false, owner: None, block: 0, scale: JOINT_PENALTY, position_scale: JOINT_PENALTY, positional: false, sign: 1.0, boundary: 0.0, boundary_pose: 0.0, arm: None, span: None, write: Write::None, magnitude_axes: 1, active: false, p: 0.0, h: [0.0; 3] };
+                        angular: false, joint: false, rigid: false, owner: None, block: 0, scale: JOINT_PENALTY, position_scale: JOINT_PENALTY, positional: false, sign: 1.0, boundary: 0.0, boundary_pose: 0.0, arm: None, span: None, write: Write::None, magnitude_axes: 1, active: false, p: 0.0, h: [0.0; 3], logged: Logged::AsSolved };
                     let jac = [row6(-axis, offsets[0].cross(-axis)), row6(axis, offsets[1].cross(axis))];
                     for side in 0..2 {
                         if solved[side] {
@@ -951,7 +953,7 @@ impl NextGen {
                 force: 0.0,
                 exits: false,
                 left: false,
-                write, magnitude_axes: 1, active: false, p: 0.0, h: [0.0; 3] };
+                write, magnitude_axes: 1, active: false, p: 0.0, h: [0.0; 3], logged: row.logged };
             let cached_dt = if row.impulse_dt > 0.0 { row.impulse_dt } else { dt };
             eq.lagged = (f64::from(row.impulse) / f64::from(cached_dt)).abs();
             let h = f64::from(dt);
@@ -2047,6 +2049,10 @@ impl NextGen {
             // An implicit force or a fixed impulse has no multiplier and no penalty (ρ stays 0), so it adds no AL term:
             // Studio logs 0 for a lone SpringConstraint's (constraint-props/spring-stop-limits-off, every solve).
             if matches!(eq.kind, Kind::Force | Kind::Prescribed) { continue; }
+            // Studio leaves an engaged rod cone out of the term: measure-constraints/rod-cones solve 509 (five cones
+            // pushing back, μ 0.06 to 18.5) logs 8.90518e-5, -8.90417e-5, -4.21888e-9 after its first three Newton steps,
+            // and ree's rod length rows alone give 8.90511e-5, -8.90410e-5, -4.21874e-9 (with the cones 0.0179).
+            if eq.logged == Logged::RodCone { continue; }
             let c = Self::jv(local, eq, v) - eq.target;
             if eq.kind == Kind::Normal && c - eq.mu / eq.rho >= 0.0 && eq.mu == 0.0 { continue; }
             if (eq.kind == Kind::Tangent || eq.kind == Kind::TangentSecond) && eq.mu == 0.0 && c == 0.0 { continue; }

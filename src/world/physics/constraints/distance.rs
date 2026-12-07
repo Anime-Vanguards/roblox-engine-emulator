@@ -1,6 +1,6 @@
 use crate::reflection::{NameId, Reflection};
 use glam::Vec3;
-use super::super::rows::{ImplicitForce, Row};
+use super::super::rows::{ImplicitForce, Logged, Row};
 use super::{Inputs, Pair, Rows, rope::Winch};
 
 #[derive(Clone, Copy, PartialEq)]
@@ -82,6 +82,28 @@ pub(super) enum DistanceJoint {
     Rope { length: f32, restitution: f32, winch: Option<Winch> },
     Rod { length: f32, cones: Option<[f32; 2]> },
     Plane,
+}
+
+/// Whether NextGen keeps a row for an inactive limit ([`idle_limit`]). `REE_IDLE_LIMIT_ROWS=0` drops those rows again, as
+/// ree did before: a rod cone or spring stop between its limits then has no row.
+pub(super) fn idle_limits_on() -> bool {
+    static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    *ON.get_or_init(|| std::env::var("REE_IDLE_LIMIT_ROWS").as_deref() != Ok("0"))
+}
+
+/// The row Studio 0.749's Next Generation solver keeps for a limit while it is inactive: ree solves it as a fixed zero
+/// impulse, so it moves nothing, and the trace counts it under its limit's constraint (`Logged::Idle`). `block` is the
+/// block the engaged row would take, so it never shares a block penalty with a live row. For rod cones this is interim:
+/// the probe measure-constraints/rod-cone-slack decides whether Studio's slack cone row is live (it would catch a cone
+/// crossed during a step), and then the row solves as that instead.
+pub(super) fn idle_limit(mut row: Row, block: u16) -> Row {
+    row.min_impulse = 0.0;
+    row.max_impulse = 0.0;
+    row.error = None;
+    row.position_cap = None;
+    row.block = block;
+    row.logged = Logged::Idle;
+    row
 }
 
 // The unilateral solver projects positive impulses. An upper stop acts

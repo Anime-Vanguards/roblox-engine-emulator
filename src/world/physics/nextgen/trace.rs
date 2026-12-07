@@ -6,6 +6,7 @@
 //! shift beside the moved `J·dx`. It changes no result.
 use super::{Eq, Kind, Local, NextGen, FIXED};
 use super::super::constraints::AXIAL_FRICTION_BLOCK;
+use super::super::rows::Logged;
 use std::io::Write as _;
 
 #[derive(Clone, Copy)]
@@ -70,7 +71,15 @@ fn json(x: f64) -> serde_json::Value {
 /// - Other Prescribed rows (Torque, RocketPropulsion) are forces to Studio, which logs no row for them.
 /// - Unilateral counts contact normals and a joint's one-sided rows with a finite bound: a winch's row counts
 ///   (measure-constraints/loaded-winch: 3 for 3 winches), a taut rope or an engaged limit is a linear row with
-///   unilateral 0 (nextgen-mech-fix/cradle-tangent-start, nextgen-triage/servo-limit-start-slack).
+///   unilateral 0 (nextgen-mech-fix/cradle-tangent-start, nextgen-triage/servo-limit-start-slack). An engaged rod cone
+///   counts unilateral (measure-constraints/rod-cones: 0 to 5 for five rods, as many as ree engages).
+/// - A limit Studio keeps while inactive (`Logged::Idle`, a fixed zero impulse in ree) is a row of its block's
+///   constraint: a limited rod is 2 constraints with 3 linear rows on every solve (rod-cones: 10 and 15 for five rods),
+///   a limited spring 2 with 2 (constraint-props/spring-stop-inactive, spring-stop-outside).
+fn unilateral(eq: &Eq) -> bool {
+    eq.kind == Kind::Normal && (!eq.joint || eq.hi.is_finite() || eq.logged == Logged::RodCone)
+}
+
 fn studio_counts(eqs: &[Eq]) -> (Vec<Option<usize>>, [usize; 3], usize) {
     let mut of = Vec::with_capacity(eqs.len());
     let mut rows = [0usize; 3];
@@ -78,15 +87,17 @@ fn studio_counts(eqs: &[Eq]) -> (Vec<Option<usize>>, [usize; 3], usize) {
     let mut group = None;
     for eq in eqs {
         let friction = eq.joint && eq.block == AXIAL_FRICTION_BLOCK && group.is_some_and(|(owner, _)| owner == eq.owner);
-        if eq.kind == Kind::Prescribed && !friction {
+        if eq.kind == Kind::Prescribed && !friction && !(eq.joint && eq.logged == Logged::Idle) {
             of.push(None);
             group = None;
             continue;
         }
         if eq.angular { rows[1] += 1 } else { rows[0] += 1 }
-        if eq.kind == Kind::Normal && (!eq.joint || eq.hi.is_finite()) { rows[2] += 1; }
+        if unilateral(eq) { rows[2] += 1; }
         if eq.joint {
-            let key = (eq.owner, eq.block);
+            // A limit's rows (a rod's two cones, a spring's stop) are one constraint to Studio, engaged or not; ree gives
+            // them their own blocks for the block penalty.
+            let key = (eq.owner, if eq.logged == Logged::AsSolved { eq.block } else { u16::MAX });
             if group != Some(key) && !friction { constraints += 1; }
             group = Some(key);
         } else {
@@ -116,7 +127,7 @@ impl Step {
                 serde_json::json!({
                 "row": index, "constraint": of[index],
                 "owner": eq.owner.map(|id| format!("{}:{}", id.index, id.generation)),
-                "block": eq.block, "joint": eq.joint, "angular": eq.angular,
+                "block": eq.block, "joint": eq.joint, "angular": eq.angular, "unilateral": unilateral(eq),
                 "kind": format!("{:?}", eq.kind),
                 "bodies": bodies,
                 "rho": json(eq.rho), "alpha": json(eq.alpha), "k": json(eq.k), "target": json(eq.target),

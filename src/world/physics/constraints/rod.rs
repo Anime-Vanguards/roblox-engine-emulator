@@ -1,6 +1,7 @@
 use super::{Pair, Rows};
 use super::super::rows::Row;
-use super::distance::upper_stop;
+use super::distance::{idle_limit, idle_limits_on, upper_stop};
+use super::super::rows::Logged;
 use glam::Vec3;
 
 pub(super) const MIN_LENGTH: f32 = 0.2;
@@ -50,6 +51,7 @@ impl Pair {
         let cap = 1.0 - (15.0_f32.to_radians() * self.ticks as f32).cos();
         let error = (stop.cos() - cosine).clamp(0.0, cap) / cross.length();
         row.block = 1 + end as u16;
+        row.logged = Logged::RodCone;
         row.position_cap = Some(f32::INFINITY);
         Some(upper_stop(row, error, 0.0))
     }
@@ -71,8 +73,11 @@ pub(super) fn emit(pair: &Pair, rows: &mut Rows<'_>, target: f32, cones: Option<
         row.position_span = Some(length * axis);
     }
     rows.push(row);
+    // Studio 0.749 keeps both cone rows of a limited rod on every solve, engaged or not (measure-constraints/rod-cones:
+    // five rods are 10 constraints with 15 linear rows on all 83 solves, unilateral 5 down to 0 as the cones let go).
     for (i, limit) in cones.into_iter().flatten().enumerate() {
-        if limit >= std::f32::consts::PI { continue; }
-        if let Some(row) = pair.rod_cone(axis, i, limit) { rows.push(row); }
+        let engaged = if limit >= std::f32::consts::PI { None } else { pair.rod_cone(axis, i, limit) };
+        if let Some(row) = engaged { rows.push(row); }
+        else if pair.next_generation && idle_limits_on() { rows.push(idle_limit(pair.point(axis), 1 + i as u16)); }
     }
 }
