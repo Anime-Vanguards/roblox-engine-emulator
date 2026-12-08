@@ -1221,6 +1221,20 @@ fn nextgen_unit_race_edge_winner_is_one_point_uphill_on_the_plus_z_side() {
 }
 
 #[test]
+fn nextgen_unit_race_admits_only_a_pair_out_of_contact() {
+    // The race is admission: the Slope26.2_41D pair holding contacts from the last step keeps its own reading (no
+    // one-point edge contact), in either order, where the same pair out of contact gets the race's one point.
+    let (ramp_shape, ramp, cube_shape, cube) = ramp_pair(0.897_258_4, 0.441_505_85, 656.0, Vec3::new(2.0, 1.0, 2.0), [42.185_394, 22.986_797]);
+    for (a, pa, b, pb) in [(&ramp_shape, &ramp, &cube_shape, &cube), (&cube_shape, &cube, &ramp_shape, &ramp)] {
+        let (mut fresh, mut held) = (Manifold::default(), Manifold::default());
+        assert!(collide_nextgen_with(a, pa, b, pb, 0.0, false, &mut fresh));
+        assert_eq!(fresh.len, 1);
+        let hit = collide_nextgen_with(a, pa, b, pb, 0.0, true, &mut held);
+        assert!(!hit || held.len > 1, "held: {} points", held.len);
+    }
+}
+
+#[test]
 fn nextgen_unit_race_leaves_axis_aligned_pairs_to_the_common_frame() {
     // Equal turns that are axis-aligned keep the common frame's reading bit for bit, touching or 2^-21 apart.
     for gap in [0.0, 4.768_371_6e-7, -4.768_371_6e-7] {

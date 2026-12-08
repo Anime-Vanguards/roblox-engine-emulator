@@ -37,7 +37,7 @@ mod differential;
 #[cfg(test)]
 mod tests;
 
-pub use cores::collide_rounded;
+pub use cores::{collide_rounded, collide_rounded_with};
 pub use framed::c7_on;
 pub use framed::round_to_faces;
 pub use poly::Hull;
@@ -89,6 +89,11 @@ pub struct Manifold {
 /// overlap a float32 coordinate at the face cannot hold rounds away (`framed::round_to_faces`); a box pair's edge axis has
 /// to beat both face depths (`boxes::boxes_with`).
 pub fn collide_nextgen(a: &Shape, pa: &Pose, b: &Shape, pb: &Pose, margin: f32, out: &mut Manifold) -> bool {
+    collide_nextgen_with(a, pa, b, pb, margin, false, out)
+}
+
+/// `collide_nextgen` for a pair that may hold contacts from the last step (`in_contact`, boxes.rs `boxes_nextgen`).
+pub fn collide_nextgen_with(a: &Shape, pa: &Pose, b: &Shape, pb: &Pose, margin: f32, in_contact: bool, out: &mut Manifold) -> bool {
     out.len = 0;
     match (a, b) {
         _ if !margin.is_finite() || margin < 0.0 || !contacts::valid(a, pa) || !contacts::valid(b, pb) => false,
@@ -99,7 +104,7 @@ pub fn collide_nextgen(a: &Shape, pa: &Pose, b: &Shape, pb: &Pose, margin: f32, 
             hit
         }
         (Shape::Box { half: ha }, Shape::Box { half: hb }) => {
-            boxes::boxes_nextgen(*ha, pa, *hb, pb, margin, out, |out| framed::round_to_faces(a, pa, b, pb, out))
+            boxes::boxes_nextgen(*ha, pa, *hb, pb, margin, in_contact, out, |out| framed::round_to_faces(a, pa, b, pb, out))
         }
         _ => {
             let hit = collide(a, pa, b, pb, margin, out);

@@ -320,13 +320,16 @@ fn settle(out: &mut Manifold, depth: f32) {
 }
 
 /// The Next Generation box pair: `boxes_with` (edge axes beat both faces), then `round` (collide/framed.rs
-/// `round_to_faces`). A pair that is not two axis-aligned turns and that `unit_race` reads within eps of touching is
-/// admitted or refused by the race alone, after `round`; an edge winner it admits is `race_edge`'s point, and an admitted
-/// face winner keeps `boxes_with`'s points, read with the margin widened to eps when it touches no closer.
-pub(super) fn boxes_nextgen(a: Vec3, pa: &Pose, b: Vec3, pb: &Pose, margin: f32, out: &mut Manifold, round: impl FnOnce(&mut Manifold)) -> bool {
+/// `round_to_faces`). A pair that holds no contact from the last step (`!in_contact`), is not two axis-aligned turns, and
+/// that `unit_race` reads within eps of touching is admitted or refused by the race alone, after `round`; an edge winner
+/// it admits is `race_edge`'s point, and an admitted face winner keeps `boxes_with`'s points, read with the margin widened
+/// to eps when it touches no closer. A pair in contact keeps the reading it had before the race: raced every step, a box
+/// turned 45° on a flat floor (solver-probes/client-friction dir45yaw45, sliding at 30 studs/s) tipped 0.48 rad from
+/// frame 9, where Studio keeps it flat within 1e-5.
+pub(super) fn boxes_nextgen(a: Vec3, pa: &Pose, b: Vec3, pb: &Pose, margin: f32, in_contact: bool, out: &mut Manifold, round: impl FnOnce(&mut Manifold)) -> bool {
     let eps = (a.max_element() + b.max_element()) * 1e-6;
     let turned = !(axis_aligned(pa.rot) && axis_aligned(pb.rot));
-    let raced = (turned && unit_sat()).then(|| (unit_pose(pa), unit_pose(pb)))
+    let raced = (turned && !in_contact && unit_sat()).then(|| (unit_pose(pa), unit_pose(pb)))
         .and_then(|(ua, ub)| unit_race(a, &ua, b, &ub).filter(|race| race.depth <= eps).map(|race| (race, ua, ub)));
     let Some((race, ua, ub)) = raced else {
         let hit = boxes_with(a, pa, b, pb, margin, true, out);

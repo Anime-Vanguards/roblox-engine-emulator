@@ -21,7 +21,7 @@
 //!   predicts in 9 of 9 lanes (5 studs up the slope the slope stands 0.028 out, 5 down 0.072).
 //! - t20: a 30° rim on plates 0.1, 0.2 and 2 thick is admitted alike (d 0.024 and not 0.012), so a thin partner keeps
 //!   the cylinder's rounding.
-use super::{Manifold, Pose, Shape, collide, collide_nextgen, round_to_faces};
+use super::{Manifold, Pose, Shape, collide, collide_nextgen_with, round_to_faces};
 
 /// Studio's collision margin: cores are inset this far and grown back by it.
 pub(super) const INSET: f32 = 0.05;
@@ -62,13 +62,18 @@ pub(super) fn core(shape: &Shape) -> Option<(Shape, f32)> {
 /// rounded surfaces' midpoints too. Box, wedge, ball and hull pairs, and a cylinder against a hull, keep their exact
 /// contact.
 pub fn collide_rounded(a: &Shape, pa: &Pose, b: &Shape, pb: &Pose, margin: f32, out: &mut Manifold) -> bool {
+    collide_rounded_with(a, pa, b, pb, margin, false, out)
+}
+
+/// `collide_rounded` for a pair that may hold contacts from the last step (`in_contact`, boxes.rs `boxes_nextgen`).
+pub fn collide_rounded_with(a: &Shape, pa: &Pose, b: &Shape, pb: &Pose, margin: f32, in_contact: bool, out: &mut Manifold) -> bool {
     // (REE_NEXTGEN_CYL_CORES=0 collides the sharp shapes instead, for scoring the change)
     // Any other pair, and every pair with the switch off, is collide_nextgen's.
     static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
     let on = crate::env_track::cached(crate::env_track::Key::REE_NEXTGEN_CYL_CORES, &ON, |v| v != Some("0"));
     let rounded = on && (matches!(a, Shape::Cylinder { .. }) || matches!(b, Shape::Cylinder { .. }));
     let cores = if rounded { core(a).zip(core(b)) } else { None };
-    let Some(((ca, ia), (cb, ib))) = cores else { return collide_nextgen(a, pa, b, pb, margin, out) };
+    let Some(((ca, ia), (cb, ib))) = cores else { return collide_nextgen_with(a, pa, b, pb, margin, in_contact, out) };
     if !collide(&ca, pa, &cb, pb, margin + ia + ib, out) {
         return false;
     }
