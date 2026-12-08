@@ -53,6 +53,13 @@ fn cold_stops() -> bool {
     crate::env_track::cached(crate::env_track::Key::REE_STOP_WARM, &COLD, |value| value == Some("0"))
 }
 
+/// REE_MOTOR_WARM=0: a joint motor or servo (both drive the LinearMotor and AngularMotor rows) starts every solve
+/// from zero force, as before they were warm-started.
+fn warm_motors() -> bool {
+    static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    crate::env_track::cached(crate::env_track::Key::REE_MOTOR_WARM, &ON, |value| value != Some("0"))
+}
+
 #[derive(Clone, Copy)]
 #[repr(u16)]
 pub(super) enum Scalar {
@@ -175,8 +182,13 @@ impl Rows<'_> {
             // a restitution-0 impact starts from the impact's multipliers, and the slack stop's penalty lets the rod leave
             // with 0.9912 % of the swing at 60 Hz, 1.2259 % at 120, 1.3634 % at 240. cone-stop-rate: after a 60 Hz or
             // 120 Hz impact the 240 Hz rebound is exactly a quarter or a half of the rebound after a 240 Hz one.
-            let stop = !matches!(scalar, Scalar::LinearMotor | Scalar::AngularMotor | Scalar::Friction | Scalar::AxialFriction);
-            if stop && !cold_stops() {
+            // A motor starts from its last impulse too. Studio 0.749, nextgen-mech/hoist-1000-hold: the prismatic motor holding
+            // the load ends the first fine solve at 9.9168, and from that seed the second solve's seven velocity iterates match
+            // Studio's to 6 digits (0.8108105 against 0.8108100 inertial; from zero 0.7200667). linkage-parallel's capped hinge
+            // motor: the second solve's starting AL is 292.0676 seeded, Studio 292.0644, 276.9362 from zero.
+            let motor = matches!(scalar, Scalar::LinearMotor | Scalar::AngularMotor);
+            let stop = !motor && !matches!(scalar, Scalar::Friction | Scalar::AxialFriction);
+            if (stop && !cold_stops()) || (motor && warm_motors()) {
                 if self.warm.scalar_dt > 0.0 && self.warm.width > 0.0 { row.impulse *= self.warm.width / self.warm.scalar_dt; }
                 row.warm = true;
             }
