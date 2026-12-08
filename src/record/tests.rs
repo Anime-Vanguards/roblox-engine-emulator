@@ -5091,3 +5091,86 @@ fn dirty_sampled_deps_match_full_walk_for_bones_attachments_and_backfill() {
     assert_eq!(fast_playback, walk_playback);
     assert_eq!(fast_scene, walk_scene);
 }
+
+#[test]
+fn non_finite_values_are_left_out_of_the_playback() {
+    // (each write of a NaN or an infinity, in each datatype a playback value is made of, between finite ones)
+    let source = r#"
+        local gui = Instance.new("ScreenGui")
+        local frame = Instance.new("Frame")
+        frame.Size = UDim2.fromOffset(100, 100)
+        frame.Parent = gui
+        local scale = Instance.new("UIScale")
+        scale.Parent = frame
+        local image = Instance.new("ImageLabel")
+        image.Parent = frame
+        local gradient = Instance.new("UIGradient")
+        gradient.Parent = image
+        gui.Parent = game:GetService("Players").LocalPlayer:WaitForChild("PlayerGui")
+        local part = Instance.new("Part")
+        part.Anchored = true
+        part.Parent = workspace
+        local light = Instance.new("PointLight")
+        light.Parent = part
+        local emitter = Instance.new("ParticleEmitter")
+        emitter.Parent = part
+        local lighting = game:GetService("Lighting")
+        task.wait(0.05)
+        local nan, inf = 0 / 0, math.huge
+        frame.Position = UDim2.new(nan, 0, nan, 0)
+        frame.Size = UDim2.new(0, 50, inf, 0)
+        frame.AnchorPoint = Vector2.new(nan, 0)
+        frame.Rotation = -inf
+        frame.BackgroundColor3 = Color3.new(nan, 0, 0)
+        frame.BackgroundTransparency = nan
+        scale.Scale = nan
+        image.SliceCenter = Rect.new(nan, 0, nan, 1)
+        gradient.Color = ColorSequence.new(Color3.new(nan, 0, 0))
+        gradient.Transparency = NumberSequence.new(nan)
+        part.Size = Vector3.new(nan, 1, 1)
+        part.Color = Color3.new(0, inf, 0)
+        part.Transparency = nan
+        light.Brightness = inf
+        light.Range = 1e308
+        emitter.Lifetime = NumberRange.new(nan, nan)
+        emitter.Speed = NumberRange.new(inf, inf)
+        emitter.Size = NumberSequence.new(inf)
+        emitter.SpreadAngle = Vector2.new(nan, nan)
+        emitter.Acceleration = Vector3.new(0, -inf, 0)
+        emitter:Emit(inf)
+        emitter:Emit(nan)
+        emitter:Emit(3)
+        lighting.Brightness = nan
+        lighting.Ambient = Color3.new(nan, nan, nan)
+        task.wait(0.05)
+        frame.Position = UDim2.fromOffset(20, 30)
+        scale.Scale = 2
+        task.wait(0.05)
+    "#;
+    let (playback, _, _, summary) = record(source, 12);
+    fn nulls(value: &Json) -> bool {
+        match value {
+            Json::Null => true,
+            Json::Array(items) => items.iter().any(nulls),
+            Json::Object(fields) => fields.values().any(nulls),
+            _ => false,
+        }
+    }
+    for list in ["actions", "tweens", "motion"] {
+        for entry in playback[list].as_array().unwrap() {
+            assert!(!nulls(entry), "{entry}");
+        }
+    }
+    // what is finite after is still played
+    let sets = |property: &str| -> Vec<Json> { playback["actions"].as_array().unwrap().iter().filter_map(|action| action["set"].get(property).cloned()).collect() };
+    assert_eq!(sets("Position"), [json!([0.0, 20, 0.0, 30])], "{playback}");
+    assert_eq!(sets("Scale"), [json!(2.0)], "{playback}");
+    let emits: Vec<&Json> = playback["actions"].as_array().unwrap().iter().filter(|action| action.get("emit").is_some()).collect();
+    assert_eq!(emits.len(), 1, "{playback}");
+    assert_eq!(emits[0]["emit"], 3);
+    // and each write left out is said
+    let warnings = summary["recorderWarnings"].to_string();
+    for property in ["Position", "Scale", "SliceCenter", "Color", "Lifetime", "Brightness", "Transparency"] {
+        assert!(warnings.contains(&format!(".{property}: it is drawn with the value it last had")), "{property}: {warnings}");
+    }
+}

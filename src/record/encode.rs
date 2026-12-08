@@ -87,9 +87,18 @@ pub fn localize(engine: &Engine, variant: &mut Variant) {
 }
 
 /// `value` as a playback value; None when playback cannot set it (instances, fonts, script values)
-/// or it holds a NaN or an infinity (Roblox draws nothing then).
+/// or it holds a NaN or an infinity ([`finite`]).
 pub fn to_json(engine: &Engine, value: &Value) -> Option<Json> {
-    let encoded = match value {
+    encoded(engine, value).filter(finite)
+}
+
+/// Whether `value` is one playback could set but for a NaN or an infinity in it.
+pub fn non_finite(engine: &Engine, value: &Value) -> bool {
+    encoded(engine, value).is_some_and(|json| !finite(&json))
+}
+
+fn encoded(engine: &Engine, value: &Value) -> Option<Json> {
+    Some(match value {
         Value::Bool(b) => json!(b),
         Value::Number(n) => number(*n),
         Value::String(s) => json!(s.to_str_lossy()),
@@ -116,13 +125,17 @@ pub fn to_json(engine: &Engine, value: &Value) -> Option<Json> {
             _ => return None,
         },
         _ => return None,
-    };
-    finite(&encoded).then_some(encoded)
+    })
 }
 
-fn finite(value: &Json) -> bool {
+/// Whether every number of a playback value is one. `json!` has already made a NaN or an infinity (and
+/// a number [`round`] overflows on) a `null`, which ror refuses the whole playback for, so a value
+/// holding one is left out and ror goes on drawing the value it last had. That is not what a client
+/// draws (a rendered 0.747 client, 2026-12-08: nothing of a GuiObject whose Position or Size holds a NaN
+/// or an infinity; docs/engine.md "Recorder"), but playback has no way to say a value is not finite.
+pub fn finite(value: &Json) -> bool {
     match value {
-        Json::Number(n) => n.as_f64().is_some_and(f64::is_finite),
+        Json::Null => false,
         Json::Array(items) => items.iter().all(finite),
         _ => true,
     }

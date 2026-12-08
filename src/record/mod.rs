@@ -3257,6 +3257,10 @@ pub(crate) fn attribute_variant(engine: &Engine, value: &Value) -> Option<Varian
 /// Records a change of `name` at the current frame (the latest value in a frame wins),
 /// without mutating entries already handed over by a streaming take (`index < handed`).
 fn change_with_cursor(record: &mut Record, name: NameId, track: Track, value: Json, frame: u32, cursor: Option<&stream::Cursor>) -> bool {
+    // (every property write playback.json holds comes through here)
+    if !encode::finite(&value) {
+        return false;
+    }
     let previous = record.last.get(&name).or_else(|| record.file.get(&name));
     if previous == Some(&value) {
         return false;
@@ -3277,6 +3281,24 @@ fn change_with_cursor(record: &mut Record, name: NameId, track: Track, value: Js
         _ => list.push((frame, value)),
     }
     true
+}
+
+/// A tracked write [`current`] has no value for: warned about when the property holds a NaN or an
+/// infinity; false when playback cannot set such a value at all.
+fn warned_non_finite(warnings: &mut Vec<String>, state: &State, engine: &Engine, id: InstanceId, name: NameId, path: &str) -> bool {
+    let found = drawn(state, id, name).is_some_and(|value| encode::non_finite(engine, value));
+    if found {
+        warn_non_finite(warnings, path, engine.reflection.name(name));
+    }
+    found
+}
+
+/// Warns, once for each, that a property holds a value playback cannot say (encode::finite).
+fn warn_non_finite(warnings: &mut Vec<String>, path: &str, property: &str) {
+    let warning = format!("a NaN or an infinity was written to {path}.{property}: it is drawn with the value it last had");
+    if !warnings.contains(&warning) {
+        warnings.push(warning);
+    }
 }
 
 fn change(record: &mut Record, name: NameId, track: Track, value: Json, frame: u32) -> bool {
@@ -3753,6 +3775,8 @@ fn resample(inner: &mut Inner, state: &State, engine: &Engine, index: usize) {
                     if changed {
                         inner.mark_touched(index);
                     }
+                } else {
+                    warned_non_finite(&mut inner.warnings, state, engine, id, name, &inner.records[index].path);
                 }
             }
         }
@@ -4722,7 +4746,9 @@ fn sample_changes(inner: &mut Inner, state: &State, engine: &Rc<Engine>, lightin
                             change_with_cursor(&mut record, name, track, value, frame, cursor);
                         }
                         None => {
-                            inner.unsupported.insert(format!("{}.{}", record.class_name, engine.reflection.name(name)));
+                            if !warned_non_finite(&mut inner.warnings, state, engine, id, name, &record.path) {
+                                inner.unsupported.insert(format!("{}.{}", record.class_name, engine.reflection.name(name)));
+                            }
                         }
                     }
                 }
@@ -4806,6 +4832,9 @@ fn sample_changes(inner: &mut Inner, state: &State, engine: &Rc<Engine>, lightin
             }
             Track::Effective => {
                 let value = json!(round(effective_transparency(&state, engine, id)));
+                if !encode::finite(&value) {
+                    warn_non_finite(&mut inner.warnings, &inner.records[index].path, "Transparency");
+                }
                 let changed = {
                     let cursor = if fast_paths { inner.stream.as_deref().and_then(|s| s.cursor_of(index)) } else { None };
                     change_with_cursor(&mut inner.records[index], transparency_name(engine), Track::Plain, value, frame, cursor)
@@ -4825,8 +4854,10 @@ fn sample_changes(inner: &mut Inner, state: &State, engine: &Rc<Engine>, lightin
                     }
                 }
                 None => {
-                    let label = format!("{}.{}", inner.records[index].class_name, engine.reflection.name(name));
-                    inner.unsupported.insert(label);
+                    if !warned_non_finite(&mut inner.warnings, state, engine, id, name, &inner.records[index].path) {
+                        let label = format!("{}.{}", inner.records[index].class_name, engine.reflection.name(name));
+                        inner.unsupported.insert(label);
+                    }
                 }
             },
         }
@@ -4834,7 +4865,9 @@ fn sample_changes(inner: &mut Inner, state: &State, engine: &Rc<Engine>, lightin
 
     // Emits and clears of what is in the world
     for (id, count, from) in std::mem::take(&mut inner.emits) {
-        if let Some(&index) = inner.by_id.get(&id)
+        // (an infinite count would be written as a number past what ror takes)
+        if count.is_finite()
+            && let Some(&index) = inner.by_id.get(&id)
             && inner.present.get(index).copied().unwrap_or(false)
         {
             inner.touch(index).emits.push((frame, count, from));
