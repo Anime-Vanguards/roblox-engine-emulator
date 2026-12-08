@@ -71,6 +71,7 @@ impl SleepChecks {
             let rotation = bodies.rot[id] * m.start_rot.conjugate();
             let turn = if rotation.w < 0.0 { -rotation } else { rotation };
             let turn = Vec3::new(turn.x, turn.y, turn.z) * (2.0 / dt);
+            let before = [history.drift, history.turn, history.linear_change, history.spin_change];
             history.drift = history.drift.lerp(displacement, motion_weight);
             history.turn = history.turn.lerp(turn, turn_weight);
             // The 100:1 box takes three fine starts and one coarse start at birth.
@@ -99,7 +100,20 @@ impl SleepChecks {
             // That is one sample per side for constraints: the other constrained sleepers on the board (hinge and prismatic
             // limit restitution, rope restitution, measure-contact/sleep-joints) freeze on the same frame under either period.
             let tied = m.rate_link == super::super::rate::RateLink::Source;
-            let period = if last_stride >= 4 && !tied { last_stride } else { 2 * last_stride };
+            // Studio 0.749 events/sleep-entry-release (13 zero-gravity balls pushed out of a wall from release frames 11 to 29,
+            // residues 0 to 3): such a ball checks every other frame on this deadline's grid, so it freezes on even frames at
+            // residue 1 and odd ones at 0, 2 and 3. Where the check tick falls inside the previous frame's step (residues 0, 2
+            // and 3, `last_start` past the deadline by 1 to 3 ticks), the history from before this frame's update has to pass
+            // as well: a ball whose filters first pass on an odd frame there freezes two frames later, as in Studio. The
+            // current history still has to pass: events/filter-sleep-property's CollisionGroup write on such a frame pushes
+            // the ball out from then on. limits/overlap-tolerance and events/filter-sleep-registry match with it too.
+            // A ball in zero gravity stands in for whatever feature Studio keys on; it is not a claim that Studio reads the
+            // shape. Every measured case is a zero-gravity ball, while material-pairs/sample-slide-a..d's boxes under gravity
+            // need the every-frame check above. Zero gravity alone moves the same board rows; a capture with zero-gravity
+            // blocks and with balls resting under gravity will decide the scope. REE_NEXTGEN_SLEEP_GRID=0 turns it off.
+            let grid = sleep_grid() && gravity == 0.0 && matches!(m.flight_shape, super::super::FlightShape::Ball);
+            let period = if last_stride >= 4 && !tied && !grid { last_stride } else { 2 * last_stride };
+            let late_tick = grid && last_start > deadline;
             history.next_check = last_start.saturating_add(period - (last_start - deadline) % period);
             // Studio 0.749: the side-2 cube and diameter-2 ball both sleep at 0.263 rad/s.
             // A cube's stored radius reaches its corner; its measured spin limit scales
@@ -119,10 +133,12 @@ impl SleepChecks {
             // contact or constraint was in zero gravity (spinning cubes, impulse glides, the
             // 32-stud gap box), and sleep/remove-support's box falls once its floor moves away.
             let free_fall = gravity != 0.0 && !m.contact && !m.constrained;
-            if !free_fall && !support_moved && history.drift.length_squared() <= GLIDE * GLIDE
-                && history.turn.length_squared() * m.radius.powi(2) <= turn_limit_sq
-                && history.linear_change.length_squared() <= change_limit * change_limit
-                && history.spin_change.length_squared() * m.radius.powi(2) <= change_limit * change_limit {
+            let settled = |[drift, turn, linear_change, spin_change]: [Vec3; 4]| drift.length_squared() <= GLIDE * GLIDE
+                && turn.length_squared() * m.radius.powi(2) <= turn_limit_sq
+                && linear_change.length_squared() <= change_limit * change_limit
+                && spin_change.length_squared() * m.radius.powi(2) <= change_limit * change_limit;
+            if !free_fall && !support_moved && settled([history.drift, history.turn, history.linear_change, history.spin_change])
+                && (!late_tick || settled(before)) {
                 sleep.sleep_assembly(bodies, id);
                 *history = History::default();
                 changed = true;
@@ -130,6 +146,12 @@ impl SleepChecks {
         }
         changed
     }
+}
+
+/// The every-other-frame check of a zero-gravity ball (`finish`). `REE_NEXTGEN_SLEEP_GRID=0` turns it off.
+fn sleep_grid() -> bool {
+    static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    crate::env_track::cached_os(crate::env_track::Key::REE_NEXTGEN_SLEEP_GRID, &ON, |v| v.is_none_or(|v| v != "0"))
 }
 
 #[cfg(test)]
