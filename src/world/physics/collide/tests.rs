@@ -1022,6 +1022,83 @@ fn nextgen_edge_along_the_other_box_face_normal_does_not_undercut_the_face_prefe
     }
 }
 
+/// nextgen-triage/animation-constraint-pull, solve 2: two unit cubes pulled apart, each turned 0.01 rad, every length
+/// times `s`. Poses rebuilt from ree's logged velocities (dt 1/240). Returns the cube, the body and the pivot.
+fn constraint_pull_pair(s: f32) -> (Shape, Pose, Pose) {
+    let body = components([0.159_474_7, -0.159_473_39, -0.006_946_436_6, 0.999_928_06, 7.030_715e-5, -0.011_996_293, 7.360_663e-5,
+        0.999_928_06, 0.011_995_657, 0.011_996_274, -0.011_995_677, 0.999_856_1]);
+    let pivot = components([-0.159_474_7, 0.159_473_39, 0.006_946_436_6, 0.999_960_9, 3.879_086e-5, -0.008_843_509, 3.941_389e-5,
+        0.999_960_9, 0.008_842_834, 0.008_843_507, -0.008_842_837, 0.999_921_8]);
+    let scaled = |p: Pose| Pose { pos: p.pos * s, rot: p.rot };
+    (block(0.5 * s, 0.5 * s, 0.5 * s), scaled(body), scaled(pivot))
+}
+
+#[test]
+fn nextgen_edge_axis_along_one_box_face_normal_takes_that_face() {
+    // A1 x B2 lies within 1e-3 rad of the pivot's x normal and beats that face by 1.15e-6, just past eps (1e-6): an
+    // edge with one point, where Studio keeps four on the face. Either box as A gives the same four points.
+    let (cube, body, pivot) = constraint_pull_pair(1.0);
+    let mut both = Vec::new();
+    for (pa, pb, sign) in [(&body, &pivot, 1.0), (&pivot, &body, -1.0)] {
+        let mut m = Manifold::default();
+        assert!(collide_nextgen(&cube, pa, &cube, pb, 0.01, &mut m));
+        assert_eq!(m.len, 4);
+        assert!(m.normal.dot(-pivot.rot.x_axis) * sign > 1.0 - 1e-6, "{:?}", m.normal);
+        for p in &m.points[..4] { assert!(p.depth > 0.6 && p.depth < 0.7, "{}", p.depth); }
+        both.push(m);
+        // Legacy keeps the edge.
+        let mut m = Manifold::default();
+        assert!(collide(&cube, pa, &cube, pb, 0.01, &mut m));
+        assert_eq!(m.len, 1);
+    }
+    for p in &both[0].points[..4] {
+        let same = |q: &ContactPoint| (q.pos - p.pos).length() < 1e-5 && (q.depth - p.depth).abs() < 1e-5;
+        assert!(both[1].points[..4].iter().any(same), "{:?} not in {:?}", p, &both[1].points[..4]);
+    }
+}
+
+#[test]
+fn nextgen_edge_axis_off_the_face_normal_inside_the_band_takes_the_face() {
+    // animation-constraint-pull, solve 382 (poses rebuilt the same way): A0 x B2 is 1.9e-3 rad off the body's y normal
+    // and beats that face by 7.9e-5, inside 1e-4 * scale. Studio keeps four points on the face.
+    let cube = block(0.5, 0.5, 0.5);
+    let body = components([0.199_092_84, -0.205_636_7, -0.013_471_287, 0.999_737_1, -0.011_206_522, -0.020_003_559,
+        0.011_604_87, 0.999_734_4, 0.019_910_15, 0.019_775_124, -0.020_137_05, 0.999_601_66]);
+    let pivot = components([-0.199_092_84, 0.205_636_7, 0.013_471_287, 0.999_802_77, -0.008_240_544, -0.018_071_33,
+        0.008_566_687, 0.999_800_5, 0.018_044_977, 0.017_919_024, -0.018_196_22, 0.999_673_84]);
+    for (pa, pb) in [(&body, &pivot), (&pivot, &body)] {
+        let mut m = Manifold::default();
+        assert!(collide_nextgen(&cube, pa, &cube, pb, 0.01, &mut m));
+        assert_eq!(m.len, 4);
+        assert!(m.normal.dot(body.rot.y_axis).abs() > 1.0 - 1e-6, "{:?}", m.normal);
+        for p in &m.points[..4] { assert!(p.depth > 0.5 && p.depth < 0.7, "{}", p.depth); }
+        let mut m = Manifold::default();
+        assert!(collide(&cube, pa, &cube, pb, 0.01, &mut m));
+        assert_eq!(m.len, 1);
+    }
+}
+
+#[test]
+fn nextgen_face_snap_is_the_same_at_any_box_size() {
+    // The band, 1e-4 * (largest half extent of A + of B), scales with the boxes like eps, and the both-normals angle test
+    // (cross^2 < 1e-6) has no unit. A power of two scales f32 exactly, so the same pose at 1/1024 and 1024 times its size
+    // keeps the same four points, scaled.
+    let (cube, body, pivot) = constraint_pull_pair(1.0);
+    let mut unit = Manifold::default();
+    assert!(collide_nextgen(&cube, &body, &cube, &pivot, 0.01, &mut unit));
+    assert_eq!(unit.len, 4);
+    for s in [1.0 / 1024.0, 1024.0] {
+        let (cube, body, pivot) = constraint_pull_pair(s);
+        let mut m = Manifold::default();
+        assert!(collide_nextgen(&cube, &body, &cube, &pivot, 0.01 * s, &mut m), "scale {s}");
+        assert_eq!(m.len, 4, "scale {s}");
+        assert!((m.normal - unit.normal).length() < 1e-6, "scale {s}: {:?}", m.normal);
+        for (p, q) in m.points[..4].iter().zip(&unit.points[..4]) {
+            assert!((p.pos - q.pos * s).length() <= 1e-6 * s && (p.depth - q.depth * s).abs() <= 1e-6 * s, "scale {s}: {:?} vs {:?}", p, q);
+        }
+    }
+}
+
 #[test]
 fn bars_crossed_at_right_angles_meet_edge_on_edge_at_one_point() {
     // The case the edge axes exist for: a bar along x turned 45 degrees about x, and a bar along z turned 45 degrees

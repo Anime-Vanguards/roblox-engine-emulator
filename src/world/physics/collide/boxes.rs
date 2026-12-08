@@ -31,6 +31,41 @@ fn minimum_face(depths: Vec3, centers: Vec3, half: Vec3) -> usize {
     first
 }
 
+/// Kill switch: REE_NG_BOX_FACE_SNAP=0 lets a NextGen edge axis win by eps alone, as before `snapped_face`.
+fn face_snap() -> bool {
+    static V: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    crate::env_track::cached(crate::env_track::Key::REE_NG_BOX_FACE_SNAP, &V, |v| v != Some("0"))
+}
+
+// NextGen: a winning edge axis that beats the face chosen before the edges by no more than 1e-4 * scale (the largest half
+// extents of A and B summed, so the band scales with the boxes like eps) gives way to that face's clip, at any angle.
+// nextgen-triage/animation-constraint-pull, where Studio keeps four points on the face and the edge has one: at solve 380
+// A1 x B2 is 3.6e-6 rad off B's x normal and 1.15e-6 shallower than that face; at solve 382 A0 x B2 is 1.9e-3 rad off A's
+// y normal and 7.9e-5 shallower (an angle limit of 1e-3 rad missed it). An axis within 1e-3 rad of a face normal of both
+// boxes stays with flat_patch below.
+fn snapped_face((i, j): (usize, usize), r: Mat3, t: Vec3, (da, db): (Vec3, Vec3), depth: f32, face: Axis, scale: f32) -> Option<Axis> {
+    if !face_snap() {
+        return None;
+    }
+    let cross = Vec3::AXES[i].cross(r.col(j));
+    let det = cross.length_squared();
+    if det < 1e-4 {
+        return None;
+    }
+    let n = cross * (cross.dot(t).signum() / det.sqrt());
+    let m = r.transpose() * (-n);
+    if n.cross(Vec3::AXES[n.abs().max_position()]).length_squared() < 1e-6
+        && m.cross(Vec3::AXES[m.abs().max_position()]).length_squared() < 1e-6 {
+        return None;
+    }
+    let face_depth = match face {
+        Axis::A(k) => da[k],
+        Axis::B(k) => db[k],
+        Axis::Edge(..) => return None,
+    };
+    (face_depth - depth <= 0.0001 * scale).then_some(face)
+}
+
 // Classify a witness by both physical box features even when their edges are flush within f32 resolution.
 fn face_feature(half: Vec3, face: usize, sign: f32, vertex: Vec3) -> u32 {
     let mut bits = mask(face, sign);
@@ -68,6 +103,7 @@ fn oriented(a: Vec3, pa: &Pose, b: Vec3, pb: &Pose, margin: f32, edge_beats_both
     // normal) undercut da - eps by 4.97e-8, one point instead of four.
     let (mut depth, mut axis) = if da[ia] <= db[ib] + eps { (da[ia], Axis::A(ia)) } else { (db[ib], Axis::B(ib)) };
     let mut best = if edge_beats_both { da[ia].min(db[ib]) } else { depth };
+    let face = axis;
     if depth < -margin - eps {
         return Some(false);
     }
@@ -112,6 +148,9 @@ fn oriented(a: Vec3, pa: &Pose, b: Vec3, pb: &Pose, margin: f32, edge_beats_both
                 axis = Axis::Edge(i, j);
             }
         }
+    }
+    if let (Axis::Edge(i, j), true) = (axis, edge_beats_both) {
+        axis = snapped_face((i, j), r, t, (da, db), depth, face, a.max_element() + b.max_element()).unwrap_or(axis);
     }
     match axis {
         Axis::A(i) => face_contacts(a, Incident { half: b, rot: r, offset: t }, (i, if t[i] > 0.0 { 1.0 } else { -1.0 }), pa, false, margin, out),
