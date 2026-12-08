@@ -554,8 +554,11 @@ pub(super) fn constraint_birth_bands(bodies: &mut super::Bodies, islands: &mut s
     members: &[super::body::BodyId], next: usize) -> bool {
     static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
     if !crate::env_track::cached_os(crate::env_track::Key::REE_NEXTGEN_CONSTRAINT_BIRTH_BAND, &ON, |v| v.is_none_or(|v| v != "0")) { return false; }
+    let half_grid = constraint_half_grid_enabled();
     let due = |m: &super::body::Assembly| m.first && m.rate_link == RateLink::Source
-        && matches!(m.rate_change, Some(change) if change.tick == next && change.before == 1);
+        && matches!(m.rate_change, Some(change) if change.tick == next && (change.before == 1
+            || half_grid && change.before == 2
+                && matches!(m.source_change, Some(SourceChange::Rejoin(r)) if r.tick + 2 == next && r.before == 1)));
     let mut roots: Vec<(super::body::BodyId, usize)> = Vec::new();
     for &id in members {
         if !bodies.live(id) || !due(&bodies.meta[id]) { continue; }
@@ -575,6 +578,55 @@ pub(super) fn constraint_birth_bands(bodies: &mut super::Bodies, islands: &mut s
             m.stride = band;
             changed = true;
         }
+    }
+    changed
+}
+
+fn constraint_half_grid_enabled() -> bool {
+    static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    crate::env_track::cached_os(crate::env_track::Key::REE_NEXTGEN_CONSTRAINT_HALF_GRID, &ON, |v| v.is_none_or(|v| v != "0"))
+}
+
+/// Studio 0.749 fuzz-reduce-c1/r1121-noballast, -upright and -block (r0): a thin cylinder born at rest, pulled by a
+/// non-kinematic AnimationConstraint saturated at MaxForce 4 toward an anchored part, moves 11/10 of ree's four 1/240
+/// steps in frame 1 at the same velocity: Studio steps 1,1,2 (its spin passes the 120 Hz band within two ticks, 58 rad/s
+/// by frame 1). A newborn island a joint row holds that is still on its single-tick birth hold picks its band again on
+/// the even tick before its birth boundary, from the speed and spin its steps left, and on 120 Hz takes one two-tick
+/// step to the boundary. That is the half grid the frame-start rule in `nextgen_rates` gives an island born at 120 Hz
+/// (zz-probe/spring-orbit), and the even-tick pick `birth_bands` makes for contact newborns. Slower islands keep single
+/// ticks (measure-constraints/animation-transform's AnimationConstraint cubes: four 1/240 steps in Studio's trace), and
+/// an island only slack ropes hold keeps them too (solver-probes/rope-mixed-starts). On the boundary the island picks
+/// its band again in `constraint_birth_bands`. `birth_bands` reads the same rate and Rejoin markers later in the tick as
+/// its own half grid and leaves these islands alone only because its `alone` gate needs `RateLink::Contact`.
+/// REE_NEXTGEN_CONSTRAINT_HALF_GRID=0 turns it off.
+pub(super) fn constraint_half_grid(bodies: &mut super::Bodies, islands: &mut super::Islands,
+    members: &[super::body::BodyId], next: usize, row_ends: &[[super::body::BodyId; 2]]) -> bool {
+    if !constraint_half_grid_enabled() { return false; }
+    let due = |m: &super::body::Assembly| m.first && m.rate_link == RateLink::Source && m.source_change.is_none()
+        && matches!(m.rate_change, Some(change) if change.before == 1 && change.tick == next + 2);
+    let mut roots: Vec<(super::body::BodyId, usize)> = Vec::new();
+    for &id in members {
+        if !bodies.live(id) || !due(&bodies.meta[id]) { continue; }
+        let root = islands.root(id);
+        let band = nextgen_stride(bodies, id);
+        match roots.iter_mut().find(|entry| entry.0 == root) {
+            Some(entry) => entry.1 = entry.1.min(band),
+            None => roots.push((root, band)),
+        }
+    }
+    roots.retain(|&(root, band)| band == 2 && row_ends.iter().flatten()
+        .any(|&id| bodies.live(id) && bodies.inv_mass[id] > 0.0 && islands.root(id) == root));
+    if roots.is_empty() { return false; }
+    let mut changed = false;
+    for &id in members {
+        let root = islands.root(id);
+        if !roots.iter().any(|entry| entry.0 == root) { continue; }
+        let m = &mut bodies.meta[id];
+        let Some(change) = m.rate_change else { continue };
+        if !due(m) { continue; }
+        m.rate_change = Some(RateChange { tick: change.tick, before: 2 });
+        m.source_change = Some(SourceChange::Rejoin(RateChange { tick: next, before: 1 }));
+        changed = true;
     }
     changed
 }

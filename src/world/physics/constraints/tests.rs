@@ -381,6 +381,35 @@ fn nextgen_animation_constraint_is_a_capped_spring_damper_toward_its_goal() {
 }
 
 #[test]
+fn nextgen_a_fast_spinning_constraint_newborn_takes_the_half_grid_from_its_second_tick() {
+    // Studio 0.749 fuzz-reduce-c1/r1121-noballast (r0): MaxForce 4 pulls the 0.044-mass cylinder along each axis at
+    // 90.9 stud/s² flat. Its spin passes the 120 Hz band within two ticks, so frame 1 is 1/240, 1/240, 1/120: 11/10 of
+    // four 1/240 steps' travel (0.0157892) at the same 1.5158 stud/s. REE_NEXTGEN_CONSTRAINT_HALF_GRID=0 fails it.
+    check_solver(Some(crate::PhysicsSolver::NextGeneration), r#"
+        local body = Instance.new("Part")
+        body.Shape, body.CanCollide, body.Material = Enum.PartType.Cylinder, false, Enum.Material.SmoothPlastic
+        body.Size = Vector3.new(2, 0.2, 0.2)
+        body.CFrame = CFrame.new(0, 12, 0) * CFrame.Angles(math.rad(-45), math.rad(5), math.rad(5))
+        body.Parent = workspace
+        local pivot = Instance.new("Part")
+        pivot.Anchored, pivot.CanCollide, pivot.Material = true, false, Enum.Material.Ice
+        pivot.Size = Vector3.new(1, 1, 1)
+        pivot.CFrame = CFrame.new(1, 13, 1) * CFrame.Angles(math.rad(-45), math.rad(-15), math.rad(5))
+        pivot.Parent = workspace
+        local c = Instance.new("AnimationConstraint")
+        local first = Instance.new("Attachment", body)
+        first.Position, first.Orientation = Vector3.new(0, 0, 0.5), Vector3.new(-45, 30, 0)
+        c.Attachment0, c.Attachment1 = first, Instance.new("Attachment", pivot)
+        c.IsKinematic, c.LinearStrength, c.AngularStrength, c.LinearDamping, c.AngularDamping = false, 0.9, 0.5, 0.1, 0.5
+        c.MaxForce, c.MaxTorque = 4, 256
+        c.Parent = body
+        step(1)
+        near(body.Position.X, 0.0173681006, 1e-6)
+        near(body.AssemblyLinearVelocity.X, 1.51576149, 1e-5)
+    "#);
+}
+
+#[test]
 fn articulated_pivots_update_the_contact_pair_before_the_next_step() {
     use crate::{Engine, RunContext, lua, scheduler, world::tests::run};
     let engine = Engine::new(Options { physics: true, mode: "play".into(), run_context: RunContext::Server,

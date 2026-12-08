@@ -2124,6 +2124,10 @@ impl Physics {
                         escaped = self.broad.escaped(b, id, pose_dt, g);
                     }
                 }
+                if next_generation && !fixed && rate::constraint_half_grid(b, &mut self.islands, &self.rate_members, tick.index + 1,
+                    &self.sources.correction_rates.inputs.row_ends) {
+                    self.sources.world_clock.reset(false);
+                }
                 if next_generation && !fixed && rate::constraint_birth_bands(b, &mut self.islands, &self.rate_members, tick.index + 1) {
                     self.sources.world_clock.reset(false);
                 }
