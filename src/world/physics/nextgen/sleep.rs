@@ -22,6 +22,8 @@ struct History {
 #[derive(Default)]
 pub(in super::super) struct SleepChecks {
     bodies: Vec<History>,
+    /// The bodies the last `finish` froze on a check tick of an earlier frame than its own.
+    late: Vec<super::super::body::BodyId>,
 }
 
 impl SleepChecks {
@@ -33,8 +35,13 @@ impl SleepChecks {
         self.bodies[id].support_moved = true;
     }
 
+    /// Whether the last `finish` froze `id` on a check tick that fell before its frame's first tick (the check's
+    /// deadline passed during the previous frame's step), which GetNumAwakeParts reads (physics/mod.rs `awake_check_tick`).
+    pub fn froze_late(&self, id: super::super::body::BodyId) -> bool { self.late.contains(&id) }
+
     pub fn finish(&mut self, sleep: &mut Sleep, bodies: &mut Bodies, frame: Schedule, gravity: f32) -> bool {
         if self.bodies.len() < bodies.meta.len() { self.bodies.resize(bodies.meta.len(), History::default()); }
+        self.late.clear();
         let mut changed = false;
         for index in 0..bodies.awake.len() {
             let id = bodies.awake[index];
@@ -139,6 +146,7 @@ impl SleepChecks {
                 && spin_change.length_squared() * m.radius.powi(2) <= change_limit * change_limit;
             if !free_fall && !support_moved && settled([history.drift, history.turn, history.linear_change, history.spin_change])
                 && (!late_tick || settled(before)) {
+                if history.admitted_at.wrapping_add(deadline) < frame.first { self.late.push(id); }
                 sleep.sleep_assembly(bodies, id);
                 *history = History::default();
                 changed = true;

@@ -183,6 +183,8 @@ pub(crate) struct Physics {
     awake_parts: usize,
     /// NextGen bodies that froze last frame and still count in GetNumAwakeParts until this frame starts.
     awake_lag: Vec<(body::BodyId, InstanceId)>,
+    /// Whether a NextGen body in this world has left GetNumAwakeParts by freezing yet ([`awake_check_tick`]).
+    slept_once: bool,
     /// Sleepers in their awake lag that a registry write released this frame ([`registry_lag_wake`]); `advance` moves
     /// them to `registry_wakes_due`, which the next frame's `edits` wakes.
     registry_lag_wakes: Vec<(body::BodyId, InstanceId)>,
@@ -251,7 +253,7 @@ pub(super) fn install(engine: &Rc<Engine>) {
         names: Names { shape, world_root, part, terrain, participation, group, gravity, fixed, fluid: aero_names::Fluid::resolve(r), spring: r.class_id("SpringConstraint"), hinge: r.class_id("HingeConstraint"), torsion: r.class_id("TorsionSpringConstraint"), humanoid: r.class_id("Humanoid"),
             align_position: r.class_id("AlignPosition").zip(r.name_id("Responsiveness")), skateboard: skateboard::Names::resolve(r) }, dirty: true, masks_changed: false, written_groups: 0, exclusions_changed: true,
         pending: Parts::default(), handed: Parts::default(), candidates: Parts::default(), conveyors: Parts::default(), reanchored: Parts::default(), roots: Parts::default(), retiring: Vec::new(), departing: Vec::new(), reserved: Vec::new(), next: Vec::new(), pieces: body::Pieces::default(), members: Vec::new(),
-        hierarchy_scratch: Vec::new(), reframed: Vec::new(), rate_writes: Parts::default(), rate_members: Vec::new(), driven_bodies: Vec::new(), prepared: 0, awake_parts: 0, awake_lag: Vec::new(), registry_lag_wakes: Vec::new(), registry_wakes_due: Vec::new(), gravity: 196.2, clock,
+        hierarchy_scratch: Vec::new(), reframed: Vec::new(), rate_writes: Parts::default(), rate_members: Vec::new(), driven_bodies: Vec::new(), prepared: 0, awake_parts: 0, awake_lag: Vec::new(), slept_once: false, registry_lag_wakes: Vec::new(), registry_wakes_due: Vec::new(), gravity: 196.2, clock,
         connect_holds: Parts::default(),
         bodies: Bodies::default(), aero: Vec::new(), broad: Broad::default(), sleep: Sleep::default(), sleep_changed: true,
         islands: Islands::default(), contacts: Contacts::default(), events: events::Events::new(r), solver: Solver::default(),
@@ -531,14 +533,30 @@ fn defers_registry_wake(sleep: &Sleep, b: &Bodies, id: body::BodyId, written: u3
 /// (`awake_lag`). Studio 0.749 measure-contact/sleep-birth-grid (resting cubes born on frames 0, 5, ... 25, residues 0
 /// to 3) and measure-contact/sleep-{writes,gravity,speeds}: every cube's last position change is ree's freeze frame,
 /// and the count drops on that frame at creation residues 0 and 3 and one frame later at 1 and 2. At residue 2 the
-/// frame-0 cube drops late but cubes born on later frames drop on their freeze frame, which the residue can't tell
-/// apart: residue 2 keeps the lag (the sleep-* scenes create their bodies on frame 0). A body without contact keeps
-/// the lag at every residue (events/awake-visual-members, events/filter-switch-causes TogetherStill).
+/// frame-0 cube drops late but cubes born on later frames drop on their freeze frame: this rule decides the world's
+/// first freeze, [`awake_check_tick`] the later ones. A body without contact keeps the lag at every residue
+/// (events/awake-visual-members, events/filter-switch-causes TogetherStill).
 /// `REE_AWAKE_LAG_RESIDUE=0` keeps it at every residue.
 fn awake_drop_on_freeze(origin: u8) -> bool {
     static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
     matches!(origin & 3, 0 | 3)
         && crate::env_track::cached(crate::env_track::Key::REE_AWAKE_LAG_RESIDUE, &ON, |value| value != Some("0"))
+}
+
+/// After the world's first freeze, a NextGen body that freezes in contact leaves GetNumAwakeParts on the frame after the
+/// one that held its sleep check's tick: on its freeze frame when the check's deadline passed during the previous
+/// frame's step (`SleepChecks::froze_late`), a frame later when the check fell on this frame's step.
+/// Studio 0.749 measure-contact/sleep-birth-grid: the cubes born on frames 5 to 25 leave the count on their freeze frame
+/// at every residue but 1 (residue 2 too, check 3 ticks before the step); measure-contact/sleep-writes: the cube frozen
+/// again after each write (f190, f270, ...) at residue 2 as well; events/sleep-entry-release: balls 14 to 29 on their
+/// freeze frame at residues 0, 2 and 3 and a frame later at 1. The world's first freeze keeps [`awake_drop_on_freeze`]:
+/// a fitted proxy, not a mechanism, resting on the frame-0 cubes (late at residue 2) and sleep-entry-release's first
+/// ball (f43), which still leaves a frame later than ree at residues 0 and 3 (one awake note off at f44). No tick grid
+/// separates that ball from ball 14. Lead: the awake counter's own update clock may start at the world's first freeze.
+/// `REE_AWAKE_CHECK_TICK=0` keeps the residue rule for every freeze.
+fn awake_check_tick() -> bool {
+    static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    crate::env_track::cached(crate::env_track::Key::REE_AWAKE_CHECK_TICK, &ON, |value| value != Some("0"))
 }
 
 /// [`broad::Broad::remember_moved_load`]: a sleeping load moved by a pose write takes one step on its old support contact,
@@ -2260,12 +2278,15 @@ impl Physics {
         let height = self.fallen.height(state, workspace);
         let hooks = engine.hooks.borrow();
         let contact_drops_on_freeze = awake_drop_on_freeze(self.clock.origin);
+        let by_check_tick = next_generation && self.slept_once && awake_check_tick();
         for index in 0..b.awake.len() {
             let id = b.awake[index];
             let m = &mut b.meta[id];
             let count = if m.world == workspace && !m.held && !self.sleep.sleeping(id) { m.member_count() } else { 0 };
-            if next_generation && count == 0 && m.published_awake != 0 && self.sleep.sleeping(id)
-                && !(m.contact && contact_drops_on_freeze) {
+            let froze = next_generation && count == 0 && m.published_awake != 0 && self.sleep.sleeping(id);
+            self.slept_once |= froze;
+            let drops = m.contact && if by_check_tick { self.nextgen_sleep.froze_late(id) } else { contact_drops_on_freeze };
+            if froze && !drops {
                 self.awake_lag.push((id, m.root));
             } else {
                 m.publish_awake(&mut self.awake_parts, count);
