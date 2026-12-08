@@ -477,11 +477,37 @@ fn mark_filter_wakes(bodies: &mut body::Bodies, from: usize, edit: bool) {
 /// events/filter-sleep-property (balls let into their walls by their own group, released by writing CollisionGroup =
 /// "Default" on frames 25 to 48, residues 1 and 2): the release in the frame after the ball froze pushes out once a frame,
 /// later ones take the release hold, as in events/filter-sleep-frame. `REE_GROUP_FILTER_WAKE=0` gives both the hold.
-/// No Studio lane traces a registry write alone releasing a sleeper in its lag frame: the `update_masks` call is there so
-/// a property write behaves the same with or without a registry write in the same frame.
+/// `update_masks` marks a wake only when the part's own CollisionGroup was also written in that frame
+/// ([`registry_wake_hold`]), so a property write behaves the same with or without a registry write beside it. Not
+/// measured: a registry write alone releasing a sleeper in its lag frame (events/filter-sleep-registry still diverges
+/// at frame 31 with or without this switch).
 fn group_filter_wake() -> bool {
     static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
     crate::env_track::cached(crate::env_track::Key::REE_GROUP_FILTER_WAKE, &ON, |value| value != Some("0"))
+}
+
+/// A registry write alone (no write to the part's own CollisionGroup in that frame) is not a filter wake, so a
+/// sleeper released that way in its lag frame takes the release hold like the later releases. Studio 0.749
+/// events/filter-sleep-registry (the filter-sleep-property balls released by `CollisionGroupSetCollidable` on their
+/// group and the wall's, frames 25 to 48, residues 1 and 2) still diverges at frame 31: the hold lowers its peak from
+/// 0.199 to 0.082 stud, and the cause of the rest is open. `REE_REGISTRY_WAKE_HOLD=0` marks it as a filter wake.
+fn registry_wake_hold() -> bool {
+    static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    crate::env_track::cached(crate::env_track::Key::REE_REGISTRY_WAKE_HOLD, &ON, |value| value != Some("0"))
+}
+
+/// Whether a body that freezes in contact leaves GetNumAwakeParts on its freeze frame instead of a frame later
+/// (`awake_lag`). Studio 0.749 measure-contact/sleep-birth-grid (resting cubes born on frames 0, 5, ... 25, residues 0
+/// to 3) and measure-contact/sleep-{writes,gravity,speeds}: every cube's last position change is ree's freeze frame,
+/// and the count drops on that frame at creation residues 0 and 3 and one frame later at 1 and 2. At residue 2 the
+/// frame-0 cube drops late but cubes born on later frames drop on their freeze frame, which the residue can't tell
+/// apart: residue 2 keeps the lag (the sleep-* scenes create their bodies on frame 0). A body without contact keeps
+/// the lag at every residue (events/awake-visual-members, events/filter-switch-causes TogetherStill).
+/// `REE_AWAKE_LAG_RESIDUE=0` keeps it at every residue.
+fn awake_drop_on_freeze(origin: u8) -> bool {
+    static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    matches!(origin & 3, 0 | 3)
+        && crate::env_track::cached(crate::env_track::Key::REE_AWAKE_LAG_RESIDUE, &ON, |value| value != Some("0"))
 }
 
 /// [`broad::Broad::remember_moved_load`]: a sleeping load moved by a pose write takes one step on its old support contact,
@@ -1088,7 +1114,9 @@ impl Physics {
             if (asleep || written == 0) && (changed || named) {
                 let from = b.awake.len();
                 self.sleep_changed |= self.sleep.wake(b, id, &mut self.events);
-                if group_filter_wake() { mark_filter_wakes(b, from, false); }
+                if group_filter_wake() && (b.meta[id].group_written || !registry_wake_hold()) {
+                    mark_filter_wakes(b, from, false);
+                }
             }
         }
         for &id in &self.broad.wake {
@@ -2151,11 +2179,13 @@ impl Physics {
         self.events.finish(state, b, &self.sleep);
         let height = self.fallen.height(state, workspace);
         let hooks = engine.hooks.borrow();
+        let contact_drops_on_freeze = awake_drop_on_freeze(self.clock.origin);
         for index in 0..b.awake.len() {
             let id = b.awake[index];
             let m = &mut b.meta[id];
             let count = if m.world == workspace && !m.held && !self.sleep.sleeping(id) { m.member_count() } else { 0 };
-            if next_generation && count == 0 && m.published_awake != 0 && self.sleep.sleeping(id) {
+            if next_generation && count == 0 && m.published_awake != 0 && self.sleep.sleeping(id)
+                && !(m.contact && contact_drops_on_freeze) {
                 self.awake_lag.push((id, m.root));
             } else {
                 m.publish_awake(&mut self.awake_parts, count);
