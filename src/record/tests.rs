@@ -1619,6 +1619,82 @@ fn an_editable_mesh_edit_reaches_its_part() {
     assert!(swaps.len() == 1 && swaps[0]["set"]["MeshContent"].as_str().unwrap().starts_with("file://") && !first.contains(swaps[0]["set"]["MeshContent"].as_str().unwrap()), "{swaps:?}");
 }
 
+/// An R15 body's MeshParts are recorded with the InitialSize of their meshes (each part's unscaled size), which ror scales
+/// each mesh by (Size / InitialSize), a scaled body's too: without one ror took MeshPart's default, 1 x 1 x 1, and drew a
+/// player's torso twice as wide as its legs, its arms inside it.
+#[test]
+fn an_r15_bodys_meshparts_are_recorded_with_their_meshes_size() {
+    use rbx_dom_weak::types::Vector3;
+    let (_, _, scene, _) = record(
+        r#"
+        local Body = game:GetService("Players"):CreateHumanoidModelFromDescription(Instance.new("HumanoidDescription"), Enum.HumanoidRigType.R15)
+        Body.Name = "Body"
+        Body.Parent = workspace
+        "#,
+        2,
+    );
+    let initial = |part: &str| match instance(&scene, &["Body", part]).properties.get(&rbx_dom_weak::ustr("InitialSize")) {
+        Some(Variant::Vector3(size)) => *size,
+        other => panic!("{part}'s InitialSize: {other:?}"),
+    };
+    assert_eq!(initial("UpperTorso"), Vector3::new(2.0, 1.6000004, 1.0));
+    assert_eq!(initial("LowerTorso"), Vector3::new(2.0, 0.4001007, 1.0));
+    assert_eq!(initial("Head"), Vector3::new(1.1961951, 1.2029438, 1.1979091));
+    assert_eq!(initial("RightHand"), Vector3::new(1.0, 0.30010033, 1.0));
+    let size = match instance(&scene, &["Body", "UpperTorso"]).properties.get(&rbx_dom_weak::ustr("Size")) {
+        Some(Variant::Vector3(size)) => *size,
+        other => panic!("Size: {other:?}"),
+    };
+    assert!(size != initial("UpperTorso"), "the description scales the body: {size:?}");
+}
+
+/// A world GUI's content records every property its classes save, not only those drawn as they change: a player's name tag
+/// that measured its layout with AutomaticSize and then turned it off (and set its alignment) was drawn auto-sizing in ror,
+/// the name 118 GUI pixels right of the head. An enum is set, never keyed between two items.
+#[test]
+fn a_world_guis_layout_writes_are_recorded() {
+    let (playback, _, _, _) = record(
+        r#"
+        local Part = Instance.new("Part")
+        Part.Name = "Holder"
+        Part.Anchored = true
+        Part.Parent = workspace
+        local Tag = Instance.new("BillboardGui")
+        Tag.Name = "Tag"
+        Tag.Size = UDim2.fromOffset(200, 50)
+        Tag.Parent = Part
+        local Lockup = Instance.new("Frame")
+        Lockup.Name = "Lockup"
+        Lockup.AutomaticSize = Enum.AutomaticSize.XY
+        Lockup.Parent = Tag
+        local Name = Instance.new("TextLabel")
+        Name.Name = "Name"
+        Name.Parent = Lockup
+        local Button = Instance.new("TextButton")
+        Button.Name = "Button"
+        Button.Parent = Tag
+        task.delay(0.05, function()
+            Lockup.AutomaticSize = Enum.AutomaticSize.None
+            Lockup.LayoutOrder = 3
+            Name.TextXAlignment = Enum.TextXAlignment.Left
+            Name.TextWrapped = true
+            Button.Text = "Go"
+            Tag.SizeOffset = Vector2.new(0, 0.5)
+        end)
+        "#,
+        8,
+    );
+    let set = |target: &str, property: &str| -> Vec<Json> {
+        find(&playback["actions"], |a| a["target"] == target && !a["set"][property].is_null()).iter().map(|a| a["set"][property].clone()).collect()
+    };
+    assert_eq!(set("Holder.Tag.Lockup", "AutomaticSize"), vec![serde_json::json!(0.0)], "{playback}");
+    assert_eq!(set("Holder.Tag.Lockup", "LayoutOrder"), vec![serde_json::json!(3.0)]);
+    assert_eq!(set("Holder.Tag.Lockup.Name", "TextXAlignment"), vec![serde_json::json!(0.0)]);
+    assert_eq!(set("Holder.Tag.Lockup.Name", "TextWrapped"), vec![serde_json::json!(true)]);
+    assert_eq!(set("Holder.Tag.Button", "Text"), vec![serde_json::json!("Go")]);
+    assert_eq!(set("Holder.Tag", "SizeOffset"), vec![serde_json::json!([0.0, 0.5])]);
+}
+
 /// ApplyMesh of a smaller mesh onto a part already in the world is recorded with the InitialSize it
 /// gives the part, so ror scales the new mesh by Size / its own size (an effect that applies
 /// a head-only mesh to a clone of a creature's body: ror kept the body's InitialSize and drew the

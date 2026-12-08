@@ -2691,6 +2691,41 @@ fn is_a(engine: &Engine, class: ClassId, name: &str) -> bool {
     engine.reflection.is_a(class, name)
 }
 
+/// `REE_RECORD_GUI_PROPS=listed`: a GUI class records only the properties [`VISUAL`] lists, as before every other property
+/// it saves was recorded too ([`gui_properties`]).
+fn every_gui_property() -> bool {
+    static EVERY: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    crate::env_track::cached(crate::env_track::Key::REE_RECORD_GUI_PROPS, &EVERY, |v| v.map(str::trim) != Some("listed"))
+}
+
+/// Every other property a GUI class (a GuiBase2d or a UIComponent) saves, appended to `list` (its [`VISUAL`] tracks): a
+/// world GUI's content is laid out anew from the values it holds, so a write to one the list left out was never drawn (a
+/// player's name tag that turns its frames' AutomaticSize off once its layout is measured kept auto-sizing in ror, its
+/// name drawn 118 GUI pixels right of the head). An enum is stepped (no value lies between two of its items); a value
+/// playback cannot set (a font) is left out where it is read ([`current`]); a reference is a reference's, and a Content is
+/// its string sibling's view, which the list names where it is drawn.
+fn gui_properties(inner: &mut Inner, engine: &Engine, class: ClassId, list: &mut Vec<(NameId, Track, Option<NameId>)>) {
+    let reserved = |property: &str| matches!(property, "Parent" | "Name" | "ClassName" | "Tags" | "Attributes" | "Source");
+    for (property, data_type) in encode::serialized_properties(class_name(engine, class)) {
+        // (the database names an enum property's type by its enum, not as a Value)
+        let track = match data_type {
+            rbx_reflection::DataType::Enum(_) => Track::Stepped,
+            rbx_reflection::DataType::Value(dom::VariantType::Ref | dom::VariantType::Content) => continue,
+            rbx_reflection::DataType::Value(dom::VariantType::Enum) => Track::Stepped,
+            _ => Track::Plain,
+        };
+        if reserved(&property) {
+            continue;
+        }
+        let Some(name) = engine.reflection.name_id(&property) else { continue };
+        if list.iter().any(|(listed, _, _)| *listed == name) || engine.reflection.class_property(class, name).is_none() {
+            continue;
+        }
+        inner.property_names.insert(name, property.to_string());
+        list.push((name, track, engine.reflection.content_sibling(class, name)));
+    }
+}
+
 /// The tracked properties of a class, each paired with its precomputed `content_sibling` (if any).
 fn tracked(inner: &mut Inner, engine: &Engine, class: ClassId) -> TrackedList {
     if let Some(found) = inner.tracked.get(&class) {
@@ -2712,6 +2747,9 @@ fn tracked(inner: &mut Inner, engine: &Engine, class: ClassId) -> TrackedList {
                 }
             }
         }
+    }
+    if every_gui_property() && (is_a(engine, class, "GuiBase2d") || is_a(engine, class, "UIComponent")) {
+        gui_properties(inner, engine, class, &mut list);
     }
     let list: Arc<[(NameId, Track, Option<NameId>)]> = list.into();
     for &(n, track, sibling) in list.iter() {
