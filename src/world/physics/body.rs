@@ -509,6 +509,8 @@ pub(super) struct Bodies {
     pub awake: Vec<BodyId>,
     awake_slot: Vec<usize>,
     vacant: Vec<BodyId>,
+    /// Anchored assemblies made since the last frame end, which clears their `first` (physics/mod.rs `anchored_first_frame`).
+    pub anchored_born: Vec<BodyId>,
     part_space: Ranges,
     shape_space: Ranges,
     pub by_part: Vec<Option<(InstanceId, BodyId, usize)>>,
@@ -602,6 +604,7 @@ impl Bodies {
             predicted: Motion { linear: Vec3::ZERO, omega: Vec3::ZERO, moved: Vec3::ZERO, single_position: None, turn: Quat::IDENTITY, centre: None, rotation: None,
                 root_position: None },
         });
+        if first && anchored { self.anchored_born.push(id); }
         put(&mut self.pos, id, body.centre);
         put(&mut self.rot, id, Quat::IDENTITY);
         put(&mut self.rot_mat, id, Mat3::IDENTITY);

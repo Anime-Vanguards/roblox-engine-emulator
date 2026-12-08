@@ -2409,7 +2409,28 @@ impl Physics {
         if self.sleep_changed { b.compact_awake(&self.sleep); }
         self.rate_writes.clear();
         self.connect_holds.clear();
+        let clear = anchored_first_frame();
+        for index in 0..b.anchored_born.len() {
+            let id = b.anchored_born[index];
+            if clear && b.live(id) && b.meta[id].anchored { b.meta[id].first = false; }
+        }
+        b.anchored_born.clear();
     }
+}
+
+/// An anchored assembly is `first` only through the frame it was made in: the frame end clears it as it clears an awake
+/// body's above. An anchored part is never prepared, so it used to stay `first` for good. What reads it: a script's
+/// velocity write to an anchored part after that frame marks its assembly `scripted` as a free part's does (the sensor
+/// touch substep, events.rs); CUT_BIRTH_CLOCK (rate.rs `split_halves`) sees an anchored kept side as old, and an
+/// anchored split piece leaves the resting list after its cut frame (rate.rs). Unanchoring builds a new assembly, which
+/// is `first` again. The rope-past birth rule reads `born_mobile` (articulated.rs), which leaves anchored parts out
+/// either way. No row of the NextGen board moves with it: only the `scripted` touch reader has an effect Studio can
+/// show, and events/anchored-velocity-touch (a sensor wall's velocity written after its birth frame) is its pending
+/// test. Should Studio disagree, only that reader goes back to the old rule; the flag keeps this meaning for
+/// `split_halves` and the resting list. `REE_ANCHORED_FIRST_FRAME=0` keeps an anchored assembly `first` for good.
+fn anchored_first_frame() -> bool {
+    static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    crate::env_track::cached(crate::env_track::Key::REE_ANCHORED_FIRST_FRAME, &ON, |value| value != Some("0"))
 }
 
 fn angular_stride(m: &mut body::Assembly, spin2: f32, torsion: bool, first: usize) -> usize {
