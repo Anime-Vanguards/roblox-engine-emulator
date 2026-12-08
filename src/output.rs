@@ -200,23 +200,32 @@ impl Output {
     }
 
     /// Output.Missing: an unemulated member was used, at virtual time `time`. Its first use writes a line of kind `missing`
-    /// (`<Class.Member> is not emulated`, its trace where the script used it: `at`, asked then only); every use counts.
+    /// (`<Class.Member> is not emulated`, its trace where the script used it: `at`, asked only for a line); every use counts.
+    /// With `each` (`--unemulated error`) every use writes its own line, in order with the rest of the output, so a reader
+    /// can tell which part of a run made a use whose error a script caught. These lines have no bound of their own: a reader
+    /// needs every one. Like printed lines they count towards a run's byte cap, if it has one ([`Output::set_byte_cap`]), and
+    /// a run that passes it fails, so no run that succeeds is short of a line.
     /// Hosts call [`crate::Engine::missing`], which finds the script's position. The line is not one a script logged:
     /// LogService (MessageOut, GetLogHistory) never gets it.
-    pub fn missing(&mut self, class: &str, member: &str, time: f64, raises: bool, at: impl FnOnce() -> Option<String>) {
+    pub fn missing(&mut self, class: &str, member: &str, time: f64, raises: bool, each: bool, at: impl FnOnce() -> Option<String>) {
         let key = format!("{class}.{member}");
-        if let Some(&index) = self.missing_index.get(&key) {
+        let known = self.missing_index.get(&key).copied();
+        if let Some(index) = known {
             self.missing[index].1 += 1;
-            return;
+            if !each {
+                return;
+            }
         }
         if self.verbose {
             diagnostic(&format!("[stub] {key} is not emulated; {}", if raises { "raised" } else { "returned nil" }));
         }
         let at = at();
-        self.missing_index.insert(key.clone(), self.missing.len());
-        self.missing_first.push((at.clone(), time));
         let message = format!("{key} is not emulated");
-        self.missing.push((key, 1));
+        if known.is_none() {
+            self.missing_index.insert(key.clone(), self.missing.len());
+            self.missing_first.push((at.clone(), time));
+            self.missing.push((key, 1));
+        }
         // (the verbose line above stands for it: hosts' recorded verbose output keeps that one)
         self.deliver(Entry { kind: MISSING, message, time, trace: at, side: self.side, user_id: self.user_id });
     }

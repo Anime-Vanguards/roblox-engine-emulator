@@ -439,7 +439,8 @@ impl PhysicsSolver {
 }
 
 /// What a script's use of a member the engine does not emulate does ([`Options::unemulated`]). Either way the use is recorded
-/// ([`Engine::missing`]): the `missing` Output line and the summary's `unemulated` list.
+/// ([`Engine::missing`]): the `missing` Output line (a member's first use; in [`UnemulatedMode::Error`], every use) and the
+/// summary's `unemulated` list.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum UnemulatedMode {
     /// The member answers its stand-in value, or does nothing, and the script runs on
@@ -1640,12 +1641,13 @@ impl Engine {
     /// yields or answers. In report mode it is always `Ok`.
     pub fn missing(&self, lua: &mlua::Lua, class: &str, member: &str) -> ScriptResult<()> {
         let class = self.declaring_label(class, member);
-        let raises = self.options.unemulated == UnemulatedMode::Error;
-        self.record_missing(class, member, raises, || crate::lua::script_position(lua));
-        if !raises {
+        if self.options.unemulated != UnemulatedMode::Error {
+            self.record_missing(class, member, false, || crate::lua::script_position(lua));
             return Ok(());
         }
-        let at = crate::lua::script_position(lua).map(|at| format!("{at}: ")).unwrap_or_default();
+        let at = crate::lua::script_position(lua);
+        self.record_missing(class, member, true, || at.clone());
+        let at = at.map(|at| format!("{at}: ")).unwrap_or_default();
         Err(ScriptError::plain(format!("{at}{class}.{member} is not emulated")))
     }
 
@@ -1670,7 +1672,12 @@ impl Engine {
     fn record_missing(&self, class: &str, member: &str, raises: bool, at: impl FnOnce() -> Option<String>) {
         let mut state = self.state.borrow_mut();
         let now = state.sched.now;
-        state.output.missing(class, member, now, raises, at);
+        let each = self.options.unemulated == UnemulatedMode::Error;
+        state.output.missing(class, member, now, raises, each, at);
+        // (as a printed line past the run's output cap does: a loop of caught uses ends there instead of running on unwritten)
+        if state.output.cap_exceeded && let Some(timeout) = state.sched.timeout.as_ref() {
+            timeout.stop_for_output_cap();
+        }
     }
 
     pub fn class_id(&self, name: &str) -> Option<ClassId> {

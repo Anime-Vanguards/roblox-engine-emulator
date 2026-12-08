@@ -1,5 +1,5 @@
-//! Members the engine does not emulate report themselves (docs/engine.md "Parity first"): the first use of each writes an Output
-//! line of kind `missing` with the script's position, and `ree run` / `ree record` summaries list them all (`unemulated`:
+//! Members the engine does not emulate report themselves (docs/engine.md "Parity first"): the first use of each (in
+//! `--unemulated error`, every use) writes an Output line of kind `missing` with the script's position, and `ree run` / `ree record` summaries list them all (`unemulated`:
 //! member, count, first position). Each test runs a harness as `ree run` does (record::run).
 
 use std::path::PathBuf;
@@ -925,6 +925,103 @@ fn a_property_and_an_event_are_named_by_the_class_that_declares_them() {
     }
     let used: Vec<String> = engine.state.borrow().output.unemulated().into_iter().map(|used| used.member).collect();
     assert_eq!(used, ["BasePart.CFrame", "BasePart.Touched", "WorldRoot.StepPhysics (a note)", "Global.DebuggerManager"]);
+}
+
+/// The summary's output lines in the order written, each as `kind: message`, a `missing` line's trace after `@`
+#[inline(never)]
+fn ordered_lines(summary: &Json) -> Vec<String> {
+    summary["output"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|line| {
+            let trace = line["trace"].as_str().filter(|_| line["kind"] == "missing").map(|at| format!(" @ {at}")).unwrap_or_default();
+            format!("{}: {}{trace}", line["kind"].as_str().unwrap(), line["message"].as_str().unwrap())
+        })
+        .collect()
+}
+
+/// In error mode every use writes its own `missing` line where it happened in the output, so a test runner that prints a marker
+/// as each test starts can tell which test made a use that game code caught with `pcall`; report mode writes a member's first
+/// use alone. Chunks `loadstring` made are among the callers
+#[test]
+fn strict_every_use_writes_its_line_in_order() {
+    let harness = r#"return function(Context)
+	local Part, Wedge = Instance.new("Part"), Instance.new("WedgePart")
+	for Test, Used in { Part, Part, Wedge } do
+		print("test " .. Test)
+		pcall(function() Used:GetTouchingParts() end)
+	end
+	print("test 4")
+	print(pcall(loadstring("local Nothing = nil return Nothing.x", "Chunk")))
+	print("test 5")
+	print(pcall(loadstring("return #Instance.new('Part'):GetTouchingParts()", "Chunk")))
+end
+"#;
+    let report = run_harness("Ordered", harness, &["--run-context", "server", "--load-string", "--unemulated", "report"]);
+    let error = run_harness("Ordered", harness, &["--run-context", "server", "--load-string", "--unemulated", "error"]);
+    let at = "ReplicatedStorage.RURFixtures.Ordered:5";
+    let used = format!("missing: BasePart.GetTouchingParts is not emulated @ {at}");
+    let vm = r#"print: false [string "Chunk"]:1: attempt to index nil with 'x'"#;
+    assert_eq!(ordered_lines(&report), ["print: test 1", used.as_str(), "print: test 2", "print: test 3", "print: test 4", vm, "print: test 5", "print: true 0"], "{report}");
+    assert_eq!(
+        ordered_lines(&error),
+        [
+            "print: test 1",
+            used.as_str(),
+            "print: test 2",
+            used.as_str(),
+            "print: test 3",
+            used.as_str(),
+            "print: test 4",
+            vm,
+            "print: test 5",
+            r#"missing: BasePart.GetTouchingParts is not emulated @ [string "Chunk"]:1"#,
+            r#"print: false [string "Chunk"]:1: BasePart.GetTouchingParts is not emulated"#,
+        ],
+        "{error}"
+    );
+    for summary in [&report, &error] {
+        assert_eq!(summary["errors"], 0, "{summary}");
+        assert_eq!(summary["unemulated"], json!([{ "member": "BasePart.GetTouchingParts", "count": 4, "first": at }]), "{summary}");
+    }
+}
+
+/// The lines count towards a run's output cap as printed lines do: a loop of caught uses that passes it is stopped there and
+/// the run fails the way a loop of prints does, so a run that succeeds is short of none
+#[test]
+fn strict_lines_past_the_output_cap_fail_the_run() {
+    let capped = |name: &str, line: &str| {
+        let harness = format!("return function(Context)
+	local Part = Instance.new(\"Part\")
+	for _ = 1, 1000000 do
+		{line}
+	end
+end
+");
+        run_harness(name, &harness, &["--run-context", "server", "--unemulated", "error", "--max-output-bytes", "20000"])
+    };
+    let used = capped("CappedUses", "pcall(function() Part:GetTouchingParts() end)");
+    let printed = capped("CappedPrints", "print(Part.Name)");
+    assert_eq!(used["status"], "error");
+    assert_eq!((&used["status"], &used["failure"]), (&printed["status"], &printed["failure"]));
+    let uses = used["unemulated"][0]["count"].as_u64().unwrap();
+    assert!((1..10_000).contains(&uses), "the script ran on past the cap: {uses} uses");
+    assert!(!missing_lines(&used).is_empty());
+}
+
+/// A use the engine makes itself raises nowhere, and in error mode it writes its line each time too: a member's lines are as
+/// many as its count
+#[test]
+fn strict_an_engines_own_use_writes_its_line_each_time() {
+    for (unemulated, lines) in [(crate::UnemulatedMode::Report, 1), (crate::UnemulatedMode::Error, 2)] {
+        let engine = crate::Engine::new(crate::Options { unemulated, ..crate::Options::default() }).unwrap();
+        engine.missing_unprompted("Humanoid", "Jump (the jump)");
+        engine.missing_unprompted("Humanoid", "Jump (the jump)");
+        let state = engine.state.borrow();
+        assert_eq!(state.output.entries.iter().filter(|line| line.kind == crate::output::MISSING).count(), lines);
+        assert_eq!(state.output.unemulated()[0].count, 2);
+    }
 }
 
 /// One use of each kind of report, run in both modes: `report` answers `reported` (what pcall gives, and whether a frame passed)
