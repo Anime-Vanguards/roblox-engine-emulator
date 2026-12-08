@@ -99,9 +99,7 @@ pub fn collide_nextgen(a: &Shape, pa: &Pose, b: &Shape, pb: &Pose, margin: f32, 
             hit
         }
         (Shape::Box { half: ha }, Shape::Box { half: hb }) => {
-            let hit = boxes::boxes_with(*ha, pa, *hb, pb, margin, true, out);
-            if hit { framed::round_to_faces(a, pa, b, pb, out); }
-            hit
+            boxes::boxes_nextgen(*ha, pa, *hb, pb, margin, out, |out| framed::round_to_faces(a, pa, b, pb, out))
         }
         _ => {
             let hit = collide(a, pa, b, pb, margin, out);

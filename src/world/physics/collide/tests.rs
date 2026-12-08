@@ -1122,3 +1122,119 @@ fn bars_crossed_at_right_angles_meet_edge_on_edge_at_one_point() {
         near(m.points[0].pos.y, reach - 0.005);
     }
 }
+
+/// friction/ramp-admission-sweep (Studio 0.749, r0): a ramp (half 60 x 1 x 6) at (0, 0, z) turned about z by (c, s), and a
+/// box set on its top face with the same turn, at the float32 poses Studio's take starts from.
+fn ramp_pair(c: f32, s: f32, z: f32, half: Vec3, at: [f32; 2]) -> (Shape, Pose, Shape, Pose) {
+    let rot = Mat3::from_cols(Vec3::new(c, s, 0.0), Vec3::new(-s, c, 0.0), Vec3::Z);
+    (block(60.0, 1.0, 6.0), Pose { pos: Vec3::new(0.0, 0.0, z), rot }, Shape::Box { half }, Pose { pos: Vec3::new(at[0], at[1], z), rot })
+}
+
+/// The same pair mirrored in x: the ramp turned the other way, the box on the other side.
+fn mirrored((ramp, pr, cube, pb): (Shape, Pose, Shape, Pose)) -> (Shape, Pose, Shape, Pose) {
+    let flip = |p: Pose| {
+        let m = |v: Vec3| Vec3::new(-v.x, v.y, v.z);
+        Pose { pos: m(p.pos), rot: Mat3::from_cols(-m(p.rot.x_axis), m(p.rot.y_axis), m(p.rot.z_axis)) }
+    };
+    (ramp, flip(pr), cube, flip(pb))
+}
+
+/// The NextGen manifold at the NextGen margin (0), with either body as A.
+fn nextgen_both((ramp, pr, cube, pb): &(Shape, Pose, Shape, Pose)) -> [Option<Manifold>; 2] {
+    let one = |a: &Shape, pa: &Pose, b: &Shape, pb: &Pose| {
+        let mut m = Manifold::default();
+        collide_nextgen(a, pa, b, pb, 0.0, &mut m).then_some(m)
+    };
+    [one(ramp, pr, cube, pb), one(cube, pb, ramp, pr)]
+}
+
+/// The reading before `boxes::unit_race` (REE_NG_BOX_UNIT_SAT=0): `boxes_with` and `round_to_faces`.
+fn before_race((ramp, pr, cube, pb): &(Shape, Pose, Shape, Pose)) -> Option<Manifold> {
+    let (Shape::Box { half: ha }, Shape::Box { half: hb }) = (ramp, cube) else { unreachable!() };
+    let mut m = Manifold::default();
+    let hit = boxes::boxes_with(*ha, pr, *hb, pb, 0.0, true, &mut m);
+    if hit { framed::round_to_faces(ramp, pr, cube, pb, &mut m); }
+    hit.then_some(m)
+}
+
+fn overlaps(m: &Option<Manifold>) -> bool {
+    m.as_ref().is_some_and(|m| m.points[..usize::from(m.len)].iter().any(|p| p.depth > 0.0))
+}
+
+fn admitted_ramp_box() -> (Shape, Pose, Shape, Pose) {
+    // Slope20_2A: Studio holds it on frame 1. The common frame reads a 9.5e-7 gap along the turned Y; with Y's columns
+    // divided by their float32 length the race reads 4.8e-7 of overlap on the ramp's top face.
+    ramp_pair(0.939_692_74, 0.342_020_15, 32.0, Vec3::new(1.5, 0.5, 1.5), [22.039_593, 9.618_022])
+}
+
+fn refused_ramp_box() -> (Shape, Pose, Shape, Pose) {
+    // Slope26.3_42A: Studio lets it fall a tick. The common frame reads 9.5e-7 of overlap, the race exactly 0.
+    ramp_pair(0.896_486_5, 0.443_071_25, 672.0, Vec3::new(1.5, 0.5, 1.5), [20.851_068, 11.978_438])
+}
+
+#[test]
+fn nextgen_turned_box_pair_at_zero_gap_is_decided_by_the_unit_race() {
+    let admitted = admitted_ramp_box();
+    assert!(!overlaps(&before_race(&admitted)));
+    for m in nextgen_both(&admitted) {
+        let m = m.expect("the race admits the pair");
+        assert_eq!(m.len, 4);
+        for p in &m.points[..4] { assert!(p.depth > 0.0 && p.depth < 1e-5, "{}", p.depth); }
+    }
+    let refused = refused_ramp_box();
+    assert!(overlaps(&before_race(&refused)));
+    for m in nextgen_both(&refused) {
+        assert!(!overlaps(&m), "the race refuses every point");
+    }
+}
+
+#[test]
+fn nextgen_unit_race_reads_mirrored_ramp_tilts_alike() {
+    for pair in [admitted_ramp_box(), refused_ramp_box()] {
+        let (plain, mirror) = (nextgen_both(&pair), nextgen_both(&mirrored(pair.clone())));
+        for (p, q) in plain.iter().zip(&mirror) {
+            assert_eq!(p.is_some(), q.is_some());
+            let (Some(p), Some(q)) = (p, q) else { continue };
+            assert_eq!(p.len, q.len);
+            let depths = |m: &Manifold| { let mut d: Vec<u32> = m.points[..usize::from(m.len)].iter().map(|p| p.depth.to_bits()).collect(); d.sort(); d };
+            assert_eq!(depths(p), depths(q));
+        }
+    }
+}
+
+#[test]
+fn nextgen_unit_race_edge_winner_is_one_point_uphill_on_the_plus_z_side() {
+    // Slope26.2_41D: the box's x edge beats the ramp's top face by one float32 step (1.67e-6 against 1.67e-6 + 1 ulp).
+    // Studio keeps one point, turning the box about its x and z as a point 7 studs uphill of its centre on its +z side
+    // would: the midpoint of the box's +x, +z corner (local x 50) and the ramp's +x end (60), with the ramp as A (ree's
+    // pair order there). With the box as A the winner is the box's z edge against the ramp's x edge, whose clamped
+    // midpoint is (2, -1, 4) from the box's centre: turns of 1:2 about z and x, where Studio's are 3.7:1.
+    let pair = ramp_pair(0.897_258_4, 0.441_505_85, 656.0, Vec3::new(2.0, 1.0, 2.0), [42.185_394, 22.986_797]);
+    let (_, ramp, _, cube) = pair.clone();
+    for (order, (m, point)) in nextgen_both(&pair).into_iter().zip([Vec3::new(7.0, -1.0, 2.0), Vec3::new(2.0, -1.0, 4.0)]).enumerate() {
+        let m = m.expect("the race admits the pair");
+        assert_eq!(m.len, 1);
+        assert!(m.points[0].depth > 0.0 && m.points[0].depth < 1e-5, "{}", m.points[0].depth);
+        let local = ramp.rot.transpose() * (m.points[0].pos - cube.pos);
+        assert!((local - point).abs().max_element() < 1e-3, "order {order}: {local:?}");
+    }
+}
+
+#[test]
+fn nextgen_unit_race_leaves_axis_aligned_pairs_to_the_common_frame() {
+    // Equal turns that are axis-aligned keep the common frame's reading bit for bit, touching or 2^-21 apart.
+    for gap in [0.0, 4.768_371_6e-7, -4.768_371_6e-7] {
+        let pair = (block(1.0, 0.5, 1.0), pose(Vec3::ZERO), block(0.5, 0.5, 0.5), pose(Vec3::new(0.25, 1.0 + gap, -0.25)));
+        let (a, pa, b, pb) = &pair;
+        let mut m = Manifold::default();
+        let hit = collide_nextgen(a, pa, b, pb, 0.0, &mut m);
+        let old = before_race(&pair);
+        assert_eq!(hit, old.is_some());
+        if let Some(old) = old {
+            assert_eq!(m.len, old.len);
+            for (p, q) in m.points[..usize::from(m.len)].iter().zip(&old.points) {
+                assert_eq!((p.pos, p.depth.to_bits(), p.id), (q.pos, q.depth.to_bits(), q.id));
+            }
+        }
+    }
+}

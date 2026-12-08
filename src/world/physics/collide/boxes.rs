@@ -118,11 +118,7 @@ fn oriented(a: Vec3, pa: &Pose, b: Vec3, pb: &Pose, margin: f32, edge_beats_both
     for j in 0..3 {
         let c = Vec3A::from(r.col(j));
         let (c1, c2) = (c.yzx(), c.zxy());
-        let k = (j + 1) % 3;
-        let l = (j + 2) % 3;
-        let rb = Vec3A::from(abs.col(l) * b[k] + abs.col(k) * b[l]);
-        let length2 = c1 * c1 + c2 * c2;
-        let raw = a1 * c2.abs() + a2 * c1.abs() + rb - (t2 * c1 - t1 * c2).abs();
+        let (raw, length2) = edge_lanes(j, (a1, a2), (t1, t2), (c1, c2), abs, b);
         let limit = best - eps;
         let active = length2.cmpgt(Vec3A::splat(1e-12));
         let mut candidates = (active & (raw.cmple(Vec3A::splat(eps)) | (raw * raw).cmplt(length2 * (limit * limit)))).bitmask();
@@ -199,6 +195,156 @@ fn oriented(a: Vec3, pa: &Pose, b: Vec3, pb: &Pose, margin: f32, edge_beats_both
             Some(true)
         }
     }
+}
+
+/// The three edge axes A_i x B_j (lane i) for B's column `j` of `r`, unnormalized: their separation `raw` and squared
+/// length, in `oriented`'s float32 order. `a12` and `t12` are A's half extents and the offset as (yzx, zxy), `c12` B's
+/// column the same way.
+fn edge_lanes(j: usize, (a1, a2): (Vec3A, Vec3A), (t1, t2): (Vec3A, Vec3A), (c1, c2): (Vec3A, Vec3A), abs: Mat3, b: Vec3) -> (Vec3A, Vec3A) {
+    let k = (j + 1) % 3;
+    let l = (j + 2) % 3;
+    let rb = Vec3A::from(abs.col(l) * b[k] + abs.col(k) * b[l]);
+    let length2 = c1 * c1 + c2 * c2;
+    let raw = a1 * c2.abs() + a2 * c1.abs() + rb - (t2 * c1 - t1 * c2).abs();
+    (raw, length2)
+}
+
+/// Kill switch: REE_NG_BOX_UNIT_SAT=0 leaves a turned NextGen box pair at zero gap to its own reading (common frame for
+/// equal turns, eps hysteresis, `round_to_faces`), as before `unit_race`.
+fn unit_sat() -> bool {
+    static V: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    crate::env_track::cached(crate::env_track::Key::REE_NG_BOX_UNIT_SAT, &V, |v| v != Some("0"))
+}
+
+/// The pose with each rotation column divided by its float32 length.
+fn unit_pose(p: &Pose) -> Pose {
+    let unit = |c: Vec3| c / c.dot(c).sqrt();
+    Pose { pos: p.pos, rot: Mat3::from_cols(unit(p.rot.x_axis), unit(p.rot.y_axis), unit(p.rot.z_axis)) }
+}
+
+/// Every column is a signed unit axis.
+fn axis_aligned(m: Mat3) -> bool {
+    [m.x_axis, m.y_axis, m.z_axis].iter().all(|c| c.abs().max_element() == 1.0 && c.abs().element_sum() == 1.0)
+}
+
+/// `unit_race`'s winner: its depth, and the edge axis A_i x B_j as (i, j) when an edge won.
+struct Race {
+    depth: f32,
+    edge: Option<(usize, usize)>,
+}
+
+/// The NextGen box pair's admission at zero gap (Studio 0.749, friction/ramp-admission-sweep, r0, 2 identical takes, 276
+/// boxes on 69 turned ramps), on poses from `unit_pose`: all 15 axes read in `oriented`'s float32 order even when the two
+/// turns are equal, and an edge axis winning only strictly below the shallowest face (no hysteresis). The winner's depth
+/// decides: above 0 the pair overlaps, else it waits. Fits 275 of the 276 boxes (both one-point partials and 48
+/// admitted), where the common-frame reading missed 16 and both partials; the one miss, Slope26.2_41A, is an edge winner
+/// where Studio keeps four points. `None` past `oriented`'s size ratio.
+fn unit_race(a: Vec3, pa: &Pose, b: Vec3, pb: &Pose) -> Option<Race> {
+    if a.max_element().max(b.max_element()) > 128.0 * a.min_element().min(b.min_element()) {
+        return None;
+    }
+    let inv = pa.rot.transpose();
+    let r = inv * pb.rot;
+    let t = inv * (pb.pos - pa.pos);
+    let abs = Mat3::from_cols(r.x_axis.abs(), r.y_axis.abs(), r.z_axis.abs());
+    let da = a + abs * b - t.abs();
+    let ta = r.transpose() * t;
+    let db = b + abs.transpose() * a - ta.abs();
+    let mut race = Race { depth: da.min_element().min(db.min_element()), edge: None };
+    let (av, offset) = (Vec3A::from(a), Vec3A::from(t));
+    for j in 0..3 {
+        let c = Vec3A::from(r.col(j));
+        let (raw, length2) = edge_lanes(j, (av.yzx(), av.zxy()), (offset.yzx(), offset.zxy()), (c.yzx(), c.zxy()), abs, b);
+        for i in 0..3 {
+            if !(length2[i] > 1e-12) {
+                continue;
+            }
+            let d = raw[i] / length2[i].sqrt();
+            if d < race.depth {
+                race = Race { depth: d, edge: Some((i, j)) };
+            }
+        }
+    }
+    Some(race)
+}
+
+/// The one point of an edge axis `unit_race` admits: friction/ramp-admission-sweep Slope26.2_41D and Slope28.7_66D, where
+/// the box's x edge wins over the ramp's top face by one float32 step and Studio turns the box on frame 1 about its x and
+/// z by 1.07e-4 and 3.95e-4 rad, a point 7 studs uphill of its centre on its +z side. The closest points of the ramp's
+/// z edge and the box's x edge, each clamped to its edge's ends, and their midpoint: (60 + 50) / 2 - 48 = 7. A support
+/// direction that reads exactly 0 takes the + end (the box's +z side).
+fn race_edge(a: Vec3, pa: &Pose, b: Vec3, pb: &Pose, (i, j): (usize, usize), depth: f32, out: &mut Manifold) -> bool {
+    let inv = pa.rot.transpose();
+    let r = inv * pb.rot;
+    let t = inv * (pb.pos - pa.pos);
+    let (u, v) = (Vec3::AXES[i], r.col(j));
+    let cross = u.cross(v);
+    let det = cross.length_squared();
+    if !(det > 1e-12) {
+        return false;
+    }
+    let n = cross * (cross.dot(t).signum() / det.sqrt());
+    let m = r.transpose() * (-n);
+    let support = |dir: Vec3, half: Vec3, along: usize| {
+        let mut end = Vec3::select(dir.cmplt(Vec3::ZERO), -half, half);
+        end[along] = 0.0;
+        end
+    };
+    let left = support(n, a, i);
+    let right = t + r * support(m, b, j);
+    let delta = right - left;
+    let s = (delta[i] - v[i] * v.dot(delta)) / det;
+    let q = (v[i] * s - v.dot(delta)).clamp(-b[j], b[j]);
+    let wb = right + v * q;
+    let wa = left + u * (wb - left)[i].clamp(-a[i], a[i]);
+    out.normal = pa.rot * n;
+    out.points[0] = ContactPoint { pos: pa.pos + pa.rot * ((wa + wb) * 0.5), depth, id: feature_id(feature(n, i), feature(m, j)) };
+    out.len = 1;
+    true
+}
+
+/// A pair `unit_race` refuses has no overlapping point; one it admits with no overlapping point gets the race's depth at
+/// its deepest points (all four of a common-frame patch, which share one depth).
+fn settle(out: &mut Manifold, depth: f32) {
+    let points = &mut out.points[..usize::from(out.len)];
+    if depth <= 0.0 {
+        for p in points.iter_mut().filter(|p| p.depth > 0.0) {
+            p.depth = 0.0;
+        }
+    } else if !points.iter().any(|p| p.depth > 0.0) {
+        let deepest = points.iter().map(|p| p.depth).fold(f32::NEG_INFINITY, f32::max);
+        for p in points.iter_mut().filter(|p| p.depth == deepest) {
+            p.depth = depth;
+        }
+    }
+}
+
+/// The Next Generation box pair: `boxes_with` (edge axes beat both faces), then `round` (collide/framed.rs
+/// `round_to_faces`). A pair that is not two axis-aligned turns and that `unit_race` reads within eps of touching is
+/// admitted or refused by the race alone, after `round`; an edge winner it admits is `race_edge`'s point, and an admitted
+/// face winner keeps `boxes_with`'s points, read with the margin widened to eps when it touches no closer.
+pub(super) fn boxes_nextgen(a: Vec3, pa: &Pose, b: Vec3, pb: &Pose, margin: f32, out: &mut Manifold, round: impl FnOnce(&mut Manifold)) -> bool {
+    let eps = (a.max_element() + b.max_element()) * 1e-6;
+    let turned = !(axis_aligned(pa.rot) && axis_aligned(pb.rot));
+    let raced = (turned && unit_sat()).then(|| (unit_pose(pa), unit_pose(pb)))
+        .and_then(|(ua, ub)| unit_race(a, &ua, b, &ub).filter(|race| race.depth <= eps).map(|race| (race, ua, ub)));
+    let Some((race, ua, ub)) = raced else {
+        let hit = boxes_with(a, pa, b, pb, margin, true, out);
+        if hit { round(out); }
+        return hit;
+    };
+    let admit = race.depth > 0.0;
+    let hit = match race.edge {
+        Some(edge) if admit => race_edge(a, &ua, b, &ub, edge, race.depth, out),
+        _ => false,
+    } || boxes_with(a, pa, b, pb, margin, true, out)
+        || admit && boxes_with(a, pa, b, pb, margin.max(eps), true, out);
+    if !hit {
+        return false;
+    }
+    round(out);
+    settle(out, race.depth);
+    true
 }
 
 #[derive(Clone, Copy, Default)]
