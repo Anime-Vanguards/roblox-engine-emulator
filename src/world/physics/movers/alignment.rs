@@ -11,6 +11,17 @@ enum Goal {
     Orientation { world: Mat3, kind: AlignType, look_at: Vec3 },
 }
 
+/// Studio 0.749 fuzz-reduce-c1/r1142-server: a soft AlignPosition at Responsiveness 4 drives its body as one at 5 does
+/// (speed 0.40274 after frame 1; the radial controller gives 0.25875 at 4 and 0.40172 at 5, its best fit 5.006). Roblox
+/// documents the property's range as 5 to 200; nothing above 200 has been measured, so only the floor applies.
+const RESPONSE_FLOOR: f32 = 5.0;
+
+/// REE_ALIGN_RESPONSE_FLOOR=0: a soft AlignPosition drives at its Responsiveness however low, as before.
+fn response_floor() -> bool {
+    static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    crate::env_track::cached(crate::env_track::Key::REE_ALIGN_RESPONSE_FLOOR, &ON, |value| value != Some("0"))
+}
+
 /// Studio 0.749 align-near-goal: the soft AlignPosition's position mode starts at this goal distance, in studs.
 const NEAR_GOAL: f32 = 0.010;
 
@@ -53,7 +64,10 @@ impl Alignment {
             else if old { Limit::PerAxis(props.vector(k.max_force)) }
             else if !angular && props.choice(k.limit_mode) == "PerAxis" { Limit::PerAxis(props.vector(k.axes_force)) }
             else { Limit::Magnitude(props.number(if angular { k.max_torque } else { k.max_force })) };
-        let response = props.number(k.responsiveness);
+        let mut response = props.number(k.responsiveness);
+        if !old && !angular && response_floor() {
+            response = response.max(RESPONSE_FLOOR);
+        }
         let (p, d) = if old { legacy_gains(props) } else { (response * response * 0.25, response) };
         let force_frame = if !old && !angular && matches!(limit, Limit::PerAxis(_)) { props.frame(k.force_relative) } else { Frame::World };
         let primary = matches!(goal, Goal::Orientation { kind: AlignType::Parallel, .. });
