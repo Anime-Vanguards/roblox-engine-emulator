@@ -326,6 +326,18 @@ fn settle(out: &mut Manifold, depth: f32) {
 /// to eps when it touches no closer. A pair in contact keeps the reading it had before the race: raced every step, a box
 /// turned 45° on a flat floor (solver-probes/client-friction dir45yaw45, sliding at 30 studs/s) tipped 0.48 rad from
 /// frame 9, where Studio keeps it flat within 1e-5.
+///
+/// Open lead, pair order: an admitted edge winner's point depends on which box is A. ree's A is the collider in the
+/// lower `Bodies::shapes` slot (broad.rs builds `Pair(min, max)`); slots go out as assemblies are installed, and a freed
+/// range is reused first-fit, so A is usually the assembly installed first. On Slope26.2_41D that is the ramp, and the
+/// point turns the box 3.7:1 about z and x as Studio's does; with the box as A it would turn 1:2. Studio's own order is
+/// unmeasured beyond that scene, so a scene that puts the box first and misses here is this lead, not a new bug.
+///
+/// Known miss, friction/ramp-admission-sweep Slope26.2_41A (1 of 276): Studio keeps 4 points. There, as on the sweep's
+/// two one-corner partials (Slope26.2_41D, Slope28.7_66D, where Studio keeps 1), an edge undercuts the ramp's face by
+/// one f32 ulp of the depth and wins the race. No depth threshold separates the three: an edge hysteresis >= 1e-7 gives
+/// 41A its 4 points and the partials 4 as well. Untested lead: the split is in the edge contact built afterwards; the
+/// old Edge branch's segment parameter |q| is 36 on 41A and 12 on the partials.
 pub(super) fn boxes_nextgen(a: Vec3, pa: &Pose, b: Vec3, pb: &Pose, margin: f32, in_contact: bool, out: &mut Manifold, round: impl FnOnce(&mut Manifold)) -> bool {
     let eps = (a.max_element() + b.max_element()) * 1e-6;
     let turned = !(axis_aligned(pa.rot) && axis_aligned(pb.rot));
