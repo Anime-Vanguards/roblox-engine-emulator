@@ -65,7 +65,8 @@ pub fn collide_rounded(a: &Shape, pa: &Pose, b: &Shape, pb: &Pose, margin: f32, 
     collide_rounded_with(a, pa, b, pb, margin, false, out)
 }
 
-/// `collide_rounded` for a pair that may hold contacts from the last step (`in_contact`, boxes.rs `boxes_nextgen`).
+/// `collide_rounded` for a pair that may hold contacts from the last step (`in_contact`): a held box pair is read by
+/// boxes.rs `boxes_held`, any other by `boxes_nextgen`.
 pub fn collide_rounded_with(a: &Shape, pa: &Pose, b: &Shape, pb: &Pose, margin: f32, in_contact: bool, out: &mut Manifold) -> bool {
     // (REE_NEXTGEN_CYL_CORES=0 collides the sharp shapes instead, for scoring the change)
     // Any other pair, and every pair with the switch off, is collide_nextgen's.

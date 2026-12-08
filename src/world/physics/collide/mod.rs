@@ -92,7 +92,8 @@ pub fn collide_nextgen(a: &Shape, pa: &Pose, b: &Shape, pb: &Pose, margin: f32, 
     collide_nextgen_with(a, pa, b, pb, margin, false, out)
 }
 
-/// `collide_nextgen` for a pair that may hold contacts from the last step (`in_contact`, boxes.rs `boxes_nextgen`).
+/// `collide_nextgen` for a pair that may hold contacts from the last step (`in_contact`): a held box pair is read by
+/// boxes.rs `boxes_held`, any other by `boxes_nextgen`.
 pub fn collide_nextgen_with(a: &Shape, pa: &Pose, b: &Shape, pb: &Pose, margin: f32, in_contact: bool, out: &mut Manifold) -> bool {
     out.len = 0;
     match (a, b) {
@@ -104,7 +105,9 @@ pub fn collide_nextgen_with(a: &Shape, pa: &Pose, b: &Shape, pb: &Pose, margin: 
             hit
         }
         (Shape::Box { half: ha }, Shape::Box { half: hb }) => {
-            boxes::boxes_nextgen(*ha, pa, *hb, pb, margin, in_contact, out, |out| framed::round_to_faces(a, pa, b, pb, out))
+            let round = |out: &mut Manifold| framed::round_to_faces(a, pa, b, pb, out);
+            if in_contact { boxes::boxes_held(*ha, pa, *hb, pb, margin, out, round) }
+            else { boxes::boxes_nextgen(*ha, pa, *hb, pb, margin, out, round) }
         }
         _ => {
             let hit = collide(a, pa, b, pb, margin, out);
