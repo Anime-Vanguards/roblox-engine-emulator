@@ -2685,7 +2685,7 @@ fn names_starting_with_a_dot_mount_as_rojo_builds_them() {
     write("Packages/.luau", r#"return "luau""#);
     write("Packages/.lua", r#"return "lua""#);
     write("Packages/.server.luau", r#"print("bare")"#);
-    write("Packages/.config.json", r#"{ "a": 1 }"#);
+    write("Packages/.data.json", r#"{ "a": 1 }"#);
     write("Packages/.meta.json", r#"{ "className": "Configuration" }"#);
     write("Packages/.gitignore", "node_modules");
     write("Packages/.DS_Store", "x");
@@ -2717,11 +2717,11 @@ fn names_starting_with_a_dot_mount_as_rojo_builds_them() {
             end
         end
         list(Packages, 0)
-        print("loads", require(Packages.link), require(Packages.pesde), require(Packages[".pkg"]), require(Packages[".luau"]), require(Packages[".lua"]), require(Packages[".config"]).a)
+        print("loads", require(Packages.link), require(Packages.pesde), require(Packages[".pkg"]), require(Packages[".luau"]), require(Packages[".lua"]), require(Packages[".data"]).a)
     "#);
     // Rojo's tree, sorted by name, but for what its .git holds (Folder hooks > ModuleScript y, Folder objects > Folder ab, ModuleScript x)
     let expected = [
-        r#"Script """#, r#"ModuleScript ".config""#, r#"LocalScript ".dotclient""#, r#"ModuleScript ".dotfile""#, r#"Script ".dotserver""#,
+        r#"Script """#, r#"ModuleScript ".data""#, r#"LocalScript ".dotclient""#, r#"ModuleScript ".dotfile""#, r#"Script ".dotserver""#,
         r#"Folder ".empty""#, r#"Folder ".git""#, r#"Folder ".hidden""#, r#"  ModuleScript "value""#, r#"ModuleScript ".lua""#,
         r#"ModuleScript ".luau""#, r#"Folder ".pesde""#, r#"  Folder "scope+lib""#, r#"    Folder "1.0.0""#, r#"      ModuleScript "lib""#,
         r#"ModuleScript ".pkg""#, r#"  ModuleScript "inner""#, r#"Folder ".vscode""#, r#"  ModuleScript "settings""#, r#"ModuleScript "link""#,
