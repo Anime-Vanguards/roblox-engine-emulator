@@ -659,6 +659,7 @@ pub enum Logged {
     AngularLimit,
     /// A spring-type angular drive row Studio counts as a linear row: a torsion spring, kept at zero gains as a fixed zero
     /// impulse, and an angular servo (nextgen-triage/r1314-nocontact-nomover, servo-hinge-start-still, hinge-actuators).
+    /// Also a SpringConstraint's row kept at zero gains, a fixed zero impulse of its own constraint (measure-contact/hinge-pairs2).
     Linear,
 }
 

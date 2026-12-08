@@ -1,10 +1,19 @@
 use super::{Pair, Rows};
 use super::distance::{Gains, idle_limit, idle_limits_on, upper_stop};
+use super::super::rows::{Logged, Row};
 
 /// REE_SPRING_STOP_WARM=0: a spring's length stop starts every solve from zero force, as before.
 fn warm_stops() -> bool {
     static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
     crate::env_track::cached(crate::env_track::Key::REE_SPRING_STOP_WARM, &ON, |value| value != Some("0"))
+}
+
+/// Whether NextGen keeps a row for a spring with no gains (Stiffness and Damping 0, or MaxForce 0), as it does for a torsion
+/// spring at zero gains: a fixed zero impulse that moves nothing, one constraint with one linear row in the trace.
+/// REE_IDLE_SPRING_ROWS=0 drops the row again.
+fn idle_springs_on() -> bool {
+    static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    crate::env_track::cached(crate::env_track::Key::REE_IDLE_SPRING_ROWS, &ON, |value| value != Some("0"))
 }
 
 pub(super) fn emit(pair: &Pair, rows: &mut Rows<'_>, rest: f32, gains: Gains, travel: Option<[f32; 2]>) {
@@ -15,7 +24,18 @@ pub(super) fn emit(pair: &Pair, rows: &mut Rows<'_>, rest: f32, gains: Gains, tr
     // damping continues to vary with the two ends' relative velocity.
     let mut force = row;
     force.clamped_extension = length != bounded;
-    gains.emit(force, bounded - rest, rows);
+    if gains.live() {
+        gains.emit(force, bounded - rest, rows);
+    } else if pair.next_generation && idle_springs_on() {
+        // Studio 0.749 counts a SpringConstraint left at its default gains (Stiffness and Damping 0, FreeLength the start
+        // distance) as a constraint: in the solver trace of measure-contact/hinge-pairs2's spring lane, frame 1 solve 285:1
+        // is [bodies 2, constraints 3, linear 7, angular 0, unilateral 2] (its two contacts and the spring), where ree, with
+        // no row, had [2, 2, 6, 0, 2]. That lane measures Stiffness 0 with Damping 0 only; a MaxForce 0 spring with gains
+        // takes the same row by assumption. Like the idle rope row, the row joins its two bodies into one NextGen island
+        // (the step joins the bodies of every row), so a zero-gain spring that is their only link now solves them together
+        // at one rate. That is unmeasured: in hinge-pairs2 the bed and drum already share an island through their contacts.
+        rows.push(Row { min_impulse: 0.0, max_impulse: 0.0, error: None, position_cap: None, logged: Logged::Linear, ..row });
+    }
     if let Some([lower, upper]) = travel {
         // The stationary lower-stop arm in springs-and-lengths recovers from
         // 1 to 2.93360949 studs in four fine solves against a three-stud bound.

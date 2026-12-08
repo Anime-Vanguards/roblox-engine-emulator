@@ -63,6 +63,9 @@ impl DistanceKeys {
 pub(super) struct Gains { stiffness: f32, damping: f32, cap: f32 }
 
 impl Gains {
+    #[cfg(test)]
+    pub(super) fn new(stiffness: f32, damping: f32, cap: f32) -> Self { Self { stiffness, damping, cap } }
+
     /// Whether a spring born `stretch` off its FreeLength takes CORE-O's stiff-spring birth schedule: stiffer than 200
     /// and not saturated, k·stretch <= MaxForce (a saturated row has no curvature to set the step rate).
     pub(super) fn stiff_birth(&self, stretch: f32) -> bool { self.stiffness > 200.0 && self.stiffness * stretch <= self.cap }

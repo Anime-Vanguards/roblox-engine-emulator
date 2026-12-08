@@ -88,7 +88,8 @@ pub(super) fn exact(x: f64) -> serde_json::Value {
 ///   constraint: a limited rod is 2 constraints with 3 linear rows on every solve (rod-cones: 10 and 15 for five rods),
 ///   a limited spring 2 with 2 (constraint-props/spring-stop-inactive, spring-stop-outside), a limited hinge's pair of
 ///   limits 1 constraint with 1 angular row (joint-rows).
-/// - A torsion spring's row, kept at zero gains, and an angular servo's row count linear (`Logged::Linear`).
+/// - A torsion spring's row, kept at zero gains, and an angular servo's row count linear (`Logged::Linear`); so does a
+///   SpringConstraint's row kept at zero gains, one constraint of its own (measure-contact/hinge-pairs2).
 /// - A legacy velocity mover's axis with no capacity (`Logged::ZeroAxis`, a fixed zero impulse in ree) is a row of its
 ///   mover's own block: a BodyVelocity with MaxForce (cap, 0, 0) is 1 constraint with 3 linear rows
 ///   (movers/velocity-first-steps: 25 linear and 15 angular rows).

@@ -783,6 +783,34 @@ mod tests {
         row.logged == Logged::Idle && (row.min_impulse, row.max_impulse) == (0.0, 0.0) && row.error.is_none()
     }
 
+    // Studio 0.749 measure-contact/hinge-pairs2: a SpringConstraint at its default gains (Stiffness and Damping 0) is one
+    // constraint with one linear row, which moves nothing; a live spring keeps its force row.
+    #[test]
+    fn nextgen_spring_without_gains_keeps_an_idle_row() {
+        use super::super::distance::{DistanceJoint, Gains};
+        let mut pair = pair();
+        pair.frames[1].pos = Vec3::new(0.0, 4.0, 0.0);
+        let mut output = Vec::new();
+        let mut warm = Warm::default();
+        for (gains, travel, live) in [(Gains::new(0.0, 0.0, f32::INFINITY), None, false), (Gains::new(50.0, 0.0, 0.0), None, false),
+            (Gains::new(0.0, 0.0, f32::INFINITY), Some([1.0, 6.0]), false), (Gains::new(50.0, 0.0, f32::INFINITY), None, true)] {
+            output.clear();
+            DistanceJoint::Spring { rest: 4.0, gains, travel }.emit(&pair, &mut Rows { output: &mut output, warm: &mut warm }, 0.0);
+            assert_eq!(output.len(), 1 + usize::from(travel.is_some()));
+            let spring = output[0];
+            assert_eq!(spring.force.is_some(), live);
+            if !live {
+                assert_eq!((spring.min_impulse, spring.max_impulse, spring.error, spring.logged), (0.0, 0.0, None, Logged::Linear));
+            }
+            if travel.is_some() { assert!(idle(&output[1])); }
+        }
+        pair.next_generation = false;
+        output.clear();
+        DistanceJoint::Spring { rest: 4.0, gains: Gains::new(0.0, 0.0, f32::INFINITY), travel: None }
+            .emit(&pair, &mut Rows { output: &mut output, warm: &mut warm }, 0.0);
+        assert!(output.is_empty());
+    }
+
     #[test]
     fn nextgen_articulated_stops_rebound_at_the_first_outside_start_and_keep_distinct_motor_bounds() {
         let limits = Limits { lower: -0.1, upper: 0.1, restitution: 0.5 };
