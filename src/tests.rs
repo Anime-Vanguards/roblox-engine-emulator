@@ -15014,7 +15014,8 @@ fn workspace_and_world_root_engine_only_methods_raise_a_game_scripts_capability_
         let mut want = Vec::new();
         for &(name, capability, root) in METHODS {
             if mode == "edit" && capability == "Plugin" {
-                want.push(format!("missing: Workspace.{name} is not emulated"));
+                let declared = if root { "WorldRoot" } else { "Workspace" };
+                want.push(format!("missing: {declared}.{name} is not emulated"));
                 want.push(format!("print: {name} answers nil"));
                 continue;
             }

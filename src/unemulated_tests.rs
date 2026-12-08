@@ -892,6 +892,41 @@ end
     }
 }
 
+/// A member is named by the class that declares it, in the error, the `missing` line and the summary: a method used on two of
+/// that class's subclasses is one entry with every use counted
+#[test]
+fn a_member_is_named_by_the_class_that_declares_it() {
+    let harness = r#"return function(Context)
+	local Part, Wedge = Instance.new("Part"), Instance.new("WedgePart")
+	for _, Used in { Part, Part, Wedge } do
+		print(pcall(function() return #Used:GetTouchingParts() end))
+	end
+end
+"#;
+    let at = "ReplicatedStorage.RURFixtures.Declaring:4";
+    let report = run_harness("Declaring", harness, &["--run-context", "server", "--unemulated", "report"]);
+    let error = run_harness("Declaring", harness, &["--run-context", "server", "--unemulated", "error"]);
+    for summary in [&report, &error] {
+        assert_eq!(summary["unemulated"], json!([{ "member": "BasePart.GetTouchingParts", "count": 3, "first": at }]), "{summary}");
+        assert_eq!(missing_lines(summary)[0], format!("BasePart.GetTouchingParts is not emulated @ {at}"), "{summary}");
+    }
+    assert_eq!(missing_lines(&report).len(), 1, "{report}");
+    assert_eq!(other_lines(&report), vec!["print: true 0".to_string(); 3], "{report}");
+    assert_eq!(other_lines(&error), vec![format!("print: false {at}: BasePart.GetTouchingParts is not emulated"); 3], "{error}");
+}
+
+/// Properties and events are named so too, with what a report says after the member's name kept; what is no class's member
+/// keeps the name it was reported under
+#[test]
+fn a_property_and_an_event_are_named_by_the_class_that_declares_them() {
+    let engine = crate::Engine::new(crate::Options::default()).unwrap();
+    for (class, member) in [("MeshPart", "CFrame"), ("WedgePart", "Touched"), ("Workspace", "StepPhysics (a note)"), ("Global", "DebuggerManager")] {
+        engine.missing_unprompted(class, member);
+    }
+    let used: Vec<String> = engine.state.borrow().output.unemulated().into_iter().map(|used| used.member).collect();
+    assert_eq!(used, ["BasePart.CFrame", "BasePart.Touched", "WorldRoot.StepPhysics (a note)", "Global.DebuggerManager"]);
+}
+
 /// One use of each kind of report, run in both modes: `report` answers `reported` (what pcall gives, and whether a frame passed)
 /// as the engine did without the option; `error` raises at the call's line before anything waits. The `missing` line and the
 /// `unemulated` list are the same in both

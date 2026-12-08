@@ -282,12 +282,12 @@ pub(crate) fn unimplemented_function(lua: &Lua, engine: &Rc<Engine>, class: Clas
         }
         let args = Args::new(args);
         let found = args.instance(0).and_then(|id| e.state.borrow().dom.get(id).map(|instance| (id, instance.class)));
-        let Some((id, class)) = found.filter(|&(_, class)| e.reflection.class(class).is_a(declaring)) else {
+        let Some((id, _)) = found.filter(|&(_, class)| e.reflection.class(class).is_a(declaring)) else {
             return raise(format!("Expected ':' not '.' calling member function {member}"));
         };
         // (a method game scripts may not call: its parameters are in no table)
         let Some(signature) = &signature else {
-            e.missing(lua, &e.reflection.class(class).name, &member)?;
+            e.missing(lua, &class_label, &member)?;
             return Ok(super::none());
         };
         reveal_arguments(&e, &args);

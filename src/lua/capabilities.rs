@@ -183,7 +183,7 @@ mod tests {
                 // (the jobs are the engine process itself: a stand-in)
                 "DataModel.GetJobsInfo is not emulated",
                 "string true table",
-                "Workspace.StepPhysics is not emulated",
+                "WorldRoot.StepPhysics is not emulated",
                 "nil false The current thread cannot call 'GetMemoryCategoryNames' (lacking capability InternalTest)",
                 "false Expected ':' not '.' calling member function StepPhysics",
                 "false The current thread cannot call 'GetFastInt' (lacking capability LocalUser)",

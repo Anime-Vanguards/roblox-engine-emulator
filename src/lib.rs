@@ -1633,10 +1633,13 @@ impl Engine {
     /// of kind `missing` with where the script used it, read from `lua`'s running stack ([`output::Output::missing`]). `lua`:
     /// the VM of the callback the script called into.
     ///
+    /// The report names the class that declares the member, whichever `class` of it the caller passes ([`Self::declaring_label`]).
+    ///
     /// This is the one check of [`Options::unemulated`]. In [`UnemulatedMode::Error`] it answers the error the call raises in
     /// place of a stand-in (`<where>: <Class.Member> is not emulated`, the `missing` line's own text), so a caller returns it before it
     /// yields or answers. In report mode it is always `Ok`.
     pub fn missing(&self, lua: &mlua::Lua, class: &str, member: &str) -> ScriptResult<()> {
+        let class = self.declaring_label(class, member);
         let raises = self.options.unemulated == UnemulatedMode::Error;
         self.record_missing(class, member, raises, || crate::lua::script_position(lua));
         if !raises {
@@ -1649,7 +1652,19 @@ impl Engine {
     /// A use the engine makes itself (a frame step, a join's character load): there is no script call to raise into, so in
     /// either mode it is only recorded, without a script's position.
     pub fn missing_unprompted(&self, class: &str, member: &str) {
-        self.record_missing(class, member, false, || None);
+        self.record_missing(self.declaring_label(class, member), member, false, || None);
+    }
+
+    /// The class a report names `member` of `class` by: the one that declares it, so a member has one name and one count
+    /// whichever subclass a script used it on (a Part's and a WedgePart's GetTouchingParts are `BasePart.GetTouchingParts`).
+    /// `member` may say more after its name (`MoveTo (the walk)`). `class` itself where it is no class or has no such member
+    /// (`Global.DebuggerManager`).
+    fn declaring_label<'a>(&'a self, class: &'a str, member: &str) -> &'a str {
+        let name = member.split_once(' ').map_or(member, |(name, _)| name);
+        match (self.reflection.class_id(class), self.reflection.name_id(name)) {
+            (Some(id), Some(name)) => &self.reflection.class(self.reflection.declaring_class(id, name)).name,
+            _ => class,
+        }
     }
 
     fn record_missing(&self, class: &str, member: &str, raises: bool, at: impl FnOnce() -> Option<String>) {
