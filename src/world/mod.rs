@@ -39,6 +39,7 @@ pub mod physics;
 pub mod query;
 mod region;
 pub mod sound;
+pub mod terrain;
 
 #[cfg(test)]
 mod tests;
@@ -792,6 +793,7 @@ pub fn install(engine: &Rc<Engine>) {
     broadphase::install(engine);
     query::install(engine);
     region::install(engine);
+    terrain::install(engine);
     camera::install(engine);
     mouse::install(engine);
     keep_homes(engine);
@@ -867,7 +869,9 @@ pub fn terrain(engine: &Engine, workspace: InstanceId) -> Option<InstanceId> {
     crate::services::starting::terrain(engine, workspace)
 }
 
-/// Studio 0.747 events/explosion-terrain: a radius-8 crater in solid rock reduced
-/// occupancy from 216 to 180.15625. In events/explosion-crater the spherical cut
-/// matched FillBall(Air) on rock and preserved water. Terrain owns the voxel write.
-fn excavate_explosion_crater(_engine: &Engine, _terrain: InstanceId, _centre: glam::Vec3, _radius: f32) {}
+/// An explosion's crater in the Terrain: FillBall(Air) of radius BlastRadius at the explosion, Water cells left as they were
+/// (Studio 0.747 events/explosion-terrain, a radius-8 crater in solid rock: occupancy 216 to 180.15625; Studio 0.749
+/// terrain/voxels-crater cell by cell: world/terrain.rs)
+fn excavate_explosion_crater(engine: &Engine, _terrain: InstanceId, centre: glam::Vec3, radius: f32) {
+    terrain::crater(engine, centre, radius);
+}

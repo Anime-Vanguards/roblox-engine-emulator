@@ -947,6 +947,11 @@
 | `terrain/ball-roll-wedge` | A ball rolls down a Rock terrain slope made with FillWedge onto a terrain floor. | `terrain`, `rolling`, `slope` |
 | `terrain/box-drop-grass` | A box and a ball drop onto a Grass terrain slab filled with FillBlock and settle. | `terrain`, `drop`, `contact` |
 | `terrain/ice-vs-grass-slide` | Two boxes are pushed at 15 studs/s, one across an Ice terrain strip and one across a Grass terrain strip. | `terrain`, `friction`, `slide` |
+| `terrain/voxels-crater` | Every cell's material and occupancy after an Explosion, by BlastRadius, BlastPressure, ExplosionType, centre offset and material. | `terrain`, `voxels`, `probe` |
+| `terrain/voxels-edges` | ReadVoxels, WriteVoxels and Fill* edge cases: empty, unaligned and oversized regions, bad resolutions, wrong shapes and materials, clamped occupancy, CountCells. | `terrain`, `voxels`, `probe` |
+| `terrain/voxels-fillball` | Every cell's material and occupancy after FillBall, cutting Air out of Rock and filling Rock into Air, by radius and centre offset. | `terrain`, `voxels`, `probe` |
+| `terrain/voxels-fillblock` | Every cell's material and occupancy after FillBlock on the grid, off it, below a cell, rotated, and over earlier fills. | `terrain`, `voxels`, `probe` |
+| `terrain/voxels-fillwedge` | Every cell's material and occupancy after FillWedge, including terrain/ball-roll-wedge's slope and floor. | `terrain`, `voxels`, `probe` |
 | `terrain/water-float-sink` | A light box (density 0.3) and a heavy box (density 3) are dropped into a terrain water pool; one floats, one sinks. | `terrain`, `water`, `buoyancy` |
 | `vehicles/vehicleseat-script-drive` | A car driven the way game scripts drive one: script writes the VehicleSeat's ThrottleFloat and SteerFloat (forward from PH20, steer left from PH90, reverse from PH160) and, every frame, reads them back to set four motor hinges' AngularVelocity and the two front steering hinges' servo TargetAngle. The seat itself drives nothing. | `vehicle-seat`, `vehicle`, `hinge`, `motor`, `car` |
 | `wake-triggers/alignposition-target` | A sleeping box held by a OneAttachment AlignPosition at its own position gets a target 4 studs away at PH75. | `sleep`, `wake`, `align-position` |

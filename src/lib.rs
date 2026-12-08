@@ -985,6 +985,8 @@ pub struct State {
     pub humanoids: world::humanoid::Humanoids,
     /// Sounds' loads and playback (world/sound.rs)
     pub sounds: world::sound::Sounds,
+    /// The Terrain's voxels (world::terrain)
+    pub terrain: world::terrain::Voxels,
     /// The spatial queries' indexes: each world's parts in a grid of its own (world::broadphase)
     pub spatial: world::broadphase::Spatial,
     /// Each LocalizationTable's entries as its contents last held them, and what each Translator reads (services/localization.rs)
@@ -1352,6 +1354,7 @@ impl Engine {
                 cameras: Default::default(),
                 humanoids: Default::default(),
                 sounds: Default::default(),
+                terrain: Default::default(),
                 spatial: Default::default(),
                 localization: Default::default(),
                 loopback_log: None,
