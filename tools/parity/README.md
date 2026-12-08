@@ -31,6 +31,7 @@ Each `probes/loopback/<name>.luau` file contains shared code at the top, followe
 - `P.player()` returns the local player on the client, or waits for the first player to join on the server.
 - `P.meet(Tag)` synchronizes both sides at a barrier and yields to a scheduler resumption point. Frame counts are tracked per side and never compared across processes.
 - At completion, the server forwards its collected lines to the client, which outputs `server: <line>` followed by `client: <line>`.
+- A probe of what only physics does (a seat) says `physics=on` on its parity line, and ree runs it with `--physics on`; a real session always has physics.
 - Always capture loopback probes 3 times and keep only lines identical across all 3 runs, because cross-process frame phase jitter makes single-send frame counts noisy.
 
 ## Animation assets

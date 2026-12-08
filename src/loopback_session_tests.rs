@@ -1173,6 +1173,123 @@ return {
     }
 }
 
+/// A server's seating reaches the client whole: SeatPart and Occupant with their events, in the order a real client hears
+/// them (Studio 0.747, tools/parity/probes/loopback/seat_replication.luau), Seated naming the seat; standing clears both. A
+/// remote the server fires right after Sit finds them set.
+#[test]
+fn a_servers_seating_and_standing_reach_its_client() {
+    let summary = run_pair(
+        "seat-replication",
+        r##"
+local Players = game:GetService("Players")
+local Storage = game:GetService("ReplicatedStorage")
+local Names = { "SeatSit", "VehicleSit", "SeatTouch", "VehicleTouch" }
+return {
+    Server = function()
+        local player = Players:GetPlayers()[1] or Players.PlayerAdded:Wait()
+        local step = Instance.new("RemoteEvent")
+        step.Name = "Step"
+        step.Parent = Storage
+        local floor = Instance.new("Part")
+        floor.Anchored, floor.Size, floor.Position, floor.Parent = true, Vector3.new(400, 2, 40), Vector3.new(1000, -1, 0), workspace
+        local seats = {}
+        for i, name in Names do
+            local seat = Instance.new(if string.sub(name, 1, 4) == "Seat" then "Seat" else "VehicleSeat")
+            seat.Name, seat.Anchored, seat.Size = name, true, Vector3.new(2, 1, 2)
+            seat.Position, seat.Parent = Vector3.new(900 + i * 40, .5, 0), workspace
+            seats[name] = seat
+        end
+        local model = player.Character or player.CharacterAdded:Wait()
+        local root, h = model:WaitForChild("HumanoidRootPart"), model:WaitForChild("Humanoid")
+        local function stand(x, y)
+            root.CFrame = CFrame.new(x, y or 3.5, 0)
+            root.AssemblyLinearVelocity = Vector3.zero
+        end
+        stand(880)
+        step.OnServerEvent:Wait()
+        for i, name in Names do
+            local seat = seats[name]
+            if string.sub(name, -3) == "Sit" then
+                stand(895 + i * 40)
+                task.wait(.5)
+                seat:Sit(h)
+                step:FireClient(player, "sat", name)
+            else
+                stand(900 + i * 40, 4.5)
+            end
+            task.wait(2)
+            assert(h.SeatPart == seat and seat.Occupant == h, name .. " did not seat on the server")
+            if name == "VehicleTouch" then
+                seat.Disabled = true
+            else
+                h.Jump = true
+            end
+            task.wait(.5)
+            stand(880)
+            task.wait(1)
+            step:FireClient(player, "stood", name)
+            task.wait(.5)
+        end
+    end,
+    Client = function()
+        local player = Players.LocalPlayer
+        local model = player.Character or player.CharacterAdded:Wait()
+        local h = model:WaitForChild("Humanoid")
+        local step = Storage:WaitForChild("Step")
+        local log = {}
+        local function note(text) table.insert(log, text) end
+        h.Changed:Connect(function(key)
+            if key == "SeatPart" or key == "Sit" then note(key) end
+        end)
+        h:GetPropertyChangedSignal("SeatPart"):Connect(function()
+            note("part=" .. (if h.SeatPart then h.SeatPart.Name else "nil"))
+        end)
+        h.Seated:Connect(function(on, seat) note(`Seated({on},{if seat then seat.Name else "nil"})`) end)
+        for _, name in Names do
+            local seat = workspace:WaitForChild(name)
+            seat.Changed:Connect(function(key)
+                if key == "Occupant" then note(key) end
+            end)
+            seat:GetPropertyChangedSignal("Occupant"):Connect(function() note(`occupied={seat.Occupant == h}`) end)
+            seat.ChildAdded:Connect(function() note("+weld") end)
+            seat.ChildRemoved:Connect(function() note("-weld") end)
+        end
+        step.OnClientEvent:Connect(function(what, name)
+            local seat = workspace[name]
+            if what == "sat" then
+                print("remote", name, h.SeatPart == seat, seat.Occupant == h)
+                return
+            end
+            print(name, table.concat(log, " "))
+            print(name, "end", h.SeatPart, seat.Occupant, h.Sit)
+            table.clear(log)
+        end)
+        step:FireServer()
+    end,
+}
+"##,
+        None, &["--physics", "on", "--seconds", "25"],
+    );
+    let lines = lines(&summary);
+    for name in ["SeatSit", "VehicleSit", "SeatTouch", "VehicleTouch"] {
+        let sat = format!("client print: {name} Sit Occupant occupied=true SeatPart part={name} +weld Seated(true,{name}) ");
+        let events = lines.iter().find(|line| line.starts_with(&sat)).unwrap_or_else(|| panic!("{name}: {lines:#?}"));
+        let stood = &events[sat.len()..];
+        // (a Disabled seat's release comes in an order of its own: only what it names)
+        if name == "VehicleTouch" {
+            for wanted in ["part=nil", "occupied=false", "-weld", "Seated(false,nil)"] {
+                assert!(stood.contains(wanted), "{name}: no {wanted} in {stood}");
+            }
+        } else {
+            assert_eq!(stood, "SeatPart part=nil Sit -weld Occupant occupied=false Seated(false,nil)", "{name}");
+        }
+        assert!(has(&lines, &format!("client print: {name} end nil nil false")), "{name}: {lines:#?}");
+    }
+    for name in ["SeatSit", "VehicleSit"] {
+        assert!(has(&lines, &format!("client print: remote {name} true true")), "{name}: {lines:#?}");
+    }
+}
+
 /// The server senses support for a client-driven rider and creates the seat weld when it touches.
 #[test]
 fn the_server_senses_the_local_characters_floor_and_seats_it() {

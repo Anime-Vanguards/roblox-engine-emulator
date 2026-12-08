@@ -384,9 +384,18 @@ fn loopback_text(prelude: &str, helpers: &str, probe: &str, side: &str) -> Strin
     )
 }
 
-/// A paired probe's batch job for `ree run --run-context loopback` (`clients` real clients: a roster of them, client 1 ending
-/// the run once it printed every side's lines)
-fn loopback_probe_job(scratch: &Path, empty: &Path, name: &str, server: &str, client: &str, clients: usize, joints_off: bool) -> serde_json::Value {
+/// Whether a paired probe runs with ree's physics (tools/parity/run.mjs `loopbackPhysics`): its parity line's `physics=on`
+fn loopback_physics(probe: &str) -> bool {
+    probe
+        .lines()
+        .find_map(|line| line.trim_start().strip_prefix("--").map(str::trim_start).and_then(|rest| rest.strip_prefix("parity:")))
+        .is_some_and(|options| options.split_whitespace().any(|word| word == "physics=on"))
+}
+
+/// A paired probe's batch job for `ree run --run-context loopback`, with what its parity line asks (several real clients: a
+/// roster of them, client 1 ending the run once it printed every side's lines)
+fn loopback_probe_job(scratch: &Path, empty: &Path, name: &str, probe: &str, server: &str, client: &str) -> serde_json::Value {
+    let clients = loopback_clients(probe);
     let harness = scratch.join(format!("{name}.luau"));
     let done = if clients > 1 { "if P.client == 1 then __LoopbackRealPrint(\"@done\") end" } else { "__LoopbackRealPrint(\"@done\")" };
     std::fs::write(&harness, format!("return {{\n\tServer = function(Context)\n{server}\nend,\n\tClient = function(Context)\n{client}\n{done}\nend,\n}}\n")).unwrap();
@@ -400,8 +409,11 @@ fn loopback_probe_job(scratch: &Path, empty: &Path, name: &str, server: &str, cl
     if clients > 1 {
         args.extend(["--client-profile".to_string(), loopback_roster(clients)]);
     }
+    if loopback_physics(probe) {
+        args.extend(["--physics".to_string(), "on".to_string()]);
+    }
     // ("joints=off": the place's StarterPlayer.AvatarJointUpgrade Disabled, a project of its own in place of the empty roots)
-    if joints_off {
+    if loopback_joints_off(probe) {
         args.extend(["--rojo".to_string(), parity_dir().join("places").join("joints-off.project.json").to_string_lossy().into_owned()]);
     } else if matches!(name, "character_tools" | "character_spawn") {
         args.extend(["--rojo".to_string(), parity_dir().join("places").join("baseplate.project.json").to_string_lossy().into_owned()]);
@@ -439,7 +451,7 @@ fn paired_probes_print_what_a_real_server_and_client_printed() {
         let probe = std::fs::read_to_string(dir.join("probes").join("loopback").join(format!("{name}.luau"))).unwrap();
         let server = loopback_text(&prelude, &helpers, &probe, "server");
         let client = loopback_text(&prelude, &helpers, &probe, "client");
-        jobs.push(loopback_probe_job(&scratch, &empty, name, &server, &client, loopback_clients(&probe), loopback_joints_off(&probe)));
+        jobs.push(loopback_probe_job(&scratch, &empty, name, &probe, &server, &client));
         queued.push((name.as_str(), expected));
     }
     let results = run_batch(&scratch, &jobs);

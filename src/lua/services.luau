@@ -239,7 +239,7 @@ end))
 -- A non-part PVInstance's stored pivot: a model's WorldPivotData, any other's the emulator's own.
 local function StorePivot(Self, Pivot)
 	if Self:IsA("Model") then
-		RawSet(Self, "WorldPivotData", Pivot, true)
+		RawSet(Self, "WorldPivotData", Pivot, "unsignalled") -- (no Changed here, but a server's reaches its clients)
 	else
 		Extra(Self).Pivot = Pivot
 	end
@@ -408,7 +408,7 @@ Method("Model", "ScaleTo", Priced(function(Self, Scale)
 				Descendant.PivotOffset = Scaled(Descendant.PivotOffset)
 			elseif Descendant:IsA("Model") then
 				-- (measured 2026-10-16: a nested model's stored pivot scales about the pivot like its parts; measured 2026-11-30 in a playing client, roblox-sim 0.747: its own scale goes with it, an inner model reading the outer ratio)
-				local Inner = StoredPivot(Descendant); RawSet(Descendant, "Scale", Descendant:GetScale() * Ratio, true)
+				local Inner = StoredPivot(Descendant); RawSet(Descendant, "Scale", Descendant:GetScale() * Ratio, "unsignalled")
 				if Inner then
 					StorePivot(Descendant, Pivot * Scaled(Pivot:ToObjectSpace(Inner)))
 				end
@@ -422,7 +422,7 @@ Method("Model", "ScaleTo", Priced(function(Self, Scale)
 			elseif Descendant:IsA("WeldConstraint") then
 				-- its parts' relative CFrame, once it took one (State bit 2; world/joints.rs)
 				if bit32.band(RawGet(Descendant, "State") or 0, 2) ~= 0 then
-					RawSet(Descendant, "CFrame0", Scaled(RawGet(Descendant, "CFrame0")), true)
+					RawSet(Descendant, "CFrame0", Scaled(RawGet(Descendant, "CFrame0")), "unsignalled")
 				end
 			elseif Descendant:IsA("DataModelMesh") then
 				-- Only a file mesh's Scale is in studs: the other shapes scale with their part's Size, so
@@ -434,7 +434,7 @@ Method("Model", "ScaleTo", Priced(function(Self, Scale)
 			end
 		end
 	end)
-	RawSet(Self, "Scale", Scale, true)
+	RawSet(Self, "Scale", Scale, "unsignalled")
 	HeldSizes[Self] = Held -- (only the parts this call scaled: one that left the model starts from its Size)
 	-- (Studio looks at every descendant either way; a rescale costs more for the parts, attachments and joints it rewrites, a placed model's parts most)
 	local Cost_ = Looked * Cost.ScaleScanned

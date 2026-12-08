@@ -1,4 +1,10 @@
 {
+	"replicated_model_moves": [
+		{
+			"line": "client: heard Inner WorldPivot",
+			"why": "a real client hears Changed(WorldPivot) for the stored pivot it receives; ree's PivotTo and ScaleTo store it unsignalled on both sides, so the client reads the value with no event"
+		}
+	],
 	"server_time": [
 		{
 			"line": "client: server time now: client minus server within a second true, not behind true",

@@ -119,6 +119,12 @@ export function loopbackJointsOff(name) {
 	return /--\s*parity:[^\r\n]*\bjoints=off\b/.test(probe);
 }
 
+// Whether a paired probe runs with ree's physics (a real session always has it): "-- parity: loopback physics=on"
+export function loopbackPhysics(name) {
+	const probe = fs.readFileSync(path.join(PROBES_LOOPBACK, `${name}.luau`), "utf8");
+	return /--\s*parity:[^\r\n]*\bphysics=on\b/.test(probe);
+}
+
 // A roster of `clients` real clients as the real session has them: users 1 to n, each named Player
 export function loopbackRoster(clients) {
 	return JSON.stringify(Array.from({ length: clients }, (_, index) => ({ identity: { userId: index + 1, name: "Player" } })));
@@ -236,12 +242,13 @@ export function reeRunLoopback(name, scratch) {
 	const done = clients > 1 ? `if P.client == 1 then __LoopbackRealPrint("@done") end` : `__LoopbackRealPrint("@done")`;
 	const text = `return {\n\tServer = function(Context)\n${loopbackText(name, "server")}\nend,\n\tClient = function(Context)\n${loopbackText(name, "client")}\n${done}\nend,\n}\n`;
 	const roster = clients > 1 ? ["--client-profile", loopbackRoster(clients)] : [];
+	const physics = loopbackPhysics(name) ? ["--physics", "on"] : [];
 	// The tools and spawn captures have a supporting floor with its top at Y = 0.
 	let place;
 	if (loopbackJointsOff(name)) place = ["--rojo", JOINTS_OFF];
 	else if (name === "character_tools" || name === "character_spawn") place = ["--rojo", BASEPLATE];
 	else place = ["--roots", emptyRoot(scratch)];
-	return { harness, text, seconds: 120, args: [...place, "--seconds", "120", "--run-context", "loopback", ...roster, "--animations", `${ANIMATIONS};${CLIPS}`] };
+	return { harness, text, seconds: 120, args: [...place, "--seconds", "120", "--run-context", "loopback", ...roster, ...physics, "--animations", `${ANIMATIONS};${CLIPS}`] };
 }
 
 // The probes' project: a folder with nothing in it
