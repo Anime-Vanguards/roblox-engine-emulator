@@ -2384,10 +2384,13 @@ test("solve-diff pairs a frame's islands by mass before shape, and leaves ree's 
 		rows: { linear: 6, angular: 2, unilateral: 1 }, mass: { total: 1, min: 0.5, max: 0.5 }, stages: {}, ...extra });
 	const [listed] = parseReeTrace(step({ rowList }));
 	assert.deepEqual([listed.constraints, listed.rows, listed.prescribedRows], [4, { linear: 6, angular: 1, unilateral: 1 }, 1]);
+	assert.equal(parseReeTrace(step({ rowList: [oneSided("5:0", 416.7), oneSided("6:0", null), row("Normal", "7:0", 0, false)] }))[0].limitRows, 2,
+		"--skip-limit-al counts a joint's one-sided rows, not a contact's");
 	const rocket = { ...isl(0, 1, 1), its: [{ inertialBefore: 1e-9 }], prescribedRows: 2 };
 	assert.match(solveDiff([{ ...isl(1, 1, 1), its: [{ inertialBefore: 27.2 }] }], [rocket]).first.what, /ree solves 2 Prescribed rows Studio applies as forces/);
 	const [unlisted] = parseReeTrace(step({}));
 	assert.deepEqual([unlisted.constraints, unlisted.prescribedRows], [5, null], "a step without its rows keeps ree's counts");
+	assert.equal(unlisted.limitRows, null, "a step without its rows never skips its AL terms");
 });
 
 test("solve-diff reads PRE lines naming the take's clock, compares the AL term after the Newton step and the dual update, and skips float32's logged speed", () => {
@@ -2404,6 +2407,18 @@ test("solve-diff reads PRE lines naming the take's clock, compares the AL term a
 	assert.deepEqual(Object.values(compareSolve(studioAl, solve([it(0, 0.1415), it(0.1415, 0.0004)]))), ["iteration 0", "AL term after the Newton step", 0.047, 0.1415]);
 	assert.deepEqual(Object.values(compareSolve(studioAl, solve([it(0, 0.047), it(0.2, 0.0004)]))), ["iteration 0", "AL term after the dual update", 0.1415, 0.2]);
 	assert.deepEqual(Object.values(compareSolve(studioAl, solve([it(0, 0.047), it(0.1415, 0.0009)]))), ["iteration 1", "AL term after the Newton step", 0.0004, 0.0009], "the last iteration counts too");
+	// --skip-limit-al: Studio logs an engaged limit's AL term at a factor of its own; a solve with a unilateral joint row
+	// compares its inertial terms only (nextgen-triage/limit-rest-one-load f1: Studio 0.00365, ree 0.00743).
+	const limited = { ...solve([it(0, 0.0074), it(0.0223, 0.0001)]), limitRows: 1 };
+	const studioLimit = solve([it(0, 0.0036), it(0.0141, 0)]);
+	assert.deepEqual(Object.values(compareSolve(studioLimit, limited)), ["iteration 0", "AL term after the Newton step", 0.0036, 0.0074]);
+	assert.equal(compareSolve(studioLimit, limited, 1e-6, { skipLimitAl: true }), null);
+	assert.equal(compareSolve({ ...studioLimit, its: [it(0.5, 0.0036)] }, { ...limited, its: [it(0.9, 0.0074)] }, 1e-6, { skipLimitAl: true }), null, "the AL term before iteration 0 too");
+	assert.equal(parseArgs(["a", "b", "--skip-limit-al"]).skipLimitAl, true);
+	assert.equal(solveDiff([studioLimit], [limited], { skipLimitAl: true }).first, null);
+	assert.notEqual(solveDiff([studioLimit], [limited]).first, null);
+	assert.deepEqual(Object.values(compareSolve(studioLimit, { ...limited, its: [{ ...it(0, 0.0074), inertialAfter: 2 }] }, 1e-6, { skipLimitAl: true })).slice(0, 2), ["iteration 0", "inertial term after"]);
+	assert.deepEqual(Object.values(compareSolve(studioAl, solve([it(0, 0.1415), it(0.1415, 0.0004)]), 1e-6, { skipLimitAl: true })).slice(0, 2), ["iteration 0", "AL term after the Newton step"], "no limit row: AL still counts");
 	// ree's float32 path logs no iterations and a wrong speed: only the correction and displacement count.
 	const end = (maxSpeed, maxCorr) => ({ maxSpeed, maxCorr, maxDisp: 0.1 });
 	assert.equal(compareSolve(solve([it(0, 0)], end(2, 0.01)), solve([], end(15, 0.01))), null);

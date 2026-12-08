@@ -25,6 +25,14 @@
 //                 (float32 solve)" when ree solved the island on its float32 path, which logs no iterations to compare
 // and unmatched solves are `missing in ree` / `missing in Studio`, each named by its cause when the frames line up
 // (missingCause): sleep, wake, or an island split differently. The sleep filters themselves are not replayed here.
+//
+// --skip-limit-al leaves the AL terms out of the check on every solve with a one-sided joint row (an engaged limit, a rope
+// or winch, a spring stop or a rod cone): Studio 0.749 logs such a row's residual in constraint_al at a factor of its own, while the
+// solve itself agrees (nextgen-triage/limit-rest-one-load f1: 0.70108 of ree's residual after the first Newton step and
+// exactly 0 from the second on, with the inertial terms equal to 1e-10; constraint-props/rope-light-carrier-hinged: 0.49 of
+// ree's AL term). The inertial terms, linear solves, iteration counts, position stage and step end are still compared.
+// A winch's AL terms agree (measure-constraints/loaded-winch) but are skipped too. --record refuses it: stages.json keeps
+// the full check.
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
@@ -127,6 +135,7 @@ export function parseReeTrace(text) {
 			frame: t.f, phase: t.phase, solve: t.solve, island: t.island, dt: t.dt, bodies: t.bodies, constraints: counted.constraints, rows: counted.rows,
 			prescribedRows: counted.prescribedRows, mass: t.mass,
 			budgets: v?.budgets ? { al: v.budgets.al, linear: v.budgets.linear } : null,
+			limitRows: Array.isArray(t.rowList) ? t.rowList.filter(r => r.joint && r.kind === "Normal").length : null,
 			its: (v?.its ?? []).map(it => ({ al: it.al, inertialBefore: it.obj?.inertial_term_before, inertialAfter: it.obj?.inertial_term_after,
 				alBefore: it.obj?.constraint_al_before, alAfter: it.obj?.constraint_al_after, linearSolver: it.newton?.linear_solver, linearIterations: it.newton?.iterations })),
 			position: t.stages?.position ? { inertialAfter: t.stages.position.inertial_term_after } : null,
@@ -146,7 +155,7 @@ export function close(a, b, tol = 1e-6) {
 }
 
 // The first stage where ree's solve leaves Studio's, or null when every logged quantity agrees.
-export function compareSolve(studio, ree, tol = 1e-6) {
+export function compareSolve(studio, ree, tol = 1e-6, { skipLimitAl = false } = {}) {
 	// (ree's trace writes a value that is not finite as null)
 	const diff = (stage, what, a, b) => ({ stage, what: b === null && a != null ? `${what} (ree's is not finite)` : what, studio: a, ree: b });
 	if (!close(studio.dt, ree.dt, tol)) return diff("rate", "dt", studio.dt, ree.dt);
@@ -156,13 +165,15 @@ export function compareSolve(studio, ree, tol = 1e-6) {
 	// ree solves an island with contact rows only on its float32 path (nextgen/float32.rs), which logs no AL iterations:
 	// only the step's end can be compared there.
 	const float32 = ree.its.length === 0 && studio.its.length > 0;
+	// --skip-limit-al: Studio logs a unilateral joint row's AL term at a factor of its own (see the header).
+	const skipAl = skipLimitAl && ree.limitRows > 0;
 	const [s0, r0] = [studio.its[0], ree.its[0]];
 	if (s0 && r0) {
 		// Studio puts a Torque's or RocketPropulsion's impulse in the inertial term, ree in Prescribed rows: the objective terms
 		// then differ by construction, and the verdict says so.
 		const prescribed = ree.prescribedRows ? ` (ree solves ${ree.prescribedRows} Prescribed rows Studio applies as forces)` : "";
 		if (!close(s0.inertialBefore, r0.inertialBefore, tol)) return diff("start state", `inertial term before iteration 0${prescribed}`, s0.inertialBefore, r0.inertialBefore);
-		if (!close(s0.alBefore, r0.alBefore, tol)) return diff("constraint start", `AL term before iteration 0${prescribed}`, s0.alBefore, r0.alBefore);
+		if (!skipAl && !close(s0.alBefore, r0.alBefore, tol)) return diff("constraint start", `AL term before iteration 0${prescribed}`, s0.alBefore, r0.alBefore);
 	}
 	for (let d = 0; d < Math.min(studio.its.length, ree.its.length); d++) {
 		const [s, r] = [studio.its[d] ?? {}, ree.its[d] ?? {}];
@@ -172,6 +183,7 @@ export function compareSolve(studio, ree, tol = 1e-6) {
 		// Both log an iteration's constraint_al_after after its Newton step and before its dual update, with the multipliers
 		// the step was taken with (loaded-winch: Studio dual 0 after 0.0472, dual 1 before 0.1415231). The update shows in
 		// the next iteration's constraint_al_before.
+		if (skipAl) continue;
 		if (!close(s.alAfter, r.alAfter, tol)) return diff(`iteration ${d}`, "AL term after the Newton step", s.alAfter, r.alAfter);
 		const [sNext, rNext] = [studio.its[d + 1]?.alBefore, ree.its[d + 1]?.alBefore];
 		if (sNext !== undefined && rNext !== undefined && !close(sNext, rNext, tol)) return diff(`iteration ${d}`, "AL term after the dual update", sNext, rNext);
@@ -262,7 +274,7 @@ export function pairFrame(studio, ree, tol = 1e-6) {
 // `cause` (missingCause) when the frames line up.
 // -> { solves: [studio, ree], anchored, matched, differing: [{ frame, studioFrame, studioSolve, reeSolve, stage, what,
 // cause?, studio, ree }], first, byStage }.
-export function solveDiff(studioSolves, reeSolves, { tol = 1e-6, from = -Infinity, to = Infinity } = {}) {
+export function solveDiff(studioSolves, reeSolves, { tol = 1e-6, from = -Infinity, to = Infinity, skipLimitAl = false } = {}) {
 	const inside = s => s.frame != null && s.frame >= from && s.frame <= to;
 	const studio = studioSolves.filter(inside), ree = reeSolves.filter(inside);
 	const framesOf = list => new Set(list.map(s => s.frame));
@@ -299,7 +311,7 @@ export function solveDiff(studioSolves, reeSolves, { tol = 1e-6, from = -Infinit
 			continue;
 		}
 		matched++;
-		const d = compareSolve(s, r, tol);
+		const d = compareSolve(s, r, tol, { skipLimitAl });
 		if (d) differing.push({ ...at, ...d });
 	}
 	const byStage = {};
@@ -485,6 +497,7 @@ export function parseArgs(argv) {
 			if (i + 1 >= argv.length) throw new Error(`${a} needs a value`);
 			opts[a.slice(2)] = argv[++i];
 		} else if (a === "--all") opts.all = true;
+		else if (a === "--skip-limit-al") opts.skipLimitAl = true;
 		else if (a === "--help" || a === "-h") opts.help = true;
 		else rest.push(a);
 	}
@@ -503,8 +516,10 @@ export function parseArgs(argv) {
 }
 
 if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
-	const usage = "usage: node tools/physics/solve-diff.mjs <studio.flog> <ree-trace.jsonl> [--frames a-b] [--tol 1e-6] [--all] [--json <file>]\n" +
-		"       node tools/physics/solve-diff.mjs <group/name> --ree <exe> [--studio <trace dir>] [--take 0] [--keep <trace.jsonl>] [--record <stages.json>]";
+	const usage = "usage: node tools/physics/solve-diff.mjs <studio.flog> <ree-trace.jsonl> [--frames a-b] [--tol 1e-6] [--all] [--skip-limit-al] [--json <file>]\n" +
+		"       node tools/physics/solve-diff.mjs <group/name> --ree <exe> [--studio <trace dir>] [--take 0] [--keep <trace.jsonl>] [--record <stages.json>] [--skip-limit-al]\n" +
+		"  --skip-limit-al  leave the AL terms out on solves with an engaged limit, rope or winch, spring stop or rod cone row (Studio logs\n" +
+		"                   their residual at a factor of its own); inertial terms, linear solves, position stage and step end still count";
 	let opts, studioText, reeText, result, found;
 	try {
 		opts = parseArgs(process.argv.slice(2));
@@ -523,7 +538,8 @@ if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.me
 			studioText = fs.readFileSync(opts.rest[0], "utf8");
 			reeText = fs.readFileSync(opts.rest[1], "utf8");
 		}
-		result = solveDiff(parseStudioTrace(studioText), parseReeTrace(reeText), { tol: opts.tol, from: opts.from, to: opts.to });
+		result = solveDiff(parseStudioTrace(studioText), parseReeTrace(reeText), { tol: opts.tol, from: opts.from, to: opts.to, skipLimitAl: opts.skipLimitAl });
+		if (opts.record && opts.skipLimitAl) throw new Error("--record keeps the full check: drop --skip-limit-al");
 		if (opts.record) {
 			if (!found) throw new Error("--record needs a scene: <group/name> --ree <exe>");
 			recordStage(path.resolve(opts.record), opts.rest[0], result, { take: found.file, agreement: found.take.traceAgreement ?? null, ree: path.resolve(opts.ree) });
