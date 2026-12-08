@@ -178,6 +178,13 @@ pub(super) fn return_rule_enabled() -> bool {
     crate::env_track::cached(crate::env_track::Key::REE_HUMANOID_RETURN, &ON, |value| value != Some("0"))
 }
 
+/// `REE_HUMANOID_MOVER_ROOT=0` keeps a NextGen rig whose root a mover drives on pairs, its balance rows in the solve
+/// (read once).
+pub(super) fn mover_root_enabled() -> bool {
+    static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    crate::env_track::cached(crate::env_track::Key::REE_HUMANOID_MOVER_ROOT, &ON, |value| value != Some("0"))
+}
+
 /// `REE_HUMANOID_PAIRS=0` keeps every NextGen Humanoid rig at 240 Hz, as before L4-HUMANOID (read once).
 pub(super) fn pairs_enabled() -> bool {
     static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();

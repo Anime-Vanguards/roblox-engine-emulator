@@ -101,6 +101,8 @@ struct Names {
     torsion: Option<ClassId>,
     humanoid: Option<ClassId>,
     align_position: Option<(ClassId, NameId)>,
+    linear_velocity: Option<ClassId>,
+    vector_force: Option<ClassId>,
     skateboard: Option<skateboard::Names>,
 }
 
@@ -251,7 +253,9 @@ pub(super) fn install(engine: &Rc<Engine>) {
     }
     engine.state.borrow_mut().physics = Some(Box::new(Physics {
         names: Names { shape, world_root, part, terrain, participation, group, gravity, fixed, fluid: aero_names::Fluid::resolve(r), spring: r.class_id("SpringConstraint"), hinge: r.class_id("HingeConstraint"), torsion: r.class_id("TorsionSpringConstraint"), humanoid: r.class_id("Humanoid"),
-            align_position: r.class_id("AlignPosition").zip(r.name_id("Responsiveness")), skateboard: skateboard::Names::resolve(r) }, dirty: true, masks_changed: false, written_groups: 0, exclusions_changed: true,
+            align_position: r.class_id("AlignPosition").zip(r.name_id("Responsiveness")), skateboard: skateboard::Names::resolve(r),
+            linear_velocity: r.class_id("LinearVelocity"),
+            vector_force: r.class_id("VectorForce") }, dirty: true, masks_changed: false, written_groups: 0, exclusions_changed: true,
         pending: Parts::default(), handed: Parts::default(), candidates: Parts::default(), conveyors: Parts::default(), reanchored: Parts::default(), roots: Parts::default(), retiring: Vec::new(), departing: Vec::new(), reserved: Vec::new(), next: Vec::new(), pieces: body::Pieces::default(), members: Vec::new(),
         hierarchy_scratch: Vec::new(), reframed: Vec::new(), rate_writes: Parts::default(), rate_members: Vec::new(), driven_bodies: Vec::new(), prepared: 0, awake_parts: 0, awake_lag: Vec::new(), slept_once: false, registry_lag_wakes: Vec::new(), registry_wakes_due: Vec::new(), gravity: 196.2, clock,
         connect_holds: Parts::default(),
@@ -1338,6 +1342,9 @@ impl Physics {
             m.constrained = false;
             m.humanoid = false;
             m.driven_awake = false;
+            m.mover_before = m.mover_driven;
+            m.mover_driven = false;
+            m.mover_start = false;
             m.support = None;
             let parts = &b.parts[m.parts.clone()];
             m.held = m.world == workspace && !gravity::within_reach(state, setup, parts, m.root, stream, &self.foci, &mut self.spheres);
@@ -1729,6 +1736,25 @@ impl Physics {
         self.driven_bodies.clear();
         self.islands.begin(self.bodies.meta.len(), &self.bodies.awake);
         if self.next_generation() {
+            // Studio 0.749 game-moves/dash-linearvelocity (solver trace): while a LinearVelocity drives a standing rig's
+            // root, each frame is 4 solves at 1/240 holding only the mover's 3 linear rows. The Humanoid acts on the
+            // assembly outside the solve. Off with REE_HUMANOID_MOVER_ROOT=0.
+            // Measured per mover kind: LinearVelocity has Studio solver traces (dash-linearvelocity f30 and f45,
+            // dash-peraxis-ground f20). AlignPosition has board rows only, no trace (measure-humanoid
+            // reach-dimensions exact, vertical-reach, climbing-slit-probe-held55 and -held49). VectorForce is
+            // assumed: no scene measures one on a rig's root.
+            let mover_root = humanoid::mover_root_enabled();
+            if mover_root {
+                for connection in &self.sources.connections {
+                    let Some(obj) = state.dom.get(connection.owner) else { continue };
+                    let mover = Some(obj.class) == self.names.linear_velocity || Some(obj.class) == self.names.vector_force
+                        || self.names.align_position.is_some_and(|(class, _)| class == obj.class);
+                    if !mover { continue; }
+                    for id in connection.bodies {
+                        if self.bodies.live(id) { self.bodies.meta[id].mover_driven = true; }
+                    }
+                }
+            }
             // The Humanoid rules of the legacy path below hold here too: in both moving-jump captures the active
             // controller updated every fine tick, and impulse transfer holds its delta for two fine ticks on an
             // anchored support. On 60 Hz steps a walking HumanoidRootPart gained a quarter of its drive per frame.
@@ -1748,7 +1774,21 @@ impl Physics {
                 // hold ends. A rig in the air (its connection is to itself) keeps single ticks: upright-response r6-air-pitch
                 // and freefall-contact are exact at 240 Hz and gained a tick of gravity at f0 with pairs. Off with
                 // REE_HUMANOID_PAIRS=0.
-                let paired = body != partner && humanoid::pairs_enabled();
+                let driven = mover_root && self.bodies.live(body) && self.bodies.meta[body].mover_driven;
+                let paired = body != partner && humanoid::pairs_enabled() && !driven;
+                // Studio 0.749 quasi-games/dash-peraxis-ground (solver trace f20): the creation frame's first solve is
+                // already 1/240, so the pair's width does not promote after one more 1/120 step.
+                if driven && self.bodies.meta[body].last_source_width > 1 { self.bodies.meta[body].last_source_width = 0; }
+                // Its first tick under the new mover integrates from mid-tick: (v before + v after) / 2 over the tick, half
+                // a step of the new velocity behind (root x 35/60 vs 40/60 at 40 stud/s, turn 5/480 rad behind).
+                if driven && !self.bodies.meta[body].mover_before { self.bodies.meta[body].mover_start = true; }
+                // When the mover goes the rig keeps single ticks to the even tick after next, then pairs (dash f45: 36.91,
+                // 33.82, then 2 x 27.64 stud/s, 126.01/240 studs, where two pairs gave 122.92/240).
+                if paired && mover_root && self.bodies.live(body) && self.bodies.meta[body].mover_before {
+                    let tick = (frame.schedule.first + 2) & !1;
+                    let m = &mut self.bodies.meta[body];
+                    if m.rate_change.is_none_or(|c| c.tick < tick) { m.rate_change = Some(rows::RateChange { tick, before: 1 }); }
+                }
                 self.sources.requested_rates.push((connection.bodies, if paired { 2 } else { 1 }));
                 if paired && self.bodies.live(body) {
                     let first = frame.schedule.first;
@@ -2198,10 +2238,28 @@ impl Physics {
                         }
                     }
                     let pose_dt = if pose_width == stride { dt } else { tick.dt * pose_width as f32 };
+                    // Studio 0.749 game-moves/dash-linearvelocity(-air), quasi-games/dash-peraxis-ground: a Humanoid rig's first
+                    // tick under a new mover moves at the mean of its velocity before and after the solve. One
+                    // trace's first solve carries it: dash-linearvelocity f30 maxSpeed 38.611106 against Studio's
+                    // 38.6111031. Humanoid rigs only (coordinator ruling): a script AssemblyLinearVelocity write
+                    // (knockback-velocity-write) and plain-part LinearVelocity creation
+                    // (movers/velocity-startup-cadence) already match Studio without it.
+                    let mid_tick = next_generation && b.meta[id].mover_start;
+                    let solved = (b.velocity.linear[id], b.velocity.spin[id]);
+                    if mid_tick {
+                        b.meta[id].mover_start = false;
+                        b.velocity.linear[id] = (solved.0 + b.before_contact_forces.linear[id]) * 0.5;
+                        b.velocity.spin[id] = (solved.1 + b.before_contact_forces.spin[id]) * 0.5;
+                    }
+                    let averaged = (b.velocity.linear[id], b.velocity.spin[id]);
                     if pair_translations && stride == 1 && b.meta[id].pair_epoch != b.pair_epoch
                         && let Some(origin) = humanoid::translation::completed(state, id, tick.index) {
                         b.integrate_pose_from(id, origin, 2.0 * pose_dt, pose_dt);
                     } else { b.integrate_trimmed_pose(id, pose_dt, dt); }
+                    if mid_tick {
+                        b.velocity.linear[id] = solved.0 + (b.velocity.linear[id] - averaged.0);
+                        b.velocity.spin[id] = solved.1 + (b.velocity.spin[id] - averaged.1);
+                    }
                     b.meta[id].through = substep + pose_width;
                     if !escaped && substep + pose_width < steps && (b.meta[id].contact || b.meta[id].constrained) {
                         escaped = self.broad.escaped(b, id, pose_dt, g);

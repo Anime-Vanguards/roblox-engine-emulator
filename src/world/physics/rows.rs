@@ -821,6 +821,8 @@ impl<'a> Step<'a> {
 
     pub fn centre(&self, id: BodyId) -> Vec3 { self.bodies.pos[id] }
     pub fn inverse_mass(&self, id: BodyId) -> f32 { self.bodies.inv_mass[id] }
+    /// A LinearVelocity, AlignPosition or VectorForce acts on the body this step (NextGen mechanism walk).
+    pub fn mover_driven(&self, id: BodyId) -> bool { self.bodies.live(id) && self.bodies.meta[id].mover_driven }
     /// The body's part masses summed in binary32 from its last member to its root, the order of Studio 0.749's
     /// Humanoid jump force (MEASURE-HUMANOID r6-assembly-mass-order: the five R6 leaves, then torso, then root
     /// give 12.600000381469727; root first gives 12.599998474121094).

@@ -95,6 +95,13 @@ pub(super) struct Assembly {
     /// Kept awake this step by a drive with a moving target (a LinearVelocity with a nonzero velocity): set when
     /// sources connect, cleared in prepare.
     pub driven_awake: bool,
+    /// A LinearVelocity, AlignPosition or VectorForce acts on this body this step (NextGen): set by the mechanism walk,
+    /// cleared in prepare.
+    pub mover_driven: bool,
+    /// Whether a mover drove it last frame, and whether its first pose step this frame starts mid-tick (a mover new on a
+    /// Humanoid rig: [`super::Physics::mechanism_rates`]).
+    pub mover_before: bool,
+    pub mover_start: bool,
     pub reframe: bool,
     /// A pose write this frame found the body asleep, so NextGen keeps its contacts (`Contacts::discard_reframed`).
     pub moved_asleep: bool,
@@ -578,7 +585,9 @@ impl Bodies {
             band_hold: None,
             root, mass: body.mass, mass_before, joint_pose_scale: if inverse_mass > 0.0 { body.mass.powf(0.7) } else { 1.0 },
             valid, invalid_rotation: false, visual_parts: 0, world, parts: parts.clone(), shapes: shapes.clone(),
-            first, anchored, refresh: true, prepared: false, near: false, unkicked: None, unkicked_fresh: false, unfolded: None, rate_link: super::rate::RateLink::Free, last_source_width: 0, mechanism_seen, requested_source_width: 4, source_change: None, gravity_samples: Default::default(), pair_epoch: 0, stride: 1, driven_rate: Default::default(), rate_change, min_edge: f32::INFINITY, through: 0, born, flight_end: 0, contact: false, constrained: false, held: false, humanoid: false, driven_awake: false, reframe: false, changed: false, quiet, recheck, resized_asleep: false, keep_resize_asleep: false, radius: 0.0,
+            first, anchored, refresh: true, prepared: false, near: false, unkicked: None, unkicked_fresh: false, unfolded: None, rate_link: super::rate::RateLink::Free, last_source_width: 0, mechanism_seen, requested_source_width: 4, source_change: None, gravity_samples: Default::default(), pair_epoch: 0, stride: 1, driven_rate: Default::default(), rate_change, min_edge: f32::INFINITY, through: 0, born, flight_end: 0, contact: false, constrained: false, held: false, humanoid: false, driven_awake: false,
+            mover_driven: false, mover_before: false, mover_start: false,
+            reframe: false, changed: false, quiet, recheck, resized_asleep: false, keep_resize_asleep: false, radius: 0.0,
             last_pose_dt: 0.0, flight_shape: super::FlightShape::Other, flight_drift: Default::default(), flight_spin: Default::default(), early_half_step, start: body.centre, start_rot: Quat::IDENTITY, last_linear: Vec3::ZERO, last_spin: Vec3::ZERO, board: None, board_flight: None,
             written_frame_end,
             stored_frame: None,

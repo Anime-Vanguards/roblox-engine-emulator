@@ -936,7 +936,11 @@ impl rows::Source for Motors {
             let tilt = pose.rot.y_axis.cross(Vec3::Y);
             // Removing the truss left the measured climbing gain in effect until
             // the state changed, even when the climbing drive no longer had a face.
-            let supported = ground.is_some() || drive.state == CLIMBING;
+            // Studio 0.749 game-moves/dash-linearvelocity(-air) (solver trace f30): a rig whose root a mover drives acts
+            // outside the solve, and in the air it balances at the ground gain (the -air rig's tilt is exact through f32
+            // at 7000, 8% short at 5000; with it the -air root's flight is exact, x and y to 1e-4 from f30 to f67).
+            let mover_root = step.next_generation && motion::mover_root_enabled() && step.mover_driven(body);
+            let supported = ground.is_some() || drive.state == CLIMBING || mover_root;
             let restore = motion::upright_speed(tilt, drive_spin, supported, step.dt, decay[0]);
             let restore = if paired_step { motion::upright_speed(tilt, restore, supported, step.dt, decay[0]) } else { restore };
             let upright = isolated && tilt == Vec3::ZERO && spin.x == 0.0 && spin.z == 0.0 && step.upright_principal_axis(body);
@@ -963,7 +967,10 @@ impl rows::Source for Motors {
                 r.turning.reset();
                 ((drive_spin.y != 0.0).then_some(0.0), drive_spin.y == 0.0)
             };
-            if contact || incoming.is_some() {
+            // Under a mover the solve holds only the mover's rows: the rig's spin from the off-centre mover is taken back
+            // between solves, a fixed torque from the state before the solve, as against a contact. Studio's take-back
+            // fits 7000·tilt + 100·spin to 0.05 rad/s² over the 7 solves after f30's first.
+            if contact || incoming.is_some() || mover_root {
                 contact_torque(rows, step, body, restore, yaw, drive_spin * decay[0]);
             } else {
                 for axis in [Vec3::X, Vec3::Z] {
@@ -1132,6 +1139,10 @@ fn hold_on_release(state: &mut State, root: InstanceId, before: u8, after: u8) {
 
 /// NextGen (L4-HUMANOID): a supported rig steps 2-tick pairs (`REE_HUMANOID_PAIRS=0` keeps every rig at 240 Hz).
 pub(in crate::world) fn pairs_enabled() -> bool { motion::pairs_enabled() }
+
+/// NextGen (Studio 0.749 dash-linearvelocity): a rig whose root a mover drives steps at 240 Hz and acts outside the solve
+/// (`REE_HUMANOID_MOVER_ROOT=0` keeps it on pairs with its balance rows in the solve).
+pub(in crate::world) fn mover_root_enabled() -> bool { motion::mover_root_enabled() }
 
 pub(in crate::world) enum SpeedReport { Change, EnterDrive, State(u8) }
 
