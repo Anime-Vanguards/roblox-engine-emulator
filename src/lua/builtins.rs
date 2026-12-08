@@ -340,6 +340,10 @@ unsafe fn require_body(state: *mut ffi::lua_State) -> c_int {
             if super::modules::harness_owned(engine, module) {
                 return require_ask(state);
             }
+            // (a module named `.config` is never required, a loaded one renamed so included)
+            if super::modules::is_config_module(engine, module) {
+                return require_ask(state);
+            }
             let vm = if !engine.split_vms.get() {
                 super::vms::Vm::Game
             } else if super::vms::studio_thread_in(engine, state) {

@@ -14,6 +14,9 @@ use crate::{Engine, InstanceId, K, NameId, dom::flags, value::Value};
 #[path = "module_store.rs"]
 pub(crate) mod store;
 
+#[path = "module_aliases.rs"]
+mod aliases;
+
 use store::StoredBytes;
 pub(crate) use store::sha256;
 
@@ -126,6 +129,9 @@ pub struct ModuleRecords {
     pub text_compiles: u32,
     /// The chunk names a source text's later compiles take ([`ChunkKey`] -> its slot in the VM's table of first chunks, the name)
     chunk_names: FxHashMap<ChunkKey, (i64, Rc<str>)>,
+    /// What each `.config` source text defined when it ran (None: nothing, a config of a wrong shape or that raised), by the text:
+    /// a text runs once, whichever instance holds it (aliases.rs table_of)
+    alias_configs: FxHashMap<Rc<[u8]>, Option<Rc<aliases::AliasTable>>>,
 }
 
 /// A source text a VM compiled: its VM, its length and its 64-bit hash
@@ -2984,36 +2990,56 @@ fn error_result(lua: &Lua, message: String, level: i64) -> LuaResult<LuaMultiVal
 /// Resolves a require-by-string path from the requiring script (`caller`: the calling Luau function's environment's `script`,
 /// None when that is no Instance), as a client does (measured, a 0.747 playing client and a server:
 /// tools/parity/probes/script_env.luau). `./` starts at the script's parent and `../` there too, its own `..` then going up once
-/// more; `@self` starts at the script and `@game` at the DataModel (an alias is named in any case; any other raises, in lower
-/// case). Each further component is a child by its exact name (no file extension dropped), `..` a parent, and `.` or an empty
-/// component nothing; a backslash separates as `/` does. A `..` that finds no parent raises naming the component before it, or
-/// the requiring context when there is none. Without a script the requiring context is a place of its own, with no parent and no
-/// children: `@self` ends there (None), as no module. What the path ends at must be a ModuleScript (require_begin).
-fn resolve_path(engine: &Rc<Engine>, path: &[u8], caller: Option<InstanceId>) -> Result<Option<InstanceId>, String> {
+/// more; `@self` starts at the script and `@game` at the DataModel (an alias is named in any case). `@rbx` with a library raises
+/// `Unsupported rbx library '<name>'` (no `error requiring`), and `@rbx`, `@roblox` and `@std` alone raise `@<alias> is not a valid
+/// alias (ambiguous)`: those names are reserved (measured, 0.747 and 0.749: tools/parity/probes/require_aliases.luau). Any other
+/// alias is one a `.config` defines (module_aliases.rs): it starts where the config's value says, else it raises `could not resolve
+/// alias "<name>"` when a `.config` is above the script, and `@<name> is not a valid alias` when none is (the name in ASCII lower
+/// case either way). Each further component is a child by its exact name (no file extension dropped), `..` a parent, and `.` or an
+/// empty component nothing; a backslash separates as `/` does. A `..` that finds no parent raises naming the component before it,
+/// or the requiring context when there is none. Without a script the requiring context is a place of its own, with no parent and
+/// no children: `@self` ends there (None), as no module. What the path ends at must be a ModuleScript (require_begin).
+fn resolve_path(lua: &Lua, engine: &Rc<Engine>, path: &[u8], caller: Option<InstanceId>) -> Result<Option<InstanceId>, String> {
     let text = String::from_utf8_lossy(path).into_owned();
     let fail = |reason: String| format!("error requiring \"{text}\": {reason}");
     let parent_of = |id: Option<InstanceId>| id.and_then(|id| engine.state.borrow().dom.at(id).parent);
-    const NO_CONTEXT_PARENT: &str = "could not get parent of requiring context";
     let path = text.replace('\\', "/");
     let first = path.split('/').next().unwrap_or("");
     // (where the path starts, and its components from there: a `./` or `../` path's own first component included)
-    let (mut current, components) = if first == "." || first == ".." {
+    let (current, components) = if first == "." || first == ".." {
         if !path.contains('/') {
             return Err(fail(PREFIX.into()));
         }
         let Some(start) = parent_of(caller) else { return Err(fail(NO_CONTEXT_PARENT.into())) };
         (Some(start), path.as_str())
     } else if let Some(alias) = first.strip_prefix('@') {
-        let lower = alias.to_lowercase();
+        let lower = alias.to_ascii_lowercase();
         let start = match lower.as_str() {
             "self" => caller,
             "game" => Some(engine.world().game),
-            _ => return Err(fail(format!("@{lower} is not a valid alias"))),
+            "rbx" if path.len() > first.len() => {
+                return Err(format!("Unsupported rbx library '{}'", path[first.len() + 1..].split('/').next().unwrap_or("")));
+            }
+            "rbx" | "roblox" | "std" => return Err(fail(format!("@{lower} is not a valid alias (ambiguous)"))),
+            _ => match aliases::find(lua, engine, parent_of(caller), &lower) {
+                aliases::Lookup::Found { value, config } => aliases::resolve_value(lua, engine, &value, config, &lower, &fail)?,
+                aliases::Lookup::Missing { any_config } => return Err(fail(aliases::missing(&lower, any_config))),
+            },
         };
         (start, &path[first.len()..])
     } else {
         return Err(fail(PREFIX.into()));
     };
+    walk(engine, current, components, &fail)
+}
+
+/// What a path raises where the requiring context has no parent to go up to
+const NO_CONTEXT_PARENT: &str = "could not get parent of requiring context";
+
+/// Follows the `/`-separated `components` from `current`: `..` is a parent, `.` and an empty component nothing, any other a child
+/// by its exact name. A `..` past the root names the component before it, or the requiring context when none comes before.
+fn walk(engine: &Rc<Engine>, mut current: Option<InstanceId>, components: &str, fail: &dyn Fn(String) -> String) -> Result<Option<InstanceId>, String> {
+    let parent_of = |id: Option<InstanceId>| id.and_then(|id| engine.state.borrow().dom.at(id).parent);
     let mut previous: Option<&str> = None;
     for component in components.split('/') {
         if component == "." || component.is_empty() {
@@ -3038,6 +3064,12 @@ fn resolve_path(engine: &Rc<Engine>, path: &[u8], caller: Option<InstanceId>) ->
 
 /// What a path that starts with no prefix raises after its `error requiring "<path>": `
 const PREFIX: &str = "require path must start with a valid prefix: ./, ../, or @";
+
+/// Whether `module` is named `.config`: a require of it raises (module_aliases.rs), even when it loaded before it was renamed
+#[inline]
+pub(crate) fn is_config_module(engine: &Engine, module: InstanceId) -> bool {
+    aliases::is_config_name(engine, module)
+}
 
 fn thread_key(thread: &LuaThread) -> usize {
     thread.to_pointer() as usize
@@ -3121,7 +3153,7 @@ pub(crate) fn require_begin_in(lua: &Lua, engine: &Rc<Engine>, target: LuaValue,
             if matches!(caller, LuaValue::Boolean(false)) {
                 return error_result(lua, NO_LUAU_CALLER.into(), 0);
             }
-            match resolve_path(engine, &path.as_bytes(), caller_id) {
+            match resolve_path(lua, engine, &path.as_bytes(), caller_id) {
                 Ok(Some(module)) => module,
                 Ok(None) => return error_result(lua, format!("Unable to require module from given path '{}'", path.to_string_lossy()), 0),
                 Err(message) => return error_result(lua, message, 0),
@@ -3145,6 +3177,14 @@ pub(crate) fn require_begin_in(lua: &Lua, engine: &Rc<Engine>, target: LuaValue,
             return error_result(lua, format!("Unable to require module from given path '{}'", path.to_string_lossy()), 0);
         }
         return error_result(lua, "Attempted to call require with invalid argument(s).".into(), 0);
+    }
+    // (a ModuleScript named `.config` is never required, whatever it was before it was named so: measured, 0.747 and 0.749)
+    if aliases::is_config_name(engine, module) {
+        let shown = match &target {
+            LuaValue::String(path) => path.to_string_lossy().to_string(),
+            _ => engine.state.borrow().dom.full_name(&engine.reflection, module),
+        };
+        return error_result(lua, format!("cannot require '{shown}': .config modules are configuration scripts and cannot be required directly"), 0);
     }
     let key = private_realm(engine, vm, private_requirer, module);
 

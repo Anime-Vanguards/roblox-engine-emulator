@@ -1,0 +1,83 @@
+# engine: Roblox Studio 0.749.0.7491426, a headless playing client (script identity 4; Workspace.SignalBehavior Deferred)
+# captured: 2026-12-08
+no config: "@Lib/A" error error requiring "@Lib/A": @lib is not a valid alias | "@LIB" error error requiring "@LIB": @lib is not a valid alias | "@Self/x" error error requiring "@Self/x": could not resolve child component "x" | "@" error error requiring "@": @ is not a valid alias | "@Nope" error error requiring "@Nope": @nope is not a valid alias
+job without a script error error requiring "@Nope/x": @nope is not a valid alias
+orphan: "@Lib/A" error error requiring "@Lib/A": @lib is not a valid alias | "./x" error error requiring "./x": could not get parent of requiring context
+reserved without a config: "@rbx" error error requiring "@rbx": @rbx is not a valid alias (ambiguous) | "@rbx/A" error Unsupported rbx library 'A' | "@rbx/" error Unsupported rbx library '' | "@rbx/a/b" error Unsupported rbx library 'a' | "@Rbx" error error requiring "@Rbx": @rbx is not a valid alias (ambiguous) | "@roblox" error error requiring "@roblox": @roblox is not a valid alias (ambiguous) | "@ROBLOX/x" error error requiring "@ROBLOX/x": @roblox is not a valid alias (ambiguous) | "@std" error error requiring "@std": @std is not a valid alias (ambiguous) | "@std/x" error error requiring "@std/x": @std is not a valid alias (ambiguous) | "@lune" error error requiring "@lune": @lune is not a valid alias | "@plugin" error error requiring "@plugin": @plugin is not a valid alias
+lookup: "@Lib/A" ok RootLib | "@lib/A" ok RootLib | "@LIB/A" ok RootLib | "@Lib/a" error error requiring "@Lib/a": could not resolve child component "a" | "@Lib" error Unable to require module from given path '@Lib' | "@One" ok RootLib | "@One/x" error error requiring "@One/x": could not resolve child component "x" | "@Here/Module" ok Root.Module | "@Up/ParityAlias/Module" ok Root.Module | "@Up" error Unable to require module from given path '@Up' | "@Abs/A" ok RootLib | "@Miss/x" error error requiring "@Miss/x": could not resolve child component "Missing" | "@Miss" error error requiring "@Miss": could not resolve child component "Missing" | "@Nope/x" error error requiring "@Nope/x": could not resolve alias "nope" | "@NoPe" error error requiring "@NoPe": could not resolve alias "nope" | "@" error error requiring "@": could not resolve alias "" | "@/x" error error requiring "@/x": could not resolve alias "" | "@Lib/" error Unable to require module from given path '@Lib/' | "@Lib//A" ok RootLib | "@Lib\\A" ok RootLib | "@Lib/A/.." error Unable to require module from given path '@Lib/A/..' | "@Lib/A/../A" ok RootLib | "@Lib/.." error Unable to require module from given path '@Lib/..' | "@Lib/../Module" ok Root.Module | "@Here/.." error Unable to require module from given path '@Here/..' | "@Here" error Unable to require module from given path '@Here'
+reserved with a config: "@rbx" error error requiring "@rbx": @rbx is not a valid alias (ambiguous) | "@rbx/A" error Unsupported rbx library 'A' | "@roblox" error error requiring "@roblox": @roblox is not a valid alias (ambiguous) | "@std/x" error error requiring "@std/x": @std is not a valid alias (ambiguous) | "@lune" error error requiring "@lune": could not resolve alias "lune" | "@plugin" error error requiring "@plugin": could not resolve alias "plugin" | "@self" ok function: ADDR | "@game" error Unable to require module from given path '@game'
+instance error cannot require 'ReplicatedStorage.ParityAlias..config': .config modules are configuration scripts and cannot be required directly
+by a script error cannot require 'ReplicatedStorage.ParityAlias..config': .config modules are configuration scripts and cannot be required directly
+by path: "../../.config" error cannot require '../../.config': .config modules are configuration scripts and cannot be required directly | "@Here/.config" error cannot require '@Here/.config': .config modules are configuration scripts and cannot be required directly | "@Lib/../.config" error cannot require '@Lib/../.config': .config modules are configuration scripts and cannot be required directly | "@game/ReplicatedStorage/ParityAlias/.config" error cannot require '@game/ReplicatedStorage/ParityAlias/.config': .config modules are configuration scripts and cannot be required directly | "../../.config/x" error error requiring "../../.config/x": could not resolve child component "x" | "@Here/.config/Child" error error requiring "@Here/.config/Child": could not resolve child component "Child"
+by path from beside it: "./.config" error cannot require './.config': .config modules are configuration scripts and cannot be required directly
+a child of a config: "@Here/.config/Inner" ok under a config
+loose error cannot require '.config': .config modules are configuration scripts and cannot be required directly
+loose in a folder error cannot require 'Loose..config': .config modules are configuration scripts and cannot be required directly
+spare error cannot require 'ReplicatedStorage..config': .config modules are configuration scripts and cannot be required directly
+renamed ok 1
+module ok cached
+the same renamed error cannot require 'ReplicatedStorage.ParityAlias..config': .config modules are configuration scripts and cannot be required directly
+named back ok cached
+nearest lacks the name: "@Lib/A" ok InnerLib | "@Other/A" ok DeepLib
+an invalid one is skipped: "@Lib/A" ok InnerLib | "@Nope/A" error error requiring "@Nope/A": could not resolve alias "nope"
+nearest wins: "@Lib/A" ok OverLib
+a script's own config child is not read: "@Lib/A" ok InnerLib | "@ModuleOnly/A" error error requiring "@ModuleOnly/A": could not resolve alias "moduleonly"
+a child of a script with a config: "@Lib/A" error error requiring "@Lib/A": could not resolve child component "SecondLib" | "@ModuleOnly/A" error error requiring "@ModuleOnly/A": could not resolve child component "SecondLib"
+a sibling: "@Lib/A" ok InnerLib | "@ModuleOnly/A" error error requiring "@ModuleOnly/A": could not resolve alias "moduleonly"
+under the config itself: "@Lib/A" error error requiring "@Lib/A": could not resolve child component "InnerLib" | "@Only/A" error error requiring "@Only/A": could not resolve child component "InnerLib"
+-- what counts as a config
+".config" Script: ok RootLib
+".config" LocalScript: ok RootLib
+".config" Folder: ok RootLib
+".config" Configuration: ok RootLib
+".Config" ModuleScript: ok RootLib
+".CONFIG" ModuleScript: ok RootLib
+"config" ModuleScript: ok RootLib
+".config " ModuleScript: ok RootLib
+" .config" ModuleScript: ok RootLib
+".config.luau" ModuleScript: ok RootLib
+".luaurc" ModuleScript: ok RootLib
+"init.config" ModuleScript: ok RootLib
+".config" ModuleScript: ok InnerLib
+-- the first child named .config is the one
+two modules: ok FirstLib
+an invalid one first: ok SecondLib
+a folder, then a module: ok RootLib
+a script, then a module: ok RootLib
+a module, then a script: ok FirstLib
+another name, then a config: ok SecondLib
+second config: "@Lib/A" ok FirstLib | "@FirstOnly/A" ok FirstLib | "@SecondOnly/A" error error requiring "@SecondOnly/A": could not resolve alias "secondonly"
+second moved to the end: "@Lib/A" ok FirstLib | "@FirstOnly/A" ok FirstLib | "@SecondOnly/A" error error requiring "@SecondOnly/A": could not resolve alias "secondonly"
+first: ok InnerLib
+source changed: ok SecondLib
+source invalid: ok RootLib
+source back: ok InnerLib
+renamed away: ok RootLib
+renamed back: ok InnerLib
+parent nil: ok RootLib
+parent back: ok InnerLib
+destroyed: ok RootLib
+a config above: ok RootLib
+a config again: ok InnerLib
+mover before: ok InnerLib
+mover after: ok SecondLib
+again true
+after a wait true
+another caller true
+the same source set true
+a changed source true
+the text again true
+the other text again true
+another instance, the same text true
+renamed away and back true
+a clone true
+service config: "@RsAlias/A" ok RootLib | "@RsUp" error Unable to require module from given path '@RsUp' | "@Lib/A" ok RootLib
+game config: "@GameAlias/A" ok RootLib | "@GameUp/A" error error requiring "@GameUp/A": could not get parent of requiring context
+a caller in another service: "@GameAlias/A" ok RootLib
+game config gone: "@GameAlias/A" error error requiring "@GameAlias/A": could not resolve alias "gamealias"
+a tree outside the DataModel: "@Lib/A" ok LooseLib | "@Nope/A" error error requiring "@Nope/A": could not resolve alias "nope"
+its subfolder: "@Lib/A" ok LooseLib
+a config that raises: ok RootLib
+log entries 0
+a config that prints: ok InnerLib
+log entries 0

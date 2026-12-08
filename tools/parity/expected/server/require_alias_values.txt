@@ -1,0 +1,100 @@
+# engine: Roblox Studio 0.749.0.7491426, the server of a headless play session (loadstring in the server's bridge, script identity 4; Workspace.SignalBehavior Deferred)
+# captured: 2026-12-08
+-- values
+value "": A error error requiring "@Lib/A": could not jump to alias "" | bare error error requiring "@Lib": could not jump to alias "" | up error error requiring "@Lib/..": could not jump to alias "" | good ok InnerLib
+value ".": A error error requiring "@Lib/A": could not jump to alias "." | bare error error requiring "@Lib": could not jump to alias "." | up error error requiring "@Lib/..": could not jump to alias "." | good ok InnerLib
+value "..": A error error requiring "@Lib/A": could not jump to alias ".." | bare error error requiring "@Lib": could not jump to alias ".." | up error error requiring "@Lib/..": could not jump to alias ".." | good ok InnerLib
+value "./": A error error requiring "@Lib/A": could not resolve child component "A" | bare error Unable to require module from given path '@Lib' | up error Unable to require module from given path '@Lib/..' | good ok InnerLib
+value "../": A error error requiring "@Lib/A": could not resolve child component "A" | bare error Unable to require module from given path '@Lib' | up error Unable to require module from given path '@Lib/..' | good ok InnerLib
+value "./.": A error error requiring "@Lib/A": could not resolve child component "A" | bare error Unable to require module from given path '@Lib' | up error Unable to require module from given path '@Lib/..' | good ok InnerLib
+value "./..": A error error requiring "@Lib/A": could not resolve child component "A" | bare error Unable to require module from given path '@Lib' | up error Unable to require module from given path '@Lib/..' | good ok InnerLib
+value "../..": A error error requiring "@Lib/A": could not resolve child component "A" | bare error Unable to require module from given path '@Lib' | up error Unable to require module from given path '@Lib/..' | good ok InnerLib
+value ".\\": A error error requiring "@Lib/A": could not jump to alias ".\" | bare error error requiring "@Lib": could not jump to alias ".\" | up error error requiring "@Lib/..": could not jump to alias ".\" | good ok InnerLib
+value ".\\InnerLib": A error error requiring "@Lib/A": could not jump to alias ".\InnerLib" | bare error error requiring "@Lib": could not jump to alias ".\InnerLib" | up error error requiring "@Lib/..": could not jump to alias ".\InnerLib" | good ok InnerLib
+value "..\\": A error error requiring "@Lib/A": could not jump to alias "..\" | bare error error requiring "@Lib": could not jump to alias "..\" | up error error requiring "@Lib/..": could not jump to alias "..\" | good ok InnerLib
+value "./InnerLib": A ok InnerLib | bare error Unable to require module from given path '@Lib' | up error Unable to require module from given path '@Lib/..' | good ok InnerLib
+value "./InnerLib/": A ok InnerLib | bare error Unable to require module from given path '@Lib' | up error Unable to require module from given path '@Lib/..' | good ok InnerLib
+value "./InnerLib//": A ok InnerLib | bare error Unable to require module from given path '@Lib' | up error Unable to require module from given path '@Lib/..' | good ok InnerLib
+value "./InnerLib/A": A error error requiring "@Lib/A": could not resolve child component "A" | bare ok InnerLib | up error Unable to require module from given path '@Lib/..' | good ok InnerLib
+value "./InnerLib/A/..": A ok InnerLib | bare error Unable to require module from given path '@Lib' | up error Unable to require module from given path '@Lib/..' | good ok InnerLib
+value "./InnerLib/../SecondLib": A ok SecondLib | bare error Unable to require module from given path '@Lib' | up error Unable to require module from given path '@Lib/..' | good ok InnerLib
+value "../OuterLib": A ok OuterLib | bare error Unable to require module from given path '@Lib' | up error Unable to require module from given path '@Lib/..' | good ok InnerLib
+value "InnerLib": A error error requiring "@Lib/A": could not jump to alias "InnerLib" | bare error error requiring "@Lib": could not jump to alias "InnerLib" | up error error requiring "@Lib/..": could not jump to alias "InnerLib" | good ok InnerLib
+value "InnerLib/A": A error error requiring "@Lib/A": could not jump to alias "InnerLib/A" | bare error error requiring "@Lib": could not jump to alias "InnerLib/A" | up error error requiring "@Lib/..": could not jump to alias "InnerLib/A" | good ok InnerLib
+value "/InnerLib": A error error requiring "@Lib/A": could not jump to alias "/InnerLib" | bare error error requiring "@Lib": could not jump to alias "/InnerLib" | up error error requiring "@Lib/..": could not jump to alias "/InnerLib" | good ok InnerLib
+value "\\InnerLib": A error error requiring "@Lib/A": could not jump to alias "\InnerLib" | bare error error requiring "@Lib": could not jump to alias "\InnerLib" | up error error requiring "@Lib/..": could not jump to alias "\InnerLib" | good ok InnerLib
+value "/": A error error requiring "@Lib/A": could not jump to alias "/" | bare error error requiring "@Lib": could not jump to alias "/" | up error error requiring "@Lib/..": could not jump to alias "/" | good ok InnerLib
+value "\\": A error error requiring "@Lib/A": could not jump to alias "\" | bare error error requiring "@Lib": could not jump to alias "\" | up error error requiring "@Lib/..": could not jump to alias "\" | good ok InnerLib
+value "//": A error error requiring "@Lib/A": could not jump to alias "//" | bare error error requiring "@Lib": could not jump to alias "//" | up error error requiring "@Lib/..": could not jump to alias "//" | good ok InnerLib
+value "C:/x": A error error requiring "@Lib/A": could not jump to alias "C:/x" | bare error error requiring "@Lib": could not jump to alias "C:/x" | up error error requiring "@Lib/..": could not jump to alias "C:/x" | good ok InnerLib
+value "~/x": A error error requiring "@Lib/A": could not jump to alias "~/x" | bare error error requiring "@Lib": could not jump to alias "~/x" | up error error requiring "@Lib/..": could not jump to alias "~/x" | good ok InnerLib
+value " ./InnerLib": A error error requiring "@Lib/A": could not jump to alias " ./InnerLib" | bare error error requiring "@Lib": could not jump to alias " ./InnerLib" | up error error requiring "@Lib/..": could not jump to alias " ./InnerLib" | good ok InnerLib
+value "./InnerLib ": A error error requiring "@Lib/A": could not resolve child component "InnerLib " | bare error error requiring "@Lib": could not resolve child component "InnerLib " | up error error requiring "@Lib/..": could not resolve child component "InnerLib " | good ok InnerLib
+value "./ ": A error error requiring "@Lib/A": could not resolve child component " " | bare error error requiring "@Lib": could not resolve child component " " | up error error requiring "@Lib/..": could not resolve child component " " | good ok InnerLib
+value "x:y": A error error requiring "@Lib/A": could not jump to alias "x:y" | bare error error requiring "@Lib": could not jump to alias "x:y" | up error error requiring "@Lib/..": could not jump to alias "x:y" | good ok InnerLib
+value "./Missing": A error error requiring "@Lib/A": could not resolve child component "Missing" | bare error error requiring "@Lib": could not resolve child component "Missing" | up error error requiring "@Lib/..": could not resolve child component "Missing" | good ok InnerLib
+value "./Missing/x": A error error requiring "@Lib/A": could not resolve child component "Missing" | bare error error requiring "@Lib": could not resolve child component "Missing" | up error error requiring "@Lib/..": could not resolve child component "Missing" | good ok InnerLib
+value "../Missing": A error error requiring "@Lib/A": could not resolve child component "Missing" | bare error error requiring "@Lib": could not resolve child component "Missing" | up error error requiring "@Lib/..": could not resolve child component "Missing" | good ok InnerLib
+value "../../../../../../x": A error error requiring "@Lib/A": could not get parent of component ".." | bare error error requiring "@Lib": could not get parent of component ".." | up error error requiring "@Lib/..": could not get parent of component ".." | good ok InnerLib
+value "../../..": A error error requiring "@Lib/A": could not resolve child component "A" | bare error Unable to require module from given path '@Lib' | up error error requiring "@Lib/..": could not get parent of requiring context | good ok InnerLib
+value "./InnerLib/../../../../../..": A error error requiring "@Lib/A": could not get parent of component ".." | bare error error requiring "@Lib": could not get parent of component ".." | up error error requiring "@Lib/..": could not get parent of component ".." | good ok InnerLib
+value "./InnerLib\\A": A error error requiring "@Lib/A": could not resolve child component "InnerLib\A" | bare error error requiring "@Lib": could not resolve child component "InnerLib\A" | up error error requiring "@Lib/..": could not resolve child component "InnerLib\A" | good ok InnerLib
+value "./InnerLib\\..\\SecondLib": A error error requiring "@Lib/A": could not resolve child component "InnerLib\..\SecondLib" | bare error error requiring "@Lib": could not resolve child component "InnerLib\..\SecondLib" | up error error requiring "@Lib/..": could not resolve child component "InnerLib\..\SecondLib" | good ok InnerLib
+value "./InnerLib/..\\SecondLib": A error error requiring "@Lib/A": could not resolve child component "..\SecondLib" | bare error error requiring "@Lib": could not resolve child component "..\SecondLib" | up error error requiring "@Lib/..": could not resolve child component "..\SecondLib" | good ok InnerLib
+value "..x": A error error requiring "@Lib/A": could not jump to alias "..x" | bare error error requiring "@Lib": could not jump to alias "..x" | up error error requiring "@Lib/..": could not jump to alias "..x" | good ok InnerLib
+value ".x": A error error requiring "@Lib/A": could not jump to alias ".x" | bare error error requiring "@Lib": could not jump to alias ".x" | up error error requiring "@Lib/..": could not jump to alias ".x" | good ok InnerLib
+value "...": A error error requiring "@Lib/A": could not jump to alias "..." | bare error error requiring "@Lib": could not jump to alias "..." | up error error requiring "@Lib/..": could not jump to alias "..." | good ok InnerLib
+value ".../x": A error error requiring "@Lib/A": could not jump to alias ".../x" | bare error error requiring "@Lib": could not jump to alias ".../x" | up error error requiring "@Lib/..": could not jump to alias ".../x" | good ok InnerLib
+value ".InnerLib": A error error requiring "@Lib/A": could not jump to alias ".InnerLib" | bare error error requiring "@Lib": could not jump to alias ".InnerLib" | up error error requiring "@Lib/..": could not jump to alias ".InnerLib" | good ok InnerLib
+value "InnerLib/./": A error error requiring "@Lib/A": could not jump to alias "InnerLib/./" | bare error error requiring "@Lib": could not jump to alias "InnerLib/./" | up error error requiring "@Lib/..": could not jump to alias "InnerLib/./" | good ok InnerLib
+value "./InnerLib\000x": A ok InnerLib | bare error Unable to require module from given path '@Lib' | up error Unable to require module from given path '@Lib/..' | good ok InnerLib
+value ".\000": A error error requiring "@Lib/A": could not jump to alias "." | bare error error requiring "@Lib": could not jump to alias "." | up error error requiring "@Lib/..": could not jump to alias "." | good ok InnerLib
+-- absolute
+value "@game": A error error requiring "@Lib/A": could not resolve child component "A" | bare error Unable to require module from given path '@Lib' | up error error requiring "@Lib/..": could not get parent of requiring context
+value "@game/": A error error requiring "@Lib/A": could not resolve child component "A" | bare error Unable to require module from given path '@Lib' | up error error requiring "@Lib/..": could not get parent of requiring context
+value "@GAME": A error error requiring "@Lib/A": could not resolve alias "GAME" | bare error error requiring "@Lib": could not resolve alias "GAME" | up error error requiring "@Lib/..": could not resolve alias "GAME"
+value "@Game": A error error requiring "@Lib/A": could not resolve alias "Game" | bare error error requiring "@Lib": could not resolve alias "Game" | up error error requiring "@Lib/..": could not resolve alias "Game"
+value "@Game/ReplicatedStorage/ParityValues/OuterLib": A error error requiring "@Lib/A": could not resolve alias "Game" | bare error error requiring "@Lib": could not resolve alias "Game" | up error error requiring "@Lib/..": could not resolve alias "Game"
+value "@game/ReplicatedStorage/ParityValues/OuterLib": A ok OuterLib | bare error Unable to require module from given path '@Lib' | up error Unable to require module from given path '@Lib/..'
+value "@game//ReplicatedStorage/ParityValues/OuterLib": A ok OuterLib | bare error Unable to require module from given path '@Lib' | up error Unable to require module from given path '@Lib/..'
+value "@game/ReplicatedStorage/./ParityValues/OuterLib": A ok OuterLib | bare error Unable to require module from given path '@Lib' | up error Unable to require module from given path '@Lib/..'
+value "@game\\ReplicatedStorage\\ParityValues\\OuterLib": A error error requiring "@Lib/A": could not resolve alias "game\ReplicatedStorage\ParityValues\OuterLib" | bare error error requiring "@Lib": could not resolve alias "game\ReplicatedStorage\ParityValues\OuterLib" | up error error requiring "@Lib/..": could not resolve alias "game\ReplicatedStorage\ParityValues\OuterLib"
+value "@game/ReplicatedStorage/Missing": A error error requiring "@Lib/A": could not resolve child component "Missing" | bare error error requiring "@Lib": could not resolve child component "Missing" | up error error requiring "@Lib/..": could not resolve child component "Missing"
+value "@game/..": A error error requiring "@Lib/A": could not get parent of requiring context | bare error error requiring "@Lib": could not get parent of requiring context | up error error requiring "@Lib/..": could not get parent of requiring context
+value "@game/ReplicatedStorage/..": A error error requiring "@Lib/A": could not resolve child component "A" | bare error Unable to require module from given path '@Lib' | up error error requiring "@Lib/..": could not get parent of requiring context
+value "@game/ReplicatedStorage/../..": A error error requiring "@Lib/A": could not get parent of component ".." | bare error error requiring "@Lib": could not get parent of component ".." | up error error requiring "@Lib/..": could not get parent of component ".."
+-- aliases that name aliases
+value "@self": A error error requiring "@Lib/A": could not resolve alias "self" | bare error error requiring "@Lib": could not resolve alias "self" | good ok InnerLib
+value "@self/InnerLib": A error error requiring "@Lib/A": could not resolve alias "self" | bare error error requiring "@Lib": could not resolve alias "self" | good ok InnerLib
+value "@Self/InnerLib": A error error requiring "@Lib/A": could not resolve alias "Self" | bare error error requiring "@Lib": could not resolve alias "Self" | good ok InnerLib
+value "@Outer": A error error requiring "@Lib/A": could not resolve alias "Outer" | bare error error requiring "@Lib": could not resolve alias "Outer" | good ok InnerLib
+value "@Outer/A": A error error requiring "@Lib/A": could not resolve alias "Outer" | bare error error requiring "@Lib": could not resolve alias "Outer" | good ok InnerLib
+value "@outer": A ok OuterLib | bare error Unable to require module from given path '@Lib' | good ok InnerLib
+value "@outer/": A ok OuterLib | bare error Unable to require module from given path '@Lib' | good ok InnerLib
+value "@outer/A": A error error requiring "@Lib/A": could not resolve child component "A" | bare ok OuterLib | good ok InnerLib
+value "@Lib": A error error requiring "@Lib/A": could not resolve alias "Lib" | bare error error requiring "@Lib": could not resolve alias "Lib" | good ok InnerLib
+value "@lib/x": A error error requiring "@Lib/A": detected alias cycle (@lib -> @lib) | bare error error requiring "@Lib": detected alias cycle (@lib -> @lib) | good ok InnerLib
+value "@Nope": A error error requiring "@Lib/A": could not resolve alias "Nope" | bare error error requiring "@Lib": could not resolve alias "Nope" | good ok InnerLib
+value "@nope": A error error requiring "@Lib/A": could not resolve alias "nope" | bare error error requiring "@Lib": could not resolve alias "nope" | good ok InnerLib
+value "@": A error error requiring "@Lib/A": could not resolve alias "" | bare error error requiring "@Lib": could not resolve alias "" | good ok InnerLib
+value "@/x": A error error requiring "@Lib/A": could not resolve alias "" | bare error error requiring "@Lib": could not resolve alias "" | good ok InnerLib
+value "@rbx": A error error requiring "@Lib/A": @rbx is not a valid alias (ambiguous) | bare error error requiring "@Lib": @rbx is not a valid alias (ambiguous) | good ok InnerLib
+value "@roblox": A error error requiring "@Lib/A": @roblox is not a valid alias (ambiguous) | bare error error requiring "@Lib": @roblox is not a valid alias (ambiguous) | good ok InnerLib
+value "@std/x": A error error requiring "@Lib/A": @std is not a valid alias (ambiguous) | bare error error requiring "@Lib": @std is not a valid alias (ambiguous) | good ok InnerLib
+value "@good": A error error requiring "@Lib/A": could not resolve alias "good" | bare error error requiring "@Lib": could not resolve alias "good" | good ok InnerLib
+value "@Good": A error error requiring "@Lib/A": could not resolve alias "Good" | bare error error requiring "@Lib": could not resolve alias "Good" | good ok InnerLib
+-- aliases across configs
+deep: "@A/A" ok MidLib | "@B/A" ok MidLib | "@C/A" ok TopLib | "@D/A" error error requiring "@D/A": could not resolve alias "top" | "@E/A" ok TopLib | "@F/A" ok TopLib | "@Dup/A" error error requiring "@Dup/A": detected alias cycle (@dup -> @dup) | "@Loop/A" error error requiring "@Loop/A": detected alias cycle (@loop -> @loop) | "@Pong/A" error error requiring "@Pong/A": could not resolve alias "pong" | "@Zip" error error requiring "@Zip": could not resolve alias "zap" | "@Zap/A" ok DeepLib | "@X/A" ok TopLib | "@Q/A" ok TopLib | "@T/A" error error requiring "@T/A": detected alias cycle (@s -> @s)
+mid: "@Dup/A" ok MidLib | "@MidOnly/A" ok MidLib | "@Loop/A" error error requiring "@Loop/A": detected alias cycle (@loop -> @loop) | "@Ping/A" error error requiring "@Ping/A": could not resolve alias "pong" | "@MidChain/A" ok TopLib | "@Chain/A" error error requiring "@Chain/A": could not resolve alias "top" | "@Y/A" ok TopLib
+deeper: "@Z/A" ok TopLib | "@W/A" ok TopLib | "@X/A" ok TopLib
+-- aliases that name aliases, with no config above
+Lib: "@Lib/A" error error requiring "@Lib/A": @Foo is not a valid alias
+Lib2: "@Lib2/A" error error requiring "@Lib2/A": @foo is not a valid alias
+Lib3: "@Lib3/A" error error requiring "@Lib3/A": @ is not a valid alias
+Lib4: "@Lib4/A" error error requiring "@Lib4/A": @ is not a valid alias
+Lib5: "@Lib5/A" error error requiring "@Lib5/A": @FOO is not a valid alias
+Lib6: "@Lib6/A" error error requiring "@Lib6/A": could not resolve child component "A"
+Lib7: "@Lib7/A" error error requiring "@Lib7/A": @self is not a valid alias
+Lib8: "@Lib8/A" error error requiring "@Lib8/A": @rbx is not a valid alias (ambiguous)
+Lib9: "@Lib9/A" error error requiring "@Lib9/A": @Game is not a valid alias
+Ok: "@Ok/A" ok InnerLib

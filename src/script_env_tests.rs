@@ -446,6 +446,39 @@ fn a_files_text_and_the_same_text_in_memory_are_one_text() {
     let _ = std::fs::remove_dir_all(&folder);
 }
 
+/// A project's `.config.luau` file mounts as the ModuleScript named `.config`: its aliases resolve and it is not required.
+#[test]
+fn a_mounted_config_file_defines_require_aliases() {
+    let folder = std::env::temp_dir().join(format!("ree-alias-config-{}-{}", std::process::id(), std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_nanos()));
+    std::fs::create_dir_all(folder.join("lib")).unwrap();
+    std::fs::write(folder.join(".config.luau"), "return { luau = { aliases = { Lib = './lib' } } }").unwrap();
+    std::fs::write(folder.join("lib").join("Value.luau"), "return 'from lib'").unwrap();
+    std::fs::write(folder.join("User.luau"), "return require('@lib/Value')").unwrap();
+    let source = format!(
+        "{HELPERS}{}",
+        r##"
+        local Mounted = ReplicatedStorage.Mounted
+        print("user " .. require(Mounted.User))
+        print("config " .. Try(require, Mounted:FindFirstChild(".config")))
+        "##
+    );
+    let engine = Engine::new(play()).expect("engine");
+    let lua = Lua::new();
+    engine_lua::modules::interpret_modules(&engine);
+    engine_lua::start(&lua, &engine).expect("start");
+    super::project::mount_at(&engine, &super::project::Mount::parse(&format!("ReplicatedStorage/Mounted={}", folder.to_string_lossy()), false).unwrap()).unwrap();
+    let ran = script(&lua, &engine, &source);
+    check(
+        &ran.prints,
+        &[
+            "user from lib",
+            "config error cannot require 'ReplicatedStorage.Mounted..config': .config modules are configuration scripts and cannot be required directly",
+        ],
+    );
+    check(&ran.errors, &[]);
+    let _ = std::fs::remove_dir_all(&folder);
+}
+
 /// debug.loadmodule's chunks are named by their module at each load: they take no earlier chunk's name and give none.
 #[test]
 fn loadmodule_chunks_neither_take_nor_give_a_shared_name() {

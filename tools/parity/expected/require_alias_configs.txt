@@ -1,0 +1,253 @@
+# engine: Roblox Studio 0.749.0.7491426, a headless playing client (script identity 4; Workspace.SignalBehavior Deferred)
+# captured: 2026-12-08
+-- shapes
+nothing: ok outer | error error requiring "@N": could not resolve alias "n" | error error requiring "@1": could not resolve alias "1"
+returns-nil: ok outer | error error requiring "@N": could not resolve alias "n" | error error requiring "@1": could not resolve alias "1"
+returns-number: ok outer | error error requiring "@N": could not resolve alias "n" | error error requiring "@1": could not resolve alias "1"
+returns-string: ok outer | error error requiring "@N": could not resolve alias "n" | error error requiring "@1": could not resolve alias "1"
+empty-table: ok outer | error error requiring "@N": could not resolve alias "n" | error error requiring "@1": could not resolve alias "1"
+luau-number: ok outer | error error requiring "@N": could not resolve alias "n" | error error requiring "@1": could not resolve alias "1"
+luau-empty: ok outer | error error requiring "@N": could not resolve alias "n" | error error requiring "@1": could not resolve alias "1"
+aliases-number: ok outer | error error requiring "@N": could not resolve alias "n" | error error requiring "@1": could not resolve alias "1"
+aliases-top: ok outer | error error requiring "@N": could not resolve alias "n" | error error requiring "@1": could not resolve alias "1"
+good: ok inner | error error requiring "@N": could not resolve alias "n" | error error requiring "@1": could not resolve alias "1"
+upper-Luau: ok outer | error error requiring "@N": could not resolve alias "n" | error error requiring "@1": could not resolve alias "1"
+upper-Aliases: ok outer | error error requiring "@N": could not resolve alias "n" | error error requiring "@1": could not resolve alias "1"
+two-values: ok outer | error error requiring "@N": could not resolve alias "n" | error error requiring "@1": could not resolve alias "1"
+second-value-nil: ok outer | error error requiring "@N": could not resolve alias "n" | error error requiring "@1": could not resolve alias "1"
+errors: ok outer | error error requiring "@N": could not resolve alias "n" | error error requiring "@1": could not resolve alias "1"
+syntax: ok outer | error error requiring "@N": could not resolve alias "n" | error error requiring "@1": could not resolve alias "1"
+yields: ok outer | error error requiring "@N": could not resolve alias "n" | error error requiring "@1": could not resolve alias "1"
+yields-in-pcall: ok outer | error error requiring "@N": could not resolve alias "n" | error error requiring "@1": could not resolve alias "1"
+yields-in-coroutine: ok inner | error error requiring "@N": could not resolve alias "n" | error error requiring "@1": could not resolve alias "1"
+metatable-root: ok outer | error error requiring "@N": could not resolve alias "n" | error error requiring "@1": could not resolve alias "1"
+metatable-luau: ok outer | error error requiring "@N": could not resolve alias "n" | error error requiring "@1": could not resolve alias "1"
+metatable-aliases: ok outer | error error requiring "@N": could not resolve alias "n" | error error requiring "@1": could not resolve alias "1"
+frozen: ok inner | error error requiring "@N": could not resolve alias "n" | error error requiring "@1": could not resolve alias "1"
+value-number: ok outer | error error requiring "@N": could not resolve alias "n" | error error requiring "@1": could not resolve alias "1"
+value-boolean: ok outer | error error requiring "@N": could not resolve alias "n" | error error requiring "@1": could not resolve alias "1"
+value-table: ok outer | error error requiring "@N": could not resolve alias "n" | error error requiring "@1": could not resolve alias "1"
+only-value-number: ok outer | error error requiring "@N": could not resolve alias "n" | error error requiring "@1": could not resolve alias "1"
+key-number: ok outer | error error requiring "@N": could not resolve alias "n" | error error requiring "@1": could not resolve alias "1"
+key-boolean: ok outer | error error requiring "@N": could not resolve alias "n" | error error requiring "@1": could not resolve alias "1"
+array: ok outer | error error requiring "@N": could not resolve alias "n" | error error requiring "@1": could not resolve alias "1"
+-- other keys
+languagemode = "strict": ok inner
+languagemode = "nonstrict": ok inner
+languagemode = "nocheck": ok inner
+languagemode = "Strict": ok outer
+languagemode = "garbage": ok outer
+languagemode = "": ok outer
+languagemode = 5: ok outer
+languagemode = true: ok outer
+languagemode = {}: ok outer
+languageMode = "strict": ok inner
+languageMode = 5: ok inner
+languageMode = "garbage": ok inner
+LanguageMode = 5: ok inner
+lint = {}: ok inner
+lint = { ["*"] = true }: ok inner
+lint = { ["*"] = false }: ok inner
+lint = { UnknownGlobal = true }: ok inner
+lint = { Nonsense = true }: ok outer
+lint = { UnknownGlobal = 5 }: ok outer
+lint = { UnknownGlobal = "x" }: ok outer
+lint = { UnknownGlobal = "true" }: ok outer
+lint = { [1] = true }: ok outer
+lint = 5: ok outer
+lint = "x": ok outer
+lint = true: ok outer
+lint = { unknownglobal = true }: ok outer
+lint = { UnknownGlobal = true, ["*"] = false }: ok inner
+lintErrors = true: ok inner
+lintErrors = 5: ok inner
+lintErrors = "x": ok inner
+typeErrors = true: ok inner
+typeErrors = 5: ok inner
+typeErrors = "x": ok inner
+globals = {}: ok inner
+globals = { "a" }: ok inner
+globals = { "a", "b" }: ok inner
+globals = { 5 }: ok outer
+globals = { "a", false }: ok outer
+globals = { a = "b" }: ok outer
+globals = 5: ok outer
+globals = "x": ok outer
+foo = 1: ok inner
+foo = {}: ok inner
+foo = "x": ok inner
+foo = true: ok inner
+foo = { a = 1 }: ok inner
+foo = { 1, 2 }: ok inner
+foo = { [1] = 1, a = 2 }: ok inner
+foo = 0/0: ok inner
+foo = math.huge: ok inner
+foo = function() end: ok outer
+foo = print: ok outer
+foo = { f = print }: ok outer
+foo = vector.create(1, 2, 3): ok outer
+foo = buffer.create(1): ok outer
+foo = coroutine.create(print): ok outer
+foo = newproxy(): ok outer
+foo = { [true] = 1 }: ok outer
+foo = { [{}] = 1 }: ok outer
+["a b"] = 1: ok inner
+[1] = 1: ok outer
+[true] = 1: ok outer
+languagemode = "strict", lint = { ["*"] = true }, typeErrors = true, lintErrors = true, globals = { "x" }: ok inner
+: ok inner
+lint rule UnknownGlobal: ok inner
+lint rule DeprecatedGlobal: ok inner
+lint rule GlobalUsedAsLocal: ok inner
+lint rule LocalShadow: ok inner
+lint rule SameLineStatement: ok inner
+lint rule MultiLineStatement: ok inner
+lint rule LocalUnused: ok inner
+lint rule FunctionUnused: ok inner
+lint rule ImportUnused: ok inner
+lint rule BuiltinGlobalWrite: ok inner
+lint rule PlaceholderRead: ok inner
+lint rule UnreachableCode: ok inner
+lint rule UnknownType: ok inner
+lint rule ForRange: ok inner
+lint rule UnbalancedAssignment: ok inner
+lint rule ImplicitReturn: ok inner
+lint rule DuplicateLocal: ok inner
+lint rule FormatString: ok inner
+lint rule TableLiteral: ok inner
+lint rule UninitializedLocal: ok inner
+lint rule DuplicateFunction: ok inner
+lint rule DeprecatedApi: ok inner
+lint rule TableOperations: ok inner
+lint rule DuplicateCondition: ok inner
+lint rule MisleadingAndOr: ok inner
+lint rule CommentDirective: ok inner
+lint rule IntegerParsing: ok inner
+lint rule ComparisonPrecedence: ok inner
+lint rule RedundantNativeAttribute: ok inner
+lint rule Unknown: ok outer
+lint rule UNKNOWNGLOBAL: ok outer
+lint rule LocalShadowing: ok outer
+lint rule Shadow: ok outer
+root other = 5: ok inner
+root [1] = 5: ok inner
+root [true] = 5: ok outer
+root other = function() end: ok outer
+root other = {}: ok inner
+root ['a b'] = 5: ok inner
+root languagemode = 5: ok inner
+root Luau = 5: ok inner
+root aliases = 5: ok inner
+root rojo = { x = 1 }: ok inner
+root luau2 = {}: ok inner
+two luau keys, the last wins: ok second
+another-case key first: ok inner
+-- names
+name "": Lib ok outer | own error error requiring "@/A": could not resolve alias ""
+name " ": Lib ok outer | own error error requiring "@ /A": could not resolve alias " "
+name "a b": Lib ok outer | own error error requiring "@a b/A": could not resolve alias "a b"
+name " lead": Lib ok outer | own error error requiring "@ lead/A": could not resolve alias " lead"
+name "trail ": Lib ok outer | own error error requiring "@trail /A": could not resolve alias "trail "
+name "a/b": Lib ok outer | own error error requiring "@a/b/A": could not resolve alias "a"
+name "a\\b": Lib ok outer | own error error requiring "@a\b/A": could not resolve alias "a"
+name "@a": Lib ok inner | own ok second
+name "a@b": Lib ok outer | own error error requiring "@a@b/A": could not resolve alias "a@b"
+name ".": Lib ok outer | own error error requiring "@./A": could not resolve alias "."
+name "..": Lib ok outer | own error error requiring "@../A": could not resolve alias ".."
+name "...": Lib ok inner | own ok second
+name ".hidden": Lib ok inner | own ok second
+name "a.b": Lib ok inner | own ok second
+name "a-b": Lib ok inner | own ok second
+name "a_b": Lib ok inner | own ok second
+name "a:b": Lib ok outer | own error error requiring "@a:b/A": could not resolve alias "a:b"
+name "a*b": Lib ok outer | own error error requiring "@a*b/A": could not resolve alias "a*b"
+name "a?b": Lib ok outer | own error error requiring "@a?b/A": could not resolve alias "a?b"
+name "a\"b": Lib ok outer | own error error requiring "@a"b/A": could not resolve alias "a"b"
+name "a<b": Lib ok outer | own error error requiring "@a<b/A": could not resolve alias "a<b"
+name "a|b": Lib ok outer | own error error requiring "@a|b/A": could not resolve alias "a|b"
+name "a+b": Lib ok outer | own error error requiring "@a+b/A": could not resolve alias "a+b"
+name "a#b": Lib ok outer | own error error requiring "@a#b/A": could not resolve alias "a#b"
+name "a%b": Lib ok outer | own error error requiring "@a%b/A": could not resolve alias "a%b"
+name "a$b": Lib ok outer | own error error requiring "@a$b/A": could not resolve alias "a$b"
+name "a!b": Lib ok outer | own error error requiring "@a!b/A": could not resolve alias "a!b"
+name "a~b": Lib ok outer | own error error requiring "@a~b/A": could not resolve alias "a~b"
+name "a,b": Lib ok outer | own error error requiring "@a,b/A": could not resolve alias "a,b"
+name "a;b": Lib ok outer | own error error requiring "@a;b/A": could not resolve alias "a;b"
+name "a=b": Lib ok outer | own error error requiring "@a=b/A": could not resolve alias "a=b"
+name "a(b": Lib ok outer | own error error requiring "@a(b/A": could not resolve alias "a(b"
+name "a[b": Lib ok outer | own error error requiring "@a[b/A": could not resolve alias "a[b"
+name "a{b": Lib ok outer | own error error requiring "@a{b/A": could not resolve alias "a{b"
+name "a&b": Lib ok outer | own error error requiring "@a&b/A": could not resolve alias "a&b"
+name "a'b": Lib ok outer | own error error requiring "@a'b/A": could not resolve alias "a'b"
+name "a`b": Lib ok outer | own error error requiring "@a`b/A": could not resolve alias "a`b"
+name "a^b": Lib ok outer | own error error requiring "@a^b/A": could not resolve alias "a^b"
+name "a	b": Lib ok outer | own error error requiring "@a	b/A": could not resolve alias "a	b"
+name "a\\x0Ab": Lib ok outer | own error error requiring "@a\x0Ab/A": could not resolve alias "a\x0Ab"
+name "é": Lib ok outer | own error error requiring "@é/A": could not resolve alias "é"
+name "AÉ": Lib ok outer | own error error requiring "@AÉ/A": could not resolve alias "aÉ"
+name "9": Lib ok inner | own ok second
+name "long": Lib ok inner | own ok second
+name "-": Lib ok inner | own ok second
+name "_": Lib ok inner | own ok second
+name "@": Lib ok inner | own ok second
+name "@@": Lib ok outer | own error error requiring "@@@/A": could not resolve alias "@@"
+name "a@": Lib ok outer | own error error requiring "@a@/A": could not resolve alias "a@"
+name "@a@": Lib ok outer | own error error requiring "@@a@/A": could not resolve alias "@a@"
+name "@@a": Lib ok outer | own error error requiring "@@@a/A": could not resolve alias "@@a"
+name "a@@": Lib ok outer | own error error requiring "@a@@/A": could not resolve alias "a@@"
+name "_@": Lib ok outer | own error error requiring "@_@/A": could not resolve alias "_@"
+name "-@": Lib ok outer | own error error requiring "@-@/A": could not resolve alias "-@"
+name ".@": Lib ok outer | own error error requiring "@.@/A": could not resolve alias ".@"
+self: Lib ok inner | own error error requiring "@self/A": could not resolve child component "A"
+Self: Lib ok inner | own error error requiring "@Self/A": could not resolve child component "A"
+game: Lib ok inner | own error error requiring "@game/A": could not resolve child component "A"
+GAME: Lib ok inner | own error error requiring "@GAME/A": could not resolve child component "A"
+rbx: Lib ok inner | own error Unsupported rbx library 'A'
+roblox: Lib ok inner | own error error requiring "@roblox/A": @roblox is not a valid alias (ambiguous)
+std: Lib ok inner | own error error requiring "@std/A": @std is not a valid alias (ambiguous)
+lune: Lib ok inner | own ok second
+luau: Lib ok inner | own ok second
+engine: Lib ok inner | own ok second
+plugin: Lib ok inner | own ok second
+server: Lib ok inner | own ok second
+script: Lib ok inner | own ok second
+test: Lib ok inner | own ok second
+-- names that differ only in case
+["b"] = './OuterLib', ["B"] = './InnerLib' => ok inner | ok inner
+["B"] = './InnerLib', ["b"] = './OuterLib' => ok inner | ok inner
+["aB"] = './OuterLib', ["Ab"] = './InnerLib', ["AB"] = './SecondLib', ["ab"] = './InnerLib' => ok second | ok second
+["ab"] = './InnerLib', ["AB"] = './SecondLib', ["Ab"] = './InnerLib', ["aB"] = './OuterLib' => ok second | ok second
+["x1"] = './OuterLib', ["X1"] = './InnerLib', ["x1"] = './SecondLib' => ok inner | ok inner
+["Lib"] = './InnerLib', ["lib"] = './SecondLib' => ok inner | ok inner
+["lib"] = './SecondLib', ["Lib"] = './InnerLib' => ok inner | ok inner
+["LIB"] = './InnerLib', ["Lib"] = './SecondLib', ["lib"] = './OuterLib' => ok inner | ok inner
+-- a NUL ends a name and a value
+["a\0b"] = "./SecondLib": ok second | error error requiring "@c/A": could not resolve alias "c" | error error requiring "@d/A": could not resolve alias "d" | error error requiring "@Other/A": could not resolve alias "other" | ok outer
+["c\0"] = "./SecondLib", Other = "./SecondLib": error error requiring "@a/A": could not resolve alias "a" | ok second | error error requiring "@d/A": could not resolve alias "d" | ok second | ok outer
+["\0d"] = "./SecondLib", Other = "./SecondLib": error error requiring "@a/A": could not resolve alias "a" | error error requiring "@c/A": could not resolve alias "c" | error error requiring "@d/A": could not resolve alias "d" | error error requiring "@Other/A": could not resolve alias "other" | ok outer
+Lib = "./InnerLib\0x": error error requiring "@a/A": could not resolve alias "a" | error error requiring "@c/A": could not resolve alias "c" | error error requiring "@d/A": could not resolve alias "d" | error error requiring "@Other/A": could not resolve alias "other" | ok inner
+Lib = ".\0": error error requiring "@a/A": could not resolve alias "a" | error error requiring "@c/A": could not resolve alias "c" | error error requiring "@d/A": could not resolve alias "d" | error error requiring "@Other/A": could not resolve alias "other" | error error requiring "@Lib/A": could not jump to alias "."
+-- the environment
+error error requiring "@Lib/A": could not resolve child component "game=nil,workspace=nil,script=nil,plugin=nil,shared=nil,_G=table,require=nil,task=nil,Instance=nil,Enum=nil,Vector3=nil,CFrame=nil,UDim2=nil,typeof=function,type=function,tostring=function,tonumber=function,print=function,warn=nil,error=function,assert=function,pcall=function,xpcall=function,select=function,pairs=function,ipairs=function,next=function,unpack=function,rawget=function,rawset=function,rawlen=function,rawequal=function,setmetatable=function,getmetatable=function,getfenv=function,setfenv=function,loadstring=nil,newproxy=function,math=table,string=table,table=table,coroutine=table,bit32=table,utf8=table,os=table,debug=table,buffer=table,vector=table,wait=nil,spawn=nil,delay=nil,tick=nil,time=nil,elapsedTime=nil,settings=nil,UserSettings=nil,stats=nil,version=nil,Random=nil,DateTime=nil,TweenInfo=nil,Rect=nil,Ray=nil,NumberRange=nil,BrickColor=nil,Font=nil,Color3=nil,Game=nil,Workspace=nil,ypcall=nil,collectgarbage=nil,gcinfo=function,printidentity=nil,load=nil,_VERSION=string,Axes=nil,Faces=nil,NumberSequence=nil,Vector2=nil,UDim=nil,Region3=nil,PhysicalProperties=nil,SharedTable=nil,RaycastParams=nil,OverlapParams=nil,Stats=nil,LoadLibrary=nil,dofile=nil,loadfile=nil,Delay=nil,Spawn=nil,Wait=nil,Version=nil,Players=nil,"
+string keys: error error requiring "@Lib/A": could not resolve child component "byte,char,find,format,gmatch,gsub,len,lower,match,pack,packsize,rep,reverse,split,sub,unpack,upper"
+os keys: error error requiring "@Lib/A": could not resolve child component "clock,date,difftime,time"
+debug keys: error error requiring "@Lib/A": could not resolve child component "info,traceback"
+math keys: error error requiring "@Lib/A": could not resolve child component "abs,acos,asin,atan,atan2,ceil,clamp,cos,cosh,deg,e,exp,floor,fmod,frexp,huge,isfinite,isinf,isnan,ldexp,lerp,log,log10,map,max,min,modf,nan,noise,phi,pi,pow,rad,random,randomseed,round,sign,sin,sinh,sqrt,sqrt2,tan,tanh,tau"
+table keys: error error requiring "@Lib/A": could not resolve child component "clear,clone,concat,create,find,foreach,foreachi,freeze,getn,insert,isfrozen,maxn,move,pack,remove,sort,unpack"
+coroutine keys: error error requiring "@Lib/A": could not resolve child component "close,create,finally,isyieldable,resume,running,status,wrap,yield"
+bit32 keys: error error requiring "@Lib/A": could not resolve child component "arshift,band,bnot,bor,btest,bxor,byteswap,countlz,countrz,extract,lrotate,lshift,replace,rrotate,rshift"
+utf8 keys: error error requiring "@Lib/A": could not resolve child component "char,charpattern,codepoint,codes,len,offset"
+buffer keys: error error requiring "@Lib/A": could not resolve child component "copy,create,fill,fromstring,len,readbits,readf32,readf64,readi16,readi32,readi8,readstring,readu16,readu32,readu8,tostring,writebits,writef32,writef64,writei16,writei32,writei8,writestring,writeu16,writeu32,writeu8"
+vector keys: error error requiring "@Lib/A": could not resolve child component "abs,angle,ceil,clamp,create,cross,dot,floor,lerp,magnitude,max,min,normalize,one,sign,zero"
+environment keys: error error requiring "@Lib/A": could not resolve child component "_G,_VERSION,assert,bit32,buffer,coroutine,debug,error,gcinfo,getfenv,getmetatable,ipairs,math,newproxy,next,os,pairs,pcall,print,rawequal,rawget,rawlen,rawset,select,setfenv,setmetatable,string,table,tonumber,tostring,type,typeof,unpack,utf8,vector,xpcall"
+environment frozen: error error requiring "@Lib/A": could not resolve child component "truenil"
+chunk name: error error requiring "@Lib/A": could not resolve child component "config"
+_G: error error requiring "@Lib/A": could not resolve child component "tabletruetruetrue"
+typeof: error error requiring "@Lib/A": could not resolve child component "vectornumbertablebufferuserdata"
+_G is not the game's: error error requiring "@Lib/A": could not resolve child component "nil"
+a global write: error error requiring "@Lib/A": could not resolve child component "falseconfig:1: attempt to modify a readonly table"
+yieldable: error error requiring "@Lib/A": could not resolve child component "true"
+loadstring: error error requiring "@Lib/A": could not resolve child component "false"
+os.time: error error requiring "@Lib/A": could not resolve child component "true"
+vector: error error requiring "@Lib/A": could not resolve child component "truevector"
+typeof Vector3: error error requiring "@Lib/A": could not resolve child component "falseconfig:1: attempt to index nil with 'new'"
