@@ -27,6 +27,21 @@
 //! gives two; ree's contact counts match Studio's from f1 to f12). Studio's points spreading along the whole axis from
 //! the second tick under some resting blocks (t23 ot1/ot2, 2049, 2109) are not modelled yet. `REE_NG_CYL_FIRST=0`
 //! gives the patch only where its normal points up, as before.
+//!
+//! The same patch holds a cylinder lying on a wedge or a corner wedge (REE_NG_GROW, on unless set to 0, which leaves the
+//! patch to blocks with three points). Studio's counts per solve (L2 v10, shapes/cylinder-on-wedge, both takes): a
+//! 2x2x2 cylinder set on a wedge's flat face has 1 point for 14 frames, where the rounded contact gives 2; one dropped
+//! on a wedge has 1, 2, 3 and 4 points as it settles, with drops between. A patch on a wedge grows to four points, as
+//! Studio's does (cylinder-on-wedge 4 from f54), and a run that lands clear of four kept points replaces the one whose
+//! loss leaves the largest patch, never the deepest (Bullet's sortCachedPoints). A patch on a block keeps three and
+//! replaces none: no shallow block-cylinder trace reaches four (t26's d15 does only on the deep path). Box and wedge
+//! pairs are not grown: a block landing on a wedge and a wedge set on a block have Studio's 4 points from their first
+//! solve, as the clipped contact gives. A wedge or corner wedge resting on a lying cylinder has the patch too, as a
+//! block does, and Studio grows it (traced takes r0, L2 v13): shapes/wedge-on-cylinder's resting wedge has 1 point at
+//! f1 and f2, 2 from f3 and 3 from f8; cornerwedge-on-cylinder's corner wedge 1 at its first solve, then 2, 3 and 4 by
+//! f7. The rerun trigger (`TURN`) is interim, not fitted to Studio: with it ree's dropped cylinder has 1 point for its
+//! first 12 solves, then 2, and does not reach Studio's 3 and 4 (L2 v12), and the resting wedge has 1 point to f4,
+//! then 2; drop/cylinder-corner-low and hinge-pairs2 do not reach this patch.
 use glam::{DMat3, DVec3, Quat, Vec3};
 use super::cores::{core, INSET};
 use super::{ContactPoint, Manifold, Pose, Shape};
@@ -41,10 +56,10 @@ const KEEP_NORMAL: f32 = 0.9;
 const LYING: f32 = 0.5;
 /// Feature ids of kept points, apart from the narrowphase's.
 const ID: u32 = 0x5754_0000;
-/// Studio keeps up to three (t5: 1 point, then 2, then 3).
-const POINTS: usize = 3;
+/// Studio keeps up to three (t5: 1 point, then 2, then 3), and four on a wedge with `grow` (see above).
+const POINTS: usize = 4;
 /// The witness runs again once the cylinder's turn against the block since the last run, times its largest half size,
-/// passes this.
+/// passes this. Interim, not fitted to Studio (see above).
 const TURN: f32 = 1e-3;
 
 /// The patch for a block on any side of the cylinder, on unless `REE_NG_CYL_FIRST=0`.
@@ -53,11 +68,106 @@ fn any_side() -> bool {
     crate::env_track::cached(crate::env_track::Key::REE_NG_CYL_FIRST, &ON, |v| v != Some("0"))
 }
 
-/// A kept point: its coordinate along the axis and its offset across it, along axis × n.
+/// REE_NG_GROW=0 leaves the patch to cylinders on blocks, with three points.
+fn grow() -> bool {
+    static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    crate::env_track::cached(crate::env_track::Key::REE_NG_GROW, &ON, |v| v != Some("0"))
+}
+
+/// A kept point: its coordinate along the axis, its offset across it along axis × n, and its depth at the last redraw.
 #[derive(Clone, Copy, Default, Debug)]
 struct Kept {
     axial: f32,
     across: f32,
+    depth: f32,
+}
+
+/// The kept point a run clear of four replaces: Bullet's sortCachedPoints in the patch's (axial, across) plane. The
+/// deepest stays; of the rest, the one whose place the new point takes for the largest quad, the first on a tie.
+fn replaced(kept: &[Kept; POINTS], new: Kept) -> usize {
+    let deepest = (1..POINTS).fold(0, |b, i| if kept[i].depth > kept[b].depth { i } else { b });
+    let at = |k: Kept| (k.axial, k.across);
+    let (p, q) = (kept.map(at), at(new));
+    let sub = |a: (f32, f32), b: (f32, f32)| (a.0 - b.0, a.1 - b.1);
+    let cross = |a: (f32, f32), b: (f32, f32)| (a.0 * b.1 - a.1 * b.0).abs();
+    let area = [
+        cross(sub(q, p[1]), sub(p[3], p[2])),
+        cross(sub(q, p[0]), sub(p[3], p[2])),
+        cross(sub(q, p[0]), sub(p[3], p[1])),
+        cross(sub(q, p[0]), sub(p[2], p[1])),
+    ];
+    (0..POINTS).filter(|&i| i != deepest).fold(None, |b: Option<usize>, i| match b {
+        Some(j) if area[j] >= area[i] => Some(j),
+        _ => Some(i),
+    }).unwrap_or(0)
+}
+
+/// A wedge's or corner wedge's core: its corners in its own frame, and whether a local point is inside it.
+#[derive(Clone, Copy)]
+struct Solid {
+    corners: [DVec3; 6],
+    len: usize,
+    half: DVec3,
+    corner_wedge: bool,
+}
+
+impl Solid {
+    fn of(core: &Shape) -> Option<Self> {
+        let (half, corner_wedge) = match *core {
+            Shape::Wedge { half } => (half.as_dvec3(), false),
+            Shape::CornerWedge { half } => (half.as_dvec3(), true),
+            _ => return None,
+        };
+        let mut solid = Self { corners: [DVec3::ZERO; 6], len: 0, half, corner_wedge };
+        // ree's corners (poly.rs): a wedge's top edge is at +z, a corner wedge's apex at (+x, +y, −z).
+        for i in 0..8 {
+            let s = DVec3::new(if i & 1 == 0 { -1.0 } else { 1.0 }, if i & 2 == 0 { -1.0 } else { 1.0 }, if i & 4 == 0 { -1.0 } else { 1.0 });
+            let top = if corner_wedge { s.x > 0.0 && s.z < 0.0 } else { s.z > 0.0 };
+            if s.y < 0.0 || top {
+                solid.corners[solid.len] = s * half;
+                solid.len += 1;
+            }
+        }
+        Some(solid)
+    }
+
+    fn contains(&self, l: DVec3) -> bool {
+        let (h, n) = (self.half, l / self.half);
+        if !l.abs().cmple(h).all() { return false; }
+        if self.corner_wedge { n.y - n.x <= 0.0 && n.y + n.z <= 0.0 } else { n.y - n.z <= 0.0 }
+    }
+
+    /// The farthest corner along `l`, on a tie the farthest along `tie` (a box's support, on a wedge).
+    fn support(&self, l: DVec3, tie: DVec3) -> DVec3 {
+        let mut best = self.corners[0];
+        for &c in &self.corners[1..self.len] {
+            let (s, b) = (dot(l, c), dot(l, best));
+            if s > b || (s == b && dot(tie, c) > dot(tie, best)) { best = c; }
+        }
+        best
+    }
+
+    /// The core's point closest to `q`, which is outside it (local frame).
+    fn nearest(&self, q: DVec3) -> DVec3 {
+        let vertex = |d: DVec3| { let c = self.support(d, DVec3::ONE); Vertex { p: c - q, a: c, b: q } };
+        let mut s = [Vertex::default(); 4];
+        s[0] = vertex(-q);
+        let (mut len, mut v, mut w8) = (1, s[0].p, [1.0, 0.0, 0.0]);
+        for _ in 0..32 {
+            let w = vertex(-v);
+            let vv = dot(v, v);
+            if vv - dot(v, w.p) <= 1e-12 * vv || s[..len].iter().any(|x| x.p == w.p) { break; }
+            s[len] = w;
+            len += 1;
+            let Some(near) = closest(&s[..len]) else { break };
+            let kept = near.idx.map(|i| s[i]);
+            s[..near.count].copy_from_slice(&kept[..near.count]);
+            len = near.count;
+            v = near.v;
+            w8 = near.weights;
+        }
+        (0..len).fold(DVec3::ZERO, |acc, k| acc + s[k].a * w8[k])
+    }
 }
 
 /// A pair's kept witness points: empty unless the pair is a cylinder lying against a block. Every pair's contact cache
@@ -104,6 +214,8 @@ struct Cores {
     block: DVec3,
     block_rot: DMat3,
     half: DVec3,
+    /// A wedge's core in place of the box `half` gives.
+    solid: Option<Solid>,
     /// The side, ±1 per local axis, the block's support takes on a zero direction component.
     tie: DVec3,
     cylinder: DVec3,
@@ -165,6 +277,7 @@ impl Cores {
     /// A box's support takes the side `tie` gives on a zero direction component.
     fn block_support(&self, d: DVec3) -> DVec3 {
         let l = to_local(&self.block_rot, d);
+        if let Some(solid) = &self.solid { return self.block + to_world(&self.block_rot, solid.support(l, self.tie)); }
         let side = |c: f64, h: f64, t: f64| if c < 0.0 { -h } else if c > 0.0 { h } else { t * h };
         let (h, t) = (self.half, self.tie);
         self.block + to_world(&self.block_rot, DVec3::new(side(l.x, h.x, t.x), side(l.y, h.y, t.y), side(l.z, h.z, t.z)))
@@ -264,15 +377,18 @@ impl WitnessPatch {
     }
 
     fn keep(&mut self, a: &Shape, pa: &Pose, b: &Shape, pb: &Pose, margin: f32, out: &mut Manifold) -> bool {
+        let solid = |s: &Shape| matches!(s, Shape::Box { .. }) || grow() && matches!(s, Shape::Wedge { .. } | Shape::CornerWedge { .. });
         let (flip, block, block_pose, cylinder, pose) = match (a, b) {
-            (Shape::Box { .. }, Shape::Cylinder { .. }) => (false, a, pa, b, pb),
-            (Shape::Cylinder { .. }, Shape::Box { .. }) => (true, b, pb, a, pa),
+            (_, Shape::Cylinder { .. }) if solid(a) => (false, a, pa, b, pb),
+            (Shape::Cylinder { .. }, _) if solid(b) => (true, b, pb, a, pa),
             _ => return false,
         };
         if self.len == 0 && self.touched { return false; }
         let &Shape::Cylinder { r: radius, half_len: length } = cylinder else { return false };
-        let &Shape::Box { half: outer } = block else { return false };
-        let (Some((Shape::Box { half }, ib)), Some((Shape::Cylinder { r, half_len }, ic))) = (core(block), core(cylinder)) else { return false };
+        let (&Shape::Box { half: outer } | &Shape::Wedge { half: outer } | &Shape::CornerWedge { half: outer }) = block else { return false };
+        let (Some((block_core, ib)), Some((Shape::Cylinder { r, half_len }, ic))) = (core(block), core(cylinder)) else { return false };
+        let (Shape::Box { half } | Shape::Wedge { half } | Shape::CornerWedge { half }) = block_core else { return false };
+        let wedge = Solid::of(&block_core);
         let axis = pose.rot.x_axis;
         let turn = Quat::from_mat3(&(block_pose.rot.transpose() * pose.rot));
         let since = self.turn.conjugate() * turn;
@@ -284,7 +400,7 @@ impl WitnessPatch {
                 DVec3::ONE
             };
             let cores = Cores {
-                block: block_pose.pos.as_dvec3(), block_rot: block_pose.rot.as_dmat3(), half: half.as_dvec3(),
+                block: block_pose.pos.as_dvec3(), block_rot: block_pose.rot.as_dmat3(), half: half.as_dvec3(), solid: wedge,
                 tie,
                 cylinder: pose.pos.as_dvec3(), cylinder_rot: pose.rot.as_dmat3(), r: f64::from(r), h: f64::from(half_len),
             };
@@ -295,13 +411,16 @@ impl WitnessPatch {
             if self.len == 0 || self.normal.dot(fresh) < KEEP_NORMAL { self.restart(fresh); }
             self.turn = turn;
             let rel = (mid - cores.cylinder).as_vec3();
-            let new = Kept { axial: axis.dot(rel), across: axis.cross(self.normal).normalize().dot(rel) };
+            let new = Kept { axial: axis.dot(rel), across: axis.cross(self.normal).normalize().dot(rel), depth: 0.0 };
             let count = usize::from(self.len);
-            if count < POINTS && self.points[..count].iter().all(|k| (k.axial - new.axial).abs() > SAME) {
-                self.points[count] = new;
-                self.ids[count] = self.next;
-                self.len += 1;
-                self.next = self.next.wrapping_add(1);
+            let most = if grow() && cores.solid.is_some() { POINTS } else { 3 };
+            if self.points[..count].iter().all(|k| (k.axial - new.axial).abs() > SAME) {
+                let slot = if count < most { self.len += 1; count } else if most == POINTS { replaced(&self.points, new) } else { POINTS };
+                if slot < POINTS {
+                    self.points[slot] = new;
+                    self.ids[slot] = self.next;
+                    self.next = self.next.wrapping_add(1);
+                }
             }
         }
         let n = self.normal;
@@ -323,14 +442,18 @@ impl WitnessPatch {
         for (&k, &id) in points.iter().zip(&ids).take(usize::from(self.len)) {
             let rim = pose.pos.as_dvec3() + axis.as_dvec3() * f64::from(k.axial) + down.as_dvec3() * f64::from(r);
             let inside = inverse * (rim - block_at);
-            if inside.abs().cmple(core_half).all() { return false; }
-            let local = inside.clamp(-core_half, core_half);
+            let local = match &wedge {
+                Some(solid) if solid.contains(inside) => return false,
+                Some(solid) => solid.nearest(inside),
+                None if inside.abs().cmple(core_half).all() => return false,
+                None => inside.clamp(-core_half, core_half),
+            };
             let face = block_at + block_rot * local;
             let depth = (insets - rim.distance(face)) as f32;
             if depth < -margin { continue; }
             let mid = ((rim + face) * 0.5).as_vec3();
             drawn[len] = ContactPoint { pos: mid + n * ((ib - ic) * 0.5) + side * k.across, depth, id: ID | u32::from(id) };
-            self.points[len] = k;
+            self.points[len] = Kept { depth, ..k };
             self.ids[len] = id;
             len += 1;
         }
@@ -548,5 +671,45 @@ mod tests {
         let (rounded, born) = step(&mut patch, &bed, &drum(0.1));
         assert_eq!(patch.len, 0);
         assert_eq!((born.len, born.points[0].depth), (rounded.len, rounded.points[0].depth));
+    }
+
+    #[test]
+    fn nextgen_lying_cylinder_on_a_wedge_face_starts_with_the_blocks_one_point() {
+        // shapes/cylinder-on-wedge: a 2x2x2 cylinder on a 6x6x6 wedge turned over (its flat face up), Studio 1 point for
+        // 14 frames. Sunk 0.001, the wedge's patch is the block's: the face's corners are the box's, and so are the ties.
+        let rot = Mat3::from_rotation_x(std::f32::consts::PI);
+        let pose = Pose { pos: Vec3::ZERO, rot };
+        let cylinder = lying(2.0, Vec3::new(0.0, 3.999, 0.0));
+        let (on_box, n_box, d_box) = first(&(Shape::Box { half: Vec3::splat(3.0) }, pose), &cylinder);
+        let (on_wedge, n_wedge, d_wedge) = first(&(Shape::Wedge { half: Vec3::splat(3.0) }, pose), &cylinder);
+        assert!(on_wedge.distance(on_box) < 1e-6 && n_wedge.distance(n_box) < 1e-6, "{on_wedge} {on_box}");
+        assert!((d_wedge - d_box).abs() < 1e-7 && (d_wedge - 1e-3).abs() < 1e-5, "{d_wedge} {d_box}");
+        // A corner wedge's square face, the same way.
+        let (on_corner, ..) = first(&(Shape::CornerWedge { half: Vec3::splat(3.0) }, pose), &cylinder);
+        assert!(on_corner.distance(on_box) < 1e-6, "{on_corner} {on_box}");
+    }
+
+    #[test]
+    fn nextgen_patch_full_of_four_keeps_its_deepest_and_its_largest_spread() {
+        let k = |axial: f32, across: f32, depth: f32| Kept { axial, across, depth };
+        let kept = [k(-1.0, 0.01, 0.01), k(-0.3, -0.01, 0.02), k(0.3, 0.01, 0.005), k(1.0, -0.01, 0.01)];
+        // Quads without point 0: 0.025; without point 2: 0.013; without point 3: 0.038. Point 1 is the deepest.
+        assert_eq!(replaced(&kept, k(0.6, 0.0, 0.0)), 3);
+        let deep_first = [k(-1.0, 0.01, 0.03), kept[1], kept[2], kept[3]];
+        assert_ne!(replaced(&deep_first, k(-0.7, 0.0, 0.0)), 0);
+    }
+
+    #[test]
+    fn nextgen_wedge_core_contains_and_nears_as_its_faces_do() {
+        let wedge = Solid::of(&Shape::Wedge { half: Vec3::splat(1.0) }).unwrap();
+        assert_eq!(wedge.len, 6);
+        assert!(wedge.contains(DVec3::new(0.0, -0.5, 0.5)) && !wedge.contains(DVec3::new(0.0, 0.5, -0.5)));
+        // Above the slope's middle, the nearest point is straight down the slope's normal.
+        let q = DVec3::new(0.2, 1.0, -1.0);
+        assert!(wedge.nearest(q).distance(DVec3::new(0.2, 0.0, 0.0)) < 1e-9, "{}", wedge.nearest(q));
+        let corner = Solid::of(&Shape::CornerWedge { half: Vec3::splat(1.0) }).unwrap();
+        assert_eq!(corner.len, 5);
+        assert!(corner.contains(DVec3::new(0.9, 0.8, -0.9)) && !corner.contains(DVec3::new(-0.9, 0.8, -0.9)));
+        assert!(corner.nearest(DVec3::new(0.0, -3.0, 0.0)).distance(DVec3::new(0.0, -1.0, 0.0)) < 1e-9);
     }
 }
