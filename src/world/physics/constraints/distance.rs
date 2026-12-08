@@ -85,17 +85,21 @@ pub(super) enum DistanceJoint {
 }
 
 /// Whether NextGen keeps a row for an inactive limit ([`idle_limit`]). `REE_IDLE_LIMIT_ROWS=0` drops those rows again, as
-/// ree did before: a rod cone or spring stop between its limits then has no row.
-pub(super) fn idle_limits_on() -> bool {
+/// ree did before: a rod cone or spring stop between its limits then has no row, and the trace counts rows as it did
+/// before this rule (no `Logged::AngularLimit` or `Logged::Linear` marks, an idle limit's rows one constraint per owner).
+pub(crate) fn idle_limits_on() -> bool {
     static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
     crate::env_track::cached(crate::env_track::Key::REE_IDLE_LIMIT_ROWS, &ON, |value| value != Some("0"))
 }
 
 /// The row Studio 0.749's Next Generation solver keeps for a limit while it is inactive: ree solves it as a fixed zero
 /// impulse, so it moves nothing, and the trace counts it under its limit's constraint (`Logged::Idle`). `block` is the
-/// block the engaged row would take, so it never shares a block penalty with a live row. For rod cones this is interim:
-/// the probe measure-constraints/rod-cone-slack decides whether Studio's slack cone row is live (it would catch a cone
-/// crossed during a step), and then the row solves as that instead.
+/// block the engaged row would take, so it never shares a block penalty with a live row. Studio's slack rod cone row
+/// moves nothing either (measure-constraints/rod-cone-slack, cones of 10 and 20 degrees crossed mid-step): with this
+/// row ree's start state matches Studio's on all 26 solves and the cone is engaged on the same frames (f11, f14, f22).
+/// A live slack row (target: the slack per step) catches the crossing a step early (f11 unilateral rows: Studio 1, ree 0),
+/// and one that also keeps its penalty in the Hessian while slack is off from the first Newton step (inertial term
+/// after: Studio 0.0123, ree 0.774).
 pub(super) fn idle_limit(mut row: Row, block: u16) -> Row {
     row.min_impulse = 0.0;
     row.max_impulse = 0.0;
@@ -132,8 +136,11 @@ impl DistanceJoint {
 }
 
 impl Gains {
+    /// Whether the spring can push at all: a zero MaxForce, or zero stiffness and damping, has no row.
+    pub(super) fn live(self) -> bool { self.cap > 0.0 && (self.stiffness > 0.0 || self.damping > 0.0) }
+
     pub(super) fn emit(self, mut row: Row, extension: f32, rows: &mut Rows<'_>) {
-        if self.cap > 0.0 && (self.stiffness > 0.0 || self.damping > 0.0) {
+        if self.live() {
             row.force = Some(ImplicitForce { extension, stiffness: self.stiffness, damping: self.damping, max_force: self.cap });
             rows.push(row);
         }

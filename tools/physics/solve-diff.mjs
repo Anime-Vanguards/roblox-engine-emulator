@@ -90,7 +90,8 @@ export function reeCounts(rowList) {
 		const seen = new Set();
 		for (const r of rowList) {
 			if (r.constraint == null) { prescribedRows++; continue; }
-			if (r.angular) rows.angular++; else rows.linear++;
+			// A newer trace marks the axis Studio counts a row under (a torsion spring's or angular servo's row is linear).
+			if (r.countedAngular ?? r.angular) rows.angular++; else rows.linear++;
 			// A newer trace marks the rows Studio counts unilateral (an engaged rod cone among the joint rows).
 			if (r.unilateral ?? (r.kind === "Normal" && (!r.joint || r.hi != null))) rows.unilateral++;
 			seen.add(r.constraint);

@@ -1,6 +1,7 @@
 use glam::{Mat3, Quat};
-use super::super::rows::Row;
+use super::super::rows::{Logged, Row};
 use super::{Pair, Rows, angle, position};
+use super::distance::{idle_limit, idle_limits_on};
 use super::geometry::Scalar;
 
 #[derive(Clone, Copy, PartialEq)]
@@ -36,8 +37,12 @@ impl Limits {
         if pair.next_generation {
             let (upper, lower) = if at.angular { (Scalar::AngularUpper, Scalar::AngularLower) }
                 else { (Scalar::LinearUpper, Scalar::LinearLower) };
-            at.limit(pair, value - self.upper, 1.0, self.restitution, upper, rows);
-            at.limit(pair, self.lower - value, -1.0, self.restitution, lower, rows);
+            let engaged = at.limit(pair, value - self.upper, 1.0, self.restitution, upper, rows)
+                | at.limit(pair, self.lower - value, -1.0, self.restitution, lower, rows);
+            // Studio 0.749 keeps one row for the limit pair on every solve, engaged or not: nextgen-mech-fix/joint-rows'
+            // two limited hinges are 19 constraints with 24 angular rows on every solve, where ree had 17 and 22 until a
+            // limit engaged; servo-limit-start-slack's prismatic limit is a constraint of its own from frame 5 on.
+            if !engaged && idle_limits_on() { rows.push(idle_limit(at.row, 2 + upper as u16)); }
             return;
         }
         if self.upper == self.lower {
@@ -81,13 +86,14 @@ pub(super) struct Coordinate {
 }
 
 impl Coordinate {
-    pub fn limit(&self, pair: &Pair, excess: f32, sign: f32, restitution: f32, scalar: Scalar, rows: &mut Rows<'_>) {
+    /// Pushes the stop's row when it is engaged, and says whether it did.
+    pub fn limit(&self, pair: &Pair, excess: f32, sign: f32, restitution: f32, scalar: Scalar, rows: &mut Rows<'_>) -> bool {
         let mut row = self.row;
         let outward = sign * pair.velocity(&row);
         // Studio 0.749, s23 jc_hLimitR: 4.7721° crosses the 5° bound at
         // full speed. The next start at 5.9645° rebounds from 4.9947 to
         // 2.4973 rad/s, inside the separate pose allowance of one degree.
-        if excess < 0.0 { return; }
+        if excess < 0.0 { return false; }
         row.target = -sign * restitution * outward.max(0.0);
         if sign > 0.0 { row.max_impulse = 0.0; } else { row.min_impulse = 0.0; }
         // In both servo-and-stops takes, the sine predicts all six
@@ -106,7 +112,9 @@ impl Coordinate {
             correction
         };
         row.error = Some(sign * correction);
+        if self.angular && idle_limits_on() { row.logged = Logged::AngularLimit; }
         rows.scalar(row, scalar);
+        true
     }
 
     pub fn slide(pair: &Pair) -> Self {
@@ -160,6 +168,9 @@ impl Coordinate {
                     error += h * command;
                     command += h * acceleration;
                 }
+                // Studio 0.749 counts an angular servo's row as linear, a motor's by its axis: hinge-actuators' two
+                // motors and one servo are 10 linear and 11 angular rows where ree had 9 and 12 (servo-hinge-start-still).
+                if self.angular && idle_limits_on() { row.logged = Logged::Linear; }
                 (command.clamp(-maximum, maximum), effort)
             }
         };

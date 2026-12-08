@@ -5,7 +5,7 @@
 //! kind), its signed residual `Jv − target + αμ` and multiplier after each dual iteration, and its position-stage input
 //! shift beside the moved `J·dx`. It changes no result.
 use super::{Eq, Kind, Local, NextGen, FIXED};
-use super::super::constraints::AXIAL_FRICTION_BLOCK;
+use super::super::constraints::{AXIAL_FRICTION_BLOCK, idle_limits_on};
 use super::super::rows::Logged;
 use std::io::Write as _;
 
@@ -82,15 +82,23 @@ pub(super) fn exact(x: f64) -> serde_json::Value {
 /// - Unilateral counts contact normals and a joint's one-sided rows with a finite bound: a winch's row counts
 ///   (measure-constraints/loaded-winch: 3 for 3 winches), a taut rope or an engaged limit is a linear row with
 ///   unilateral 0 (nextgen-mech-fix/cradle-tangent-start, nextgen-triage/servo-limit-start-slack). An engaged rod cone
-///   counts unilateral (measure-constraints/rod-cones: 0 to 5 for five rods, as many as ree engages).
-/// - A limit Studio keeps while inactive (`Logged::Idle`, a fixed zero impulse in ree) is a row of its block's
+///   or angular limit counts unilateral (measure-constraints/rod-cones: 0 to 5 for five rods, as many as ree engages;
+///   solver-probes/joint-rows: 0 to 2 for two limited hinges; torsion-stop-angle: one per arm on its stop).
+/// - A limit Studio keeps while inactive (`Logged::Idle`, a fixed zero impulse in ree) is a row of its limit's
 ///   constraint: a limited rod is 2 constraints with 3 linear rows on every solve (rod-cones: 10 and 15 for five rods),
-///   a limited spring 2 with 2 (constraint-props/spring-stop-inactive, spring-stop-outside).
+///   a limited spring 2 with 2 (constraint-props/spring-stop-inactive, spring-stop-outside), a limited hinge's pair of
+///   limits 1 constraint with 1 angular row (joint-rows).
+/// - A torsion spring's row, kept at zero gains, and an angular servo's row count linear (`Logged::Linear`).
 /// - A legacy velocity mover's axis with no capacity (`Logged::ZeroAxis`, a fixed zero impulse in ree) is a row of its
 ///   mover's own block: a BodyVelocity with MaxForce (cap, 0, 0) is 1 constraint with 3 linear rows
 ///   (movers/velocity-first-steps: 25 linear and 15 angular rows).
 fn unilateral(eq: &Eq) -> bool {
-    eq.kind == Kind::Normal && (!eq.joint || eq.hi.is_finite() || eq.logged == Logged::RodCone)
+    eq.kind == Kind::Normal && (!eq.joint || eq.hi.is_finite() || matches!(eq.logged, Logged::RodCone | Logged::AngularLimit))
+}
+
+/// Whether Studio counts the row as angular: by its axis, but a torsion spring's or an angular servo's row is linear.
+fn counted_angular(eq: &Eq) -> bool {
+    eq.angular && eq.logged != Logged::Linear
 }
 
 fn studio_counts(eqs: &[Eq]) -> (Vec<Option<usize>>, [usize; 3], usize) {
@@ -100,17 +108,21 @@ fn studio_counts(eqs: &[Eq]) -> (Vec<Option<usize>>, [usize; 3], usize) {
     let mut group = None;
     for eq in eqs {
         let friction = eq.joint && eq.block == AXIAL_FRICTION_BLOCK && group.is_some_and(|(owner, _)| owner == eq.owner);
-        if eq.kind == Kind::Prescribed && !friction && !(eq.joint && matches!(eq.logged, Logged::Idle | Logged::ZeroAxis)) {
+        if eq.kind == Kind::Prescribed && !friction && !(eq.joint && eq.logged != Logged::AsSolved) {
             of.push(None);
             group = None;
             continue;
         }
-        if eq.angular { rows[1] += 1 } else { rows[0] += 1 }
+        if counted_angular(eq) { rows[1] += 1 } else { rows[0] += 1 }
         if unilateral(eq) { rows[2] += 1; }
         if eq.joint {
-            // A limit's rows (a rod's two cones, a spring's stop) are one constraint to Studio, engaged or not; ree gives
-            // them their own blocks for the block penalty.
-            let key = (eq.owner, if matches!(eq.logged, Logged::AsSolved | Logged::ZeroAxis) { eq.block } else { u16::MAX });
+            // A limit's rows (a rod's two cones, a spring's stop, a hinge's lower and upper limit) are one constraint to
+            // Studio, engaged or not; ree gives them their own blocks for the block penalty. A cylinder's linear and
+            // angular limits stay two (REE_IDLE_LIMIT_ROWS=0: one, as before).
+            let key = (eq.owner, match eq.logged {
+                Logged::AsSolved | Logged::Linear | Logged::ZeroAxis => eq.block,
+                Logged::Idle | Logged::RodCone | Logged::AngularLimit => u16::MAX - u16::from(eq.angular && idle_limits_on()),
+            });
             if group != Some(key) && !friction { constraints += 1; }
             group = Some(key);
         } else {
@@ -140,7 +152,8 @@ impl Step {
                 serde_json::json!({
                 "row": index, "constraint": of[index],
                 "owner": eq.owner.map(|id| format!("{}:{}", id.index, id.generation)),
-                "block": eq.block, "joint": eq.joint, "angular": eq.angular, "unilateral": unilateral(eq),
+                "block": eq.block, "joint": eq.joint, "angular": eq.angular, "countedAngular": counted_angular(eq),
+                "unilateral": unilateral(eq),
                 "kind": format!("{:?}", eq.kind),
                 "bodies": bodies,
                 "rho": json(eq.rho), "alpha": json(eq.alpha), "k": json(eq.k), "target": json(eq.target),

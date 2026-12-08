@@ -1,5 +1,6 @@
 use super::{Pair, Rows};
-use super::distance::{Gains, upper_stop};
+use super::distance::{Gains, idle_limit, idle_limits_on, upper_stop};
+use super::super::rows::{Logged, Row};
 
 pub(super) fn install_torsion_limit_alias(engine: &crate::Engine) {
     let reflection = &engine.reflection;
@@ -35,17 +36,37 @@ fn torsion_correction(angle: f32, limit: f32, dt: f32) -> f32 {
 pub(super) fn emit(pair: &Pair, rows: &mut Rows<'_>, gains: Gains, stop: Option<(f32, f32)>) {
     let [a, b] = pair.frames.map(|frame| frame.rot.y_axis);
     let cross = a.cross(b);
-    let Some(axis) = cross.try_normalize() else { return };
+    let idle = pair.next_generation && idle_limits_on();
+    // Studio 0.749 counts the spring's row as linear, and keeps it at zero gains: measure-constraints/torsion-stop-angle's
+    // arms (Stiffness, Damping and MaxTorque 0, limit on) are 2 constraints each, 1 linear and 1 angular row, on every
+    // solve; nextgen-triage/r1314-nocontact-nomover's live spring is 1 linear row and 0 angular.
+    let idle_spring = |row: Row| Row { min_impulse: 0.0, max_impulse: 0.0, block: 0, logged: Logged::Linear, ..row };
+    let Some(axis) = cross.try_normalize() else {
+        // Aligned ends have no axis to turn about and ree solves no row for them, but Studio keeps both rows
+        // (torsion-stop-angle's arms start aligned): zero rows about any axis across them.
+        if idle {
+            let row = pair.angular(a.any_orthonormal_vector());
+            rows.push(idle_spring(row));
+            if stop.is_some() { rows.push(idle_limit(row, 1)); }
+        }
+        return;
+    };
     let angle = cross.length().atan2(a.dot(b));
     let row = pair.angular(axis);
-    gains.emit(row, angle, rows);
-    if let Some((limit, restitution)) = stop && angle >= limit {
+    if gains.live() { gains.emit(if idle_limits_on() { Row { logged: Logged::Linear, ..row } } else { row }, angle, rows); }
+    else if idle { rows.push(idle_spring(row)); }
+    let Some((limit, restitution)) = stop else { return };
+    if angle >= limit {
         let mut stop = row;
         stop.block = 1;
         // The 25-degree stop keeps its impact impulse on the following solve.
         // In springs-and-lengths this yields -0.010633 rad/s at PH11.
         stop.warm_start_normal = true;
+        // torsion-stop-angle: unilateral counts as many rows as arms rest on their stops.
+        if idle_limits_on() { stop.logged = Logged::AngularLimit; }
         let target = -restitution * pair.velocity(&stop).max(0.0);
         rows.push(upper_stop(stop, torsion_correction(angle, limit, pair.dt), target));
+    } else if idle {
+        rows.push(idle_limit(row, 1));
     }
 }

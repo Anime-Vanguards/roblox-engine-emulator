@@ -625,8 +625,8 @@ pub enum Logged {
     #[default]
     AsSolved,
     /// A limit Studio keeps a row for on every solve while it is inactive: ree solves it as a fixed zero impulse, and the
-    /// trace counts it as a row of its block's constraint (rod cones, spring stops, an AnimationConstraint's rows under a
-    /// zero MaxForce or MaxTorque).
+    /// trace counts it as a row of its limit's constraint (rod cones, spring stops, hinge, prismatic and torsion limits,
+    /// an AnimationConstraint's rows under a zero MaxForce or MaxTorque).
     Idle,
     /// An engaged rod cone: Studio counts it unilateral and leaves it out of `constraint_al` (measure-constraints/rod-cones).
     RodCone,
@@ -635,6 +635,12 @@ pub enum Logged {
     /// (movers/velocity-first-steps: 25 linear and 15 angular rows for ten LinearVelocity lines and five of each mover with
     /// one capped axis).
     ZeroAxis,
+    /// An engaged angular limit (a hinge, cylinder or twist limit, a torsion stop): Studio counts it unilateral, where an
+    /// engaged linear limit is not (nextgen-mech-fix/joint-rows, measure-constraints/torsion-stop-angle).
+    AngularLimit,
+    /// A spring-type angular drive row Studio counts as a linear row: a torsion spring, kept at zero gains as a fixed zero
+    /// impulse, and an angular servo (nextgen-triage/r1314-nocontact-nomover, servo-hinge-start-still, hinge-actuators).
+    Linear,
 }
 
 /// A force along a row, `f = −stiffness·(extension + dt·J v) − damping·J v`, capped at `max_force` in magnitude, solved

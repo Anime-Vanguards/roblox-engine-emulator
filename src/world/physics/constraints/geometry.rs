@@ -104,7 +104,8 @@ impl Warm {
         let rows = &rows[self.start..];
         for (impulse, row) in self.impulses.iter_mut().zip(&rows[..self.count]) { *impulse = row.impulse; }
         if self.scalars != 0 {
-            for row in &rows[self.count..self.count + self.scalars.count_ones() as usize] {
+            // An idle limit row (`Logged::Idle`) sits among the scalar rows but is not one of them.
+            for row in rows[self.count..].iter().filter(|row| row.logged != Logged::Idle).take(self.scalars.count_ones() as usize) {
                 self.scalar_impulses[(row.block - 2) as usize] = row.impulse;
             }
         }
@@ -756,6 +757,11 @@ mod tests {
         }
     }
 
+    /// A limit kept while inactive (`idle_limit`): logged idle, with a fixed zero impulse and no position error.
+    fn idle(row: &Row) -> bool {
+        row.logged == Logged::Idle && (row.min_impulse, row.max_impulse) == (0.0, 0.0) && row.error.is_none()
+    }
+
     #[test]
     fn nextgen_articulated_stops_rebound_at_the_first_outside_start_and_keep_distinct_motor_bounds() {
         let limits = Limits { lower: -0.1, upper: 0.1, restitution: 0.5 };
@@ -769,7 +775,10 @@ mod tests {
             pair.frames[1].pos.x = 0.09 * sign;
             pair.velocities[1].0.x = 4.0 * sign;
             limits.emit(&Coordinate::slide(&pair), &pair, &mut Rows { output: &mut output, warm: &mut warm });
-            assert!(output.is_empty(), "the previous step may cross the bound at full speed");
+            // Inside its limits the slide keeps only the limit pair's idle row, a fixed zero impulse: the previous step
+            // may cross the bound at full speed.
+            assert!(output.len() == 1 && idle(&output[0]), "the previous step may cross the bound at full speed");
+            output.clear();
             pair.frames[1].pos.x = 0.11 * sign;
             let axis = Coordinate::slide(&pair);
             axis.drive(&pair, motor, Some(limits), &mut Rows { output: &mut output, warm: &mut warm });
@@ -792,6 +801,6 @@ mod tests {
         output.clear();
         pair.frames[1].pos.x = 0.0;
         Coordinate::slide(&pair).drive(&pair, Drive::Free, Some(limits), &mut Rows { output: &mut output, warm: &mut warm });
-        assert!(output.is_empty());
+        assert!(output.len() == 1 && idle(&output[0]));
     }
 }
