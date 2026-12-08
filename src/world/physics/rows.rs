@@ -68,6 +68,10 @@ pub struct CorrectionRateInputs {
     /// Bodies a mover holds in the position stage (a LinearVelocity's Vector or Plane drive at its points, a rigid
     /// AlignPosition). Contact push-out barely moves them, so they take no deep push-out ladder.
     pub held: Vec<BodyId>,
+    /// Ends of a SpringConstraint with limits (`stop_linear`) or a TorsionSpringConstraint with limits (`stop_angular`):
+    /// their stop corrections promote the island by the travel rule alone (`articulated::distance_stop_rate`).
+    pub stop_linear: Vec<[BodyId; 2]>,
+    pub stop_angular: Vec<[BodyId; 2]>,
 }
 
 /// CONSTRAINTS-B-O stiff-spring births (Studio 0.749 stepping-stiff-spring, creation residues 0-3). A spring island
@@ -92,7 +96,11 @@ pub(super) fn spring_birth_change(born: usize) -> RateChange {
 }
 
 impl CorrectionRateInputs {
-    pub(super) fn is_empty(&self) -> bool { self.linear.is_empty() && self.angular.is_empty() && self.birth_linear.is_empty() }
+    pub(super) fn is_empty(&self) -> bool {
+        self.linear.is_empty() && self.angular.is_empty() && self.birth_linear.is_empty()
+            && self.stop_linear.is_empty()
+            && self.stop_angular.is_empty()
+    }
 }
 
 /// Signed physical travel and pose correction over the same old-width step, in
@@ -1020,6 +1028,8 @@ impl Sources {
         self.correction_rates.inputs.row_ends.clear();
         self.correction_rates.inputs.slack_ends.clear();
         self.correction_rates.inputs.held.clear();
+        self.correction_rates.inputs.stop_linear.clear();
+        self.correction_rates.inputs.stop_angular.clear();
         let step = Step::new(state, bodies, broad, &self.world_clock, &self.distances, &self.invalid_rotations, schedule, self.next_generation);
         for source in &mut self.list {
             if !source.active() { continue; }

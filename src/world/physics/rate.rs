@@ -59,12 +59,26 @@ impl super::Physics {
         }
     }
 
+    /// A new joint's moving end takes the velocity write's `aligned_hold` (`REE_NEXTGEN_CONNECT_HOLD`), but it is not a
+    /// write: it leaves `written_frame_end` alone, which the written-stop cut and the cut-frame split (`split_halves`)
+    /// read as a velocity or pose write. A birth hold still running keeps its tick and stride (`RateChange::hold`).
+    pub(super) fn note_connect_hold(&mut self, id: super::body::BodyId) {
+        if self.next_generation() && self.bodies.inv_mass[id] > 0.0 {
+            self.connect_holds.add(self.bodies.meta[id].root);
+        }
+    }
+
     pub(super) fn apply_rate_writes(&mut self, first: usize) {
         for &root in &self.rate_writes.items {
             let Some(id) = self.bodies.find(root) else { continue };
             let m = &mut self.bodies.meta[id];
             m.rate_change = super::rows::RateChange::aligned_hold(first, m.rate_change);
             m.written_frame_end = Some(first.saturating_add(4));
+        }
+        for &root in &self.connect_holds.items {
+            let Some(id) = self.bodies.find(root) else { continue };
+            let m = &mut self.bodies.meta[id];
+            m.rate_change = super::rows::RateChange::aligned_hold(first, m.rate_change);
         }
     }
 
@@ -392,7 +406,7 @@ impl CorrectionRates {
     pub fn promote(&mut self, bodies: &mut super::Bodies, islands: &mut super::Islands,
         members: &[super::body::BodyId], tick: super::Substep, contacts: bool) -> bool {
         self.roots.clear();
-        let requests = |id: super::body::BodyId, velocity: glam::Vec3, correction: glam::Vec3, birth: bool, angular: bool| {
+        let requests = |id: super::body::BodyId, velocity: glam::Vec3, correction: glam::Vec3, birth: bool, written_cut: bool| {
             let m = &bodies.meta[id];
             if (m.first && !birth) || !m.prepared || m.held || bodies.inv_mass[id] == 0.0 { return false; }
             let Some((width, dt)) = tick.duration(m.clock()) else { return false };
@@ -402,7 +416,7 @@ impl CorrectionRates {
             // ballsocket-twist-restitution a bar spun at PH10 hits its twist stop at f16, inside the write's 60-tick
             // hold, and stays at 60 Hz. Elsewhere the travel ratio stands: angular-stop-rate edits the limit, and
             // there the cut is 0.075 at zero travel.
-            if angular && m.written_frame_end.is_some_and(|end| tick.index < end) {
+            if written_cut && m.written_frame_end.is_some_and(|end| tick.index < end) {
                 return width > 1 && (correction * dt).length() > WRITTEN_STOP_CORRECTION;
             }
             width > 1 && super::rows::correction_requests_fine_step(velocity * dt, correction * dt)
@@ -418,15 +432,19 @@ impl CorrectionRates {
                 }
             }
         }
-        for (edges, velocity, correction, birth, angular) in [
+        for (edges, velocity, correction, birth, written_cut) in [
             (&self.inputs.linear, &bodies.velocity.linear, &bodies.correction.linear, false, false),
             (&self.inputs.birth_linear, &bodies.velocity.linear, &bodies.correction.linear, true, false),
             (&self.inputs.angular, &bodies.velocity.spin, &bodies.correction.spin, false, true),
+            (&self.inputs.stop_linear, &bodies.velocity.linear, &bodies.correction.linear, false, false),
+            // A TorsionSpring stop is angular but takes no written-frame cut: its rate follows the travel rule alone
+            // (measure-constraints/torsion-stop-angle splits its arms there, `articulated::distance_stop_rate`).
+            (&self.inputs.stop_angular, &bodies.velocity.spin, &bodies.correction.spin, false, false),
         ] {
             for &[a, b] in edges {
                 if !bodies.live(a) || !bodies.live(b) || bodies.meta[a].world != bodies.meta[b].world { continue; }
                 for id in [a, b] {
-                    if requests(id, velocity[id], correction[id], birth, angular) {
+                    if requests(id, velocity[id], correction[id], birth, written_cut) {
                         self.roots.push(islands.root(id));
                         break;
                     }

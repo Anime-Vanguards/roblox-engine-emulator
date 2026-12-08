@@ -505,6 +505,19 @@ impl Registry {
                 bodies: [None; 2], running_slot: None, pending_bind: false, recovering_birth: false, winch_dt: 1.0 / 240.0, winch_speed: 0.0 };
             if joint.carries_no_mass() { self.animations.insert(id); }
             joint.wake(state);
+            // Studio 0.749 measure-constraints/torsion-stop-angle (all eight takes): a new constraint on a moving mature body
+            // holds its island at the widest stride aligned with the current tick, as a velocity write does: 60 Hz at world
+            // phase 0, 120 Hz at phase 2 and 240 Hz at phases 1 and 3, until the coarse start at least 60 ticks later. The arms
+            // its stop leaves alone (a27 and a28) fell at those rates for all fifteen frames after the stop was enabled.
+            // REE_NEXTGEN_CONNECT_HOLD=0 turns it off.
+            if connect_hold() && let Some(scene) = &mut state.physics && scene.next_generation() {
+                for end in ends {
+                    if let Some(body) = scene.bodies.endpoint_body(end.part)
+                        && scene.bodies.live(body) && scene.bodies.meta[body].born != usize::MAX {
+                        scene.note_connect_hold(body);
+                    }
+                }
+            }
             self.joints.push(joint);
             self.track_ends(state, self.joints.len() - 1);
             true
@@ -735,6 +748,19 @@ impl Source for Articulations {
                 && stretch > 1e-3 && gains.stiff_birth(stretch) {
                 corrections.springs.push(bodies);
             }
+            // Studio 0.749 measure-constraints/torsion-stop-angle and constraint-props/spring-stop-inactive (solver traces): a
+            // TorsionSpring or Spring with limits takes 240 Hz from the tick after its stop corrects a large overrun, as a hinge
+            // or cone stop does. In torsion-stop-angle the arms 10 to 140 degrees past a 25-degree stop step at 240 Hz from f9
+            // tick 1, when the stop is enabled, and the arms 0 to 3 degrees past keep 60 Hz. The stop corrects the overrun less
+            // its 1-degree slop, so the travel rule alone splits them (0.075 rad at zero travel). REE_NEXTGEN_DISTANCE_STOP_RATE=0
+            // turns it off.
+            if step.next_generation && distance_stop_rate() {
+                match &joint.settings {
+                    Settings::Distance(DistanceJoint::Spring { travel: Some(_), .. }) => corrections.stop_linear.push(bodies),
+                    Settings::Distance(DistanceJoint::Torsion { stop: Some(_), .. }) => corrections.stop_angular.push(bodies),
+                    _ => {}
+                }
+            }
             if matches!(joint.settings, Settings::Distance(_)) && !rod && !cable { return; }
             // A soft AnimationConstraint has no position correction to promote a rate with.
             if matches!(joint.settings, Settings::Animation(_)) { return; }
@@ -934,6 +960,22 @@ fn legacy_unsimulated_report() -> bool {
 pub(super) fn rotate_hinge() -> bool {
     static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
     crate::env_track::cached(crate::env_track::Key::REE_ROTATE_HINGE, &ON, |value| value != Some("0"))
+}
+
+/// L6's hold on a new constraint's moving ends (`REE_NEXTGEN_CONNECT_HOLD`, on unless `0`). The two L6 switches work as
+/// a pair: with this one off and `REE_NEXTGEN_DISTANCE_STOP_RATE` on, measure-constraints/torsion-stop-angle gets worse
+/// than with both off (0.0375 -> 0.1045 stud; both on: 0). Turning this off means turning that off too.
+fn connect_hold() -> bool {
+    static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    crate::env_track::cached_os(crate::env_track::Key::REE_NEXTGEN_CONNECT_HOLD, &ON, |v| v.is_none_or(|v| v != "0"))
+}
+
+/// L6's limited Spring and TorsionSpring stop rate (`REE_NEXTGEN_DISTANCE_STOP_RATE`, on unless `0`). Keep it paired
+/// with `REE_NEXTGEN_CONNECT_HOLD`: this one alone makes measure-constraints/torsion-stop-angle worse than both off
+/// (0.0375 -> 0.1045 stud; both on: 0). Turning the hold off means turning this off too.
+fn distance_stop_rate() -> bool {
+    static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    crate::env_track::cached_os(crate::env_track::Key::REE_NEXTGEN_DISTANCE_STOP_RATE, &ON, |v| v.is_none_or(|v| v != "0"))
 }
 
 /// CORE-O's rope-past birth (`REE_NEXTGEN_ROPE_PAST_BIRTH`, on unless `0`).

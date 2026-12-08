@@ -175,6 +175,8 @@ pub(crate) struct Physics {
     hierarchy_scratch: Vec<InstanceId>,
     reframed: Vec<body::BodyId>,
     rate_writes: Parts,
+    /// Roots of the moving ends of joints connected this frame (`rate::note_connect_hold`).
+    connect_holds: Parts,
     rate_members: Vec<body::BodyId>,
     prepared: usize,
     driven_bodies: Vec<body::BodyId>,
@@ -246,6 +248,7 @@ pub(super) fn install(engine: &Rc<Engine>) {
             align_position: r.class_id("AlignPosition").zip(r.name_id("Responsiveness")), skateboard: skateboard::Names::resolve(r) }, dirty: true, masks_changed: false, written_groups: 0, exclusions_changed: true,
         pending: Parts::default(), handed: Parts::default(), candidates: Parts::default(), conveyors: Parts::default(), reanchored: Parts::default(), roots: Parts::default(), retiring: Vec::new(), departing: Vec::new(), reserved: Vec::new(), next: Vec::new(), pieces: body::Pieces::default(), members: Vec::new(),
         hierarchy_scratch: Vec::new(), reframed: Vec::new(), rate_writes: Parts::default(), rate_members: Vec::new(), driven_bodies: Vec::new(), prepared: 0, awake_parts: 0, awake_lag: Vec::new(), gravity: 196.2, clock,
+        connect_holds: Parts::default(),
         bodies: Bodies::default(), aero: Vec::new(), broad: Broad::default(), sleep: Sleep::default(), sleep_changed: true,
         islands: Islands::default(), contacts: Contacts::default(), events: events::Events::new(r), solver: Solver::default(),
         nextgen: nextgen::NextGen::new(), nextgen_sleep: nextgen::SleepChecks::default(), solver_override: engine.options.physics_solver.map(|s| s == crate::PhysicsSolver::NextGeneration), place_solver: 0, mechanical_links: None, sources: rows::Sources::default(), foci: Vec::new(), spheres: Vec::new(),
@@ -1908,6 +1911,7 @@ impl Physics {
         let mut first_winch_paid = false;
         if self.bodies.awake.is_empty() {
             self.rate_writes.clear();
+            self.connect_holds.clear();
             self.sources.notify(state, &mut self.bodies, &self.broad, schedule);
             let crossing = winches.as_ref().and_then(|w| schedule.idle_starts(fixed).iter().find(|&slice| {
                 w.advance_winches(self, state, rows::Schedule { slice, ..schedule }, fixed)
@@ -2272,6 +2276,7 @@ impl Physics {
         }
         if self.sleep_changed { b.compact_awake(&self.sleep); }
         self.rate_writes.clear();
+        self.connect_holds.clear();
     }
 }
 
