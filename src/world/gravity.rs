@@ -1736,6 +1736,13 @@ pub(in crate::world) fn still_frame_step_on() -> bool {
     crate::env_track::cached_os(crate::env_track::Key::REE_STILL_FRAME_STEP, &ON, |v| v.is_none_or(|v| v != "0"))
 }
 
+/// Kill switch: `REE_STILL_FRAME_PER_STEP=0` orthonormalises a still part's stored frame once per frame, not once per
+/// physics step (FLOAT-O, float-probes/rotation-writes).
+pub(in crate::world) fn still_frame_per_step_on() -> bool {
+    static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    crate::env_track::cached_os(crate::env_track::Key::REE_STILL_FRAME_PER_STEP, &ON, |v| v.is_none_or(|v| v != "0"))
+}
+
 /// Kill switch: `REE_MASS_ORDER=0` keeps ree's own float32 order for a ball's and a corner wedge's mass and a wedge's
 /// centre (FLOAT-O, [`part_body`]).
 pub(in crate::world) fn mass_order_on() -> bool {
@@ -2001,8 +2008,11 @@ pub(super) fn flight_steps<const RIGID: bool>(input: Input, body: Option<Body>,
     };
     // Whether this frame took a physics step, and whether any step turned the part (for `still_frame_step_on`).
     let (mut stepped_any, mut turned_any) = (false, false);
+    // How many physics steps this frame took (`still_frame_per_step_on`).
+    let mut steps = 0u32;
     while let Some((h, overlap)) = next(linear, prior_spin) {
         stepped_any = true;
+        steps += 1;
         let step_linear = linear;
         if overlap > 0.0 {
             stepped_frame = None;
@@ -2146,9 +2156,25 @@ pub(super) fn flight_steps<const RIGID: bool>(input: Input, body: Option<Body>,
     // 28-stud block spawned at CFrame.Angles(32°, 19°, 41°) and falling: its f1 quaternion at every creation residue
     // equals this step's (qy 0.0534003528 -> 0.0534003614, the others unchanged), where keeping the spawn frame left qy
     // 2.3 ulps low for good.
+    // The step is taken once per physics step, not per frame: rounded to float32 it is not idempotent for every frame.
+    // (rotation64's three float64 Newton–Schulz steps and orthonormal_step64's fourth, rounded once; for a frame this close
+    // to unit that rounds to the same float32 as one step, NS, from the float32 frame.)
+    // Studio 0.749 float-probes/rotation-writes (eight still rotated parts, all four creation residues, read every frame)
+    // gives NS^k of the spawn frame at every read, k = the physics steps taken: 2, 3 or at least 4 by frame 2 at creation
+    // residues 3, 2 and 1/0 (the birth ticks step the part), one more per 60 Hz frame. Once per frame, events/invalid-writes
+    // (CFrame.Angles(0.3, -0.5, 0.2), settled after two) left R10 an ulp high at f2.
     let still = part.filter(|_| rotation.is_none() && next_generation && stepped_any && !turned_any && trapezoid.is_none()
         && frame_step_on() && still_frame_step_on()).and_then(|p| p.frame.map(|(stored, _)| stored));
-    let rotation = rotation.or(still.map(|stored| (super::physics::orthonormal_step64(rotation64(stored)), false)));
+    let rotation = rotation.or(still.map(|stored| {
+        let count = if still_frame_per_step_on() { steps } else { 1 };
+        let mut frame = stored;
+        for _ in 0..count {
+            let next = super::physics::orthonormal_step64(rotation64(frame));
+            if next == frame { break; }
+            frame = next;
+        }
+        (frame, false)
+    }));
     let centre = turning.map(|body| body.centre);
     // A part that is not turning takes a rotation only from that step, written with its plain move (dom
     // `write_part_motion`): Studio keeps the wedges' origins exactly on the move (drop/wedge-corner-high x, z = 0).
@@ -2687,6 +2713,33 @@ mod frame_step_tests {
         assert_eq!((stepped.z_axis.y, stepped.z_axis.z), (spawn.z_axis.y, spawn.z_axis.z));
         // The step is idempotent: the frame stays put from f1 on, as Studio's does.
         assert_eq!(super::super::physics::orthonormal_step64(rotation64(stepped)), stepped);
+    }
+
+    #[test]
+    fn a_still_free_parts_frame_steps_once_per_physics_step() {
+        // Studio 0.749 events/invalid-writes: a still part spawned at CFrame.Angles(0.3, -0.5, 0.2) (built as ree builds it)
+        // reads R01 -0.174348727, R10 0.0509402752, R11 0.964440823 at f2 in every creation residue, two zero-turn steps
+        // from the spawn frame; one step leaves R10 at 0.0509402789 (float-probes/rotation-writes: one step per physics
+        // step at every residue, its birth steps included).
+        let spawn = Mat3::from_cols(Vec3::new(0.860_089_362, 0.050_940_275_2, 0.507_593_751),
+            Vec3::new(-0.174_348_742, 0.964_440_882, 0.198_636_413), Vec3::new(-0.479_425_55, -0.259_343_386, 0.838_386_655));
+        let still = |steps: &[f32]| {
+            let inertia = Mat3::from_diagonal(Vec3::splat(8.0 / 12.0));
+            let part = SinglePartFlight { centre: Vec3::new(0.0, 128.0, 0.0), mass: 1.0, isotropic: true, centred: true,
+                frame: Some((spawn, inertia)) };
+            let input = Input { linear: Vec3::ZERO, spin: Vec3::ZERO, push: Vec3::ZERO, twist: Vec3::ZERO, blast_twist: Vec3::ZERO,
+                first: false, steering: false, restart: None };
+            let mut steps = steps.iter().copied();
+            FRAME_STEP_TEST.with(|c| c.set(Some(true)));
+            let motion = flight_steps::<true>(input, Some(Body { mass: 1.0, centre: Vec3::ZERO, inertia }), (|_, _| Vec3::ZERO, |_, _, _| None),
+                Some(part), &mut FlightDrift::default(), FlightRules { next_generation: true, aero: None, centre: None },
+                |_, _| steps.next().map(|h| (h, 0.0))).0;
+            FRAME_STEP_TEST.with(|c| c.set(None));
+            motion.rotation.expect("a still part takes the zero-turn step").0
+        };
+        let two = still(&[1.0 / 240.0, 1.0 / 240.0]);
+        assert_eq!((two.y_axis.x, two.x_axis.y, two.y_axis.y), (-0.174_348_727, 0.050_940_275_2, 0.964_440_823));
+        assert_eq!(still(&[1.0 / 60.0]).x_axis.y, 0.050_940_278_9);
     }
 
     fn composed(spin: Vec3, steps: &[f32], on: bool) -> Motion {
