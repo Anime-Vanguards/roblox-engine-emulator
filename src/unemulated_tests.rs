@@ -854,6 +854,44 @@ end
     assert_eq!(summary["status"], "ok", "{summary}");
 }
 
+/// A position in a `loadstring` chunk is written as the VM writes its own errors' there, in the raised error, the `missing`
+/// line and the summary: `[string "Chunk"]` for a plain name, the name itself after `=` or `@`, each cut as Luau cuts a long
+/// one. The VM's text is read from an error it raises in the same chunk
+#[test]
+fn a_chunks_position_is_written_as_the_vm_writes_it() {
+    let names = [
+        r#""Chunk""#,
+        r#""=Equals""#,
+        r#""@Folder/File.luau""#,
+        r#"string.rep("n", 400)"#,
+        r#""=" .. string.rep("e", 400)"#,
+        r#""@" .. string.rep("a", 400)"#,
+        r#""Two\nlines""#,
+        "nil",
+    ];
+    for (case, name) in names.into_iter().enumerate() {
+        let harness = format!(
+            r#"return function(Context)
+	local Chunk = loadstring("local Fail = ... if Fail then local Nothing = nil return Nothing.x end return game:GetService('Stats'):GetTotalMemoryUsageMb()", {name})
+	print(pcall(Chunk, true))
+	print(pcall(Chunk, false))
+end
+"#
+        );
+        let summary = run_harness(&format!("Chunks{case}"), &harness, &["--run-context", "server", "--load-string", "--unemulated", "error"]);
+        let lines = other_lines(&summary);
+        let vm = lines[0].strip_prefix("print: false ").and_then(|line| line.split_once(":1: attempt to index nil")).map(|(vm, _)| vm).unwrap_or_else(|| panic!("{name}: {summary}"));
+        assert_eq!(lines[1], format!("print: false {vm}:1: Stats.GetTotalMemoryUsageMb is not emulated"), "{name}: {summary}");
+        assert_eq!(missing_lines(&summary), [format!("Stats.GetTotalMemoryUsageMb is not emulated @ {vm}:1")], "{name}: {summary}");
+        assert_eq!(summary["unemulated"][0]["first"], format!("{vm}:1"), "{name}: {summary}");
+        match case {
+            0 => assert_eq!(vm, r#"[string "Chunk"]"#),
+            3 => assert!(vm.starts_with(r#"[string "nnn"#) && vm.ends_with(r#"..."]"#) && vm.len() < 300, "{vm}"),
+            _ => {}
+        }
+    }
+}
+
 /// One use of each kind of report, run in both modes: `report` answers `reported` (what pcall gives, and whether a frame passed)
 /// as the engine did without the option; `error` raises at the call's line before anything waits. The `missing` line and the
 /// `unemulated` list are the same in both

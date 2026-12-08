@@ -350,9 +350,10 @@ pub fn traceback(lua: &Lua, thread: &LuaThread) -> Option<String> {
 }
 
 /// Where the running script is: the innermost frame of a script's Luau on `lua`'s running thread (the thread of the callback
-/// now running), as `<chunk>:<line>`, the chunk being the script's path in the DataModel as error positions name it
-/// (`ReplicatedStorage.Module:3`). C functions and the engine's own Luau (the `rur.*` and `ree.*` chunks: the prelude, the
-/// service stubs, the harness wrapper) are skipped; none when no script's frame is on the stack.
+/// now running), as `<chunk>:<line>`, the chunk written as the VM's own errors write it: the script's path in the DataModel
+/// (`ReplicatedStorage.Module:3`), and a `loadstring` chunk's name in `[string "..."]` (`[string "Chunk"]:1`). C functions and the
+/// engine's own Luau (the `rur.*` and `ree.*` chunks: the prelude, the service stubs, the harness wrapper) are skipped; none when
+/// no script's frame is on the stack.
 pub fn script_position(lua: &Lua) -> Option<String> {
     // SAFETY: the running thread's state, valid while the callback runs
     unsafe { script_position_on(lua.state()) }
@@ -363,6 +364,22 @@ pub fn script_position(lua: &Lua) -> Option<String> {
 /// # Safety
 /// `state` must be a live thread of the running VM.
 pub unsafe fn script_position_on(state: *mut mlua::ffi::lua_State) -> Option<String> {
+    // SAFETY: the caller's contract
+    unsafe { script_frame(state, |_, id, line| format!("{id}:{line}")) }
+}
+
+/// The name of [`script_position`]'s chunk as it was loaded, without its `=` or `@` (debug.getmemorycategory's, lua/globals.rs).
+pub fn script_chunk(lua: &Lua) -> Option<String> {
+    // SAFETY: the running thread's state, valid while the callback runs
+    unsafe { script_frame(lua.state(), |chunk, _, _| chunk.to_string()) }
+}
+
+/// `read`s the innermost frame of a script's Luau on `state`: its chunk's name without `=` or `@`, the VM's id of the chunk
+/// (`short_src`: what its error positions say, long names cut as it cuts them) and the line.
+///
+/// # Safety
+/// `state` must be a live thread of the running VM.
+unsafe fn script_frame<T>(state: *mut mlua::ffi::lua_State, read: impl FnOnce(&str, &str, std::ffi::c_int) -> T) -> Option<T> {
     use mlua::ffi;
     unsafe {
         let mut debug: ffi::lua_Debug = std::mem::zeroed();
@@ -370,7 +387,7 @@ pub unsafe fn script_position_on(state: *mut mlua::ffi::lua_State) -> Option<Str
         while level < 128 && ffi::lua_getinfo(state, level, c"sl".as_ptr(), &mut debug) != 0 {
             level += 1;
             // (a C function has no line)
-            if debug.currentline < 0 || debug.source.is_null() {
+            if debug.currentline < 0 || debug.source.is_null() || debug.short_src.is_null() {
                 continue;
             }
             let source = std::ffi::CStr::from_ptr(debug.source).to_string_lossy();
@@ -378,7 +395,9 @@ pub unsafe fn script_position_on(state: *mut mlua::ffi::lua_State) -> Option<Str
             if chunk == "[C]" || chunk.starts_with("rur.") || chunk.starts_with("ree.") {
                 continue;
             }
-            return Some(format!("{chunk}:{}", debug.currentline));
+            // (it may point into `debug`'s own buffer)
+            let id = std::ffi::CStr::from_ptr(debug.short_src).to_string_lossy();
+            return Some(read(chunk, &id, debug.currentline));
         }
     }
     None

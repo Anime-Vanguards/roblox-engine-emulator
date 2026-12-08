@@ -218,7 +218,7 @@ fn memory_categories(lua: &Lua, engine: &Rc<Engine>, r: &LuaTable) -> LuaResult<
                 return (true, instance.name.to_string());
             }
         }
-        let chunk = super::script_position(lua).and_then(|at| at.rsplit_once(':').map(|(chunk, _)| chunk.to_string()));
+        let chunk = super::script_chunk(lua);
         (false, chunk.map_or_else(|| "default".to_string(), |chunk| format!("={chunk}")))
     }
     fn current(lua: &Lua, engine: &Engine) -> LuaResult<LuaValue> {
