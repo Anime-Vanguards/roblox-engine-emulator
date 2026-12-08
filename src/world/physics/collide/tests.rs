@@ -1235,6 +1235,38 @@ fn nextgen_unit_race_admits_only_a_pair_out_of_contact() {
 }
 
 #[test]
+fn nextgen_unit_race_leaves_near_parallel_edges_to_the_pre_race_reading() {
+    // measure-humanoid/drive-rebuild-probe: an R6 arm above and beside a leg of its rig, at the poses ree reads them at.
+    // Their z edges are 5.95e-6 rad apart and read 5.4e-4 apart on that edge axis; every other axis overlaps by 2.25e-4
+    // or more. The race leaves the pair to `boxes_with`, which holds it with four points, in either order.
+    let arm = Pose {
+        pos: Vec3::new(-142.805_1, 2.998_043, 31.499_311),
+        rot: Mat3::from_cols_array(&[
+            0.030_291_624, -0.002_608_832_7, 0.999_537_9, 8.000_828e-5, 0.999_996_6, 0.002_607_605_2, -0.999_541_3, 9.827_054e-7,
+            0.030_291_734,
+        ]),
+    };
+    let leg = Pose {
+        pos: Vec3::new(-142.835_4, 0.999_856_35, 30.499_212),
+        rot: Mat3::from_cols_array(&[
+            0.030_297_635, -0.000_574_130_8, 0.999_540_9, 1.774_664_5e-5, 0.999_999_8, 0.000_573_856_47, -0.999_541_1, 3.520_035_5e-7,
+            0.030_297_643,
+        ]),
+    };
+    let pair = (block(0.5, 1.0, 0.5), arm, block(0.5, 1.0, 0.5), leg);
+    let swapped = (pair.2.clone(), pair.3, pair.0.clone(), pair.1);
+    for (m, old) in nextgen_both(&pair).into_iter().zip([before_race(&pair), before_race(&swapped)]) {
+        let (m, old) = (m.expect("the pair touches"), old.expect("boxes_with reads the pair"));
+        assert_eq!(m.len, 4);
+        assert_eq!(m.len, old.len);
+        assert!(m.points[..4].iter().any(|p| p.depth > 2e-4));
+        for (p, q) in m.points[..4].iter().zip(&old.points) {
+            assert_eq!((p.pos, p.depth.to_bits(), p.id), (q.pos, q.depth.to_bits(), q.id));
+        }
+    }
+}
+
+#[test]
 fn nextgen_unit_race_leaves_axis_aligned_pairs_to_the_common_frame() {
     // Equal turns that are axis-aligned keep the common frame's reading bit for bit, touching or 2^-21 apart.
     for gap in [0.0, 4.768_371_6e-7, -4.768_371_6e-7] {

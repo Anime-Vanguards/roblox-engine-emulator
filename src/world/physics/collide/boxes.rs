@@ -239,6 +239,13 @@ struct Race {
 /// decides: above 0 the pair overlaps, else it waits. Fits 275 of the 276 boxes (both one-point partials and 48
 /// admitted), where the common-frame reading missed 16 and both partials; the one miss, Slope26.2_41A, is an edge winner
 /// where Studio keeps four points. `None` past `oriented`'s size ratio.
+///
+/// Edge pairs within 0.01 rad of parallel (squared sine under 1e-4, `boxes_with`'s limit for building an edge contact)
+/// do not race. measure-humanoid/drive-rebuild-probe: an R6 arm above and beside a leg of its rig, their z edges 5.95e-6
+/// rad apart, read 5.4e-4 apart on that edge axis (5.35e-4 in f64) where every other axis overlaps by 2.25e-4 or more.
+/// Racing it refused a pair `boxes_with` holds with four points, and the rig's max rotation error rose 12.2 -> 50.6
+/// degrees; Studio's reading of such a pair is unmeasured. The sweep's pairs turn alike, so their edges are parallel
+/// (length 0) or about 1 rad apart.
 fn unit_race(a: Vec3, pa: &Pose, b: Vec3, pb: &Pose) -> Option<Race> {
     if a.max_element().max(b.max_element()) > 128.0 * a.min_element().min(b.min_element()) {
         return None;
@@ -256,8 +263,8 @@ fn unit_race(a: Vec3, pa: &Pose, b: Vec3, pb: &Pose) -> Option<Race> {
         let c = Vec3A::from(r.col(j));
         let (raw, length2) = edge_lanes(j, (av.yzx(), av.zxy()), (offset.yzx(), offset.zxy()), (c.yzx(), c.zxy()), abs, b);
         for i in 0..3 {
-            // A parallel (or NaN) edge pair has no axis.
-            if length2[i] > 1e-12 {
+            // A parallel, near-parallel (see above) or NaN edge pair has no axis.
+            if length2[i] > 1e-4 {
                 let d = raw[i] / length2[i].sqrt();
                 if d < race.depth {
                     race = Race { depth: d, edge: Some((i, j)) };
