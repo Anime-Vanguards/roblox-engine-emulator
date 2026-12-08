@@ -694,10 +694,10 @@ impl Physics {
         let parts = &self.members[..];
         let p = &mut self.pieces;
         p.clear();
-        p.masses.extend(parts.iter().enumerate().map(|(i, &part)| gravity::local_mass(state, setup, i, part)));
+        p.masses.extend(parts.iter().enumerate().map(|(i, &part)| gravity::solver_mass(state, setup, i, part, next_generation)));
         let mut mass = if carries_visuals {
             // A joint-carried visual can still contribute to its carrier's mass and inertia.
-            gravity::body_with_scratch(state, setup, assembly, &mut self.mass_parts, |i, part| gravity::local_mass(state, setup, i, part))
+            gravity::body_with_scratch(state, setup, assembly, &mut self.mass_parts, |i, part| gravity::solver_mass(state, setup, i, part, next_generation))
         } else {
             gravity::body_with_scratch(state, setup, parts, &mut self.mass_parts, |i, _| p.masses[i])
         };
@@ -1133,7 +1133,7 @@ impl Physics {
             let masses = &b.part_mass[range.clone()];
             let mut body = if b.meta[id].visual_parts != 0 && !b.meta[id].anchored {
                 let assembly = joints::assembly_parts(state, &engine.reflection, b.meta[id].root);
-                gravity::body_with_scratch(state, setup, &assembly, &mut self.mass_parts, |i, part| gravity::local_mass(state, setup, i, part))
+                gravity::body_with_scratch(state, setup, &assembly, &mut self.mass_parts, |i, part| gravity::solver_mass(state, setup, i, part, next_generation))
             } else {
                 gravity::body_with_scratch(state, setup, parts, &mut self.mass_parts, |i, _| masses[i])
             };

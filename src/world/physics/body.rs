@@ -481,7 +481,7 @@ impl Bodies {
         let shapes = self.shape_space.resize(old_shapes, pieces.colliders.len(), self.shapes.len());
         let valid = Self::valid(&body) && pieces.poses.iter().all(|p| p.pos.is_finite() && p.rot.is_finite());
         let inverse_mass = if valid && !anchored { body.mass.recip() } else { 0.0 };
-        let inverse = Self::inverse_inertia(inverse_mass, body.inertia);
+        let inverse = self.solver_inverse_inertia(inverse_mass, body.inertia);
         let root = anchor.unwrap_or_else(|| members[0]);
         let previous = reuse.map(|id| &self.meta[id]).filter(|m| m.root == root && m.anchored == anchored);
         let first = previous.is_none_or(|m| m.first);
@@ -672,7 +672,7 @@ impl Bodies {
         self.rot[id] = Quat::IDENTITY;
         self.rot_mat[id] = Mat3::IDENTITY;
         self.local_inertia[id] = body.inertia;
-        let inverse = Self::inverse_inertia(self.inv_mass[id], body.inertia);
+        let inverse = self.solver_inverse_inertia(self.inv_mass[id], body.inertia);
         self.local_inverse[id] = inverse;
         self.inv_inertia[id] = inverse;
         self.meta[id].refresh = true;
@@ -682,6 +682,13 @@ impl Bodies {
     fn inverse_inertia(inverse_mass: f32, inertia: Mat3) -> Mat3 {
         if inverse_mass == 0.0 { return Mat3::ZERO; }
         crate::world::gravity::finite_inverse_inertia(inertia).unwrap_or(Mat3::ZERO)
+    }
+
+    /// The inverse a body's inertia gets: the cofactor form under the NextGen solver (gravity::solver_mass).
+    fn solver_inverse_inertia(&self, inverse_mass: f32, inertia: Mat3) -> Mat3 {
+        if !(self.next_generation && crate::world::gravity::scaled_solver_inertia_on()) { return Self::inverse_inertia(inverse_mass, inertia); }
+        if inverse_mass == 0.0 { return Mat3::ZERO; }
+        crate::world::gravity::solver_inverse_inertia(inertia).unwrap_or(Mat3::ZERO)
     }
 
     pub fn rotate(&mut self, id: BodyId, turn: Quat) {
@@ -754,6 +761,8 @@ impl Bodies {
             let mut momentum = self.momentum(id);
             // A settled turn already takes the small-turn branch inside the trapezoid.
             let mut settled_turn = false;
+            // Whether a joint's correction turned the momentum (it is then carried back into the spin).
+            let mut corrected = false;
             if self.meta[id].constrained && !self.meta[id].contact {
                 if self.correction.spin[id] == Vec3::ZERO {
                     let deflection = self.inv_inertia[id] * spin.cross(momentum) * (0.5 * dt * dt);
@@ -772,6 +781,7 @@ impl Bodies {
                     let physical = Quat::from_scaled_axis(spin * dt);
                     let correction = turn * physical.conjugate();
                     momentum = correction * momentum;
+                    corrected = true;
                     // NextGen joints always write a correction, so this is every jointed link's turn. Explicit, it keeps
                     // L but not a·L. Free flight's gate: an isotropic body, or one spinning about a principal axis,
                     // keeps the explicit turn.
@@ -786,8 +796,21 @@ impl Bodies {
                 }
             }
             if self.next_generation && !settled_turn { turn = small_turn(turn); }
+            // With Studio's scaled moments and cofactor inverse (REE_NG_SCALED_INERTIA), I·J misses 1 by an ulp (0.99999988 on
+            // a density-0.7 2-stud box), so carrying the spin through the momentum shrank it every substep. Studio keeps the
+            // spin of an isotropic body, or of one turning only about a principal axis, and takes it through I and J once per
+            // restart, never per substep (FLOAT-O); mover-props/vectorforce-relative-attachment1 kept Studio's f1 only so.
+            // A free body, or a jointed one in contact, skips the joint block above, so its momentum is the untouched I·ω:
+            // contact impulses are already in ω and the carry only ever added the gyroscopic part, which is exactly zero in
+            // both kept cases. `spin × L == 0` is an exact test, so in practice the principal case only catches a spin
+            // along a world axis that is also a body axis; a spin along an off-axis principal direction still takes the carry.
+            let keeps_spin = !corrected && self.next_generation && crate::world::gravity::scaled_solver_inertia_on() && {
+                let local = self.local_inertia[id];
+                local == Mat3::from_diagonal(Vec3::splat(local.x_axis.x))
+                    || (self.correction.spin[id] == Vec3::ZERO && spin.cross(momentum) == Vec3::ZERO)
+            };
             self.rotate(id, turn);
-            self.velocity.spin[id] = self.inv_inertia[id] * momentum;
+            if !keeps_spin { self.velocity.spin[id] = self.inv_inertia[id] * momentum; }
         }
         self.place_shapes(id);
     }
@@ -960,6 +983,39 @@ mod tests {
         }
         let axial = bodies.velocity.spin[id].dot(bodies.rot[id] * Vec3::Y);
         assert!((axial - 1e-3).abs() < 1e-5, "long-axis spin {axial}");
+    }
+
+    #[test]
+    fn nextgen_free_tumbler_holds_its_world_momentum_under_scaled_inertia() {
+        // REE_NG_SCALED_INERTIA's I·J misses 1 by an ulp, and a tumbler (spin × L ≠ 0) still carries its spin through the
+        // momentum every substep. A free 1x2x4 density-0.7 brick at gravity 0, spun off its axes for 10 s at 240 Hz, must
+        // drift in world |L| no more than twice as far as with the switch off, or stay within 1e-5 of it.
+        let drift = |on: bool| {
+            let job = crate::env_track::Job::new([("REE_NG_SCALED_INERTIA", Some(if on { "1" } else { "0" }))]).unwrap();
+            let _entered = crate::env_track::enter(Some(job));
+            let (size, density) = (Vec3::new(1.0, 2.0, 4.0), 0.7);
+            let mass = size.x * size.y * size.z * density;
+            let moments = if on {
+                crate::world::gravity::scaled_inertia(Vec3::splat(1.0 / 6.0), size) * density
+            } else {
+                Vec3::new(size.y * size.y + size.z * size.z, size.x * size.x + size.z * size.z, size.x * size.x + size.y * size.y) / 12.0 * mass
+            };
+            let mut bodies = Bodies { next_generation: true, ..Bodies::default() };
+            let world = InstanceId { index: 0, generation: 1 };
+            let part = InstanceId { index: 1, generation: 1 };
+            let id = bodies.add(world, &[part], Body { mass, centre: Vec3::ZERO, inertia: Mat3::from_diagonal(moments) }, false);
+            bodies.velocity.spin[id] = Vec3::new(1.3, -2.1, 0.7);
+            let start = bodies.momentum(id).length();
+            let mut worst = 0.0_f32;
+            for _ in 0..2400 {
+                bodies.integrate_pose(id, 1.0 / 240.0);
+                worst = worst.max((bodies.momentum(id).length() - start).abs() / start);
+            }
+            worst
+        };
+        let (on, off) = (drift(true), drift(false));
+        eprintln!("free tumbler world |L| drift over 10 s: on {on:e}, off {off:e}");
+        assert!(on <= 2.0 * off || on < 1e-5, "world |L| drift with scaled inertia {on:e}, without {off:e}");
     }
 
     #[test]

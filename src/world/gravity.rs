@@ -853,7 +853,7 @@ fn part_body<const SCALED_INERTIA: bool>(state: &State, setup: &Setup, part: Ins
 /// Scale the unit-density primitive's second moments about its centre, then recover its principal moments.
 /// Studio 0.747 events/inertia: a 2×4×6 brick gives 207.9999847, 159.9999847 and 79.99999237.
 /// Both torque conversions and an explosion's first angular impulse use these moments.
-fn scaled_inertia(unit: Vec3, size: Vec3) -> Vec3 {
+pub(in crate::world) fn scaled_inertia(unit: Vec3, size: Vec3) -> Vec3 {
     if size == Vec3::ONE { return unit; }
     let half_trace = (unit.x + unit.y + unit.z) * 0.5;
     let second = (Vec3::splat(half_trace) - unit) * size * size;
@@ -907,6 +907,35 @@ pub(super) type MassParts = Vec<(Affine3A, Vec3, f32, Mat3)>;
 
 pub(super) fn local_mass(state: &State, setup: &Setup, index: usize, part: InstanceId) -> LocalMass {
     if index > 0 && massless(state, setup, part) { (0.0, Mat3::ZERO, Vec3::ZERO) } else { part_body::<false>(state, setup, part) }
+}
+
+/// A solver body's part (physics::assemble): under the NextGen solver its moments are Studio's scaled form, as
+/// [`body_for_torque`] and [`body_for_blast`] read them. Studio 0.749 measure-constraints/rocket-steering: the first
+/// steering step of a 2-stud cube spun it -0.0396972261 rad/s, ree -0.0396972224 with mass × moments (5.333333492)
+/// and glam's inverse; the scaled moment (5.333333015) and the cofactor inverse give Studio's value on every
+/// axis-aligned arm, and FLOAT-O's spin restart pins the same pair (0.006868132390 for the density-0.7 brick).
+pub(super) fn solver_mass(state: &State, setup: &Setup, index: usize, part: InstanceId, next_generation: bool) -> LocalMass {
+    if !(next_generation && scaled_solver_inertia_on()) { return local_mass(state, setup, index, part); }
+    if index > 0 && massless(state, setup, part) { (0.0, Mat3::ZERO, Vec3::ZERO) } else { part_body::<true>(state, setup, part) }
+}
+
+/// Kill switch: `REE_NG_SCALED_INERTIA=0` gives a NextGen solver body mass × moments and glam's inverse, as before
+/// ([`solver_mass`], [`solver_inverse_inertia`]).
+pub(in crate::world) fn scaled_solver_inertia_on() -> bool {
+    static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    crate::env_track::cached_os(crate::env_track::Key::REE_NG_SCALED_INERTIA, &ON, |v| v.is_none_or(|v| v != "0"))
+}
+
+/// A NextGen solver body's inverse inertia: the cofactor form Studio's restart and steering read, glam's where the
+/// determinant leaves binary32's normal range. A tiny part whose determinant is subnormal therefore takes glam's
+/// inverse and can miss Studio's by a few ulps.
+pub(super) fn solver_inverse_inertia(inertia: Mat3) -> Option<Mat3> {
+    let det = inertia.determinant();
+    if det.is_normal() && det > 0.0 {
+        let inverse = inverse_inertia(inertia);
+        if inverse.is_finite() { return Some(inverse); }
+    }
+    finite_inverse_inertia(inertia)
 }
 
 fn mass_part(at: Affine3A, (mass, own, centre): LocalMass) -> (Affine3A, Vec3, f32, Mat3) {
