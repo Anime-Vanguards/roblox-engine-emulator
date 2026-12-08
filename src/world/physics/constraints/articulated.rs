@@ -780,11 +780,16 @@ impl Source for Articulations {
                 // takes 120 Hz from the first two-tick start after a tick that doesn't (0.219 of 0.463, then 0.081 of
                 // 0.417). That is 1,1,1,2 at r1, where the even-tick birth gave 1,2,2, and at r3; r2 keeps 1,1,2. A rope
                 // born at or inside its Length keeps the plain birth. REE_NEXTGEN_ROPE_PAST_BIRTH=0 turns it off.
-                if !established && rope_past_birth()
+                // With [`rope_late_promote`] that holds only for a rope with a mobile end in its first frame or one that has
+                // stepped in a mechanism before; a rope past its Length on bodies that have only flown free takes the
+                // correction promotion instead.
+                if !established
                     && let Settings::Distance(DistanceJoint::Rope { length, .. }) = &joint.settings
                     && let [Some(p0), Some(p1)] = joint.ends.map(|end| step.part_pose(end.part).map(|pose| pose.compose(end.local).pos))
                     && (p1 - p0).length() > *length {
-                    corrections.initially_fine.extend(bodies);
+                    let fresh = bodies.iter().any(|&id| step.born_mobile(id) || step.mechanism_seen(id));
+                    if rope_late_promote() && !fresh { corrections.linear.push(bodies); }
+                    else if rope_past_birth() { corrections.initially_fine.extend(bodies); }
                 }
                 return;
             }
@@ -987,4 +992,20 @@ fn distance_stop_rate() -> bool {
 fn rope_past_birth() -> bool {
     static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
     crate::env_track::cached_os(crate::env_track::Key::REE_NEXTGEN_ROPE_PAST_BIRTH, &ON, |v| v.is_none_or(|v| v != "0"))
+}
+
+/// A rope that pulls on bodies past their first frame and outside any mechanism (enabled late, or reaching its Length
+/// for the first time) doesn't start fine from tick 0 as a rope born past its Length does: its island takes the coarse
+/// step first, and the correction promotion (`rate::CorrectionRates::promote`) decides the fine ticks after it. Studio
+/// 0.749 measure-constraints/rope-hidden-endpoints (r0 solver trace): four ropes enabled on frame 12 at 5.05 studs
+/// against a Length of 4, on loads in free fall since frame 0, step 1/60 on tick 0 and then 240 Hz on ticks 1 to 3
+/// (4b5, 1b4, 1b4, 1b4); ree took 240 Hz from tick 0. The same ropes enabled again on frame 48, after a mechanism from
+/// frame 12 to 40 and eight frames of free fall, step 240 Hz from tick 0 with no hold (1b4 x4, then 4b5), as the
+/// rope-past birth gives: a mobile end that has stepped in a mechanism before (`mechanism_seen`) keeps that rule.
+/// The rule reads `born_mobile`, not `first`: an anchored part is never prepared, so it never clears `meta.first`, and
+/// that alone had given the frame-12 ropes (anchored at one end) the rope-past birth.
+/// `REE_NEXTGEN_ROPE_LATE_PROMOTE=0` gives every rope past its Length outside a mechanism the rope-past birth again.
+fn rope_late_promote() -> bool {
+    static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    crate::env_track::cached_os(crate::env_track::Key::REE_NEXTGEN_ROPE_LATE_PROMOTE, &ON, |v| v.is_none_or(|v| v != "0"))
 }

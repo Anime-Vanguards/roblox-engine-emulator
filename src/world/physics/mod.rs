@@ -2162,7 +2162,7 @@ impl Physics {
                             }
                         }
                     }
-                    if b.meta[id].rate_link.has_source() { b.meta[id].last_source_width = stride as u8; }
+                    if b.meta[id].rate_link.has_source() { b.meta[id].last_source_width = stride as u8; b.meta[id].mechanism_seen = true; }
                     if let Some(faster) = clock.promotion_at(tick.index) {
                         // 0.749 pivot-rate-gap PH9 uses the entire old impulse.
                         // Another start in this callback trims the old step's pose.

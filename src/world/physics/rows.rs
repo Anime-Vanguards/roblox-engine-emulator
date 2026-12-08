@@ -763,6 +763,10 @@ impl<'a> Step<'a> {
     pub(super) fn fine_tick(&self) -> usize { self.schedule.first + self.schedule.slice }
     /// The body is in its first frame.
     pub(super) fn born(&self, id: BodyId) -> bool { self.bodies.meta[id].first }
+    /// A body that moves, in its first frame. An anchored part is never prepared, so it keeps `first` for good.
+    pub(super) fn born_mobile(&self, id: BodyId) -> bool { let m = &self.bodies.meta[id]; m.first && !m.anchored }
+    /// The body has stepped in a mechanism before, this frame's or an earlier one (`Assembly::mechanism_seen`).
+    pub(super) fn mechanism_seen(&self, id: BodyId) -> bool { self.bodies.meta[id].mechanism_seen }
     /// The frame starts off the 60 Hz world step's grid of fine ticks: a world at creation residue 1 to 3.
     pub(super) fn off_world_grid(&self) -> bool { !self.schedule.first.is_multiple_of(4) }
     pub(super) fn adaptive_translation(&self) -> bool { !self.world_clock.fixed.get() }

@@ -46,6 +46,13 @@ pub(super) struct Assembly {
     pub rate_link: super::rate::RateLink,
     /// Rate accepted by this mechanism on its last physical start; zero before its first start.
     pub last_source_width: u8,
+    /// The body has taken a physical start in a mechanism (`last_source_width` set) since it was indexed: kept when the
+    /// mechanism ends, unlike `last_source_width`. Measured: it still holds after eight free frames
+    /// (measure-constraints/rope-hidden-endpoints, f40 to f48); that it holds for good is assumed. A re-index keeps it
+    /// only with the same root part and anchoring, like `first` and `born`: a merge takes the flag of the assembly whose
+    /// root survives (not both), and a split leaves it on the piece that keeps the root, with the others starting
+    /// unset. Merge and split are unmeasured.
+    pub mechanism_seen: bool,
     pub requested_source_width: u8,
     pub source_change: Option<super::rows::SourceChange>,
     pub gravity_samples: super::rate::GravitySamples,
@@ -561,6 +568,7 @@ impl Bodies {
         let early_half_step = previous.is_some_and(|m| m.early_half_step);
         let mass_before = previous.filter(|_| same_members).map_or(body.mass, |m| m.mass_before);
         let born = previous.map_or(usize::MAX, |m| m.born);
+        let mechanism_seen = previous.is_some_and(|m| m.mechanism_seen);
         let written_frame_end = previous.and_then(|m| m.written_frame_end);
         put(&mut self.meta, id, Assembly {
             published_awake: 0, woke_since_prepare, filter_wake,
@@ -570,7 +578,7 @@ impl Bodies {
             band_hold: None,
             root, mass: body.mass, mass_before, joint_pose_scale: if inverse_mass > 0.0 { body.mass.powf(0.7) } else { 1.0 },
             valid, invalid_rotation: false, visual_parts: 0, world, parts: parts.clone(), shapes: shapes.clone(),
-            first, anchored, refresh: true, prepared: false, near: false, unkicked: None, unkicked_fresh: false, unfolded: None, rate_link: super::rate::RateLink::Free, last_source_width: 0, requested_source_width: 4, source_change: None, gravity_samples: Default::default(), pair_epoch: 0, stride: 1, driven_rate: Default::default(), rate_change, min_edge: f32::INFINITY, through: 0, born, flight_end: 0, contact: false, constrained: false, held: false, humanoid: false, driven_awake: false, reframe: false, changed: false, quiet, recheck, resized_asleep: false, keep_resize_asleep: false, radius: 0.0,
+            first, anchored, refresh: true, prepared: false, near: false, unkicked: None, unkicked_fresh: false, unfolded: None, rate_link: super::rate::RateLink::Free, last_source_width: 0, mechanism_seen, requested_source_width: 4, source_change: None, gravity_samples: Default::default(), pair_epoch: 0, stride: 1, driven_rate: Default::default(), rate_change, min_edge: f32::INFINITY, through: 0, born, flight_end: 0, contact: false, constrained: false, held: false, humanoid: false, driven_awake: false, reframe: false, changed: false, quiet, recheck, resized_asleep: false, keep_resize_asleep: false, radius: 0.0,
             last_pose_dt: 0.0, flight_shape: super::FlightShape::Other, flight_drift: Default::default(), flight_spin: Default::default(), early_half_step, start: body.centre, start_rot: Quat::IDENTITY, last_linear: Vec3::ZERO, last_spin: Vec3::ZERO, board: None, board_flight: None,
             written_frame_end,
             stored_frame: None,
