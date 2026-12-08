@@ -600,6 +600,10 @@ pub struct Row {
     /// Next Generation solver: for a distance row (a rod), the world span from end 0's attachment point to end 1's, with
     /// `position_arm` set too: the position stage adds the distance's curvature. `None` for a point block.
     pub position_span: Option<Vec3>,
+    /// Next Generation solver: a rail row (prismatic, cylindrical): its normal turns with end 0 while the point it
+    /// holds is end 1's attachment, `position_arm` giving both ends' arms to that point. The position stage adds the
+    /// rail's curvature (normal and point both turning), not a point block's.
+    pub position_rail: bool,
     /// Next Generation solver: the row's multiplier starts at `impulse` (already rescaled to this step's width by its
     /// emitter) instead of zero. A pivot's point rows carry it over (Studio 0.749's hundred-link chain), and so does a
     /// ControllerManager (CONTROLLER-O c09turn: Studio's turn row starts the first unsaturated frame at its bound).
@@ -674,6 +678,7 @@ impl Row {
         Self { bodies: [body, body], mechanism: None, compliance: 0.0, jacobian: [jacobian, Jacobian::default()], target,
             position_target: None, joint_pose_mass: false, midpoint_axis: 0, pivot_start: false, min_impulse: limits[0], max_impulse: limits[1], impulse: 0.0, magnitude_axes: 1,
             impulse_dt: 0.0, warm_start_normal: false, clamped_extension: false, error: None, block: 0, penalty_scale: None, position_penalty_scale: None, position_cap: None, force: None, position_arm: None, position_span: None, warm: false, rigid: false,
+            position_rail: false,
             disc: 0.0,
             tangent: 0,
             applied: false,
@@ -687,6 +692,7 @@ impl Row {
         Self { bodies, mechanism: None, compliance: 0.0, jacobian: [Jacobian { linear: -axis, angular: offsets[0].cross(-axis) },
             Jacobian { linear: axis, angular: offsets[1].cross(axis) }], target, position_target: None, joint_pose_mass: false, midpoint_axis: 0, pivot_start: false,
             min_impulse: limits[0], max_impulse: limits[1], impulse: 0.0, impulse_dt: 0.0, warm_start_normal: false, clamped_extension: false, magnitude_axes: 1, error: None, block: 0, penalty_scale: None, position_penalty_scale: None, position_cap: None, force: None, position_arm: None, position_span: None, warm: false, rigid: false,
+            position_rail: false,
             disc: 0.0,
             tangent: 0,
             applied: false,

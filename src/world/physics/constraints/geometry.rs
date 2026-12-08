@@ -332,6 +332,12 @@ impl Pair {
         Row::point(self.bodies, self.centres.map(|c| p - c), axis, 0.0, FREE)
     }
 
+    /// A rail row's arms: from each centre of mass to end 1's attachment, the point `rail_row` holds on end 0's rail.
+    pub fn rail_arms(&self) -> [Vec3; 2] {
+        let p = self.frames[1].pos;
+        self.centres.map(|c| p - c)
+    }
+
     pub fn pin(&self, rows: &mut Rows<'_>) {
         let offsets = [self.frames[0].pos - self.centres[0], self.frames[1].pos - self.centres[1]];
         let error = self.gap();
@@ -395,6 +401,9 @@ impl Pair {
             for axis in [reference.y_axis, reference.z_axis] {
                 let mut row = self.rail_row(axis);
                 row.position_cap = Some(cap);
+                // Studio's position step carries the rail's curvature (S31 movers: nextgen `rail_curvature`).
+                row.position_arm = Some(self.rail_arms());
+                row.position_rail = true;
                 rows.lock_error(row, POINT, transverse.dot(axis));
             }
             return;

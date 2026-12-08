@@ -977,6 +977,7 @@ pub(super) fn equation(kind: super::Kind, joint: bool, k: f64) -> super::Eq {
         left: false,
         pin: false,
         soft: 0.0,
+        rail: false,
         scale: JOINT_PENALTY, position_scale: JOINT_PENALTY, positional: false, sign: 1.0, boundary: 0.0, boundary_pose: 0.0, arm: None, span: None, write: Write::None, magnitude_axes: 1, active: true, p: 0.0, h: [0.0; 3], logged: super::Logged::AsSolved }
 }
 
@@ -2008,4 +2009,85 @@ fn nextgen_box_admission_seeds_the_tower_to_its_fixpoint() {
             end
         "#));
     }
+}
+
+#[test]
+fn nextgen_a_body_born_off_its_rail_curves_its_position_step_as_studio() {
+    // fuzz-reduce-c1/r1350-nocontact, Studio 0.749 trace solve 1:0: a 71.6-mass cylinder (a welded ballast in its
+    // assembly) born 4.5 studs off a PrismaticConstraint's rail to an anchored pivot. Studio's first position step moves it
+    // 0.271896498 stud and turns it 0.04941154 rad (max_position_correction). Without the rail's curvature: 0.346823.
+    use super::{Blocks, Kind, Local, NextGen, FIXED};
+    let m = 71.6048355102539;
+    let inertia = [63.70270538330078, -0.9072059988975525, 1.832629550335696e-7, -0.9072059988975525, 82.21844482421875,
+        -4.049707412719727, 1.832629550335696e-7, -4.049708366394043, 68.4166488647461];
+    let inv_inertia = [0.01570039428770542, 0.0001737461716402322, 0.000010284314157615881, 0.0001737461716402322,
+        0.012200208380818367, 0.0007221527630463243, 0.000010284316886099987, 0.000722152937669307, 0.014659070409834385];
+    let local = Local { id: vec![0], m: vec![m], inv_m: vec![1.0 / m], inertia: vec![inertia], inv_inertia: vec![inv_inertia],
+        vt: vec![[0.0; 6]], v: vec![[0.0; 6]], v0: vec![[0.0; 6]] };
+    // The rail's two rows (block 0) at the pivot's arm, then the three rotation locks (block 1), with the shifts ree logged.
+    let arm = [3.974331298, -0.006417247368, 0.0];
+    let rows: [([f64; 6], u16, f64); 5] = [
+        ([0.70710688829422, -0.6830127835273743, 0.1830127239227295, -0.0011744429357349873, -0.7273532152175903, -2.7099814414978027], 0, 0.30000001192092896),
+        ([0.0, -0.2588191032409668, -0.9659260511398315, 0.006198612507432699, 3.8389101028442383, -1.0286328792572021], 0, -3.725290298461914e-9),
+        ([0.0, 0.0, 0.0, -0.7071067690849304, -0.6830129027366638, 0.18301275372505188], 1, -0.01921672932803631),
+        ([0.0, 0.0, 0.0, 0.70710688829422, -0.6830127835273743, 0.1830127239227295], 1, 0.046393319964408875),
+        ([0.0, 0.0, 0.0, 0.0, -0.2588191032409668, -0.9659260511398315], 1, -0.014745524153113365),
+    ];
+    let step = |rail: bool| {
+        let mut eqs: Vec<_> = rows.iter().map(|&(j, block, shift)| {
+            let mut eq = equation(Kind::Bounded, true, 0.0);
+            eq.local = [0, FIXED];
+            eq.j[0] = j;
+            eq.lo = f64::NEG_INFINITY;
+            eq.block = block;
+            eq.angular = block == 1;
+            eq.shift = shift;
+            eq.positional = true;
+            if block == 0 && rail { (eq.arm, eq.rail) = (Some([arm, [0.0; 3]]), true); }
+            eq
+        }).collect();
+        let (mut grad, mut delta, mut dense, mut diag) = (Vec::new(), Vec::new(), Vec::new(), Vec::new());
+        let (shift, _) = NextGen::position_stage(&local, &mut eqs, 196.2, 1.0 / 240.0, &mut grad, &mut delta, &mut dense, &mut diag,
+            &mut Default::default(), &mut Blocks::default(), 1, 30, 0, None);
+        let d = shift[0];
+        ((d[0] * d[0] + d[1] * d[1] + d[2] * d[2]).sqrt(), (d[3] * d[3] + d[4] * d[4] + d[5] * d[5]).sqrt())
+    };
+    let (moved, turned) = step(true);
+    assert!((moved - 0.271896498).abs() < 2e-6 && (turned - 0.04941154).abs() < 2e-6, "{moved} {turned}");
+    let (moved, turned) = step(false);
+    assert!((moved - 0.346823).abs() < 2e-6 && (turned - 0.052062).abs() < 2e-6, "{moved} {turned}");
+}
+
+#[test]
+fn nextgen_rail_curvature_is_the_hessian_of_the_rail_gap_on_both_ends() {
+    // C = (R₀n)·(p₁ − p₀): the normal on end 0, the point at end 1's attachment, arms D (end 0) and r (end 1). Checked
+    // against central differences of C over both ends' (linear, angular) coordinates.
+    use super::{rail_curvature, Kind};
+    let (n, d, r) = ([0.48, -0.6, 0.64], [2.5, -0.75, 1.25], [0.3, 0.9, -0.4]);
+    let dt = 1.0 / 240.0;
+    let mut eq = equation(Kind::Bounded, true, 1.0);
+    eq.j[0][..3].copy_from_slice(&n);
+    eq.target = 1.0 / dt;
+    let h = rail_curvature(&[eq], [d, r], [true, true], dt);
+    let rotate = |t: [f64; 3], x: [f64; 3]| {
+        let angle = (t[0] * t[0] + t[1] * t[1] + t[2] * t[2]).sqrt();
+        if angle == 0.0 { return x; }
+        let k = t.map(|v| v / angle);
+        let (c, s) = (angle.cos(), angle.sin());
+        let kx = [k[1] * x[2] - k[2] * x[1], k[2] * x[0] - k[0] * x[2], k[0] * x[1] - k[1] * x[0]];
+        let kd = k[0] * x[0] + k[1] * x[1] + k[2] * x[2];
+        std::array::from_fn(|i| x[i] * c + kx[i] * s + k[i] * kd * (1.0 - c))
+    };
+    // End 0's own point cancels against its normal's turn, so p₁ − c₀' is all C needs: D − r + x₁ + R₁r − x₀.
+    let gap = |q: [f64; 12]| {
+        let normal = rotate([q[3], q[4], q[5]], n);
+        let turned = rotate([q[9], q[10], q[11]], r);
+        (0..3).map(|i| normal[i] * (d[i] - r[i] + q[6 + i] + turned[i] - q[i])).sum::<f64>()
+    };
+    let e = 1e-4;
+    for a in 0..12 { for b in 0..12 {
+        let at = |sa: f64, sb: f64| { let mut q = [0.0; 12]; q[a] += sa * e; q[b] += sb * e; gap(q) };
+        let exact = (at(1.0, 1.0) - at(1.0, -1.0) - at(-1.0, 1.0) + at(-1.0, -1.0)) / (4.0 * e * e);
+        assert!((h[a][b] - exact).abs() < 1e-6, "{a},{b}: {} vs {exact}", h[a][b]);
+    } }
 }

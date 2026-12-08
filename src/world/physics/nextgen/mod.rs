@@ -85,6 +85,11 @@ fn slack_exit() -> bool {
     static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
     crate::env_track::cached_os(crate::env_track::Key::REE_SLACK_EXIT, &ON, |v| v.is_none_or(|v| v != "0"))
 }
+/// `REE_NEXTGEN_RAIL_CURVATURE=0` leaves a rail's curvature out of the position stage (`rail_curvature`).
+fn rail_curvature_on() -> bool {
+    static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    crate::env_track::cached_os(crate::env_track::Key::REE_NEXTGEN_RAIL_CURVATURE, &ON, |v| v.is_none_or(|v| v != "0"))
+}
 /// `REE_POSITION_FRICTION=0` leaves a contact's friction rows out of the position stage, as before FRICTION-O's rule.
 fn position_friction() -> bool {
     static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
@@ -205,6 +210,8 @@ struct Eq {
     arm: Option<[[f64; 3]; 2]>,
     /// `Row::position_span`: a distance row's span from end 0's point to end 1's.
     span: Option<[f64; 3]>,
+    /// `Row::position_rail`: a rail row, its normal on end 0 and its point at end 1's attachment (`arm`).
+    rail: bool,
     write: Write,
     /// Validated width of a velocity impulse disk or ball, stored on its first equation.
     magnitude_axes: u8,
@@ -852,6 +859,7 @@ impl NextGen {
                         left: false,
                         pin: false,
                         soft: 0.0,
+                        rail: false,
                         angular: false, joint: false, rigid: false, owner: None, block: 0, scale: JOINT_PENALTY, position_scale: JOINT_PENALTY, positional: false, sign: 1.0, boundary: 0.0, boundary_pose: 0.0, arm: None, span: None, write: Write::None, magnitude_axes: 1, active: false, p: 0.0, h: [0.0; 3], logged: Logged::AsSolved };
                     let jac = [row6(-axis, offsets[0].cross(-axis)), row6(axis, offsets[1].cross(axis))];
                     for side in 0..2 {
@@ -975,6 +983,7 @@ impl NextGen {
                 position_scale: row.position_penalty_scale.or(row.penalty_scale).map_or(JOINT_PENALTY, f64::from), positional: row.error.is_some() || row.position_target.is_some(), sign: 1.0, boundary: 0.0, boundary_pose: 0.0,
                 arm: row.position_arm.map(|arms| arms.map(|arm| [f64::from(arm.x), f64::from(arm.y), f64::from(arm.z)])),
                 span: row.position_span.map(|span| [f64::from(span.x), f64::from(span.y), f64::from(span.z)]),
+                rail: row.position_rail,
                 force: 0.0,
                 exits: false,
                 left: false,
@@ -2275,7 +2284,16 @@ impl NextGen {
         while e < rows.len() {
             let mut end = e + 1;
             let free = rows[e].local.map(|l| l != FIXED);
-            if let (Some(arms), Some(span)) = (rows[e].arm, rows[e].span) {
+            if rows[e].rail {
+                while end < rows.len() && rows[end].rail && rows[end].arm == rows[e].arm && rows[end].owner == rows[e].owner
+                    && rows[end].block == rows[e].block { end += 1; }
+                if let Some(arms) = rows[e].arm && rail_curvature_on() {
+                    let curvature = rail_curvature(&rows[e..end], arms, free, dt);
+                    for side in 0..2 {
+                        if free[side] { extra.push((rows[e].local[side] as usize, lumped_curvature(&curvature, free, side))); }
+                    }
+                }
+            } else if let (Some(arms), Some(span)) = (rows[e].arm, rows[e].span) {
                 let curvature = distance_curvature(span, arms, (rows[e].target * dt).abs() * rows[e].k);
                 for side in 0..2 {
                     if free[side] { extra.push((rows[e].local[side] as usize, lumped_curvature(&curvature, free, side))); }
@@ -2474,6 +2492,42 @@ fn distance_curvature(d: [f64; 3], arms: [[f64; 3]; 2], scale: f64) -> [[f64; 12
         let along = g[0] * a[0] + g[1] * a[1] + g[2] * a[2];
         for r in 0..3 { for c in 0..3 {
             h[6 * side + 3 + r][6 * side + 3 + c] += scale * (0.5 * (g[r] * a[c] + a[r] * g[c]) - along * unit(r, c));
+        } }
+    }
+    h
+}
+
+/// The curvature of a rail block (a prismatic or cylindrical rail), Σ K·(dt·target)·∇²C over both ends' (linear,
+/// angular) coordinates, for C = (R₀n)·(p₁ − p₀): the normal n turns with end 0 and the point p₁ is end 1's attachment,
+/// at arms D (end 0) and r (end 1). End 0's own point cancels against its normal's turn, which leaves
+/// θ₀θ₀ ½(n Dᵀ + D nᵀ) − (n·D)I, θ₀x₀ −[n]×, θ₀x₁ [n]×, θ₀θ₁ (n·r)I − r nᵀ and θ₁θ₁ ½(n rᵀ + r nᵀ) − (n·r)I.
+/// Lumped (`lumped_curvature`), it fits Studio's traced first solves of a body born off its rail (S31 movers):
+/// fuzz-reduce-c1/r1350-nocontact (a 71.6-mass cylinder 4.5 studs off a prismatic) moves 0.271896 stud and 0.0494115 rad
+/// for Studio's 0.271896 and 0.049412 (0.346823 and 0.052062 without it), with Studio's position-stage energy 12380.04,
+/// and r1337-nocontact (a 0.017-mass wedge) 0.250389 and 0.0478925 for 0.250388575 and 0.0478924832.
+/// A PlaneConstraint's row (uncapped) takes none: r1250-nocontact's 2.6-stud first step matches Studio to 5e-6 without it
+/// and misses by a stud with it.
+fn rail_curvature(rows: &[Eq], arms: [[f64; 3]; 2], free: [bool; 2], dt: f64) -> [[f64; 12]; 12] {
+    let mut h = [[0.0; 12]; 12];
+    let unit = |i: usize, j: usize| if i == j { 1.0 } else { 0.0 };
+    let dot = |a: [f64; 3], b: [f64; 3]| a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
+    let (d, r) = (arms[0], arms[1]);
+    for row in rows {
+        let scale = row.k * row.target * dt;
+        if scale == 0.0 { continue; }
+        // End 0's linear Jacobian is the normal (`Row::point`: −axis on end 0, +axis on end 1).
+        let n: [f64; 3] = if free[0] { [row.j[0][0], row.j[0][1], row.j[0][2]] } else { [-row.j[1][0], -row.j[1][1], -row.j[1][2]] };
+        let skew = [[0.0, -n[2], n[1]], [n[2], 0.0, -n[0]], [-n[1], n[0], 0.0]];
+        let (nd, nr) = (dot(n, d), dot(n, r));
+        for i in 0..3 { for j in 0..3 {
+            h[3 + i][3 + j] += scale * (0.5 * (n[i] * d[j] + d[i] * n[j]) - nd * unit(i, j));
+            h[3 + i][j] -= scale * skew[i][j];
+            h[j][3 + i] -= scale * skew[i][j];
+            h[3 + i][6 + j] += scale * skew[i][j];
+            h[6 + j][3 + i] += scale * skew[i][j];
+            h[3 + i][9 + j] += scale * (nr * unit(i, j) - r[i] * n[j]);
+            h[9 + j][3 + i] += scale * (nr * unit(i, j) - r[i] * n[j]);
+            h[9 + i][9 + j] += scale * (0.5 * (n[i] * r[j] + r[i] * n[j]) - nr * unit(i, j));
         } }
     }
     h
