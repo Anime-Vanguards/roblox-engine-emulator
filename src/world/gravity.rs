@@ -1794,6 +1794,22 @@ pub(super) fn stored_frame_step(stored: Mat3, omega: Vec3, angle: f32) -> Mat3 {
     super::physics::orthonormal_step64(mm64(&exact_turn(omega, angle), &rotation64(stored)))
 }
 
+/// Kill switch: `REE_FREE_FRAME_RAW=0` steps a NextGen free single part's stored frame by [`stored_frame_step`] (the
+/// exact turn at the mapped angle on the frame made orthonormal first), as before, in place of the solver bodies' pose
+/// step by the raw ω·dt ([`super::physics::raw_frame_step`]).
+pub(in crate::world) fn free_frame_raw_on() -> bool {
+    #[cfg(test)]
+    if let Some(on) = FREE_FRAME_RAW_TEST.with(std::cell::Cell::get) { return on; }
+    static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    crate::env_track::cached_os(crate::env_track::Key::REE_FREE_FRAME_RAW, &ON, |v| v.is_none_or(|v| v != "0"))
+}
+
+#[cfg(test)]
+thread_local! {
+    /// A test's own setting of [`free_frame_raw_on`], on its thread.
+    pub(in crate::world) static FREE_FRAME_RAW_TEST: std::cell::Cell<Option<bool>> = const { std::cell::Cell::new(None) };
+}
+
 /// The exact turn about `omega` by `angle`, in float64 (Rodrigues).
 fn exact_turn(omega: Vec3, angle: f32) -> M64 {
     let w = [omega.x, omega.y, omega.z].map(f64::from);
@@ -2182,7 +2198,13 @@ pub(super) fn flight_steps<const RIGID: bool>(input: Input, body: Option<Body>,
                 turned_any = true;
                 let mapped = turn_map(f64::from(angle));
                 let angle = if next_generation && turn_map_on() { mapped.map_or(angle, |a| a as f32) } else { angle };
-                stepped_frame = stepped_frame.filter(|_| mapped.is_some()).map(|(stored, _)| (stored_frame_step(stored, omega, angle), true));
+                // Free flight and the solver bodies step a stored frame by one law (physics::raw_frame_step, body.rs
+                // frame_step): f32(NS(E(ω·dt)·R)), E by the turn map's band on the raw ω·dt. Past the series (0.3 rad)
+                // a step still leaves the per-step frame for this frame's quaternion turn, at 60 Hz and when promoted.
+                let raw = next_generation && free_frame_raw_on();
+                stepped_frame = stepped_frame.filter(|_| mapped.is_some()).map(|(stored, _)| {
+                    (if raw { super::physics::raw_frame_step(stored, omega, h) } else { stored_frame_step(stored, omega, angle) }, true)
+                });
                 composed_frame = composed_frame.map(|(composed, _)| (mm64(&exact_turn(omega, angle), &composed), true));
                 turn = (Quat::from_axis_angle(omega / omega.length(), angle) * turn).normalize();
             }

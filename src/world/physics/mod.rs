@@ -596,6 +596,12 @@ pub(crate) fn newton_schulz64(r: [[f64; 3]; 3]) -> [[f64; 3]; 3] {
     std::array::from_fn(|i| std::array::from_fn(|j| 1.5 * r[i][j] - 0.5 * (r[i][0] * gram[0][j] + r[i][1] * gram[1][j] + r[i][2] * gram[2][j])))
 }
 
+/// Studio 0.749's NextGen pose step ([`body::frame_step`]) of a stored float32 frame turning at `spin` for `dt`, by the raw
+/// ω·dt (float32 ω times float32 dt, kept in float64): a free single part's frame steps by the solver bodies' law.
+pub(crate) fn raw_frame_step(stored: Mat3, spin: Vec3, dt: f32) -> Mat3 {
+    body::frame_step(stored, body::FrameTurn::Raw(spin.to_array().map(|c| f64::from(c) * f64::from(dt))))
+}
+
 /// [`newton_schulz64`] of a double matrix (rows), rounded to float32 once at the end. An anisotropic part's free turn
 /// (gravity.rs, `Trapezoid`) stores its float64 rotation through it.
 pub(crate) fn orthonormal_step64(r: [[f64; 3]; 3]) -> Mat3 {
