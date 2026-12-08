@@ -322,6 +322,7 @@ pub(super) fn install(engine: &Rc<Engine>) {
         if (key == touch || key == query) && participation.enabled(&state.dom, id) { return; }
         if Some(key) == group_name {
             scene.events.group_changed(id);
+            scene.bodies.meta[body].group_written = true;
         } else {
             scene.events.property_written(id, key == scene.names.shape.cframe || Some(key) == size);
         }
@@ -468,6 +469,19 @@ fn mark_filter_wakes(bodies: &mut body::Bodies, from: usize, edit: bool) {
         let m = &mut bodies.meta[id];
         if !lag || m.published_awake != 0 { m.filter_wake = true; }
     }
+}
+
+/// A collision-group change wakes a body as a filter change ([`mark_filter_wakes`]): a write to its own part's
+/// CollisionGroup (the part is indexed again, so the wake comes in the retiring pass) and a registry write that changes its
+/// group bits or names its group (`update_masks`, which runs first when both come in one frame). Studio 0.749
+/// events/filter-sleep-property (balls let into their walls by their own group, released by writing CollisionGroup =
+/// "Default" on frames 25 to 48, residues 1 and 2): the release in the frame after the ball froze pushes out once a frame,
+/// later ones take the release hold, as in events/filter-sleep-frame. `REE_GROUP_FILTER_WAKE=0` gives both the hold.
+/// No Studio lane traces a registry write alone releasing a sleeper in its lag frame: the `update_masks` call is there so
+/// a property write behaves the same with or without a registry write in the same frame.
+fn group_filter_wake() -> bool {
+    static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    crate::env_track::cached(crate::env_track::Key::REE_GROUP_FILTER_WAKE, &ON, |value| value != Some("0"))
 }
 
 /// [`broad::Broad::remember_moved_load`]: a sleeping load moved by a pose write takes one step on its old support contact,
@@ -959,6 +973,8 @@ impl Physics {
         }
         self.broad.wake.clear();
         for &id in &self.retiring {
+            // Taken on every retire, the kept-asleep resize below too, so no later retire reads an old write.
+            let group_written = std::mem::take(&mut self.bodies.meta[id].group_written);
             let meta = &self.bodies.meta[id];
             // Both sizes of the resting box in nextgen-edge kept their pose and velocity
             // through PH90. Rebuild its shapes without announcing a wake on the size write.
@@ -978,8 +994,12 @@ impl Physics {
             }
             if self.next_generation() { self.broad.wake_overlapping(&self.bodies, id); }
             else { self.broad.wake_neighbours(&self.bodies, id); }
+            let from = self.bodies.awake.len();
             self.sleep_changed |= if self.bodies.meta[id].resized_asleep { self.sleep.recheck(&mut self.bodies, id, &mut self.events) }
                 else { self.sleep.wake(&mut self.bodies, id, &mut self.events) };
+            if group_written && group_filter_wake() {
+                mark_filter_wakes(&mut self.bodies, from, false);
+            }
         }
         for &id in &self.broad.wake {
             if self.sleep.sleeping(id) { self.sleep_changed |= self.sleep.wake(&mut self.bodies, id, &mut self.events); }
@@ -1066,7 +1086,9 @@ impl Physics {
                 state.dom.get(part).is_some() && collision_filter(state, part, self.names.group, &masks).0 & written != 0
             });
             if (asleep || written == 0) && (changed || named) {
+                let from = b.awake.len();
                 self.sleep_changed |= self.sleep.wake(b, id, &mut self.events);
+                if group_filter_wake() { mark_filter_wakes(b, from, false); }
             }
         }
         for &id in &self.broad.wake {

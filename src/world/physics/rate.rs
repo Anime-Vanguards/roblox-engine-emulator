@@ -711,64 +711,78 @@ mod tests {
         // froze) push out one depenetration step a frame (−1.5 → −1.52192307); those released once the count dropped take
         // the residue-1 release hold's four (−1.58148968). The "masked" lanes also write their own ball's group mask in the
         // same slice, which wakes the ball through its open touch first (events/filter-switch-causes, TogetherStill;
-        // events/filter-group-sleeper): the same split.
-        let engine = Engine::new(Options { physics: true, physics_solver: Some(PhysicsSolver::NextGeneration),
-            mode: "play".into(), run_context: RunContext::Server, local_player: false, ..Options::default() }).unwrap();
-        let vm = mlua::Lua::new();
-        crate::lua::start(&vm, &engine).unwrap();
-        super::super::set_test_clock(&engine, Some(1), None);
-        run(&vm, &engine, r#"
-            workspace.Gravity = 0
-            local service = game:GetService("PhysicsService")
-            local post = game:GetService("RunService").PostSimulation
-            local first, last = 24, 38
-            local lanes = {}
-            for frame = first, last do
-                local group = "Lane" .. frame
-                service:RegisterCollisionGroup(group)
-                for index, kind in { "plain", "masked" } do
-                    local z = (frame * 2 + index) * 24
-                    local wall = Instance.new("Part")
-                    wall.Size, wall.Position, wall.Anchored = Vector3.new(2, 8, 8), Vector3.new(0, 100, z), true
-                    wall.Parent = workspace
-                    local ball = Instance.new("Part")
-                    ball.Shape, ball.Size, ball.Position = Enum.PartType.Ball, Vector3.one * 2, Vector3.new(-1.5, 100, z)
-                    if kind == "masked" then ball.CollisionGroup = group end
-                    ball.Parent = workspace
-                    ball:SetNetworkOwner(nil)
-                    ball.Touched:Connect(function() end)
-                    local exclusion = Instance.new("NoCollisionConstraint")
-                    exclusion.Part0, exclusion.Part1, exclusion.Parent = wall, ball, wall
-                    lanes[kind .. frame] = { ball = ball, exclusion = exclusion, group = group }
+        // events/filter-group-sleeper): the same split. The "property" lanes are let into their wall by their own group
+        // (one that doesn't collide with Default) and released by writing CollisionGroup = "Default"
+        // (events/filter-sleep-property): the same split, beside the masked lanes (the frame's registry write wakes the
+        // ball in update_masks) and alone (the part's re-index wakes it).
+        for kinds in [r#""plain", "masked", "property""#, r#""property""#] {
+            let engine = Engine::new(Options { physics: true, physics_solver: Some(PhysicsSolver::NextGeneration),
+                mode: "play".into(), run_context: RunContext::Server, local_player: false, ..Options::default() }).unwrap();
+            let vm = mlua::Lua::new();
+            crate::lua::start(&vm, &engine).unwrap();
+            super::super::set_test_clock(&engine, Some(1), None);
+            run(&vm, &engine, &r#"
+                workspace.Gravity = 0
+                local service = game:GetService("PhysicsService")
+                local post = game:GetService("RunService").PostSimulation
+                local first, last = 24, 38
+                local kinds = { KINDS }
+                local lanes = {}
+                service:RegisterCollisionGroup("Apart")
+                service:CollisionGroupSetCollidable("Apart", "Default", false)
+                for frame = first, last do
+                    local group = "Lane" .. frame
+                    service:RegisterCollisionGroup(group)
+                    for index, kind in kinds do
+                        local z = (frame * 3 + index) * 24
+                        local wall = Instance.new("Part")
+                        wall.Size, wall.Position, wall.Anchored = Vector3.new(2, 8, 8), Vector3.new(0, 100, z), true
+                        wall.Parent = workspace
+                        local ball = Instance.new("Part")
+                        ball.Shape, ball.Size, ball.Position = Enum.PartType.Ball, Vector3.one * 2, Vector3.new(-1.5, 100, z)
+                        if kind == "masked" then ball.CollisionGroup = group end
+                        if kind == "property" then ball.CollisionGroup = "Apart" end
+                        ball.Parent = workspace
+                        ball:SetNetworkOwner(nil)
+                        local exclusion = nil
+                        if kind ~= "property" then
+                            ball.Touched:Connect(function() end)
+                            exclusion = Instance.new("NoCollisionConstraint")
+                            exclusion.Part0, exclusion.Part1, exclusion.Parent = wall, ball, wall
+                        end
+                        lanes[kind .. frame] = { ball = ball, exclusion = exclusion, group = group }
+                    end
                 end
-            end
-            local all, frame, dropped, moved = 2 * (last - first + 1), 0, nil, {}
-            local function read(at)
-                for _, kind in { "plain", "masked" } do moved[kind .. at] = lanes[kind .. at].ball.Position.X end
-            end
-            while frame < last do
+                local all, frame, dropped, moved = #kinds * (last - first + 1), 0, nil, {}
+                local function read(at)
+                    for _, kind in kinds do moved[kind .. at] = lanes[kind .. at].ball.Position.X end
+                end
+                while frame < last do
+                    post:Wait()
+                    frame += 1
+                    if frame > first then read(frame - 1) end
+                    if not dropped and workspace:GetNumAwakeParts() < all then dropped = frame end
+                    if frame >= first then
+                        for _, kind in kinds do
+                            local lane = lanes[kind .. frame]
+                            if lane.exclusion then lane.exclusion.Enabled = false end
+                            if kind == "masked" then service:CollisionGroupSetCollidable(lane.group, lane.group, true) end
+                            if kind == "property" then lane.ball.CollisionGroup = "Default" end
+                        end
+                    end
+                end
                 post:Wait()
-                frame += 1
-                if frame > first then read(frame - 1) end
-                if not dropped and workspace:GetNumAwakeParts() < all then dropped = frame end
-                if frame >= first then
-                    local masked = lanes["masked" .. frame]
-                    lanes["plain" .. frame].exclusion.Enabled = false
-                    masked.exclusion.Enabled = false
-                    service:CollisionGroupSetCollidable(masked.group, masked.group, true)
+                read(last)
+                assert(dropped and dropped > first + 1 and dropped < last, "the count dropped on frame " .. tostring(dropped))
+                for at = first, last do
+                    local expected = if at < dropped then -1.52192307 else -1.58148968
+                    for _, kind in kinds do
+                        local x = moved[kind .. at]
+                        assert(math.abs(x - expected) < 1e-5, string.format("%s%d (count dropped on %d) %.9g", kind, at, dropped, x))
+                    end
                 end
-            end
-            post:Wait()
-            read(last)
-            assert(dropped and dropped > first + 1 and dropped < last, "the count dropped on frame " .. tostring(dropped))
-            for at = first, last do
-                local expected = if at < dropped then -1.52192307 else -1.58148968
-                for _, kind in { "plain", "masked" } do
-                    local x = moved[kind .. at]
-                    assert(math.abs(x - expected) < 1e-5, string.format("%s%d (count dropped on %d) %.9g", kind, at, dropped, x))
-                end
-            end
-        "#);
+            "#.replace("KINDS", kinds));
+        }
     }
 
     #[test]

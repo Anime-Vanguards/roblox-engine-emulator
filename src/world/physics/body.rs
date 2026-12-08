@@ -26,8 +26,10 @@ pub(super) struct Assembly {
     pub refresh: bool,
     /// Set when sleep membership is released; the rate selector consumes it on the next prepared step.
     pub woke_since_prepare: bool,
-    /// The release came from a NoCollisionConstraint edit; it keeps the body's clock instead of the release hold.
+    /// The release came from a filter change (mod.rs `mark_filter_wakes`); it keeps the body's clock instead of the release hold.
     pub filter_wake: bool,
+    /// A member's CollisionGroup was written since the body was indexed: the re-index wake is a filter change.
+    pub group_written: bool,
     pub first: bool,
     pub anchored: bool,
     pub visual_parts: usize,
@@ -492,6 +494,7 @@ impl Bodies {
         let written_frame_end = previous.and_then(|m| m.written_frame_end);
         put(&mut self.meta, id, Assembly {
             published_awake: 0, woke_since_prepare, filter_wake,
+            group_written: false,
             moved_asleep: false,
             support: None,
             band_hold: None,
