@@ -16,7 +16,10 @@ fn feature(v: Vec3, omit: usize) -> u32 {
     (0..3).filter(|&i| i != omit).fold(0, |bits, i| bits | mask(i, v[i]))
 }
 
-// Studio 0.747, box-ties: centered face ties prefer local Z, then Y, then X.
+// Studio 0.747, box-ties: centered face ties prefer local Z, then Y, then X. Off-centre, a bit-equal tie between two
+// off-centre axes goes to the higher one too, as the common-frame path in `boxes_with` breaks it: in
+// nextgen-triage/animation-constraint-pull two unit cubes sit at (-d, d, -0.073) from each other, x and y tie exactly, and
+// Studio pushes them apart along y (frame 1 px 0.228; ree's old pick, x, gave 0.285).
 fn minimum_face(depths: Vec3, centers: Vec3, half: Vec3) -> usize {
     let first = depths.min_position();
     if centers[first] == 0.0 {
@@ -27,8 +30,20 @@ fn minimum_face(depths: Vec3, centers: Vec3, half: Vec3) -> usize {
                 return i;
             }
         }
+    } else if offcentre_tie() {
+        for i in (first + 1..3).rev() {
+            if centers[i] != 0.0 && depths[i] == depths[first] {
+                return i;
+            }
+        }
     }
     first
+}
+
+/// Kill switch: REE_BOX_OFFCENTRE_TIE=0 gives a tie between off-centre axes to the lowest one, as before.
+fn offcentre_tie() -> bool {
+    static V: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    crate::env_track::cached(crate::env_track::Key::REE_BOX_OFFCENTRE_TIE, &V, |v| v != Some("0"))
 }
 
 /// Kill switch: REE_NG_BOX_FACE_SNAP=0 lets a NextGen edge axis win by eps alone, as before `snapped_face`.

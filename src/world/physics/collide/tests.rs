@@ -64,6 +64,21 @@ fn embedded_boxes_follow_the_observed_exit_faces() {
 }
 
 #[test]
+fn off_centre_boxes_give_an_exact_face_tie_to_the_higher_axis() {
+    // nextgen-triage/animation-constraint-pull, solve 2: the x and y depths are bit-equal, z is deeper; Studio separates
+    // the cubes along y. One cube is turned half way about z so the pair takes `oriented` (the common-frame path breaks
+    // this tie the same way by itself); every face either box can pick then lies along x or y in the world.
+    let cube = block(0.5, 0.5, 0.5);
+    let at = Vec3::new(-0.167_645_29, 0.167_645_29, -0.072_929_3);
+    let half_turn = Mat3::from_cols(Vec3::NEG_X, Vec3::NEG_Y, Vec3::Z);
+    let mut m = Manifold::default();
+    assert!(collide(&cube, &Pose::IDENTITY, &cube, &Pose { pos: at, rot: half_turn }, 0.0, &mut m));
+    assert_eq!(m.normal, Vec3::Y);
+    assert!(collide(&cube, &Pose { pos: at, rot: half_turn }, &cube, &Pose::IDENTITY, 0.0, &mut m));
+    assert_eq!(m.normal, Vec3::NEG_Y);
+}
+
+#[test]
 fn tilted_face_and_crossed_edges() {
     let thin = block(2.0, 0.2, 0.2);
     let pa = pose(Vec3::ZERO);

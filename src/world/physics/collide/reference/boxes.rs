@@ -16,7 +16,8 @@ fn feature(v: Vec3, omit: usize) -> u32 {
     (0..3).filter(|&i| i != omit).fold(0, |bits, i| bits | mask(i, v[i]))
 }
 
-// Studio 0.747, box-ties: centered face ties prefer local Z, then Y, then X.
+// Studio 0.747, box-ties: centered face ties prefer local Z, then Y, then X; a bit-equal tie between two off-centre axes
+// goes to the higher one too (REE_BOX_OFFCENTRE_TIE).
 fn minimum_face(depths: Vec3, centers: Vec3, half: Vec3) -> usize {
     let first = depths.min_position();
     if centers[first] == 0.0 {
@@ -24,6 +25,12 @@ fn minimum_face(depths: Vec3, centers: Vec3, half: Vec3) -> usize {
         let roundoff = 2.0 * f32::EPSILON * depths[first].abs();
         for i in (first + 1..3).rev() {
             if centers[i] == 0.0 && (depths[i] == depths[first] || half[i] == half[first] && depths[i] - depths[first] <= roundoff) {
+                return i;
+            }
+        }
+    } else if crate::env_track::var(crate::env_track::Key::REE_BOX_OFFCENTRE_TIE).as_deref() != Some("0") {
+        for i in (first + 1..3).rev() {
+            if centers[i] != 0.0 && depths[i] == depths[first] {
                 return i;
             }
         }
