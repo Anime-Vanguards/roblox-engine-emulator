@@ -729,3 +729,40 @@ fn a_batch_pins_its_hour_for_its_own_jobs_alone() {
     }
     assert_ne!(crate::scheduler::Scheduler::new(&options).epoch_millis, batch_hour, "after the batch, the thread's own hour again");
 }
+
+/// The clock tape: a recording engine keeps each os.clock / elapsedTime read in order; a replaying one returns those values in
+/// that order whatever its own clock reads (here an engine charged far more work between the reads), and a read past the
+/// tape keeps its own value and counts as short.
+#[test]
+fn the_clock_tape_keeps_a_runs_clock_reads_and_gives_them_back() {
+    let source = "
+        _G.A = os.clock()
+        local t = {}
+        for i = 1, 2000 do t[i] = tostring(i) end
+        _G.B = os.clock()
+        _G.C = elapsedTime()
+    ";
+    let (lua, engine) = start();
+    engine.state.borrow_mut().sched.clock_tape = scheduler::ClockTape::Record(Vec::new());
+    run(&lua, &engine, source);
+    let kept = match std::mem::take(&mut engine.state.borrow_mut().sched.clock_tape) {
+        scheduler::ClockTape::Record(values) => values,
+        other => panic!("{other:?}"),
+    };
+    assert_eq!(kept, vec![number(&engine, "A"), number(&engine, "B"), number(&engine, "C")]);
+
+    let (lua, engine) = start();
+    let given = [1.25, 2.5];
+    engine.state.borrow_mut().sched.clock_tape = scheduler::ClockTape::Replay(given.iter().copied().collect());
+    run(&lua, &engine, source);
+    assert_eq!((number(&engine, "A"), number(&engine, "B")), (1.25, 2.5));
+    assert_ne!(number(&engine, "C"), 0.0);
+    assert_eq!(engine.state.borrow().sched.clock_tape_short, 1);
+
+    // started from the options: a server takes the server's reads, a client the client's
+    let options = Options { clock_tape: super::ClockTapeStart::Replay { client: vec![7.0], server: vec![9.0] }, ..Options::default() };
+    let client = Engine::new(options.clone()).expect("engine");
+    assert!(matches!(&client.state.borrow().sched.clock_tape, scheduler::ClockTape::Replay(values) if values.iter().eq([7.0].iter())));
+    let server = Engine::new(super::loopback::side_options(&options, super::loopback::Side::Server)).expect("engine");
+    assert!(matches!(&server.state.borrow().sched.clock_tape, scheduler::ClockTape::Replay(values) if values.iter().eq([9.0].iter())));
+}
