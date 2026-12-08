@@ -2091,3 +2091,18 @@ fn nextgen_rail_curvature_is_the_hessian_of_the_rail_gap_on_both_ends() {
         assert!((h[a][b] - exact).abs() < 1e-6, "{a},{b}: {} vs {exact}", h[a][b]);
     } }
 }
+
+#[test]
+fn nextgen_trace_position_term_counts_the_turn() {
+    // Studio's position-stage inertial term is ½·Δuᵀ·W·Δu over the move and the turn: fuzz-reduce-c1/r1314-nocontact's
+    // rope corrects by rotation alone and Studio logs 3612.8663, where a move-only term logged 0.
+    let (m, dt) = (8.0f64, 1.0 / 240.0);
+    let local = super::Local { m: vec![m], inertia: vec![[2.0, 0.0, 0.0, 0.0, 3.0, 0.0, 0.0, 0.0, 4.0]], ..super::Local::default() };
+    let shift = [[0.1, 0.0, 0.0, 0.01, 0.02, 0.0]];
+    let mut step = super::trace::Step::new(0, 0, 0, dt, 1, &[], &[m], 1, 1, false);
+    step.position(&local, &[], &shift, dt);
+    let logged = step.finish(&local, &shift, dt)["stages"]["position"]["inertial_term_after"].as_f64().unwrap();
+    let a = m.powf(0.3);
+    let expected = (0.5 * a * 0.01 + 0.5 * a * 20.0 / m * (2.0 * 1e-4 + 3.0 * 4e-4)) / (dt * dt);
+    assert!((logged - expected).abs() <= 1e-9 * expected, "{logged} vs {expected}");
+}

@@ -224,10 +224,18 @@ impl Step {
 
     pub fn position(&mut self, local: &Local, eqs: &[Eq], shift: &[[f64; 6]], dt: f64) {
         let scale = 1.0 / (dt * dt);
+        // ½·Δuᵀ·W·Δu on the position stage's own weights: m^0.3 for the move, 20·I·m^0.3/m for the turn. Studio counts the
+        // turn too: fuzz-reduce-c1/r1314-nocontact's rope corrects by rotation alone, and Studio logs 3612.8663 where the
+        // turn gives 3612.8672 and the move 0. The turn weight is confirmed only on isotropic inertia (that TrussPart cube,
+        // and the 2x1x2 blocks of measure-contact/rope-drag-*); fuzz-reduce-c1/r1387-nomover's CornerWedge still differs at
+        // its first position stage, an open lead.
         let mut inertial = 0.0;
         for (l, dx) in shift.iter().enumerate() {
-            let a = local.m[l].powf(super::POSITION_EXPONENT);
-            inertial += 0.5 * a * (dx[0] * dx[0] + dx[1] * dx[1] + dx[2] * dx[2]);
+            let m = local.m[l];
+            let a = m.powf(super::POSITION_EXPONENT);
+            let i = &local.inertia[l];
+            let turn: f64 = (0..3).map(|r| (0..3).map(|c| dx[3 + r] * i[3 * r + c] * dx[3 + c]).sum::<f64>()).sum();
+            inertial += 0.5 * a * (dx[0] * dx[0] + dx[1] * dx[1] + dx[2] * dx[2]) + 0.5 * a * super::POSITION_ANGULAR / m * turn;
         }
         let mut before = 0.0;
         let mut after = 0.0f64;
