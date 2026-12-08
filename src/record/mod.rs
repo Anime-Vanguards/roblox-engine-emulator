@@ -210,10 +210,25 @@ const VISUAL: &[(&str, &[(&str, Track)])] = {
             ("Text", Plain), ("TextColor3", Plain), ("TextTransparency", Plain), ("TextSize", Plain), ("TextStrokeColor3", Plain), ("TextStrokeTransparency", Plain),
             ("MaxVisibleGraphemes", Plain),
         ]),
-        ("UIStroke", &[("Enabled", Plain), ("Color", Plain), ("Transparency", Plain), ("Thickness", Plain)]),
-        ("UIShadow", &[("Color", Plain), ("Transparency", Plain)]),
+        ("UIStroke", &[
+            ("Enabled", Plain), ("Color", Plain), ("Transparency", Plain), ("Thickness", Plain), ("ApplyStrokeMode", Plain), ("LineJoinMode", Plain),
+            ("BorderOffset", Plain), ("BorderStrokePosition", Plain), ("StrokeSizingMode", Plain), ("ZIndex", Plain),
+        ]),
+        ("UIShadow", &[("Enabled", Plain), ("Color", Plain), ("Transparency", Plain), ("BlurRadius", Plain), ("Offset", Plain), ("Spread", Plain), ("ZIndex", Plain)]),
         ("UIGradient", &[("Enabled", Plain), ("Color", Plain), ("Transparency", Plain), ("Rotation", Plain), ("Offset", Plain)]),
         ("UIScale", &[("Scale", Plain)]),
+        // (a CornerRadius write is a write of the four corners, which are what is drawn)
+        ("UICorner", &[("TopLeftRadius", Plain), ("TopRightRadius", Plain), ("BottomRightRadius", Plain), ("BottomLeftRadius", Plain)]),
+        ("UIPadding", &[("PaddingTop", Plain), ("PaddingBottom", Plain), ("PaddingLeft", Plain), ("PaddingRight", Plain)]),
+        ("UIGridStyleLayout", &[("FillDirection", Plain), ("HorizontalAlignment", Plain), ("VerticalAlignment", Plain), ("SortOrder", Plain)]),
+        ("UIListLayout", &[("Padding", Plain), ("Wraps", Plain), ("HorizontalFlex", Plain), ("VerticalFlex", Plain), ("ItemLineAlignment", Plain)]),
+        ("UIGridLayout", &[("CellSize", Plain), ("CellPadding", Plain), ("FillDirectionMaxCells", Plain), ("StartCorner", Plain)]),
+        ("UITableLayout", &[("Padding", Plain), ("FillEmptySpaceColumns", Plain), ("FillEmptySpaceRows", Plain), ("MajorAxis", Plain)]),
+        ("UIPageLayout", &[("Padding", Plain)]),
+        ("UISizeConstraint", &[("MinSize", Plain), ("MaxSize", Plain)]),
+        ("UIAspectRatioConstraint", &[("AspectRatio", Plain), ("AspectType", Plain), ("DominantAxis", Plain)]),
+        ("UITextSizeConstraint", &[("MinTextSize", Plain), ("MaxTextSize", Plain)]),
+        ("UIFlexItem", &[("FlexMode", Plain), ("GrowRatio", Plain), ("ShrinkRatio", Plain), ("ItemLineAlignment", Plain)]),
         ("ViewportFrame", &[("ImageTransparency", Plain), ("ImageColor3", Plain), ("Ambient", Plain), ("LightColor", Plain), ("LightDirection", Plain)]),
         // a group drawn as one image: its fade and its tint (issue 91: a menu fading in drew frozen at its first value)
         ("CanvasGroup", &[("GroupTransparency", Plain), ("GroupColor3", Plain)]),
@@ -1372,7 +1387,7 @@ impl Recorder {
                 counts
             }
         };
-        let camera: Vec<Json> = inner.camera.iter().map(|(frame, cframe, fov)| json!({ "at": time_of(&inner, *frame), "cframe": cframe_json(cframe), "fov": round(*fov) })).collect();
+        let camera: Vec<Json> = inner.camera.iter().map(|(frame, cframe, fov)| json!({ "at": time_of(&inner, *frame), "cframe": cframe_json(cframe), "fov": encode::number(*fov) })).collect();
         write_json(&out.join("camera.json"), &Json::Array(camera))?;
         let summary = summary(&inner, counts, &playback, extra);
         write_json(&out.join("summary.json"), &summary)?;
@@ -2808,7 +2823,7 @@ fn camera_values(state: &State, engine: &Engine, camera: InstanceId) -> Vec<(Nam
         values.push((name, Variant::CFrame(frame::from_affine(&transform)), cframe_json(&transform)));
     }
     if let (Some(name), Some(fov)) = (engine.reflection.name_id("CameraFieldOfView"), read("FieldOfView").and_then(Value::as_number)) {
-        values.push((name, Variant::Float32(fov as f32), json!(round(fov))));
+        values.push((name, Variant::Float32(fov as f32), encode::number(fov)));
     }
     values
 }
@@ -2878,7 +2893,7 @@ fn local_modifier(state: &State, engine: &Engine, id: InstanceId) -> f64 {
 /// The value a tracked property is recorded as (None: it cannot be played back).
 fn current(state: &State, engine: &Engine, id: InstanceId, name: NameId, track: Track) -> Option<Json> {
     if track == Track::Effective {
-        return Some(json!(round(effective_transparency(state, engine, id))));
+        return Some(encode::number(effective_transparency(state, engine, id)));
     }
     // a Content property is a view of its string asset id (MeshPart.TextureContent: TextureID)
     let class = state.dom.at(id).class;
@@ -3257,10 +3272,6 @@ pub(crate) fn attribute_variant(engine: &Engine, value: &Value) -> Option<Varian
 /// Records a change of `name` at the current frame (the latest value in a frame wins),
 /// without mutating entries already handed over by a streaming take (`index < handed`).
 fn change_with_cursor(record: &mut Record, name: NameId, track: Track, value: Json, frame: u32, cursor: Option<&stream::Cursor>) -> bool {
-    // (every property write playback.json holds comes through here)
-    if !encode::finite(&value) {
-        return false;
-    }
     let previous = record.last.get(&name).or_else(|| record.file.get(&name));
     if previous == Some(&value) {
         return false;
@@ -3281,24 +3292,6 @@ fn change_with_cursor(record: &mut Record, name: NameId, track: Track, value: Js
         _ => list.push((frame, value)),
     }
     true
-}
-
-/// A tracked write [`current`] has no value for: warned about when the property holds a NaN or an
-/// infinity; false when playback cannot set such a value at all.
-fn warned_non_finite(warnings: &mut Vec<String>, state: &State, engine: &Engine, id: InstanceId, name: NameId, path: &str) -> bool {
-    let found = drawn(state, id, name).is_some_and(|value| encode::non_finite(engine, value));
-    if found {
-        warn_non_finite(warnings, path, engine.reflection.name(name));
-    }
-    found
-}
-
-/// Warns, once for each, that a property holds a value playback cannot say (encode::finite).
-fn warn_non_finite(warnings: &mut Vec<String>, path: &str, property: &str) {
-    let warning = format!("a NaN or an infinity was written to {path}.{property}: it is drawn with the value it last had");
-    if !warnings.contains(&warning) {
-        warnings.push(warning);
-    }
 }
 
 fn change(record: &mut Record, name: NameId, track: Track, value: Json, frame: u32) -> bool {
@@ -3590,7 +3583,7 @@ fn appear(inner: &mut Inner, state: &State, engine: &Engine, id: InstanceId, par
                     None => record.properties.push((key, Variant::Float32(drawn as f32))),
                 }
             }
-            Some(json!(round(drawn)))
+            Some(encode::number(drawn))
         } else if let Some(sibling) = prop.sibling {
             let uri = state.dom.raw_get(id, sibling).and_then(|value| match value {
                 Value::String(uri) => Some(uri.to_string()),
@@ -3689,7 +3682,7 @@ fn hide_in_file(record: &mut Record, engine: &Engine) {
 fn show(record: &mut Record, state: &State, engine: &Engine, frame: u32, cursor: Option<&stream::Cursor>) {
     match record.visibility {
         Visibility::Transparency => {
-            change_with_cursor(record, transparency_name(engine), Track::Plain, json!(round(effective_transparency(state, engine, record.id))), frame, cursor);
+            change_with_cursor(record, transparency_name(engine), Track::Plain, encode::number(effective_transparency(state, engine, record.id)), frame, cursor);
         }
         Visibility::Switch { .. } => {
             let on = state.dom.boolean(record.id, enabled_name(engine)).unwrap_or(true);
@@ -3775,8 +3768,6 @@ fn resample(inner: &mut Inner, state: &State, engine: &Engine, index: usize) {
                     if changed {
                         inner.mark_touched(index);
                     }
-                } else {
-                    warned_non_finite(&mut inner.warnings, state, engine, id, name, &inner.records[index].path);
                 }
             }
         }
@@ -4746,9 +4737,7 @@ fn sample_changes(inner: &mut Inner, state: &State, engine: &Rc<Engine>, lightin
                             change_with_cursor(&mut record, name, track, value, frame, cursor);
                         }
                         None => {
-                            if !warned_non_finite(&mut inner.warnings, state, engine, id, name, &record.path) {
-                                inner.unsupported.insert(format!("{}.{}", record.class_name, engine.reflection.name(name)));
-                            }
+                            inner.unsupported.insert(format!("{}.{}", record.class_name, engine.reflection.name(name)));
                         }
                     }
                 }
@@ -4831,10 +4820,7 @@ fn sample_changes(inner: &mut Inner, state: &State, engine: &Rc<Engine>, lightin
                 inner.mark_sampled(index);
             }
             Track::Effective => {
-                let value = json!(round(effective_transparency(&state, engine, id)));
-                if !encode::finite(&value) {
-                    warn_non_finite(&mut inner.warnings, &inner.records[index].path, "Transparency");
-                }
+                let value = encode::number(effective_transparency(state, engine, id));
                 let changed = {
                     let cursor = if fast_paths { inner.stream.as_deref().and_then(|s| s.cursor_of(index)) } else { None };
                     change_with_cursor(&mut inner.records[index], transparency_name(engine), Track::Plain, value, frame, cursor)
@@ -4854,10 +4840,8 @@ fn sample_changes(inner: &mut Inner, state: &State, engine: &Rc<Engine>, lightin
                     }
                 }
                 None => {
-                    if !warned_non_finite(&mut inner.warnings, state, engine, id, name, &inner.records[index].path) {
-                        let label = format!("{}.{}", inner.records[index].class_name, engine.reflection.name(name));
-                        inner.unsupported.insert(label);
-                    }
+                    let label = format!("{}.{}", inner.records[index].class_name, engine.reflection.name(name));
+                    inner.unsupported.insert(label);
                 }
             },
         }

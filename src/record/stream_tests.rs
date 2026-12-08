@@ -1182,9 +1182,9 @@ fn player_gui_no_world_prunes_destroyed_screen_guis_and_advances_cache_epoch() {
     engine.teardown();
 }
 
-/// Finding 8: non-finite `Camera.FieldOfView` must not produce `NaN`/`Infinity` in `DeltaCameraKey.fov`.
+/// A NaN `Camera.FieldOfView` reaches `DeltaCameraKey.fov` as it is: ror applies its own rule.
 #[test]
-fn non_finite_camera_fov_is_sanitized_in_typed_take() {
+fn non_finite_camera_fov_is_carried_in_typed_take() {
     if !super::typed_delta_enabled() {
         return;
     }
@@ -1202,7 +1202,7 @@ fn non_finite_camera_fov_is_sanitized_in_typed_take() {
     let delta = recorder.take_typed().expect("typed take");
     assert!(!delta.camera.is_empty(), "expected camera key on frame 0");
     for key in &delta.camera {
-        assert!(key.fov.is_finite(), "DeltaCameraKey.fov must be finite, got {}", key.fov);
+        assert!(key.fov.is_nan(), "DeltaCameraKey.fov: {}", key.fov);
     }
     drop(lua);
     engine.teardown();
@@ -1337,10 +1337,10 @@ deepBoard.Parent = deepCfg
     assert!(!skipped_tree.iter().any(|l| l.contains("DirectSkippedBoard")), "DirectSkippedBoard leaked: {skipped_tree:?}");
 }
 
-/// N4: huge finite `Camera.FieldOfView` values (e.g. `1e305`, `-1e305`) that overflow during `round()` must
-/// still be sanitized to `70.0` (never `±Infinity`) in `DeltaCameraKey.fov`.
+/// A `Camera.FieldOfView` that is not finite, or overflows `round()` (`1e305`), reaches
+/// `DeltaCameraKey.fov` as `camera.json` spells it.
 #[test]
-fn huge_finite_camera_fov_does_not_overflow_in_typed_take() {
+fn huge_camera_fov_is_carried_as_an_infinity_in_typed_take() {
     if !super::typed_delta_enabled() {
         return;
     }
@@ -1359,8 +1359,7 @@ fn huge_finite_camera_fov_does_not_overflow_in_typed_take() {
         let delta = recorder.take_typed().expect("typed take");
         assert!(!delta.camera.is_empty(), "expected camera key for fov={bad_fov}");
         for key in &delta.camera {
-            assert!(key.fov.is_finite(), "DeltaCameraKey.fov overflowed for input {bad_fov}: got {}", key.fov);
-            assert_eq!(key.fov, 70.0, "expected sanitized default 70.0 for input {bad_fov}, got {}", key.fov);
+            assert_eq!(super::encode::number(key.fov), super::encode::number(bad_fov), "input {bad_fov}");
         }
         drop(lua);
         engine.teardown();

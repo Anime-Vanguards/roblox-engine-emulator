@@ -5093,7 +5093,7 @@ fn dirty_sampled_deps_match_full_walk_for_bones_attachments_and_backfill() {
 }
 
 #[test]
-fn non_finite_values_are_left_out_of_the_playback() {
+fn non_finite_values_are_written_as_words() {
     // (each write of a NaN or an infinity, in each datatype a playback value is made of, between finite ones)
     let source = r#"
         local gui = Instance.new("ScreenGui")
@@ -5161,16 +5161,89 @@ fn non_finite_values_are_left_out_of_the_playback() {
             assert!(!nulls(entry), "{entry}");
         }
     }
-    // what is finite after is still played
     let sets = |property: &str| -> Vec<Json> { playback["actions"].as_array().unwrap().iter().filter_map(|action| action["set"].get(property).cloned()).collect() };
-    assert_eq!(sets("Position"), [json!([0.0, 20, 0.0, 30])], "{playback}");
-    assert_eq!(sets("Scale"), [json!(2.0)], "{playback}");
+    assert_eq!(sets("Position"), [json!(["nan", 0, "nan", 0]), json!([0.0, 20, 0.0, 30])], "{playback}");
+    assert_eq!(sets("Rotation"), [json!("-inf")], "{playback}");
+    assert_eq!(sets("AnchorPoint"), [json!(["nan", 0.0])], "{playback}");
+    assert_eq!(sets("BackgroundColor3"), [json!(["nan", 0.0, 0.0])], "{playback}");
+    assert_eq!(sets("Scale"), [json!("nan"), json!(2.0)], "{playback}");
     let emits: Vec<&Json> = playback["actions"].as_array().unwrap().iter().filter(|action| action.get("emit").is_some()).collect();
     assert_eq!(emits.len(), 1, "{playback}");
     assert_eq!(emits[0]["emit"], 3);
-    // and each write left out is said
     let warnings = summary["recorderWarnings"].to_string();
-    for property in ["Position", "Scale", "SliceCenter", "Color", "Lifetime", "Brightness", "Transparency"] {
-        assert!(warnings.contains(&format!(".{property}: it is drawn with the value it last had")), "{property}: {warnings}");
+    assert!(!warnings.contains("NaN or an infinity"), "{warnings}");
+}
+
+#[test]
+fn ui_modifier_changes_are_recorded() {
+    let source = r#"
+        local gui = Instance.new("ScreenGui")
+        local function framed(class)
+            local frame = Instance.new("Frame")
+            frame.Name = class
+            frame.Size = UDim2.fromOffset(100, 100)
+            local modifier = Instance.new(class)
+            modifier.Parent = frame
+            frame.Parent = gui
+            return modifier
+        end
+        local padding = framed("UIPadding")
+        local corner = framed("UICorner")
+        local stroke = framed("UIStroke")
+        local list = framed("UIListLayout")
+        local grid = framed("UIGridLayout")
+        local tabled = framed("UITableLayout")
+        local paged = framed("UIPageLayout")
+        local limits = framed("UISizeConstraint")
+        local aspect = framed("UIAspectRatioConstraint")
+        local text = framed("UITextSizeConstraint")
+        local flex = framed("UIFlexItem")
+        gui.Parent = game:GetService("Players").LocalPlayer:WaitForChild("PlayerGui")
+        task.wait(0.05)
+        padding.PaddingLeft = UDim.new(0, 1)
+        padding.PaddingRight = UDim.new(0, 2)
+        padding.PaddingTop = UDim.new(0, 3)
+        padding.PaddingBottom = UDim.new(0, 4)
+        corner.CornerRadius = UDim.new(0, 12)
+        stroke.ApplyStrokeMode = Enum.ApplyStrokeMode.Border
+        stroke.LineJoinMode = Enum.LineJoinMode.Bevel
+        list.Padding = UDim.new(0, 5)
+        list.FillDirection = Enum.FillDirection.Horizontal
+        list.HorizontalAlignment = Enum.HorizontalAlignment.Right
+        grid.CellSize = UDim2.fromOffset(6, 7)
+        grid.CellPadding = UDim2.fromOffset(8, 9)
+        tabled.Padding = UDim2.fromOffset(10, 11)
+        paged.Padding = UDim.new(0, 13)
+        limits.MinSize = Vector2.new(14, 15)
+        limits.MaxSize = Vector2.new(160, 170)
+        aspect.AspectRatio = 2
+        text.MaxTextSize = 18
+        flex.GrowRatio = 3
+        task.wait(0.05)
+    "#;
+    let (playback, _, _, _) = record(source, 8);
+    let set = |class: &str, property: &str| {
+        let found = playback["actions"].as_array().unwrap().iter().any(|action| action["target"].as_str().is_some_and(|target| target.ends_with(class)) && action["set"].get(property).is_some());
+        assert!(found, "{class}.{property}: {playback}");
+    };
+    for property in ["PaddingLeft", "PaddingRight", "PaddingTop", "PaddingBottom"] {
+        set("UIPadding", property);
     }
+    for property in ["TopLeftRadius", "TopRightRadius", "BottomRightRadius", "BottomLeftRadius"] {
+        set("UICorner", property);
+    }
+    set("UIStroke", "ApplyStrokeMode");
+    set("UIStroke", "LineJoinMode");
+    set("UIListLayout", "Padding");
+    set("UIListLayout", "FillDirection");
+    set("UIListLayout", "HorizontalAlignment");
+    set("UIGridLayout", "CellSize");
+    set("UIGridLayout", "CellPadding");
+    set("UITableLayout", "Padding");
+    set("UIPageLayout", "Padding");
+    set("UISizeConstraint", "MinSize");
+    set("UISizeConstraint", "MaxSize");
+    set("UIAspectRatioConstraint", "AspectRatio");
+    set("UITextSizeConstraint", "MaxTextSize");
+    set("UIFlexItem", "GrowRatio");
 }

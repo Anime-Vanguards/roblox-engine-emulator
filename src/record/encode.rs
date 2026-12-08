@@ -24,8 +24,23 @@ pub fn round(value: f64) -> f64 {
     if rounded == 0.0 { 0.0 } else { rounded }
 }
 
-fn number(value: f64) -> Json {
-    json!(round(value))
+/// [`round`]ed, as a playback value writes it.
+pub fn number(value: f64) -> Json {
+    spelled(round(value))
+}
+
+/// A number, or `"nan"`, `"inf"` or `"-inf"` for what JSON has none for (ror's docs/playback.md,
+/// "NaN and infinity"): `json!` makes each a `null`, which ror refuses the whole playback for.
+fn spelled(value: f64) -> Json {
+    if value.is_finite() {
+        json!(value)
+    } else if value.is_nan() {
+        json!("nan")
+    } else if value > 0.0 {
+        json!("inf")
+    } else {
+        json!("-inf")
+    }
 }
 
 /// A CFrame as playback numbers: `CFrame.new(x, y, z, R00, R01, R02, ...)`'s twelve.
@@ -42,7 +57,7 @@ pub fn cframe_numbers(transform: &Affine3A) -> [f64; 12] {
 
 /// A CFrame as playback numbers: `CFrame.new(x, y, z, R00, R01, R02, ...)`'s twelve.
 pub fn cframe_json(transform: &Affine3A) -> Json {
-    Json::Array(cframe_numbers(transform).into_iter().map(|v| json!(v)).collect())
+    Json::Array(cframe_numbers(transform).into_iter().map(spelled).collect())
 }
 
 /// A content URI naming a relative local file (`checker.png` the project holds, `./x.png`, `output/x.mesh`,
@@ -86,33 +101,23 @@ pub fn localize(engine: &Engine, variant: &mut Variant) {
     }
 }
 
-/// `value` as a playback value; None when playback cannot set it (instances, fonts, script values)
-/// or it holds a NaN or an infinity ([`finite`]).
+/// `value` as a playback value; None when playback cannot set it (instances, fonts, script values).
 pub fn to_json(engine: &Engine, value: &Value) -> Option<Json> {
-    encoded(engine, value).filter(finite)
-}
-
-/// Whether `value` is one playback could set but for a NaN or an infinity in it.
-pub fn non_finite(engine: &Engine, value: &Value) -> bool {
-    encoded(engine, value).is_some_and(|json| !finite(&json))
-}
-
-fn encoded(engine: &Engine, value: &Value) -> Option<Json> {
     Some(match value {
         Value::Bool(b) => json!(b),
         Value::Number(n) => number(*n),
         Value::String(s) => json!(s.to_str_lossy()),
         Value::EnumItem(item) => json!(engine.reflection.enum_item_info(*item).value),
-        Value::Vector3(v) => json!([round(v.x as f64), round(v.y as f64), round(v.z as f64)]),
-        Value::Vector2(v) => json!([round(v.x as f64), round(v.y as f64)]),
-        Value::Color3(c) => json!([round(c.r as f64), round(c.g as f64), round(c.b as f64)]),
-        Value::UDim(u) => json!([round(u.scale as f64), u.offset]),
-        Value::UDim2(u) => json!([round(u.x.scale as f64), u.x.offset, round(u.y.scale as f64), u.y.offset]),
-        Value::Rect(r) => json!([round(r.min.x as f64), round(r.min.y as f64), round(r.max.x as f64), round(r.max.y as f64)]),
-        Value::NumberRange(r) => json!([round(r.min as f64), round(r.max as f64)]),
-        Value::NumberSequence(s) => Json::Array(s.keypoints.iter().map(|k| json!([round(k.time as f64), round(k.value as f64), round(k.envelope as f64)])).collect()),
+        Value::Vector3(v) => json!([number(v.x as f64), number(v.y as f64), number(v.z as f64)]),
+        Value::Vector2(v) => json!([number(v.x as f64), number(v.y as f64)]),
+        Value::Color3(c) => json!([number(c.r as f64), number(c.g as f64), number(c.b as f64)]),
+        Value::UDim(u) => json!([number(u.scale as f64), u.offset]),
+        Value::UDim2(u) => json!([number(u.x.scale as f64), u.x.offset, number(u.y.scale as f64), u.y.offset]),
+        Value::Rect(r) => json!([number(r.min.x as f64), number(r.min.y as f64), number(r.max.x as f64), number(r.max.y as f64)]),
+        Value::NumberRange(r) => json!([number(r.min as f64), number(r.max as f64)]),
+        Value::NumberSequence(s) => Json::Array(s.keypoints.iter().map(|k| json!([number(k.time as f64), number(k.value as f64), number(k.envelope as f64)])).collect()),
         Value::ColorSequence(s) => {
-            Json::Array(s.keypoints.iter().map(|k| json!([round(k.time as f64), round(k.color.r as f64), round(k.color.g as f64), round(k.color.b as f64)])).collect())
+            Json::Array(s.keypoints.iter().map(|k| json!([number(k.time as f64), number(k.color.r as f64), number(k.color.g as f64), number(k.color.b as f64)])).collect())
         }
         Value::Content(content) => match content.location() {
             Some(uri) => json!(uri.to_str_lossy()),
@@ -126,19 +131,6 @@ fn encoded(engine: &Engine, value: &Value) -> Option<Json> {
         },
         _ => return None,
     })
-}
-
-/// Whether every number of a playback value is one. `json!` has already made a NaN or an infinity (and
-/// a number [`round`] overflows on) a `null`, which ror refuses the whole playback for, so a value
-/// holding one is left out and ror goes on drawing the value it last had. That is not what a client
-/// draws (a rendered 0.747 client, 2026-12-08: nothing of a GuiObject whose Position or Size holds a NaN
-/// or an infinity; docs/engine.md "Recorder"), but playback has no way to say a value is not finite.
-pub fn finite(value: &Json) -> bool {
-    match value {
-        Json::Null => false,
-        Json::Array(items) => items.iter().all(finite),
-        _ => true,
-    }
 }
 
 /// The numbers of a playback value (None for strings and booleans): two values interpolate when

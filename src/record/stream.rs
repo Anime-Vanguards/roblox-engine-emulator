@@ -516,7 +516,7 @@ fn take(inner: &Inner, stream: &mut Stream, touched: Vec<usize>) -> Streamed {
             serialize_element(&MotionPiece { keys: &keys, physics_from: entry.physics_from, target: &inner.records[entry.record_id as usize].path })
         })
         .collect();
-    let camera: Vec<Json> = inner.camera[stream.camera..].iter().map(|(frame, cframe, fov)| json!({ "at": time_of(inner, *frame), "cframe": cframe_json(cframe), "fov": round(*fov) })).collect();
+    let camera: Vec<Json> = inner.camera[stream.camera..].iter().map(|(frame, cframe, fov)| json!({ "at": time_of(inner, *frame), "cframe": cframe_json(cframe), "fov": encode::number(*fov) })).collect();
     stream.camera = inner.camera.len();
     let frames: Vec<f64> = (stream.frames..=inner.frame).map(|frame| time_of(inner, frame)).collect();
     stream.frames = inner.frame + 1;
@@ -567,10 +567,7 @@ fn take_typed(inner: &Inner, stream: &mut Stream, touched: Vec<usize>) -> LiveDe
     if stream.camera < inner.camera.len() {
         delta.camera.reserve(inner.camera.len() - stream.camera);
         for (frame, cframe, fov) in &inner.camera[stream.camera..] {
-            // Non-finite FOV (or a huge finite value that overflows `round`) serializes as `null` in camera.json, which ror defaults to 70.0.
-            let rounded = round(*fov);
-            let fov = if rounded.is_finite() { rounded } else { 70.0 };
-            delta.camera.push(DeltaCameraKey { at: time_of(inner, *frame), cframe: encode::cframe_numbers(cframe), fov });
+            delta.camera.push(DeltaCameraKey { at: time_of(inner, *frame), cframe: encode::cframe_numbers(cframe), fov: round(*fov) });
         }
         stream.camera = inner.camera.len();
     }
