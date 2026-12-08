@@ -242,8 +242,13 @@ impl Joint {
                     && let Some(axial) = emitted.first() {
                     step.distance_geometry(first, pair.distance_geometry(axial.target));
                 }
+                let spring = matches!(j, DistanceJoint::Spring { .. });
                 for row in emitted.iter_mut() {
                     row.impulse = rows.warm.impulses[usize::from(row.block)];
+                    // A spring held at exactly MinLength pulls through its stop (bounded both ways, spring.rs). That pull
+                    // is no push to start the one-sided stop from once the length dips below the bound: such a row
+                    // starts cold, as with REE_SPRING_STOP_WARM=0.
+                    if spring && row.impulse < 0.0 { row.warm_start_normal = false; }
                     if row.warm_start_normal { row.impulse_dt = rows.warm.impulse_dt; }
                 }
                 rows.warm.impulses.fill(0.0);

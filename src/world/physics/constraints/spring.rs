@@ -1,6 +1,12 @@
 use super::{Pair, Rows};
 use super::distance::{Gains, idle_limit, idle_limits_on, upper_stop};
 
+/// REE_SPRING_STOP_WARM=0: a spring's length stop starts every solve from zero force, as before.
+fn warm_stops() -> bool {
+    static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    crate::env_track::cached(crate::env_track::Key::REE_SPRING_STOP_WARM, &ON, |value| value != Some("0"))
+}
+
 pub(super) fn emit(pair: &Pair, rows: &mut Rows<'_>, rest: f32, gains: Gains, travel: Option<[f32; 2]>) {
     let Some((length, axis)) = pair.length_axis() else { return };
     let row = pair.point(axis);
@@ -33,6 +39,11 @@ pub(super) fn emit(pair: &Pair, rows: &mut Rows<'_>, rest: f32, gains: Gains, tr
             if pair.next_generation && idle_limits_on() { rows.push(idle_limit(stop, 1)); }
             return;
         }
+        // An engaged stop that held on the last solve starts from that force, as a taut rope and a torsion stop do: in
+        // solver-probes/spring-travel-preload (Studio 0.749) a pair born 0.25 stud inside MinLength and closing at 2 stud/s
+        // ends the first fine solve with 7.7333 on the stop, and the second solve's seven velocity iterates match Studio's
+        // to 7 digits from that seed (1.2699e-4 .. 1.7513e-4 inertial; from zero 1.4e-7 .. 6.8e-6).
+        stop.warm_start_normal = warm_stops();
         rows.push(stop);
     }
 }
