@@ -149,6 +149,9 @@ impl Substep {
     }
 }
 
+/// An assembly to install: world, parts, the body to reuse, and the body a fresh one's parts came from.
+type Install = (InstanceId, Rc<[InstanceId]>, Option<body::BodyId>, Option<body::BodyId>);
+
 pub(crate) struct Physics {
     names: Names,
     dirty: bool,
@@ -165,7 +168,8 @@ pub(crate) struct Physics {
     retiring: Vec<body::BodyId>,
     departing: Vec<InstanceId>,
     reserved: Vec<bool>,
-    next: Vec<(InstanceId, Rc<[InstanceId]>, Option<body::BodyId>)>,
+    /// Assemblies to install.
+    next: Vec<Install>,
     pieces: body::Pieces,
     members: Vec<InstanceId>,
     hierarchy_scratch: Vec<InstanceId>,
@@ -976,6 +980,7 @@ impl Physics {
             let flags = self.names.participation;
             let anchored = state.dom.boolean(root, flags.anchored) == Some(true);
             let mut reuse = None;
+            let mut split_from = None;
             let mut has_member = false;
             for &member in next.iter() {
                 let previous = self.bodies.find(member);
@@ -983,6 +988,7 @@ impl Physics {
                 has_member |= participates;
                 if participates || previous.is_some() { self.pending.add(member); }
                 if let Some(id) = previous && self.bodies.meta[id].root == root { reuse = Some(id); }
+                if let Some(id) = previous { split_from.get_or_insert(id); }
             }
             if has_member {
                 if let Some(id) = reuse {
@@ -994,7 +1000,7 @@ impl Physics {
                             && physical.eq(self.bodies.parts[m.parts.clone()].iter().copied());
                     }
                 }
-                self.next.push((world, next, reuse));
+                self.next.push((world, next, reuse, split_from.filter(|_| reuse.is_none())));
             }
         }
         self.broad.wake.clear();
@@ -1045,11 +1051,12 @@ impl Physics {
         self.reframed.retain(|&id| self.bodies.meta[id].valid);
         let mut next = std::mem::take(&mut self.next);
         let mut resized_sleeper = false;
-        for (world, parts, reuse) in next.drain(..) {
+        for (world, parts, reuse, split_from) in next.drain(..) {
             let retained = reuse.filter(|&id| self.bodies.meta[id].keep_resize_asleep && self.sleep.sleeping(id))
                 .map(|id| (self.bodies.velocity.linear[id], self.bodies.velocity.spin[id]));
             let slept = reuse.is_some_and(|id| self.sleep.sleeping(id));
             let id = self.assemble(engine, state, setup, world, &parts, reuse);
+            if self.next_generation() && rate::cut_birth_clock() { self.bodies.meta[id].split_from = split_from; }
             // Studio 0.749 nextgen-edge/shrink-above-support (FUZZ 1830): a sleeper carries no gravity force from its old
             // mass, so a cube flattened while asleep keeps still instead of taking 40 times its weight on the next step.
             if slept { self.bodies.meta[id].mass_before = self.bodies.meta[id].mass; }
@@ -2246,6 +2253,8 @@ impl Physics {
                 self.fallen.stepped.insert(m.root);
             }
             m.first = false;
+            // The cut's other half is only meaningful in the cut frame; never let a BodyId outlive it.
+            m.split_from = None;
         }
         if self.sleep_changed { b.compact_awake(&self.sleep); }
         self.rate_writes.clear();

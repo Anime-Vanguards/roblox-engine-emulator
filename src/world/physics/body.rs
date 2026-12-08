@@ -59,6 +59,8 @@ pub(super) struct Assembly {
     pub through: usize,
     /// World tick of the first prepared step (CORE-O candidate spring births); `usize::MAX` before it.
     pub born: usize,
+    /// NextGen: the body whose parts this fresh assembly took when a joint cut split it off (`rate::split_halves`).
+    pub split_from: Option<BodyId>,
     pub flight_end: usize,
     pub early_half_step: bool,
     /// The tick the frame after a pose or velocity write ends on (NextGen).
@@ -575,6 +577,7 @@ impl Bodies {
             stored_start: None,
             rank: Rank::default(),
             deep_stride: 0,
+            split_from: None,
             band_velocity: None,
             published: None,
             band_start: None,

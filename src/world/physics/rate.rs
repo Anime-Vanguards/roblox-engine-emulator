@@ -72,16 +72,27 @@ impl super::Physics {
         self.rate_members.clear();
         let bodies = &mut self.bodies;
         let islands = &mut self.islands;
+        let mut resting = Vec::new();
         for pair in self.broad.pairs.iter().chain(&self.broad.held) {
             let ends = [bodies.shapes[pair.0].body, bodies.shapes[pair.1].body];
-            rate_edge(bodies, islands, &mut self.rate_members, ends, RateLink::Contact, 4);
+            for (piece, other) in [(ends[0], ends[1]), (ends[1], ends[0])] {
+                let split_from = bodies.meta[piece].split_from;
+                if piece != other && bodies.meta[piece].first && split_from.is_some_and(|kept| kept != other) {
+                    resting.push(piece);
+                }
+            }
+        }
+        for pair in self.broad.pairs.iter().chain(&self.broad.held) {
+            let ends = [bodies.shapes[pair.0].body, bodies.shapes[pair.1].body];
+            let join = !split_halves(bodies, &resting, ends, frame.schedule.first);
+            rate_edge(bodies, islands, &mut self.rate_members, ends, RateLink::Contact, 4, join);
         }
         // In the two Studio 0.749 rope-mixed-starts takes, both ends of a
         // slack cable shared the faster end's clock before either felt tension.
         let connections = self.sources.connections.iter().map(|edge| (edge.bodies, 4));
         let faster = self.sources.requested_rates.iter().copied().filter(|(_, stride)| matches!(stride, 1 | 2));
         for (ends, stride) in connections.chain(faster) {
-            rate_edge(bodies, islands, &mut self.rate_members, ends, RateLink::Source, stride);
+            rate_edge(bodies, islands, &mut self.rate_members, ends, RateLink::Source, stride, true);
         }
         for &id in &self.rate_members {
             let root = islands.root(id);
@@ -441,12 +452,42 @@ impl CorrectionRates {
 /// The angular stop correction, in radians per step, that takes a written body to the fine rate.
 const WRITTEN_STOP_CORRECTION: f32 = 0.015;
 
+/// Studio 0.749 float-probes/write-timing (FLOAT-O WRITE-TIMING, world phases 0-3): a joint cut installs the joint's
+/// Part0 side fresh, and that side steps its own birth span (a velocity written in the cut frame carries 4 / 7 / 6
+/// ticks at phases 0-2, resting or asleep, as a fresh flying piece does), while the side that kept the old assembly
+/// keeps its clock and its mechanism-edit hold. The two halves still touch, but in the cut frame their contact does
+/// not put them on one clock when the fresh piece rests on something else (`resting`); a cut pair in flight keeps
+/// one clock (FW is exact that way at every phase). Their contact row is still solved, on every tick either half
+/// steps; on a tick only one half steps, the other is a fixed end at its retained velocity and takes no impulse.
+/// Only a cut whose assembly took a velocity or pose write in the cut frame splits (the kept body's
+/// `written_frame_end`, so a write to either half before the reassembly counts): the probe measures a Part0-only write
+/// (WA), a Part1-only write (WB) and both (ZW), and nothing else. Splitting every cut raised the peak error of a
+/// script cut with no write (joint-breaks/weld-break-overlap, 0.032 -> 0.129) and of death joint breaks
+/// (measure-humanoid/death-collision, characters/loose-limbs-stairs) on the full board.
+/// Phase 3 is not fitted: Studio's Part0 carries 3|2 ticks, ree 5|4 with the split and 4|4 without it, and the split
+/// moves its position further from Studio there (0.67 against 0.58 stud). REE_CUT_BIRTH_CLOCK=0 joins them again.
+fn split_halves(bodies: &super::Bodies, resting: &[super::body::BodyId], [a, b]: [super::body::BodyId; 2],
+    first: usize) -> bool {
+    let split = |piece: super::body::BodyId, kept: super::body::BodyId| {
+        let m = &bodies.meta[piece];
+        m.first && m.split_from == Some(kept) && !bodies.meta[kept].first && resting.contains(&piece)
+            && bodies.meta[kept].written_frame_end == Some(first.saturating_add(4))
+    };
+    a != b && (split(a, b) || split(b, a))
+}
+
+/// Kill switch for [`split_halves`]: `REE_CUT_BIRTH_CLOCK=0` (read once).
+pub(super) fn cut_birth_clock() -> bool {
+    static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    crate::env_track::cached_os(crate::env_track::Key::REE_CUT_BIRTH_CLOCK, &ON, |v| v.is_none_or(|v| v != "0"))
+}
+
 fn rate_edge(bodies: &mut super::Bodies, islands: &mut super::Islands, members: &mut Vec<super::body::BodyId>,
-    [a, b]: [super::body::BodyId; 2], link: RateLink, stride: usize) {
+    [a, b]: [super::body::BodyId; 2], link: RateLink, stride: usize, join: bool) {
     if !bodies.live(a) || !bodies.live(b) || bodies.meta[a].world != bodies.meta[b].world
         || bodies.meta[a].held || bodies.meta[b].held { return; }
     let awake = [a, b].map(|id| bodies.meta[id].prepared && bodies.inv_mass[id] > 0.0);
-    if a != b && awake == [true, true] { islands.join(a, b); }
+    if join && a != b && awake == [true, true] { islands.join(a, b); }
     for (id, active) in [a, b].into_iter().zip(awake) {
         if !active { continue; }
         let m = &mut bodies.meta[id];
