@@ -440,6 +440,36 @@ fn nextgen_seated_and_platform_standing_rigs_fall_at_240_hz() {
 }
 
 #[test]
+fn nextgen_rig_written_above_its_target_while_rising_is_pulled_back() {
+    // Studio 0.749 measure-humanoid/pose-rate-45-*: at Gravity 0 a Running R6 written 0.125 above its target at
+    // +2.8846159 stud/s is pulled back within the frame (vy -2.579 at f24) and then coasts down at a constant speed.
+    // Without the return rule ree kept +2.8846159 and rose.
+    let engine = Engine::new(Options { physics: true, physics_solver: Some(PhysicsSolver::NextGeneration), mode: "play".into(),
+        run_context: RunContext::Server, local_player: false, ..Options::default() }).unwrap();
+    let lua = mlua::Lua::new();
+    lua::start(&lua, &engine).unwrap();
+    run(&lua, &engine, &format!(r#"{RIG}
+
+        workspace.Gravity = 0
+        frames(30)
+        assert(math.abs(root.Position.Y - 3) < 1e-4, "standing height " .. root.Position.Y)
+        root.Parent:PivotTo(CFrame.new(root.Position.X, 3.125, root.Position.Z))
+        root.AssemblyAngularVelocity = Vector3.zero
+        root.AssemblyLinearVelocity = Vector3.new(0, 2.8846158981323242, 0)
+        frames(1)
+        local first = root.AssemblyLinearVelocity.Y
+        -- (the exact speeds depend on the rig and on where the write falls in a 2-tick pair; pose-rate-45-ballast itself
+        -- matches Studio at f24, vy -2.5794520)
+        assert(first < -1, "pulled back within the frame: vy " .. first)
+        frames(1)
+        local coast = root.AssemblyLinearVelocity.Y
+        frames(1)
+        assert(coast < -1 and math.abs(root.AssemblyLinearVelocity.Y - coast) < 1e-4,
+            "coasts down at a constant speed: " .. coast .. " then " .. root.AssemblyLinearVelocity.Y)
+    "#));
+}
+
+#[test]
 fn nextgen_rig_with_its_state_machine_off_falls_in_two_tick_pairs() {
     // Studio 0.749 measure-humanoid/awake-state-machine and state-transitions evaluate: a standing rig whose Humanoid
     // has EvaluateStateMachine turned off falls 12, 28 and 44 g·h² over its first three frames (2-tick pairs), not the

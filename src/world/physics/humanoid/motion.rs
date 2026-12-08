@@ -172,6 +172,12 @@ pub(super) fn idle_pairs_enabled() -> bool {
     crate::env_track::cached(crate::env_track::Key::REE_HUMANOID_IDLE_PAIRS, &ON, |value| value != Some("0"))
 }
 
+/// `REE_HUMANOID_RETURN=0` keeps NextGen's above-target support return behind the paired-translation tracker (read once).
+pub(super) fn return_rule_enabled() -> bool {
+    static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    crate::env_track::cached(crate::env_track::Key::REE_HUMANOID_RETURN, &ON, |value| value != Some("0"))
+}
+
 /// `REE_HUMANOID_PAIRS=0` keeps every NextGen Humanoid rig at 240 Hz, as before L4-HUMANOID (read once).
 pub(super) fn pairs_enabled() -> bool {
     static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();

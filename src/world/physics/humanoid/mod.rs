@@ -637,8 +637,20 @@ impl rows::Source for Motors {
             // A supported rider raised above the target can coast or be pulled
             // back on this tick. The direct-write and lowered-floor controls
             // agree. Larger HipHeight changes keep their existing suspension.
-            let above_target = isolated_floor && sensed && lift < 0.0;
-            let lowering = if above_target { motion::pulls_down(lift, drive_relative.y, drive.clearance, step.dt) } else { lowering };
+            // NextGen (L4-HUMANOID): the rule holds without the paired-translation tracker (`isolated_floor` is only set when
+            // REE_HUMANOID_PAIRED_TRANSLATION=1): Humanoid rigs step 2-tick pairs of their own. measure-humanoid/pose-rate-*
+            // (Gravity 0, a Running R6 written 0.125 above its target at +2.8846159 stud/s, the tie of pulls_down): Studio pulls
+            // it back and coasts down at -2.8849559 from f25; without the rule ree held +2.8846159 and rose (cluster S11).
+            // Off with REE_HUMANOID_RETURN=0.
+            let still_anchored_floor = floor.is_some_and(|s| step.inverse_mass(s.body) == 0.0 && step.velocities(s.body) == (Vec3::ZERO, Vec3::ZERO));
+            // The tracker's own exclusions hold here too: no incoming impulse (external-forces kept an impulse's speed for two
+            // ticks), no contact candidate (a loaded spring can still push up beside a contact: walking/other), and the
+            // support's deadband (a rig at rest within 1e-5 of its target stays supported).
+            let returns = step.next_generation && motion::return_rule_enabled() && drive.state == RUNNING && still_anchored_floor
+                && incoming.is_none() && !step.has_contact_candidate(body) && lift < -0.00001;
+            let above_target = (isolated_floor || returns) && sensed && lift < 0.0;
+            // A HipHeight drop or spawn above the target keeps its lowering under the NextGen rule.
+            let lowering = if above_target { returns && lowering || motion::pulls_down(lift, drive_relative.y, drive.clearance, step.dt) } else { lowering };
             // In walking/other both roots kept ground traction while a side
             // contact gave them small positive vertical speeds. A loaded spring
             // can still push up as it approaches its target. A launch or a large
