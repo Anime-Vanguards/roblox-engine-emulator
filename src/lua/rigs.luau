@@ -453,6 +453,12 @@ local function BuildR15(Upgraded)
 				X[Key] = Value
 			end
 		end
+		-- (a body MeshPart's InitialSize, the size its mesh was made at, which MeshSize reads and a client scales the mesh by
+		-- (Size / InitialSize): each part's Size here, its mesh's box to the last float32 bit (each mesh's vertices read in ror);
+		-- a scaled body keeps it. Without it a renderer took MeshPart's default, 1 x 1 x 1, and drew the meshes Size times too big)
+		if Entry[1] == "MeshPart" then
+			RawSet(X, "InitialSize", Entry[3].Size, true)
+		end
 		Made[Path] = X
 		for _, Kid in Entry[4] or {} do
 			Build(Kid, X, Path)

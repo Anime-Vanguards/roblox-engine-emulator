@@ -820,6 +820,40 @@ fn a_servers_message_out_is_queued_with_a_context_argument() {
     assert!(has(&lines, "info: i 1") && has(&lines, "error: e 2") && has(&lines, "info: inner"), "{lines:?}");
 }
 
+/// An R15 body's MeshParts keep the size their meshes were made at as MeshSize (InitialSize), each part's unscaled size, when
+/// the body is scaled (the blank description's BodyTypeScale 0.3) and on a loaded character: a client scales each mesh by
+/// Size / MeshSize, and a renderer given none drew the body's meshes Size times too big (its torso 3.9 studs wide).
+#[test]
+fn an_r15_bodys_meshes_keep_the_size_they_were_made_at() {
+    let lines = run(
+        RunContext::Server,
+        r#"
+        local Players = game:GetService("Players")
+        local function Show(Label, Part)
+            local M, S = Part.MeshSize, Part.Size
+            print(Label, Part.Name, string.format("%.5f %.5f %.5f / %.5f %.5f %.5f", M.X, M.Y, M.Z, S.X, S.Y, S.Z))
+        end
+        local Body = Players:CreateHumanoidModelFromDescription(Instance.new("HumanoidDescription"), Enum.HumanoidRigType.R15)
+        for _, Name in { "UpperTorso", "LowerTorso", "Head", "LeftHand" } do
+            Show("scaled", Body[Name])
+        end
+        local Player = Context.Join()
+        local Character = Player.Character or Player.CharacterAdded:Wait()
+        Show("loaded", Character:WaitForChild("UpperTorso"))
+        "#,
+        3.0,
+    );
+    for wanted in [
+        "print: scaled UpperTorso 2.00000 1.60000 1.00000 / 1.94321 1.69803 1.00400",
+        "print: scaled LowerTorso 2.00000 0.40010 1.00000 / 1.99141 0.40065 1.00400",
+        "print: scaled Head 1.19620 1.20294 1.19791 / 1.15898 1.18201 1.16064",
+        "print: scaled LeftHand 1.00000 0.30010 1.00000 / 0.98427 0.31577 1.02827",
+    ] {
+        assert!(has(&lines, wanted), "{wanted}: {lines:?}");
+    }
+    assert!(lines.iter().any(|line| line.starts_with("print: loaded UpperTorso 2.00000 1.60000 1.00000 / ")), "{lines:?}");
+}
+
 /// Players:CreateHumanoidModelFromDescription(Async) makes the measured rigs (rigs.luau; tools/parity/probes/loopback/
 /// description_rigs.luau): R6 the default R6 rig (its Head the PrimaryPart, the standard Motor6Ds, Animate and Body Colors), R15
 /// the default R15 body with its AnimationConstraint joints, both named Player; InsertService:LoadAsset, LoadAssetVersion and
