@@ -949,6 +949,59 @@ mod tests {
     }
 
     #[test]
+    fn nextgen_registry_release_in_the_awake_lag_waits_a_frame() {
+        // Studio 0.749 events/filter-sleep-registry (residue 1): balls let into their walls by their own group are
+        // released by CollisionGroupSetCollidable alone. Released while still awake they push out once a frame; released
+        // in the frame after they froze (the count still holds them) they stay still that frame and take the release
+        // hold the next, as a ball released then does; released later they take the hold at once (mod.rs
+        // registry_lag_wake).
+        let engine = Engine::new(Options { physics: true, physics_solver: Some(PhysicsSolver::NextGeneration),
+            mode: "play".into(), run_context: RunContext::Server, local_player: false, ..Options::default() }).unwrap();
+        let vm = mlua::Lua::new();
+        crate::lua::start(&vm, &engine).unwrap();
+        super::super::set_test_clock(&engine, Some(1), None);
+        run(&vm, &engine, r#"
+            workspace.Gravity = 0
+            local service = game:GetService("PhysicsService")
+            local post = game:GetService("RunService").PostSimulation
+            local first, last = 24, 38
+            local balls = {}
+            for frame = first, last do
+                local group = "Registry" .. frame
+                service:RegisterCollisionGroup(group)
+                service:CollisionGroupSetCollidable(group, "Default", false)
+                local wall = Instance.new("Part")
+                wall.Size, wall.Position, wall.Anchored = Vector3.new(2, 8, 8), Vector3.new(0, 100, frame * 24), true
+                wall.Parent = workspace
+                local ball = Instance.new("Part")
+                ball.Shape, ball.Size, ball.Position = Enum.PartType.Ball, Vector3.one * 2, Vector3.new(-1.5, 100, frame * 24)
+                ball.CollisionGroup = group
+                ball.Parent = workspace
+                ball:SetNetworkOwner(nil)
+                balls[frame] = ball
+            end
+            local all, frame, dropped, moved, later = last - first + 1, 0, nil, {}, {}
+            while frame < last + 1 do
+                post:Wait()
+                frame += 1
+                if frame > first and frame - 1 <= last then moved[frame - 1] = balls[frame - 1].Position.X end
+                if frame > first + 1 then later[frame - 2] = balls[frame - 2].Position.X end
+                if not dropped and workspace:GetNumAwakeParts() < all then dropped = frame end
+                if frame >= first and frame <= last then service:CollisionGroupSetCollidable("Registry" .. frame, "Default", true) end
+            end
+            assert(dropped and dropped > first + 1 and dropped < last, "the count dropped on frame " .. tostring(dropped))
+            for at = first, last - 1 do
+                local x, y = moved[at], later[at]
+                local expected = if at < dropped - 1 then -1.52192307 elseif at == dropped - 1 then -1.5 else -1.58148968
+                assert(math.abs(x - expected) < 1e-5, string.format("Registry%d (count dropped on %d) %.9g", at, dropped, x))
+                if at == dropped - 1 then
+                    assert(math.abs(y + 1.58148968) < 1e-5, string.format("Registry%d next frame %.9g", at, y))
+                end
+            end
+        "#);
+    }
+
+    #[test]
     fn nextgen_free_parts_take_the_swept_flight_bands() {
         // Studio 0.749 drop/ball-scale-face and fuzz 1119: a 1-stud ball at (4, -47.5) stud/s overlaps its doubled
         // swept cube by 0.484 and takes two-tick steps, and at (4, -45.9) by 0.50013 and keeps four-tick steps.

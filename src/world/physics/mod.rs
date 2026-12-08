@@ -183,6 +183,10 @@ pub(crate) struct Physics {
     awake_parts: usize,
     /// NextGen bodies that froze last frame and still count in GetNumAwakeParts until this frame starts.
     awake_lag: Vec<(body::BodyId, InstanceId)>,
+    /// Sleepers in their awake lag that a registry write released this frame ([`registry_lag_wake`]); `advance` moves
+    /// them to `registry_wakes_due`, which the next frame's `edits` wakes.
+    registry_lag_wakes: Vec<(body::BodyId, InstanceId)>,
+    registry_wakes_due: Vec<(body::BodyId, InstanceId)>,
     gravity: f32,
     clock: rows::FineClock,
     bodies: Bodies,
@@ -247,7 +251,7 @@ pub(super) fn install(engine: &Rc<Engine>) {
         names: Names { shape, world_root, part, terrain, participation, group, gravity, fixed, fluid: aero_names::Fluid::resolve(r), spring: r.class_id("SpringConstraint"), hinge: r.class_id("HingeConstraint"), torsion: r.class_id("TorsionSpringConstraint"), humanoid: r.class_id("Humanoid"),
             align_position: r.class_id("AlignPosition").zip(r.name_id("Responsiveness")), skateboard: skateboard::Names::resolve(r) }, dirty: true, masks_changed: false, written_groups: 0, exclusions_changed: true,
         pending: Parts::default(), handed: Parts::default(), candidates: Parts::default(), conveyors: Parts::default(), reanchored: Parts::default(), roots: Parts::default(), retiring: Vec::new(), departing: Vec::new(), reserved: Vec::new(), next: Vec::new(), pieces: body::Pieces::default(), members: Vec::new(),
-        hierarchy_scratch: Vec::new(), reframed: Vec::new(), rate_writes: Parts::default(), rate_members: Vec::new(), driven_bodies: Vec::new(), prepared: 0, awake_parts: 0, awake_lag: Vec::new(), gravity: 196.2, clock,
+        hierarchy_scratch: Vec::new(), reframed: Vec::new(), rate_writes: Parts::default(), rate_members: Vec::new(), driven_bodies: Vec::new(), prepared: 0, awake_parts: 0, awake_lag: Vec::new(), registry_lag_wakes: Vec::new(), registry_wakes_due: Vec::new(), gravity: 196.2, clock,
         connect_holds: Parts::default(),
         bodies: Bodies::default(), aero: Vec::new(), broad: Broad::default(), sleep: Sleep::default(), sleep_changed: true,
         islands: Islands::default(), contacts: Contacts::default(), events: events::Events::new(r), solver: Solver::default(),
@@ -496,11 +500,31 @@ fn group_filter_wake() -> bool {
 /// A registry write alone (no write to the part's own CollisionGroup in that frame) is not a filter wake, so a
 /// sleeper released that way in its lag frame takes the release hold like the later releases. Studio 0.749
 /// events/filter-sleep-registry (the filter-sleep-property balls released by `CollisionGroupSetCollidable` on their
-/// group and the wall's, frames 25 to 48, residues 1 and 2) still diverges at frame 31: the hold lowers its peak from
-/// 0.199 to 0.082 stud, and the cause of the rest is open. `REE_REGISTRY_WAKE_HOLD=0` marks it as a filter wake.
+/// group and the wall's, frames 25 to 48, residues 1 and 2): the hold lowers its frame-31 peak from 0.199 to 0.082 stud,
+/// and [`registry_lag_wake`] moves that release to the next frame. `REE_REGISTRY_WAKE_HOLD=0` marks it as a filter wake.
 fn registry_wake_hold() -> bool {
     static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
     crate::env_track::cached(crate::env_track::Key::REE_REGISTRY_WAKE_HOLD, &ON, |value| value != Some("0"))
+}
+
+/// A registry write alone (no write to the part's own CollisionGroup in that frame) doesn't wake a NextGen sleeper in its
+/// awake lag (the frame after it froze, while GetNumAwakeParts still counts it): the ball stays still that frame and the
+/// next frame releases it with the aligned hold, step for step as a release written in that next frame. Studio 0.749
+/// events/filter-sleep-registry: the ball released in its lag frame (At31 at residue 1, At32 at residue 2) doesn't move
+/// in that frame and then matches the ball released one frame later (At32, At33) on every frame, and GetNumAwakeParts
+/// leaves it out the frame after the write (4 at residue 1 on frame 32, 5 at residue 2 on frame 33). A write to the
+/// part's own CollisionGroup in the lag frame still pushes out once a frame (events/filter-sleep-property).
+/// `REE_REGISTRY_LAG_WAKE=0` wakes it in the frame of the write.
+fn registry_lag_wake() -> bool {
+    static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    crate::env_track::cached(crate::env_track::Key::REE_REGISTRY_LAG_WAKE, &ON, |value| value != Some("0"))
+}
+
+/// Whether a registry write (`written`, the groups it named) leaves the wake of sleeper `id` to the next frame
+/// ([`registry_lag_wake`]).
+fn defers_registry_wake(sleep: &Sleep, b: &Bodies, id: body::BodyId, written: u32, next_generation: bool) -> bool {
+    next_generation && written != 0 && sleep.sleeping(id) && b.meta[id].published_awake != 0 && !b.meta[id].group_written
+        && registry_lag_wake()
 }
 
 /// Whether a body that freezes in contact leaves GetNumAwakeParts on its freeze frame instead of a frame later
@@ -923,6 +947,7 @@ impl Physics {
             || !self.pending.items.is_empty() || !self.reframed.is_empty() || !self.fallen.invalid_mass.items.is_empty()
             || !self.bodies.awake.is_empty() || !self.bodies.changes.is_empty() || self.sources.pending()
             || !self.bodies.endpoints.pending.is_empty() || !self.bodies.endpoints.changed.is_empty() || self.broad.pivots.has_changes()
+            || !self.registry_lag_wakes.is_empty() || !self.registry_wakes_due.is_empty()
             || self.next_generation() && self.mechanical_links.as_ref().is_some_and(constraints::MechanicalLinks::has_winches)
     }
 
@@ -962,6 +987,12 @@ impl Physics {
                 if let Some(id) = self.bodies.find(part) && self.sleep.sleeping(id) {
                     self.sleep_changed |= self.sleep.wake(&mut self.bodies, id, &mut self.events);
                 }
+            }
+        }
+        // A registry release from the last frame's awake lag ([`registry_lag_wake`]) wakes now, as one written this frame.
+        for (id, root) in std::mem::take(&mut self.registry_wakes_due) {
+            if self.bodies.live(id) && self.bodies.meta[id].root == root && self.sleep.sleeping(id) {
+                self.sleep_changed |= self.sleep.wake(&mut self.bodies, id, &mut self.events);
             }
         }
         if self.masks_changed { self.update_masks(engine, state); }
@@ -1107,6 +1138,7 @@ impl Physics {
         self.masks_changed = false;
         let written = std::mem::take(&mut self.written_groups);
         let masks = crate::services::physics::contact_masks(engine, state, engine.world().workspace);
+        let next_generation = self.next_generation();
         let b = &mut self.bodies;
         self.broad.wake.clear();
         for id in 0..b.meta.len() {
@@ -1127,7 +1159,19 @@ impl Physics {
             let named = asleep && written != 0 && b.parts[b.meta[id].parts.clone()].iter().any(|&part| {
                 state.dom.get(part).is_some() && collision_filter(state, part, self.names.group, &masks).0 & written != 0
             });
+            // [`registry_lag_wake`]: measured on this path, a lag-frame sleeper whose own mask the registry write changed
+            // (filter-sleep-registry's ball). Assumed by symmetry: the `named` case here (an identical write naming the
+            // sleeper's group) and the neighbour wake below (a sleeper whose own mask is unchanged, next to a body whose
+            // mask changed); no capture isolates them. Unmeasured edges: a write reverted in the next frame doesn't cancel
+            // the deferred wake (the sleeper wakes as a plain release, with nothing left to push it out); a registry write
+            // and a write to the part's own CollisionGroup in the same lag frame take the property path (`group_written`,
+            // woken that frame); a sleeper past its lag frame wakes in the write's frame with the hold, as before (measured:
+            // filter-sleep-registry's later lanes).
             if (asleep || written == 0) && (changed || named) {
+                if defers_registry_wake(&self.sleep, b, id, written, next_generation) {
+                    if !self.registry_lag_wakes.iter().any(|&(other, _)| other == id) { self.registry_lag_wakes.push((id, b.meta[id].root)); }
+                    continue;
+                }
                 let from = b.awake.len();
                 self.sleep_changed |= self.sleep.wake(b, id, &mut self.events);
                 if group_filter_wake() && (b.meta[id].group_written || !registry_wake_hold()) {
@@ -1136,7 +1180,9 @@ impl Physics {
             }
         }
         for &id in &self.broad.wake {
-            if written == 0 || self.sleep.sleeping(id) { self.sleep_changed |= self.sleep.wake(b, id, &mut self.events); }
+            if defers_registry_wake(&self.sleep, b, id, written, next_generation) {
+                if !self.registry_lag_wakes.iter().any(|&(other, _)| other == id) { self.registry_lag_wakes.push((id, b.meta[id].root)); }
+            } else if written == 0 || self.sleep.sleeping(id) { self.sleep_changed |= self.sleep.wake(b, id, &mut self.events); }
         }
         self.contacts.finish_edits();
     }
@@ -1898,6 +1944,7 @@ impl Physics {
                 self.bodies.meta[id].publish_awake(&mut self.awake_parts, 0);
             }
         }
+        self.registry_wakes_due.append(&mut self.registry_lag_wakes);
         self.bodies.drive_samples.expire(schedule.first);
         if !self.fallen.invalid_mass.items.is_empty() { self.fallen.retire_invalid_mass(engine, state, setup, &self.bodies); }
         self.broad.sleeping_changed(&self.bodies, &mut self.sleep);
@@ -2513,6 +2560,7 @@ fn simulate(engine: &Engine, delta: f64) -> (bool, bool) {
     if !skipped {
         let steady_scene = !topology && !scene.masks_changed && scene.pending.items.is_empty() && scene.reframed.is_empty()
             && !scene.sleep_changed && scene.conveyors.items.is_empty() && scene.bodies.changes.is_empty() && !scene.sources.pending()
+            && scene.registry_wakes_due.is_empty()
             && !scene.bodies.awake.iter().any(|&id| scene.bodies.meta[id].refresh);
         scene.edits(engine, &mut state, &setup);
         scene.update_poses(engine, &mut state, &setup);
