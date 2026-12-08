@@ -824,4 +824,19 @@ mod tests {
         Coordinate::slide(&pair).drive(&pair, Drive::Free, Some(limits), &mut Rows { output: &mut output, warm: &mut warm });
         assert!(output.len() == 1 && idle(&output[0]));
     }
+
+    // Studio 0.749 nextgen-edge2/startup-slack-to-taut: a slack rope is one constraint with one linear row, which moves
+    // nothing; at its Length it pulls.
+    #[test]
+    fn nextgen_slack_rope_keeps_an_idle_row() {
+        let mut pair = pair();
+        let mut output = Vec::new();
+        for (gap, slack) in [(4.0, true), (5.0, false), (6.0, false)] {
+            output.clear();
+            pair.frames[1].pos = Vec3::new(0.0, gap, 0.0);
+            super::super::rope::emit(&pair, &mut Rows { output: &mut output, warm: &mut Warm::default() }, 5.0, 0.0, None, 0.0);
+            assert_eq!(output.len(), 1);
+            assert_eq!(idle(&output[0]), slack);
+        }
+    }
 }
