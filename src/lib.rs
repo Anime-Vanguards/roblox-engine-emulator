@@ -1657,6 +1657,11 @@ impl Engine {
         self.record_missing(self.declaring_label(class, member), member, false, || None);
     }
 
+    /// [`Self::missing_unprompted`] for a caller that already holds the state (a hook the physics world runs).
+    pub(crate) fn missing_unprompted_in(&self, state: &mut State, class: &str, member: &str) {
+        self.record_missing_in(state, self.declaring_label(class, member), member, false, || None);
+    }
+
     /// The class a report names `member` of `class` by: the one that declares it, so a member has one name and one count
     /// whichever subclass a script used it on (a Part's and a WedgePart's GetTouchingParts are `BasePart.GetTouchingParts`).
     /// `member` may say more after its name (`MoveTo (the walk)`). `class` itself where it is no class or has no such member
@@ -1670,7 +1675,10 @@ impl Engine {
     }
 
     fn record_missing(&self, class: &str, member: &str, raises: bool, at: impl FnOnce() -> Option<String>) {
-        let mut state = self.state.borrow_mut();
+        self.record_missing_in(&mut self.state.borrow_mut(), class, member, raises, at);
+    }
+
+    fn record_missing_in(&self, state: &mut State, class: &str, member: &str, raises: bool, at: impl FnOnce() -> Option<String>) {
         let now = state.sched.now;
         let each = self.options.unemulated == UnemulatedMode::Error;
         state.output.missing(class, member, now, raises, each, at);

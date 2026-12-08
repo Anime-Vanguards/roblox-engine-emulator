@@ -272,3 +272,42 @@ fn damped_spring_keeps_its_preload_beyond_both_travel_limits() {
         "#);
     }
 }
+
+/// ree public issue 102: only the Next Generation solver simulates a spring, rod, rope, torsion spring or plane constraint.
+/// Under the legacy solver the run's unemulated report lists each one that would act, once however often it is edited; one
+/// that is disabled, out of the Workspace or in a WorldModel is not listed, and under the Next Generation solver none is
+#[test]
+fn the_legacy_solver_lists_the_constraints_it_does_not_simulate() {
+    let listed = |solver| {
+        let (vm, engine) = scene(Some(solver));
+        run(&vm, &engine, r#"
+            local function made(kind, x, enabled, parent)
+                local p, a = Instance.new("Part"), Instance.new("Part")
+                p.Size, p.Position, p.CanCollide = Vector3.one, Vector3.new(x, 100, 2), false
+                a.Size, a.Position, a.Anchored, a.CanCollide = Vector3.one, Vector3.new(x, 100, 0), true, false
+                local j = Instance.new(kind)
+                j.Attachment0, j.Attachment1 = Instance.new("Attachment", a), Instance.new("Attachment", p)
+                j.Enabled = enabled
+                j.Parent = p
+                a.Parent, p.Parent = parent or workspace, parent or workspace
+                return j
+            end
+            for i, kind in { "SpringConstraint", "SpringConstraint", "RodConstraint", "RopeConstraint", "TorsionSpringConstraint", "PlaneConstraint" } do
+                made(kind, 3 * i, true)
+            end
+            made("SpringConstraint", 30, false)
+            made("SpringConstraint", 33, true, game:GetService("ReplicatedStorage"))
+            made("SpringConstraint", 36, true, Instance.new("WorldModel", workspace))
+            shared.spring = workspace:FindFirstChildWhichIsA("SpringConstraint", true)
+        "#);
+        frame(&vm, &engine);
+        run(&vm, &engine, "shared.spring.Stiffness = 50");
+        frame(&vm, &engine);
+        let used = engine.state.borrow().output.unemulated();
+        used.into_iter().map(|used| (used.member, used.count)).collect::<Vec<_>>()
+    };
+    let note = |class: &str, count| (format!("Constraint.Active (a {class}, which only the Next Generation solver simulates)"), count);
+    assert_eq!(listed(PhysicsSolver::Legacy), [note("SpringConstraint", 2), note("RodConstraint", 1), note("RopeConstraint", 1),
+        note("TorsionSpringConstraint", 1), note("PlaneConstraint", 1)]);
+    assert_eq!(listed(PhysicsSolver::NextGeneration), []);
+}

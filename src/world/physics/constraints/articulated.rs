@@ -254,6 +254,8 @@ struct Registry {
     parked: FxHashMap<InstanceId, Alignment>,
     /// The registered non-kinematic AnimationConstraints, which carry no Massless part's mass (`Joint::carries_no_mass`).
     animations: FxHashSet<InstanceId>,
+    /// The constraints a legacy-solver run has listed as unemulated (`Registry::report_unsimulated`), each listed once.
+    unsimulated: FxHashSet<InstanceId>,
 }
 
 impl Registry {
@@ -384,6 +386,26 @@ impl Registry {
         self.bind(step);
     }
 
+    /// Only the Next Generation solver simulates a spring, rod, rope, torsion spring, plane or non-kinematic AnimationConstraint.
+    /// Under the legacy solver one that would act (Enabled, both attachments on two parts of the Workspace's world, not a
+    /// WorldModel's, settings read) holds nothing, so the run's `unemulated` report lists it, once for each constraint (ree
+    /// public issue 102: a lone SpringConstraint let its part fall with no word of it). Kill switch
+    /// `REE_LEGACY_UNSIMULATED_REPORT=0`.
+    fn report_unsimulated(&mut self, state: &mut State, engine: &Engine, id: InstanceId, kind: Kind) {
+        if state.physics.is_none() || self.unsimulated.contains(&id) || !legacy_unsimulated_report() { return; }
+        // (a loopback client mounts no place, so it keeps the Default solver whatever its server runs, and the constraints it is
+        // sent are the server's to report: counted there once)
+        if engine.options.run_context == crate::RunContext::Client && engine.loopback.try_borrow().is_ok_and(|link| link.is_some()) { return; }
+        // (a WorldModel's parts have no bodies under either solver)
+        if joints::world_root(state, &engine.reflection, id) != Some(engine.world().workspace) { return; }
+        if self.keys.endpoints(state, engine, id).is_none() || kind.read(&Inputs { keys: &self.keys, state, id }).is_none() { return; }
+        self.unsimulated.insert(id);
+        let class = &engine.reflection.class(state.dom.at(id).class).name;
+        let article = if class.starts_with(['A', 'E', 'I', 'O', 'U']) { "an" } else { "a" };
+        let member = format!("Active ({article} {class}, which only the Next Generation solver simulates)");
+        engine.missing_unprompted_in(state, class, &member);
+    }
+
     /// Returns the removed constraint's alignment impulses.
     fn remove(&mut self, state: &mut State, id: InstanceId) -> Option<Alignment> {
         let slot = self.index.remove(&id)?;
@@ -403,6 +425,7 @@ impl Registry {
     fn update(&mut self, state: &mut State, engine: &Engine, id: InstanceId, kind: Kind) {
         if matches!(kind, Kind::Distance(_) | Kind::Animation) && !state.physics.as_ref().is_some_and(|scene| scene.next_generation()) {
             self.remove(state, id);
+            self.report_unsimulated(state, engine, id, kind);
             return;
         }
         let Some(ends) = self.keys.endpoints(state, engine, id) else {
@@ -784,7 +807,8 @@ pub(super) fn install(engine: &Rc<Engine>, keys: Rc<Keys>) {
     let registry = Rc::new(RefCell::new(Registry { keys, kinds, classes, joints: Vec::new(), index: FxHashMap::default(),
         pending: Vec::new(), part_users: FxHashMap::default(), body_users: Vec::new(), awake: Vec::new(), binding: Vec::new(),
         changed_users: Vec::new(), running: Vec::new(), emitted: Vec::new(), winches: Vec::new(), parked: FxHashMap::default(),
-        animations: FxHashSet::default() }));
+        animations: FxHashSet::default(),
+        unsimulated: FxHashSet::default() }));
     if let Some(scene) = &mut state.physics {
         scene.mechanical_links = Some(MechanicalLinks { registry: registry.clone(), engine: Rc::downgrade(engine) });
     }
@@ -836,7 +860,15 @@ pub(super) fn install(engine: &Rc<Engine>, keys: Rc<Keys>) {
         let mut registry = registry.borrow_mut();
         registry.remove(state, id);
         registry.parked.remove(&id);
+        registry.unsimulated.remove(&id);
     }));
+}
+
+/// Whether a legacy-solver run lists the constraints it leaves unsimulated as unemulated (`Registry::report_unsimulated`;
+/// `REE_LEGACY_UNSIMULATED_REPORT`, on unless `0`).
+fn legacy_unsimulated_report() -> bool {
+    static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    crate::env_track::cached(crate::env_track::Key::REE_LEGACY_UNSIMULATED_REPORT, &ON, |value| value != Some("0"))
 }
 
 /// CORE-O's rope-past birth (`REE_NEXTGEN_ROPE_PAST_BIRTH`, on unless `0`).
