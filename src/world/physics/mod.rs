@@ -1288,6 +1288,10 @@ impl Physics {
             m.last_spin = input.spin;
             m.start = b.pos[id];
             m.start_rot = b.rot[id];
+            // A NextGen single part steps its own stored float32 frame in the solve (body.rs `step_stored_frame`).
+            m.stored_frame = (next_generation && body::pose_matrix_on() && !m.anchored && m.visual_parts == 0 && parts.len() == 1)
+                .then(|| gravity::stored_rotation(state, setup, parts[0]));
+            m.stored_start = m.stored_frame;
             let aero_body = air.and(self.aero.get(id).cloned().flatten());
             let mut body = if input.blast_twist != Vec3::ZERO {
                 let assembly;
@@ -2212,8 +2216,11 @@ impl Physics {
             if m.held { continue; }
             let mut motion = if m.near {
                 let turn = if m.start_rot == b.rot[id] { Quat::IDENTITY } else { (b.rot[id] * m.start_rot.conjugate()).normalize() };
+                // A stored frame is the part's rotation itself, published every step (a still one too, so a frame after a fallback
+                // cannot write the ulp between rot and start_rot); the turn still places its origin.
+                let rotation = m.stored_frame.map(|frame| (frame, false));
                 Motion { linear: b.velocity.linear[id], omega: b.velocity.spin[id], moved: b.pos[id] - m.start, single_position: None, turn,
-                    centre: (turn != Quat::IDENTITY || b.velocity.spin[id] != Vec3::ZERO).then_some(m.start), rotation: None }
+                    centre: (turn != Quat::IDENTITY || b.velocity.spin[id] != Vec3::ZERO || rotation.is_some()).then_some(m.start), rotation }
             } else { m.predicted };
             motion.linear = b.velocity.linear[id];
             motion.omega = b.velocity.spin[id];

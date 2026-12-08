@@ -99,6 +99,10 @@ pub(super) struct Assembly {
     pub predicted: Motion,
     pub start: Vec3,
     pub start_rot: Quat,
+    /// A NextGen single part's stored float32 frame, stepped per pose step ([`Bodies::step_stored_frame`]), and the
+    /// frame it started the frame from. None unless every turn this frame went through it ([`Bodies::orientation`]).
+    pub stored_frame: Option<Mat3>,
+    pub stored_start: Option<Mat3>,
     pub last_linear: Vec3,
     pub last_spin: Vec3,
     /// A single-part SkateboardPlatform assembly's own force (spec/skateboard.md).
@@ -386,6 +390,70 @@ fn small_turn(turn: Quat) -> Quat {
     }
 }
 
+/// Kill switch: `REE_NG_POSE_MATRIX=0` turns a NextGen single-part solver body as before: an f32 quaternion step, its
+/// part frame published as that quaternion's delta applied to the stored frame ([`Bodies::step_stored_frame`]).
+pub(crate) fn pose_matrix_on() -> bool {
+    static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    crate::env_track::cached(crate::env_track::Key::REE_NG_POSE_MATRIX, &ON, |value| value != Some("0"))
+}
+
+/// What a pose step turns a stored frame by: the raw rotation vector ω·dt (float32 ω times float32 dt, not rounded), or
+/// a turn the trapezoid, a settled turn or the turn map without its matrix form already made.
+#[derive(Clone, Copy, Debug)]
+pub(super) enum FrameTurn {
+    Raw([f64; 3]),
+    Turn(Quat),
+}
+
+/// The float64 step matrix of a raw rotation vector, by the band of Studio 0.749's turn map
+/// ([`crate::world::gravity::turn_map`]): the first-order I + K below 0.01 rad, the fourth-order series
+/// I + K(1 − θ²/6) + K²(1/2 − θ²/24) to 0.3, the exponential I + K sin θ/θ + K²(1 − cos θ)/θ² above. Made orthonormal by
+/// one Newton–Schulz step these turn by atan θ, the series angle and θ.
+fn raw_step64(v: [f64; 3]) -> [[f64; 3]; 3] {
+    let a2 = v[0] * v[0] + v[1] * v[1] + v[2] * v[2];
+    let a = a2.sqrt();
+    let k = [[0.0, -v[2], v[1]], [v[2], 0.0, -v[0]], [-v[1], v[0], 0.0]];
+    let k2: [[f64; 3]; 3] = std::array::from_fn(|i| std::array::from_fn(|j| k[i][0] * k[0][j] + k[i][1] * k[1][j] + k[i][2] * k[2][j]));
+    let (c1, c2) = if a < 0.01 {
+        (1.0, 0.0)
+    } else if a <= 0.3 {
+        (1.0 - a2 / 6.0, 0.5 - a2 / 24.0)
+    } else {
+        (a.sin() / a, (1.0 - a.cos()) / a2)
+    };
+    std::array::from_fn(|i| std::array::from_fn(|j| f64::from(u8::from(i == j)) + k[i][j] * c1 + k2[i][j] * c2))
+}
+
+/// The rotation of a float32 turn, in float64 rows.
+fn turn64(turn: Quat) -> [[f64; 3]; 3] {
+    let [x, y, z, w] = turn.to_array().map(f64::from);
+    let n = (x * x + y * y + z * z + w * w).sqrt();
+    let [x, y, z, w] = [x / n, y / n, z / n, w / n];
+    [[1.0 - 2.0 * (y * y + z * z), 2.0 * (x * y - w * z), 2.0 * (x * z + w * y)],
+     [2.0 * (x * y + w * z), 1.0 - 2.0 * (x * x + z * z), 2.0 * (y * z - w * x)],
+     [2.0 * (x * z - w * y), 2.0 * (y * z + w * x), 1.0 - 2.0 * (x * x + y * y)]]
+}
+
+/// Studio 0.749's NextGen pose step on a stored float32 frame R: f32(NS(E·R)), E the step's matrix in float64 and NS one
+/// Newton–Schulz step ([`super::orthonormal_step64`]), rounded once. A zero turn still takes the NS step.
+/// - measure-constraints/rocket-steering, all 8 takes, single steps from Studio's own frame: every steered body's frame on
+///   every frame (cube, heavy, small, long, wide, blockYaw, blockPitch, the caps; 0.0007 to 0.3 rad) bit for bit, but
+///   blockMixed and rolledX (spins already off), and a lag on `small` from f31 (Studio's frame held there);
+///   gravity/spin-principal f2-f70 546 of 546; seed/spinning-cube 154 of 154. FLOAT-O events/invalid-writes Angular.
+/// - Rejected (of 10,526 near frames): Gram-Schmidt, per-column normalising or the converged polar factor 10,458 (the
+///   first-order band: one NS step leaves I + K's 3θ⁴/8 shrink), ω·dt rounded to float32 fewer; an f32 quaternion
+///   chain (ree before) at most 278 of 426 rocket frames.
+pub(super) fn frame_step(stored: Mat3, turn: FrameTurn) -> Mat3 {
+    let step = match turn {
+        FrameTurn::Raw(v) => raw_step64(v),
+        FrameTurn::Turn(turn) => turn64(turn),
+    };
+    let c = stored.to_cols_array_2d();
+    let r: [[f64; 3]; 3] = std::array::from_fn(|i| std::array::from_fn(|j| f64::from(c[j][i])));
+    let m = std::array::from_fn(|i| std::array::from_fn(|j| step[i][0] * r[0][j] + step[i][1] * r[1][j] + step[i][2] * r[2][j]));
+    super::orthonormal_step64(m)
+}
+
 #[derive(Default)]
 pub(super) struct Pieces {
     pub masses: Vec<crate::world::gravity::LocalMass>,
@@ -503,6 +571,8 @@ impl Bodies {
             first, anchored, refresh: true, prepared: false, near: false, unkicked: None, unkicked_fresh: false, unfolded: None, rate_link: super::rate::RateLink::Free, last_source_width: 0, requested_source_width: 4, source_change: None, gravity_samples: Default::default(), pair_epoch: 0, stride: 1, driven_rate: Default::default(), rate_change, min_edge: f32::INFINITY, through: 0, born, flight_end: 0, contact: false, constrained: false, held: false, humanoid: false, driven_awake: false, reframe: false, changed: false, quiet, recheck, resized_asleep: false, keep_resize_asleep: false, radius: 0.0,
             last_pose_dt: 0.0, flight_shape: super::FlightShape::Other, flight_drift: Default::default(), flight_spin: Default::default(), early_half_step, start: body.centre, start_rot: Quat::IDENTITY, last_linear: Vec3::ZERO, last_spin: Vec3::ZERO, board: None, board_flight: None,
             written_frame_end,
+            stored_frame: None,
+            stored_start: None,
             rank: Rank::default(),
             deep_stride: 0,
             band_velocity: None,
@@ -757,6 +827,11 @@ impl Bodies {
         let spin = self.velocity.spin[id];
         let scaled = (spin + self.correction.spin[id]) * dt;
         let mut turn = if self.next_generation && crate::world::gravity::turn_map_on() { series_turn(scaled) } else { Quat::from_scaled_axis(scaled) };
+        // A stored frame steps by the raw ω·dt in float64 unless a trapezoid or a settled turn replaces the turn.
+        let mut raw = self.next_generation && crate::world::gravity::turn_map_on();
+        let ahead = (spin + self.correction.spin[id]).to_array().map(|c| f64::from(c) * f64::from(dt));
+        // A promoted step past the series band keeps the quaternion turn ([`Self::step_stored_frame`]).
+        if dt < (1.0f32 / 60.0) * 0.99 && ahead.iter().map(|c| c * c).sum::<f64>() > 0.09 { self.meta[id].stored_frame = None; }
         if turn != Quat::IDENTITY {
             let mut momentum = self.momentum(id);
             // A settled turn already takes the small-turn branch inside the trapezoid.
@@ -772,6 +847,7 @@ impl Bodies {
                             let whole = Quat::from_scaled_axis(spin * self.turn_dt);
                             scale_turn(trapezoidal_turn(spin, momentum, self.inv_inertia[id], self.turn_dt, whole, corrections), dt / self.turn_dt)
                         } else { trapezoidal_turn(spin, momentum, self.inv_inertia[id], dt, turn, corrections) };
+                        raw = false;
                     }
                 } else {
                     // In articulation-frames the pose correction rotates the already projected spin.
@@ -792,6 +868,7 @@ impl Bodies {
                     {
                         turn = correction * settled;
                         settled_turn = true;
+                        raw = false;
                     }
                 }
             }
@@ -809,8 +886,12 @@ impl Bodies {
                 local == Mat3::from_diagonal(Vec3::splat(local.x_axis.x))
                     || (self.correction.spin[id] == Vec3::ZERO && spin.cross(momentum) == Vec3::ZERO)
             };
-            self.rotate(id, turn);
+            let step = if raw { FrameTurn::Raw(ahead) } else { FrameTurn::Turn(turn) };
+            if !self.step_stored_frame(id, step) { self.rotate(id, turn); }
             if !keeps_spin { self.velocity.spin[id] = self.inv_inertia[id] * momentum; }
+        } else {
+            // Studio orthonormalises the stored frame on every step, a still one too (FLOAT-O events/invalid-writes).
+            self.step_stored_frame(id, FrameTurn::Raw(ahead));
         }
         self.place_shapes(id);
     }
@@ -820,6 +901,34 @@ impl Bodies {
         let r = Mat3::from_quat(rotation);
         self.rot_mat[id] = r;
         self.inv_inertia[id] = r * self.local_inverse[id] * r.transpose();
+        // Any other turn leaves the stored frame behind: the frame publishes this rotation's turn instead.
+        self.meta[id].stored_frame = None;
+    }
+
+    /// Steps a NextGen single part's stored float32 frame by `turn` ([`frame_step`]) and turns the body to it: the body's
+    /// frame becomes the stored frame times the transpose of the part's rotation in the body (its stored frame at the last
+    /// reframe, where the body frame is the identity), in float64, rounded once. The body keeps no turn of its own, so it
+    /// cannot drift from the frame the part publishes. False, and nothing done, without a stored frame this frame.
+    /// Every turn that goes through [`Self::orientation`] instead clears the stored frame, and the part then publishes
+    /// the quaternion's delta for that frame: the unused-tick rewind (mod.rs, `rotate` back over the unused ticks), the
+    /// near-to-predicted publish and the recheck restore.
+    /// A promoted step (pose dt under 1/60) that turns past the series band (over 0.3 rad) clears it too and keeps the
+    /// quaternion turn: Studio substeps such a spinner (fuzz-reduce-c1/r1025-nospring from f4), the one-step law misses
+    /// all 102 of those frames offline, and the quaternion turn stays closer to Studio from f1. The frame steps where the
+    /// law is verified: every 60 Hz step (r1025 f2-f3 at 0.5 and 0.76 rad hit within an ulp) and every promoted step
+    /// within 0.3 rad (air-spin-maintain, r1037-min, torque-65, spring-rate-transition, rocket-loaded-roll exact only so).
+    fn step_stored_frame(&mut self, id: BodyId, turn: FrameTurn) -> bool {
+        let Some(stored) = self.meta[id].stored_frame else { return false };
+        let next = frame_step(stored, turn);
+        let rows = |m: Mat3| -> [[f64; 3]; 3] { let c = m.to_cols_array_2d(); std::array::from_fn(|i| std::array::from_fn(|j| f64::from(c[j][i]))) };
+        let (frame, part) = (rows(next), rows(self.part_pose[self.meta[id].parts.start].rot));
+        let column = |j: usize| Vec3::from_array(std::array::from_fn(|i| (frame[i][0] * part[j][0] + frame[i][1] * part[j][1] + frame[i][2] * part[j][2]) as f32));
+        let r = Mat3::from_cols(column(0), column(1), column(2));
+        self.rot[id] = Quat::from_mat3(&r).normalize();
+        self.rot_mat[id] = r;
+        self.inv_inertia[id] = r * self.local_inverse[id] * r.transpose();
+        self.meta[id].stored_frame = Some(next);
+        true
     }
 }
 
@@ -962,6 +1071,96 @@ mod tests {
         let spin2 = Vec3::new(833.83105, -171.39352, 104.19725);
         assert!(bodies.rot[id].angle_between(q2) < 0.002, "orientation {:?}", bodies.rot[id]);
         assert!(bodies.velocity.spin[id].distance(spin2) < 0.25, "angular velocity {:?}", bodies.velocity.spin[id]);
+    }
+
+    /// The axis and angle (0 to π) of a rotation matrix.
+    fn turn_of(m: Mat3) -> (Vec3, f32) {
+        let q = Quat::from_mat3(&m).normalize();
+        (if q.w < 0.0 { -q } else { q }).to_axis_angle()
+    }
+
+    fn off_orthonormal(m: Mat3) -> f32 {
+        (m.transpose() * m - Mat3::IDENTITY).to_cols_array().iter().fold(0.0f32, |a, c| a.max(c.abs()))
+    }
+
+    #[test]
+    fn nextgen_frame_step_turns_by_the_turn_map_band_and_settles_a_still_frame() {
+        let start = Mat3::from_quat(Quat::from_euler(glam::EulerRot::XYZ, 0.3, -0.7, 1.1));
+        let axis = Vec3::new(1.0, 2.0, -2.0).normalize();
+        for theta in [0.004f64, 0.0099, 0.05, 0.2, 0.2997, 0.3003, 0.7, 2.0] {
+            let v = [axis.x, axis.y, axis.z].map(|c| f64::from(c) * theta);
+            let next = frame_step(start, FrameTurn::Raw(v));
+            let (turned_axis, angle) = turn_of(next * start.transpose());
+            let law = crate::world::gravity::turn_map(theta).unwrap_or(theta);
+            assert!((f64::from(angle) - law).abs() < 3e-7, "θ {theta}: turned {angle}, law {law}");
+            assert!(turned_axis.abs_diff_eq(axis, 2e-5), "θ {theta}: axis {turned_axis:?}");
+            assert!(off_orthonormal(next) < 3e-7, "θ {theta}: {}", off_orthonormal(next));
+            // A turn already made turns by its own angle.
+            let made = frame_step(start, FrameTurn::Turn(Quat::from_axis_angle(axis, theta as f32)));
+            let (_, angle) = turn_of(made * start.transpose());
+            assert!((f64::from(angle) - theta).abs() < 3e-7, "θ {theta}: made turn {angle}");
+        }
+        // One rounded Newton–Schulz step is not idempotent for every frame; a still frame settles within a few steps.
+        let mut frame = start;
+        let settled = (0..6).any(|_| { let next = frame_step(frame, FrameTurn::Raw([0.0; 3])); let same = next == frame; frame = next; same });
+        assert!(settled && off_orthonormal(frame) < 3e-7);
+    }
+
+    #[test]
+    fn nextgen_stored_frame_steps_at_60_hz_and_small_promoted_turns_and_falls_back_past_the_band_when_promoted() {
+        // A promoted step past 0.3 rad keeps the quaternion turn (the stored frame clears); a 60 Hz step past the band and
+        // a promoted step within it step the stored frame.
+        let world = InstanceId { index: 0, generation: 1 };
+        let part = InstanceId { index: 1, generation: 1 };
+        let tilt = Mat3::from_quat(Quat::from_euler(glam::EulerRot::XYZ, 0.4, 0.9, -0.2));
+        let inertia = tilt * Mat3::from_diagonal(Vec3::new(20.0, 17.0, 5.0) / 12.0 * 8.0) * tilt.transpose();
+        let step = |stored: bool, spin: f32, dt: f32| {
+            let mut bodies = Bodies { next_generation: true, ..Bodies::default() };
+            let id = bodies.add(world, &[part], Body { mass: 8.0, centre: Vec3::ZERO, inertia }, false);
+            put(&mut bodies.part_pose, bodies.meta[id].parts.start, Pose { pos: Vec3::ZERO, rot: tilt });
+            bodies.meta[id].stored_frame = stored.then_some(tilt);
+            bodies.velocity.spin[id] = Vec3::new(0.6, -0.48, 0.64) * spin;
+            bodies.integrate_pose(id, dt);
+            (bodies.meta[id].stored_frame, bodies.rot_mat[id])
+        };
+        for (spin, dt) in [(30.0, 1.0 / 60.0), (30.0, 1.0 / 240.0)] {
+            let (frame, _) = step(true, spin, dt);
+            assert!(frame.is_some_and(|f| f != tilt), "{spin} rad/s at dt {dt} steps the stored frame");
+        }
+        let (frame, rot) = step(true, 100.0, 1.0 / 240.0);
+        assert_eq!(frame, None, "a promoted 0.42 rad step falls back");
+        assert_eq!(rot, step(false, 100.0, 1.0 / 240.0).1, "and turns as the quaternion step does");
+    }
+
+    #[test]
+    fn nextgen_stored_frame_free_tumble_keeps_its_frame_orthonormal_and_the_body_on_it() {
+        // A free 1 x 2 x 4 brick spun off its axes, 10 s at 240 Hz, its part turned in the body: the stored frame stays
+        // orthonormal, the body's frame times the part's stays on the published frame, and |L| keeps as well as the
+        // quaternion step (REE_NG_POSE_MATRIX=0) does.
+        let world = InstanceId { index: 0, generation: 1 };
+        let part = InstanceId { index: 1, generation: 1 };
+        let tilt = Mat3::from_quat(Quat::from_euler(glam::EulerRot::XYZ, 0.4, 0.9, -0.2));
+        let inertia = Mat3::from_diagonal(Vec3::new(4.0 + 16.0, 1.0 + 16.0, 1.0 + 4.0) / 12.0 * 8.0);
+        let world_inertia = tilt * inertia * tilt.transpose();
+        let run = |stored: bool| {
+            let mut bodies = Bodies { next_generation: true, ..Bodies::default() };
+            let id = bodies.add(world, &[part], Body { mass: 8.0, centre: Vec3::ZERO, inertia: world_inertia }, false);
+            put(&mut bodies.part_pose, bodies.meta[id].parts.start, Pose { pos: Vec3::ZERO, rot: tilt });
+            bodies.meta[id].stored_frame = stored.then_some(tilt);
+            bodies.velocity.spin[id] = Vec3::new(3.0, -2.0, 5.0);
+            let start = bodies.momentum(id);
+            for _ in 0..2400 { bodies.integrate_pose(id, 1.0 / 240.0); }
+            let drift = (bodies.momentum(id) - start).length() / start.length();
+            (drift, bodies.meta[id].stored_frame, bodies.rot_mat[id] * tilt)
+        };
+        let (drift_on, frame, body_frame) = run(true);
+        let (drift_off, none, _) = run(false);
+        let frame = frame.expect("the stored frame steps");
+        assert!(none.is_none());
+        assert!(off_orthonormal(frame) < 3e-7, "stored frame off orthonormal by {}", off_orthonormal(frame));
+        let apart = (body_frame - frame).to_cols_array().iter().fold(0.0f32, |a, c| a.max(c.abs()));
+        assert!(apart < 1e-6, "body frame {apart} from the stored frame");
+        assert!(drift_on < 1e-5 || drift_on <= 2.0 * drift_off, "|L| drift {drift_on} (quaternion step {drift_off})");
     }
 
     #[test]
