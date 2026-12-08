@@ -720,8 +720,10 @@ impl Source for Articulations {
             // CORE-O's spring birth schedule (Studio 0.749 workspace-settings/stepping-stiff-spring, exact at all four
             // world residues). It applies to a spring born off its FreeLength: every arm of spring-rate-transition, -sweep,
             // -boundary and -brackets is born at FreeLength (k 0 to 4096, damping 0 to 144) and takes the ordinary birth,
-            // while stepping-stiff-spring's Block1 (stretched 1.0) and vehicles/sprung-buggy (compressed 1.6 against 1.9)
-            // take this one. Stiffness 200 or less keeps the ordinary birth too (Block2, stretched 1.0 at k 200); Studio's
+            // while stepping-stiff-spring's Block1 (stretched 1.0) takes this one. vehicles/sprung-buggy (compressed 1.6
+            // against 1.9) keeps the ordinary birth because its hinges and PrismaticConstraint share the spring's island
+            // (`rigid_ends`, REE_NEXTGEN_SPRING_JOINED_BIRTH). Stiffness 200 or less keeps the ordinary birth too (Block2,
+            // stretched 1.0 at k 200); Studio's
             // split there fits k/mass > 2587 as well, but the step-rate choice has no mass at this point. A spring saturated at
             // birth keeps the ordinary birth as well: TRIAGE-O's fuzz-nextgen-cuts/spring-cap-soft-2037 (k 5000, stretched
             // 2, MaxForce 1000) and spring-cap-hard-2037 (k 50000, MaxForce 100) take Studio's full first frame (soft vx
@@ -760,6 +762,9 @@ impl Source for Articulations {
                     Settings::Distance(DistanceJoint::Torsion { stop: Some(_), .. }) => corrections.stop_angular.push(bodies),
                     _ => {}
                 }
+            }
+            if matches!(joint.settings, Settings::Hinge(_) | Settings::Socket(_) | Settings::Slider(_) | Settings::Cylinder(_) | Settings::Universal(_)) {
+                corrections.rigid_ends.push(bodies);
             }
             if matches!(joint.settings, Settings::Distance(_)) && !rod && !cable { return; }
             // A soft AnimationConstraint has no position correction to promote a rate with.

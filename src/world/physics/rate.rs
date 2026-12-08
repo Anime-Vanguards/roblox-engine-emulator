@@ -198,11 +198,27 @@ impl super::Physics {
         // or off the grid.
         let springs = &self.sources.correction_rates.inputs.springs;
         if springs.is_empty() { return; }
+        // Studio 0.749 vehicles/sprung-buggy and machines/pressure-platform (r0 solver traces): a stiff spring born
+        // stretched in an island that a hinge, ball, slider, cylinder or universal joint also holds keeps the plain
+        // constraint birth, single ticks to the four-tick boundary (1,1,1,1), where the schedule below gave 1,1,2.
+        // Measured: creation residue 0 only, and the PrismaticConstraint (pressure-platform: a spring and a
+        // PrismaticConstraint; sprung-buggy: those and a HingeConstraint). Residues 1 to 3 and the ball, cylinder and
+        // universal joints follow by extension, so a miss there is a lead, not a regression.
+        // REE_NEXTGEN_SPRING_JOINED_BIRTH=0 turns it off.
+        let mut joined = Vec::new();
+        if spring_joined_birth() {
+            for &[a, c] in &self.sources.correction_rates.inputs.rigid_ends {
+                for id in [a, c] {
+                    if bodies.live(id) && bodies.inv_mass[id] > 0.0 { joined.push(islands.root(id)); }
+                }
+            }
+        }
         let mut births: Vec<(super::body::BodyId, usize)> = Vec::new();
         for &[a, c] in springs {
             for id in [a, c] {
                 if bodies.live(id) && bodies.inv_mass[id] > 0.0 && bodies.meta[id].born != usize::MAX {
-                    births.push((islands.root(id), bodies.meta[id].born));
+                    let root = islands.root(id);
+                    if !joined.contains(&root) { births.push((root, bodies.meta[id].born)); }
                 }
             }
         }
@@ -348,11 +364,34 @@ struct RecoveringComponent {
 impl CorrectionRates {
     fn begin(&mut self, bodies: &super::Bodies, islands: &mut super::Islands) {
         self.recovering.clear();
+        let mobile = |id: super::body::BodyId| bodies.live(id) && bodies.meta[id].prepared && !bodies.meta[id].held && bodies.inv_mass[id] != 0.0;
         for &id in &self.inputs.initially_fine {
-            if !bodies.live(id) || !bodies.meta[id].prepared || bodies.meta[id].held || bodies.inv_mass[id] == 0.0 { continue; }
+            if !mobile(id) { continue; }
             let root = islands.root(id);
             if islands.stride[root] > 1 && bodies.meta[root].requested_source_width > 1 {
                 self.recovering.push(RecoveringComponent { root, next_width: None });
+            }
+        }
+        // Studio 0.749 fuzz-reduce-c1/r1337-nocontact, r1350-nocontact and r1373-nocontact (r0 solver traces): a body born
+        // off its PrismaticConstraint or CylindricalConstraint rail moves 0.2 to 0.28 stud onto it on each fine birth tick,
+        // and its island keeps 240 Hz across the birth boundary where its speed asks for 60 (ree took one 1/60 start there
+        // and promoted only after it). r1373's corner wedge reaches the rail on its second fine tick of frame 2 and takes
+        // 60 Hz from frame 3. A mature joint whose end's last step was fine and corrected it by more than
+        // `rows::FINE_CORRECTION_FLOOR` keeps its island fine from the frame start, and `release` frees it as it does an
+        // initially fine one. The travel does not weigh in: Studio holds after last-tick corrections of 0.054 stud or more
+        // (21 boundaries, r1337 f2 to f14 and r1350 f2 to f9; at r1337 f3 against 0.037 stud of travel) and goes coarse
+        // after 0.017 (r1350 f10), 0.002 (r1337 f15) and 3e-7 (r1373 f2). REE_NEXTGEN_FINE_CORRECTION_HOLD=0 turns it off.
+        if fine_correction_hold() {
+            const FLOOR: f32 = super::rows::FINE_CORRECTION_FLOOR;
+            for &[a, b] in &self.inputs.linear {
+                for id in [a, b] {
+                    if !mobile(id) || bodies.meta[id].last_source_width != 1 { continue; }
+                    if (bodies.correction.linear[id] / 240.0).length_squared() <= FLOOR * FLOOR { continue; }
+                    let root = islands.root(id);
+                    if islands.stride[root] > 1 && bodies.meta[root].requested_source_width > 1 {
+                        self.recovering.push(RecoveringComponent { root, next_width: None });
+                    }
+                }
             }
         }
         self.recovering.sort_unstable_by_key(|group| group.root);
@@ -598,6 +637,19 @@ pub(super) fn constraint_birth_bands(bodies: &mut super::Bodies, islands: &mut s
         }
     }
     changed
+}
+
+/// Kill switch for the fine correction hold in `CorrectionRates::begin`: `REE_NEXTGEN_FINE_CORRECTION_HOLD=0` (read once).
+fn fine_correction_hold() -> bool {
+    static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    crate::env_track::cached_os(crate::env_track::Key::REE_NEXTGEN_FINE_CORRECTION_HOLD, &ON, |v| v.is_none_or(|v| v != "0"))
+}
+
+/// Kill switch for the plain birth of a stiff spring's island that another joint holds: `REE_NEXTGEN_SPRING_JOINED_BIRTH=0`
+/// (read once).
+fn spring_joined_birth() -> bool {
+    static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    crate::env_track::cached_os(crate::env_track::Key::REE_NEXTGEN_SPRING_JOINED_BIRTH, &ON, |v| v.is_none_or(|v| v != "0"))
 }
 
 fn constraint_half_grid_enabled() -> bool {

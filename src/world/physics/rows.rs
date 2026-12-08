@@ -61,6 +61,9 @@ pub struct CorrectionRateInputs {
     /// Ends of a spring stiffer than 200 whose island takes the stiff-spring birth
     /// schedule (`spring_birth`).
     pub springs: Vec<[BodyId; 2]>,
+    /// Ends of every hinge, ball, slider, cylinder and universal joint: a stiff spring's island that one of these also
+    /// holds keeps the plain constraint birth (REE_NEXTGEN_SPRING_JOINED_BIRTH in rate.rs).
+    pub rigid_ends: Vec<[BodyId; 2]>,
     /// Ends of every joint that pushes a row, a rope only while taut or stretched.
     pub row_ends: Vec<[BodyId; 2]>,
     /// Ends of a slack rope, which pushes no row: an island only such ropes hold keeps single ticks to its birth boundary.
@@ -103,12 +106,16 @@ impl CorrectionRateInputs {
     }
 }
 
+/// At or below this correction, in studs or radians, a joint asks for no fine step: the floor of
+/// `correction_requests_fine_step`, which the fine correction hold in `CorrectionRates::begin` shares.
+pub const FINE_CORRECTION_FLOOR: f32 = 0.03;
+
 /// Signed physical travel and pose correction over the same old-width step, in
 /// studs for translation or radians for rotation. The physical velocity includes forces.
 pub fn correction_requests_fine_step(physical_travel: Vec3, correction: Vec3) -> bool {
     // Studio 0.749: 3,432 pivot comparisons in studs and 476 distinguishable
     // angular-stop edits in radians. Reversing motion can change the controlling end.
-    if correction.length_squared() <= 0.03 * 0.03 { return false; }
+    if correction.length_squared() <= FINE_CORRECTION_FLOOR * FINE_CORRECTION_FLOOR { return false; }
     correction.length() > 0.6 * ((physical_travel + correction).length() + 0.05)
 }
 
@@ -1031,6 +1038,7 @@ impl Sources {
         self.correction_rates.inputs.initially_fine.clear();
         self.correction_rates.inputs.awake.clear();
         self.correction_rates.inputs.springs.clear();
+        self.correction_rates.inputs.rigid_ends.clear();
         self.correction_rates.inputs.row_ends.clear();
         self.correction_rates.inputs.slack_ends.clear();
         self.correction_rates.inputs.held.clear();
