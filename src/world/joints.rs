@@ -2786,6 +2786,14 @@ fn listed_now(state: &State, reflection: &Reflection, setup: &Setup, joint: Inst
     }
 }
 
+/// The parts a Rotate, RotateP or RotateV holds while active, as [`listed_now`] reads it (Enabled, two different parts in one world, in
+/// that world or in JointsService), for the physics world, which holds the two as a free hinge (world/physics/constraints).
+pub(super) fn rotate_parts(state: &State, reflection: &Reflection, joint: InstanceId) -> Option<[InstanceId; 2]> {
+    let setup = state.joints.setup.as_deref()?;
+    if setup.kind(state.dom.get(joint)?.class) != Kind::Rotate { return None; }
+    listed_now(state, reflection, setup, joint, None)
+}
+
 /// What a [`refresh_attached`] changed: the parts whose lists of active joints the joint left.
 #[derive(Default)]
 struct Refreshed {
@@ -6333,6 +6341,141 @@ fn listed_parts(engine: &Engine, setup: &Setup, listed: &[InstanceId]) -> Listed
 /// for the first full look at each neighbour whose axes line up with a listed part's, and JOIN_WELDING once for a call that makes a
 /// weld, each weld paying what its Parent write and link change cost; the method charges JOIN_CAST and the list's entries).
 pub fn join_to_outsiders(engine: &Engine, workspace: InstanceId, listed: &[InstanceId]) -> Result<(), crate::lua::Flow> {
+    join_touching(engine, workspace, listed, None)
+}
+
+/// BasePart:MakeJoints: [`join_touching`] with [`Surfaces`], the part alone listed (`REE_MAKE_JOINTS`, on unless `0`; off it
+/// joins nothing, as before).
+pub fn make_joints(engine: &Engine, part: InstanceId) -> Result<(), crate::lua::Flow> {
+    if !make_joints_on() {
+        return Ok(());
+    }
+    let surfaces = Surfaces::new(&engine.reflection);
+    join_touching(engine, engine.world().workspace, &[part], Some(&surfaces))
+}
+
+/// Model:MakeJoints (the Workspace's too): [`make_joints`] for each BasePart below the model, in the tree's order, so two of its
+/// parts join each other (Studio 0.747 and 0.749, legacy-joints/make-joints-surfaces' hinge-model).
+pub fn make_model_joints(engine: &Engine, model: InstanceId) -> Result<(), crate::lua::Flow> {
+    // (the Workspace's own MakeJoints takes a part list, a plugin's: not measured, it joins nothing as before)
+    if !make_joints_on() || model == engine.world().workspace {
+        return Ok(());
+    }
+    let parts = {
+        let state = engine.state.borrow();
+        state.dom.descendants_where(model, |instance| engine.reflection.is_a(instance.class, "BasePart"))
+    };
+    for part in parts {
+        make_joints(engine, part)?;
+    }
+    Ok(())
+}
+
+/// Whether MakeJoints joins by surface (`REE_MAKE_JOINTS`, on unless `0`).
+fn make_joints_on() -> bool {
+    static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    crate::env_track::cached(crate::env_track::Key::REE_MAKE_JOINTS, &ON, |value| value != Some("0"))
+}
+
+/// What MakeJoints reads of two touching faces, and the joint they make. Measured on Studio 0.747 (legacy solver) and 0.749 (Next
+/// Generation), a playing server, alike (tools/physics/scenarios/legacy-joints/make-joints-surfaces.luau):
+/// - A Hinge face makes a Rotate, a Motor face a RotateV and a SteppingMotor face a RotateP, whatever the other face is, its
+///   part the Part0 (the calling part's face first). C1 is [`super::faces::turning_c1`].
+/// - Else a Weld face on either part makes a Weld, a Glue face a Glue, and Studs against Inlet a Snap, the calling part the
+///   Part0. Studs or Universal against Smooth make nothing. Universal against Studs, Inlet or Universal makes a Snap, as Roblox
+///   documents the surface (not measured); so does a mix of two joint faces as ordered here (not measured).
+/// - Each joint is named as its class and parented to its Part0, with JoinToOutsiders' C0 and touching rules. CanQuery, CanCollide
+///   or CanTouch off alone changes nothing; a pair whose parts have all three off joins nothing (measured with both parts so,
+///   applied when either is).
+pub(super) struct Surfaces {
+    /// RightSurface and LeftSurface, TopSurface and BottomSurface, BackSurface and FrontSurface: by a face's axis, its + side first
+    faces: [[Option<NameId>; 2]; 3],
+    weld: Option<crate::reflection::EnumItemId>,
+    glue: Option<crate::reflection::EnumItemId>,
+    studs: Option<crate::reflection::EnumItemId>,
+    inlet: Option<crate::reflection::EnumItemId>,
+    universal: Option<crate::reflection::EnumItemId>,
+    /// Hinge, Motor and SteppingMotor, each with the class it makes (Rotate, RotateV, RotateP)
+    turning: [(Option<crate::reflection::EnumItemId>, Option<ClassId>); 3],
+    weld_class: Option<ClassId>,
+    glue_class: Option<ClassId>,
+    snap_class: Option<ClassId>,
+    /// CanCollide, CanTouch and CanQuery
+    flags: [Option<NameId>; 3],
+}
+
+/// The joint two touching faces make ([`Surfaces::joint`]): its class, whether it turns (a Rotate, RotateV or RotateP), and
+/// whether the other part, not the calling one, is its Part0.
+#[derive(Clone, Copy)]
+struct SurfaceJoint {
+    class: ClassId,
+    turning: bool,
+    others: bool,
+}
+
+impl Surfaces {
+    fn new(reflection: &Reflection) -> Self {
+        let name = |text| reflection.name_id(text);
+        let item = |text| reflection.enum_item("SurfaceType", text);
+        let class = |text| reflection.class_id(text);
+        Self {
+            faces: [[name("RightSurface"), name("LeftSurface")], [name("TopSurface"), name("BottomSurface")], [name("BackSurface"), name("FrontSurface")]],
+            weld: item("Weld"),
+            glue: item("Glue"),
+            studs: item("Studs"),
+            inlet: item("Inlet"),
+            universal: item("Universal"),
+            turning: [(item("Hinge"), class("Rotate")), (item("Motor"), class("RotateV")), (item("SteppingMotor"), class("RotateP"))],
+            weld_class: class("Weld"),
+            glue_class: class("Glue"),
+            snap_class: class("Snap"),
+            flags: [name("CanCollide"), name("CanTouch"), name("CanQuery")],
+        }
+    }
+
+    fn surface(&self, state: &State, part: InstanceId, face: super::faces::Face) -> Option<crate::reflection::EnumItemId> {
+        let name = self.faces[face.axis][if face.side > 0 { 0 } else { 1 }]?;
+        state.dom.raw_get(part, name).and_then(Value::as_enum)
+    }
+
+    /// CanCollide, CanTouch and CanQuery all off
+    fn untouchable(&self, state: &State, part: InstanceId) -> bool {
+        self.flags.iter().all(|&flag| flag.is_some_and(|flag| state.dom.boolean(part, flag) == Some(false)))
+    }
+
+    /// The joint `part`'s face `face` and `other`'s face `theirs` make, `part` the one calling MakeJoints
+    fn joint(&self, state: &State, part: InstanceId, face: super::faces::Face, other: InstanceId, theirs: super::faces::Face) -> Option<SurfaceJoint> {
+        if self.untouchable(state, part) || self.untouchable(state, other) {
+            return None;
+        }
+        let (mine, yours) = (self.surface(state, part, face), self.surface(state, other, theirs));
+        let turning = |surface: Option<crate::reflection::EnumItemId>| {
+            surface.and_then(|surface| self.turning.iter().find(|&&(item, _)| item == Some(surface)).and_then(|&(_, class)| class))
+        };
+        if let Some(class) = turning(mine) {
+            return Some(SurfaceJoint { class, turning: true, others: false });
+        }
+        if let Some(class) = turning(yours) {
+            return Some(SurfaceJoint { class, turning: true, others: true });
+        }
+        let either = |item: Option<crate::reflection::EnumItemId>| item.is_some() && (mine == item || yours == item);
+        let snaps = |surface: Option<crate::reflection::EnumItemId>| surface.is_some() && [self.studs, self.inlet, self.universal].contains(&surface);
+        let class = if either(self.weld) {
+            self.weld_class
+        } else if either(self.glue) {
+            self.glue_class
+        } else if snaps(mine) && snaps(yours) && (mine != yours || mine == self.universal) {
+            self.snap_class
+        } else {
+            None
+        };
+        class.map(|class| SurfaceJoint { class, turning: false, others: false })
+    }
+}
+
+/// [`join_to_outsiders`]' joining, its welds made by `surfaces` instead when given ([`make_joints`]): what two touching faces make
+/// or nothing.
+fn join_touching(engine: &Engine, workspace: InstanceId, listed: &[InstanceId], surfaces: Option<&Surfaces>) -> Result<(), crate::lua::Flow> {
     use super::faces;
     let reflection = &engine.reflection;
     let Some(setup) = engine.state.borrow().joints.setup.clone() else { return Ok(()) };
@@ -6388,7 +6531,7 @@ pub fn join_to_outsiders(engine: &Engine, workspace: InstanceId, listed: &[Insta
         };
         super::query::charge_query(engine, near.len() as f64 * crate::cost::JOIN_CANDIDATE);
         for other in near {
-            let (face, other_body) = {
+            let (face, theirs, other_body, joint) = {
                 let mut state = engine.state.borrow_mut();
                 if state.dom.get(other).is_none() || world_of(&state, reflection, &setup, other) != Some(workspace) {
                     continue;
@@ -6404,22 +6547,39 @@ pub fn join_to_outsiders(engine: &Engine, workspace: InstanceId, listed: &[Insta
                     state.sched.charge(crate::cost::JOIN_OUTSIDER);
                     crate::boundary::add_cost(crate::cost::JOIN_OUTSIDER);
                 }
-                let Some(face) = faces::touching(&body, &other_body) else { continue };
-                (face, other_body)
+                let Some((face, theirs)) = faces::touching_faces(&body, &other_body) else { continue };
+                let joint = match surfaces {
+                    None => None,
+                    Some(surfaces) => match surfaces.joint(&state, part, face, other, theirs) {
+                        Some(joint) => Some(joint),
+                        None => continue,
+                    },
+                };
+                (face, theirs, other_body, joint)
             };
-            let c0 = faces::weld_c0(&body, face);
-            let c1 = faces::weld_c1(&body, &other_body, c0);
+            let (class, ends, c0, c1) = match joint {
+                None => {
+                    let c0 = faces::weld_c0(&body, face);
+                    (weld_class, [part, other], c0, faces::weld_c1(&body, &other_body, c0))
+                }
+                Some(joint) => {
+                    let (bodies, faces_of, ends) = if joint.others { ([&other_body, &body], [theirs, face], [other, part]) } else { ([&body, &other_body], [face, theirs], [part, other]) };
+                    let c0 = faces::weld_c0(bodies[0], faces_of[0]);
+                    let c1 = if joint.turning { faces::turning_c1(bodies[0], bodies[1], c0, faces_of[1]) } else { faces::weld_c1(bodies[0], bodies[1], c0) };
+                    (joint.class, ends, c0, c1)
+                }
+            };
             if !welding {
                 super::query::charge_query(engine, crate::cost::JOIN_WELDING);
                 welding = true;
             }
-            make_weld(engine, &setup, weld_class, part, other, c0, c1)?;
+            make_weld(engine, &setup, class, ends[0], ends[1], c0, c1)?;
         }
     }
     Ok(())
 }
 
-/// A Weld JoinToOutsiders makes between `part` (Part0, its parent) and `other`, with `c0` and `c1` (position, rotation rows), as a
+/// A Weld JoinToOutsiders makes (or the joint MakeJoints makes, of `class`) between `part` (Part0, its parent) and `other`, with `c0` and `c1` (position, rotation rows), as a
 /// script's Instance.new and writes would make it: unparented while its properties are set, then parented, so its Parent write and
 /// link change are priced as any.
 fn make_weld(engine: &Engine, setup: &Setup, class: ClassId, part: InstanceId, other: InstanceId, c0: ([f32; 3], [[f32; 3]; 3]), c1: ([f32; 3], [[f32; 3]; 3])) -> Result<(), crate::lua::Flow> {

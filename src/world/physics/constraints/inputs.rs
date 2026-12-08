@@ -52,6 +52,8 @@ pub(super) struct Keys {
     pub friction: NameId,
     pub max_angle: NameId,
     pub animation: AnimationNames,
+    /// A Rotate's Part0, Part1, C0 and C1 (articulated.rs `Kind::Rotate`)
+    pub rotate: [NameId; 4],
     motor: EnumItemId,
     servo: EnumItemId,
 }
@@ -77,6 +79,7 @@ impl Keys {
             animation: AnimationNames { kinematic: n("IsKinematic"), linear_strength: n("LinearStrength"),
                 angular_strength: n("AngularStrength"), linear_damping: n("LinearDamping"), angular_damping: n("AngularDamping"),
                 max_force: n("MaxForce"), max_torque: n("MaxTorque") },
+            rotate: [n("Part0"), n("Part1"), n("C0"), n("C1")],
             motor: r.enum_item("ActuatorType", "Motor").expect("ActuatorType.Motor"),
             servo: r.enum_item("ActuatorType", "Servo").expect("ActuatorType.Servo") }
     }
@@ -95,6 +98,9 @@ impl Keys {
         if super::animation::animcon_phys() {
             let a = self.animation;
             names.extend([a.kinematic, a.linear_strength, a.angular_strength, a.linear_damping, a.angular_damping, a.max_force, a.max_torque]);
+        }
+        if super::articulated::rotate_hinge() {
+            names.extend(self.rotate);
         }
         names.sort_unstable();
         names.dedup();

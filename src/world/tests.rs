@@ -2423,6 +2423,84 @@ fn join_to_outsiders_welds_listed_parts_to_the_faces_they_touch() {
     );
 }
 
+/// ree public issue 101: BasePart:MakeJoints and Model:MakeJoints join touching faces by their surfaces, as Studio 0.747 and 0.749
+/// do alike (tools/physics/scenarios/legacy-joints/make-joints-surfaces.luau, whose notes these lines are; a Glue's C1 differs
+/// there in the signs of its zeros)
+#[test]
+fn make_joints_joins_touching_faces_by_their_surfaces() {
+    check_running(
+        "play",
+        r##"
+        local S = Enum.SurfaceType
+        local JS = game:GetService("JointsService")
+        local function f(c)
+            local t = { c:GetComponents() }
+            for i, v in t do
+                t[i] = string.format("%.6g", v)
+            end
+            return table.concat(t, ",")
+        end
+        local function Case(i, below, above, caller, flags, gap)
+            local x = i * 8
+            local parent = workspace
+            local model
+            if caller == "model" then
+                model = Instance.new("Model")
+                model.Parent = workspace
+                parent = model
+            end
+            local top, hang = Instance.new("Part"), Instance.new("Part")
+            top.Name, top.Size, top.CFrame, top.Anchored, top.BottomSurface, top.TopSurface = "Top" .. i, Vector3.new(4, 1, 4), CFrame.new(x, 20, 0), true, below, S.Smooth
+            hang.Name, hang.Size, hang.CFrame, hang.TopSurface, hang.BottomSurface = "Hang" .. i, Vector3.new(2, 1, 2), CFrame.new(x, 19 - (gap or 0), 0), above, S.Smooth
+            top.Parent, hang.Parent = parent, parent
+            if flags then
+                for _, p in { top, hang } do
+                    p.CanCollide, p.CanTouch, p.CanQuery = flags[1], flags[2], flags[3]
+                end
+            end
+            if caller == "hang" then hang:MakeJoints() elseif caller == "top" then top:MakeJoints() else model:MakeJoints() end
+            local found = {}
+            local all = workspace:GetDescendants()
+            for _, each in JS:GetDescendants() do table.insert(all, each) end
+            for _, each in all do
+                if each:IsA("JointInstance") and (each.Part0 == top or each.Part1 == top or each.Part0 == hang or each.Part1 == hang) then
+                    table.insert(found, each.ClassName .. " '" .. each.Name .. "' @" .. each.Parent.Name .. " p0=" .. each.Part0.Name .. " p1=" .. each.Part1.Name .. " C0=" .. f(each.C0) .. " C1=" .. f(each.C1))
+                end
+            end
+            return table.concat(found, " ; ")
+        end
+        local function Same(got, wanted)
+            assert(got == wanted, "\n" .. got .. "\n" .. wanted)
+        end
+        local TopFace = "C0=0,-0.5,0,1,0,0,-0,-0,-1,0,1,0 C1=0,0.5,0,1,0,0,-0,-0,-1,0,1,0"
+        local HangTurn = "C0=0,0.5,0,-1,-0,-0,0,0,1,0,1,0 C1=0,-0.5,0,-1,-0,-0,0,0,1,0,1,0"
+        local HangWeld = "C0=0,0.5,0,-1,-0,-0,0,0,1,0,1,0 C1=0,-0.5,0,-1,0,0,0,0,1,0,1,0"
+        Same(Case(1, S.Hinge, S.Smooth, "hang"), "Rotate 'Rotate' @Top1 p0=Top1 p1=Hang1 " .. TopFace)
+        Same(Case(2, S.Smooth, S.Hinge, "hang"), "Rotate 'Rotate' @Hang2 p0=Hang2 p1=Top2 " .. HangTurn)
+        Same(Case(3, S.Hinge, S.Smooth, "top"), "Rotate 'Rotate' @Top3 p0=Top3 p1=Hang3 " .. TopFace)
+        Same(Case(4, S.Weld, S.Smooth, "hang"), "Weld 'Weld' @Hang4 p0=Hang4 p1=Top4 " .. HangWeld)
+        Same(Case(5, S.Smooth, S.Weld, "hang"), "Weld 'Weld' @Hang5 p0=Hang5 p1=Top5 " .. HangWeld)
+        Same(string.sub(Case(6, S.Smooth, S.Glue, "hang"), 1, 41), "Glue 'Glue' @Hang6 p0=Hang6 p1=Top6 C0=0,")
+        Same(Case(7, S.Inlet, S.Studs, "hang"), "Snap 'Snap' @Hang7 p0=Hang7 p1=Top7 " .. HangWeld)
+        Same(Case(8, S.Smooth, S.Studs, "hang"), "")
+        Same(Case(9, S.Smooth, S.Universal, "hang"), "")
+        Same(Case(10, S.Smooth, S.Motor, "hang"), "RotateV 'RotateV' @Hang10 p0=Hang10 p1=Top10 " .. HangTurn)
+        Same(Case(11, S.Smooth, S.SteppingMotor, "hang"), "RotateP 'RotateP' @Hang11 p0=Hang11 p1=Top11 " .. HangTurn)
+        Same(Case(12, S.Smooth, S.Smooth, "hang"), "")
+        Same(Case(13, S.Smooth, S.Hinge, "hang", { true, true, false }), "Rotate 'Rotate' @Hang13 p0=Hang13 p1=Top13 " .. HangTurn)
+        Same(Case(14, S.Smooth, S.Weld, "hang", { false, true, true }), "Weld 'Weld' @Hang14 p0=Hang14 p1=Top14 " .. HangWeld)
+        Same(Case(15, S.Smooth, S.Weld, "hang", { false, false, false }), "")
+        Same(Case(16, S.Smooth, S.Weld, "hang", nil, 0.009), "Weld 'Weld' @Hang16 p0=Hang16 p1=Top16 C0=0,0.5,0,-1,-0,-0,0,0,1,0,1,0 C1=0,-0.509001,0,-1,0,0,0,0,1,0,1,0")
+        Same(Case(17, S.Smooth, S.Weld, "hang", nil, 0.02), "")
+        Same(Case(18, S.Smooth, S.Hinge, "model"), "Rotate 'Rotate' @Hang18 p0=Hang18 p1=Top18 " .. HangTurn)
+        -- a second call joins nothing more: the pair is joined already
+        workspace.Hang4:MakeJoints()
+        Same(tostring(#workspace.Hang4:GetChildren()), "1")
+        "##,
+        0.1,
+    );
+}
+
 /// What JoinToOutsiders costs the work clock, against a playing client's medians (roblox-sim, Studio 0.747; cost.rs JOIN_CAST and
 /// the rest): an empty list 7.6 us, one lone part 21.6, 100 lone 2 x 1 x 2 parts 6 studs apart 185 us, the same each on a part
 /// turned 45 degrees 395, each welded already 236, each on a part of its own 1,049 (100 welds), all on one part 967; ree within

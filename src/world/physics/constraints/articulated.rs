@@ -18,6 +18,16 @@ pub(super) enum Kind {
     /// A non-kinematic AnimationConstraint (REE_ANIMCON_PHYS), registered apart from `CLASSES`: it has no coordinate
     /// getters, debug-force methods or Active getter of its own here, and carries no Massless part's mass.
     Animation,
+    /// A Rotate (a legacy JointInstance; `REE_ROTATE_HINGE`), registered apart from `CLASSES`: a free hinge
+    /// between Part0 * C0 and Part1 * C1 about their Z axis, its Active this registry's as a HingeConstraint's (Studio 0.747 and
+    /// 0.749: false until physics has taken it, then true while it holds two assemblies; legacy-joints/rotate-hand-hung).
+    Rotate,
+    /// A RotateP or RotateV, registered as a Rotate is: its hinge also holds the two parts' turn about the axis (a motor at zero
+    /// speed with no torque limit). Studio 0.747 and 0.749 stop a hung RotateP's and RotateV's spin about the axis and keep a
+    /// sideways arm out (make-joints-surfaces' motor cases, pairs-drop); their torque and BaseAngle were not measured. A Motor or
+    /// SteppingMotor face's SurfaceInput (Constant or Sin, ParamA, ParamB) is not modelled: a RotateV whose face would spin it in
+    /// Studio is held at zero speed here.
+    DrivenRotate,
 }
 
 pub(super) const CLASSES: &[(&str, Kind)] = &[("HingeConstraint", Kind::Hinge), ("BallSocketConstraint", Kind::Socket),
@@ -48,6 +58,8 @@ impl Kind {
             Self::Universal => Settings::Universal(Universal::read(input)),
             Self::Distance(kind) => Settings::Distance(kind.read(input)),
             Self::Animation => Settings::Animation(Animation::read(input)?),
+            Self::Rotate => Settings::Hinge(Hinge::free()),
+            Self::DrivenRotate => Settings::Hinge(Hinge::held()),
         })
     }
 }
@@ -84,6 +96,21 @@ impl Keys {
             _ => None,
         };
         Some([find(self.ends[0])?, find(self.ends[1])?])
+    }
+
+    /// A Rotate's ends: its two parts while it is active (world/joints.rs `rotate_parts`: Enabled, in their world or in
+    /// JointsService), at C0 and C1 turned so that the hinge's axis, a HingeConstraint attachment's X, is the joint frame's Z,
+    /// the axis a legacy Motor turns about.
+    fn rotate_ends(&self, state: &State, engine: &Engine, joint: InstanceId) -> Option<[End; 2]> {
+        let parts = joints::rotate_parts(state, &engine.reflection, joint)?;
+        let world = joints::world_root(state, &engine.reflection, parts[0])?;
+        if !state.dom.is_descendant_of(world, engine.world().game) { return None; }
+        let turn = Mat3::from_cols(glam::Vec3::Z, glam::Vec3::Y, -glam::Vec3::X);
+        let end = |part, frame| {
+            let local = pose(frame::affine_of(state.dom.raw_get(joint, frame)));
+            End { attachment: joint, part, local: Pose { pos: local.pos, rot: local.rot * turn } }
+        };
+        Some([end(parts[0], self.rotate[2]), end(parts[1], self.rotate[3])])
     }
 
     fn endpoints(&self, state: &State, engine: &Engine, joint: InstanceId) -> Option<[End; 2]> {
@@ -428,7 +455,8 @@ impl Registry {
             self.report_unsimulated(state, engine, id, kind);
             return;
         }
-        let Some(ends) = self.keys.endpoints(state, engine, id) else {
+        let ends = if matches!(kind, Kind::Rotate | Kind::DrivenRotate) { self.keys.rotate_ends(state, engine, id) } else { self.keys.endpoints(state, engine, id) };
+        let Some(ends) = ends else {
             if let Some(alignment) = self.remove(state, id) { self.parked.insert(id, alignment); }
             return;
         };
@@ -498,6 +526,22 @@ impl Registry {
         for &(class, kind) in &self.classes {
             if let Some(slots) = state.dom.tracked_slots(class) {
                 pending.extend(slots.iter().filter_map(|&slot| Some((state.dom.id_at_slot(slot)?, kind))));
+            }
+        }
+        for (id, kind) in pending.drain(..) { self.update(state, engine, id, kind); }
+        self.pending = pending;
+    }
+
+    /// Reads again each Rotate, RotateP and RotateV whose Part0 or Part1 is `part` (none unless `REE_ROTATE_HINGE` registered them).
+    /// It looks at every one of them, a property read each, for each part that enters or leaves the tree alone.
+    fn update_rotates(&mut self, state: &mut State, engine: &Engine, part: InstanceId) {
+        let mut pending = std::mem::take(&mut self.pending);
+        for &(class, kind) in &self.classes {
+            if !matches!(kind, Kind::Rotate | Kind::DrivenRotate) { continue; }
+            if let Some(slots) = state.dom.tracked_slots(class) {
+                let ends = [self.keys.rotate[0], self.keys.rotate[1]];
+                let holds = |id: InstanceId| ends.iter().any(|&end| matches!(state.dom.raw_get(id, end), Some(Value::Instance(held)) if *held == part));
+                pending.extend(slots.iter().filter_map(|&slot| state.dom.id_at_slot(slot)).filter(|&id| holds(id)).map(|id| (id, kind)));
             }
         }
         for (id, kind) in pending.drain(..) { self.update(state, engine, id, kind); }
@@ -797,6 +841,10 @@ pub(super) fn install(engine: &Rc<Engine>, keys: Rc<Keys>) {
         }
     }
     if animcon_phys() && let Some(class) = reflection.class_id("AnimationConstraint") { classes.push((class, Kind::Animation)); }
+    if rotate_hinge() {
+        classes.extend([("Rotate", Kind::Rotate), ("RotateP", Kind::DrivenRotate), ("RotateV", Kind::DrivenRotate)].iter()
+            .filter_map(|&(name, kind)| Some((reflection.class_id(name)?, kind))));
+    }
     let mut kinds = vec![None; reflection.classes.len()];
     let mut state = engine.state.borrow_mut();
     for &(class, kind) in &classes {
@@ -852,6 +900,11 @@ pub(super) fn install(engine: &Rc<Engine>, keys: Rc<Keys>) {
                 registry.update(state, &engine, id, kind);
                 return;
             }
+            // (a Rotate's ends are parts, not attachments: a part that enters or leaves alone can start or end one)
+            if engine.reflection.is_a(obj.class, "BasePart") {
+                registry.update_rotates(state, &engine, id);
+                return;
+            }
             if !engine.reflection.is_a(obj.class, "Attachment") { return; }
         }
         registry.update_all(state, &engine);
@@ -869,6 +922,13 @@ pub(super) fn install(engine: &Rc<Engine>, keys: Rc<Keys>) {
 fn legacy_unsimulated_report() -> bool {
     static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
     crate::env_track::cached(crate::env_track::Key::REE_LEGACY_UNSIMULATED_REPORT, &ON, |value| value != Some("0"))
+}
+
+/// Whether a Rotate holds its parts as a free hinge (`Kind::Rotate`; `REE_ROTATE_HINGE`, on unless `0`). Off, a Rotate holds
+/// nothing, as before.
+pub(super) fn rotate_hinge() -> bool {
+    static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    crate::env_track::cached(crate::env_track::Key::REE_ROTATE_HINGE, &ON, |value| value != Some("0"))
 }
 
 /// CORE-O's rope-past birth (`REE_NEXTGEN_ROPE_PAST_BIRTH`, on unless `0`).

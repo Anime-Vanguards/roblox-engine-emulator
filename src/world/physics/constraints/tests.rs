@@ -380,6 +380,42 @@ fn nextgen_animation_constraint_is_a_capped_spring_damper_toward_its_goal() {
     "#);
 }
 
+/// ree public issue 101: a Rotate holds its two parts as a free hinge about its frames' Z axis under both solvers (Studio 0.747
+/// and 0.749, tools/physics/scenarios/legacy-joints/rotate-hand-hung.luau): a part hung under an anchored one stays, keeps a
+/// spin about the axis and loses one across it, also when it enters the Workspace after its Rotate; a disabled Rotate holds nothing
+#[test]
+fn a_rotate_holds_its_parts_as_a_hinge_about_its_z_axis() {
+    for solver in [crate::PhysicsSolver::Legacy, crate::PhysicsSolver::NextGeneration] {
+        check_solver(Some(solver), r#"
+            workspace.Gravity = 196.2
+            local down = CFrame.Angles(math.pi / 2, 0, 0)
+            local function hung(x, enabled, late)
+                local top, hang = Instance.new("Part"), Instance.new("Part")
+                top.Size, top.CFrame, top.Anchored = Vector3.new(4, 1, 4), CFrame.new(x, 40, 0), true
+                hang.Size, hang.CFrame = Vector3.new(2, 1, 2), CFrame.new(x, 39, 0)
+                top.Parent = workspace
+                if not late then hang.Parent = workspace end
+                local r = Instance.new("Rotate")
+                r.Part0, r.Part1 = top, hang
+                r.C0, r.C1 = CFrame.new(0, -0.5, 0) * down, CFrame.new(0, 0.5, 0) * down
+                r.Enabled = enabled
+                r.Parent = top
+                if late then hang.Parent = workspace end
+                return hang
+            end
+            local held, loose, later = hung(0, true), hung(10, false), hung(20, true, true)
+            step(5)
+            held.AssemblyAngularVelocity = Vector3.new(2, 5, 0)
+            step(30)
+            near(held.Position.Y, 39, 0.01)
+            assert(held.AssemblyAngularVelocity.Y > 3, tostring(held.AssemblyAngularVelocity))
+            near(held.AssemblyAngularVelocity.X, 0, 0.1)
+            assert(loose.Position.Y < 30, tostring(loose.Position.Y))
+            near(later.Position.Y, 39, 0.01)
+        "#);
+    }
+}
+
 #[test]
 fn nextgen_a_fast_spinning_constraint_newborn_takes_the_half_grid_from_its_second_tick() {
     // Studio 0.749 fuzz-reduce-c1/r1121-noballast (r0): MaxForce 4 pulls the 0.044-mass cylinder along each axis at

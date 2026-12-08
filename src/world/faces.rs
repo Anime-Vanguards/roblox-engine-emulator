@@ -120,6 +120,11 @@ fn face_centre(body: &Body, face: Face) -> [f32; 3] {
 /// The face of `listed` that touches `other` (both [`Body`]), if one does: aligned axes, opposite normals, an overlap of more
 /// than [`OVERLAP`] along every edge's normal, and the listed face within [`CLOSE`] of the other's plane over the overlap.
 pub fn touching(listed: &Body, other: &Body) -> Option<Face> {
+    touching_faces(listed, other).map(|(face, _)| face)
+}
+
+/// [`touching`]'s face of `listed` and the face of `other` it touches.
+pub fn touching_faces(listed: &Body, other: &Body) -> Option<(Face, Face)> {
     if !has_faces(listed.shape) || !has_faces(other.shape) {
         return None;
     }
@@ -132,7 +137,7 @@ pub fn touching(listed: &Body, other: &Body) -> Option<Face> {
         let theirs = Face { axis, side };
         let Some(their_outline) = outline(other.shape, theirs) else { continue };
         if meets(listed, face, mine, other, theirs, their_outline) {
-            return Some(face);
+            return Some((face, theirs));
         }
     }
     None
@@ -290,6 +295,14 @@ fn inverse(a: ([f32; 3], f32m::Rot)) -> ([f32; 3], f32m::Rot) {
 /// The weld's C1: `Part1.CFrame:Inverse() * (Part0.CFrame * C0)`, Part0 the listed part.
 pub fn weld_c1(listed: &Body, other: &Body, c0: ([f32; 3], f32m::Rot)) -> ([f32; 3], f32m::Rot) {
     mul(inverse((other.pos, other.rot)), mul((listed.pos, listed.rot), c0))
+}
+
+/// The C1 of a turning joint MakeJoints makes (a Rotate, RotateV or RotateP; `listed` its Part0): the point C0 is at in
+/// `other`'s frame, as [`weld_c1`] gives it, turned as `other`'s face `theirs` would be if it faced the other way, so that
+/// its Z axis is C0's (rows as a client gives them, negative zeros included: Studio 0.747 and 0.749,
+/// tools/physics/scenarios/legacy-joints/make-joints-surfaces.luau).
+pub fn turning_c1(listed: &Body, other: &Body, c0: ([f32; 3], f32m::Rot), theirs: Face) -> ([f32; 3], f32m::Rot) {
+    (weld_c1(listed, other, c0).0, weld_c0(other, Face { axis: theirs.axis, side: -theirs.side }).1)
 }
 
 /// The world box (low, high corners) of `body`'s box, grown by `margin` on each side.

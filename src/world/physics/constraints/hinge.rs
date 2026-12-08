@@ -11,6 +11,14 @@ pub(super) struct Hinge {
 impl Hinge {
     pub fn limits_enabled(&self) -> bool { self.stops.is_some() }
 
+    /// A hinge with no motor, servo or limits: a Rotate's (articulated.rs `Kind::Rotate`).
+    pub fn free() -> Self { Self { drive: Drive::Free, stops: None } }
+
+    /// A hinge whose turn is held: a motor at zero speed with no torque or acceleration limit (articulated.rs `Kind::DrivenRotate`).
+    pub fn held() -> Self {
+        Self { drive: Drive::Motor { velocity: 0.0, effort: f32::INFINITY, acceleration: f32::INFINITY }, stops: None }
+    }
+
     pub fn read(input: &Inputs<'_>) -> Self {
         Self { drive: input.drive(input.keys.hinge, true), stops: input.limits(input.keys.hinge_stops, true) }
     }

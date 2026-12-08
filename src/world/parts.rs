@@ -596,11 +596,17 @@ pub fn install(engine: &Rc<Engine>) {
         let value = cframe.and_then(|cframe| engine.state.borrow().dom.raw_get(id, cframe).cloned());
         Ok(values([crate::lua::convert::to_lua(lua, engine, &frame::cframe_value(&frame::affine_of(value.as_ref())))?]))
     }));
-    // (MakeJoints: surfaces join nothing now; BreakJoints: the part's rigid joints, measured. The Workspace's lower-case breakJoints and
-    // makeJoints are Model's, measured: docs/engine.md "CamelCase")
+    // (MakeJoints: the joints touching faces' surfaces make, measured: joints::make_joints; BreakJoints: the part's rigid joints,
+    // measured. The Workspace's lower-case breakJoints and makeJoints are Model's, measured: docs/engine.md "CamelCase")
     for text in ["MakeJoints", "makeJoints"] {
-        add(base_part, text, method(|_, _, _, _| Ok(none())));
-        add(model, text, method(|_, _, _, _| Ok(none())));
+        add(base_part, text, method(|_, engine, id, _| {
+            joints::make_joints(engine, id)?;
+            Ok(none())
+        }));
+        add(model, text, method(|_, engine, id, _| {
+            joints::make_model_joints(engine, id)?;
+            Ok(none())
+        }));
     }
     for text in ["BreakJoints", "breakJoints"] {
         add(base_part, text, method(|_, engine, id, _| {

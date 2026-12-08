@@ -57,6 +57,8 @@ pub(super) fn install(engine: &Rc<Engine>) {
             Kind::Distance(distance::DistanceKind::Torsion) => &["CurrentAngle"],
             Kind::Distance(distance::DistanceKind::Plane) => &[],
             Kind::Animation => &[],
+            Kind::Rotate => &[],
+            Kind::DrivenRotate => &[],
         };
         for &coordinate in coordinates {
             let Some(name) = r.name_id(coordinate) else { continue };
