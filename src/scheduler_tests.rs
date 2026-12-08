@@ -730,36 +730,45 @@ fn a_batch_pins_its_hour_for_its_own_jobs_alone() {
     assert_ne!(crate::scheduler::Scheduler::new(&options).epoch_millis, batch_hour, "after the batch, the thread's own hour again");
 }
 
-/// The clock tape: a recording engine keeps each os.clock / elapsedTime read in order; a replaying one returns those values in
-/// that order whatever its own clock reads (here an engine charged far more work between the reads), and a read past the
-/// tape keeps its own value and counts as short.
+/// The clock tape: a recording engine keeps the work its clock took in at each reading; a replaying one takes in those amounts
+/// instead of its own, so its clocks read the run's whatever work it was charged (here other amounts), and a reading past the
+/// tape counts as short.
 #[test]
-fn the_clock_tape_keeps_a_runs_clock_reads_and_gives_them_back() {
-    let source = "
-        _G.A = os.clock()
-        local t = {}
-        for i = 1, 2000 do t[i] = tostring(i) end
-        _G.B = os.clock()
-        _G.C = elapsedTime()
-    ";
-    let (lua, engine) = start();
+fn the_clock_tape_keeps_a_runs_work_and_gives_it_back() {
+    // (a playing client whose first frame began: its clock takes in the work charged to it)
+    let playing = || {
+        let engine = Engine::new(Options { mode: "play".into(), ..Options::default() }).expect("engine");
+        let lua = Lua::new();
+        engine_lua::start(&lua, &engine).expect("start");
+        engine.state.borrow_mut().sched.set_main_thread(&lua.current_thread());
+        scheduler::step(&lua, &engine, None).unwrap();
+        (lua, engine)
+    };
+    let reads = |engine: &Engine, charges: [f64; 3]| -> [f64; 3] {
+        let mut state = engine.state.borrow_mut();
+        charges.map(|charge| {
+            state.sched.work.set(state.sched.work.get() + charge);
+            state.sched.clock()
+        })
+    };
+    let (_lua, engine) = playing();
     engine.state.borrow_mut().sched.clock_tape = scheduler::ClockTape::Record(Vec::new());
-    run(&lua, &engine, source);
+    let run_reads = reads(&engine, [0.002, 0.0, 0.5]);
+    assert!(run_reads[2] > run_reads[0], "{run_reads:?}");
     let kept = match std::mem::take(&mut engine.state.borrow_mut().sched.clock_tape) {
         scheduler::ClockTape::Record(values) => values,
         other => panic!("{other:?}"),
     };
-    assert_eq!(kept, vec![number(&engine, "A"), number(&engine, "B"), number(&engine, "C")]);
+    assert_eq!(kept.len(), 3, "{kept:?}");
 
-    let (lua, engine) = start();
-    let given = [1.25, 2.5];
-    engine.state.borrow_mut().sched.clock_tape = scheduler::ClockTape::Replay(given.iter().copied().collect());
-    run(&lua, &engine, source);
-    assert_eq!((number(&engine, "A"), number(&engine, "B")), (1.25, 2.5));
-    assert_ne!(number(&engine, "C"), 0.0);
+    let (_lua, engine) = playing();
+    engine.state.borrow_mut().sched.clock_tape = scheduler::ClockTape::Replay(kept.iter().copied().collect());
+    assert_eq!(reads(&engine, [0.25, 0.25, 0.0]), run_reads);
+    assert_eq!(engine.state.borrow().sched.clock_tape_short, 0);
+    engine.state.borrow_mut().sched.clock();
     assert_eq!(engine.state.borrow().sched.clock_tape_short, 1);
 
-    // started from the options: a server takes the server's reads, a client the client's
+    // started from the options: a server takes the server's, a client the client's
     let options = Options { clock_tape: super::ClockTapeStart::Replay { client: vec![7.0], server: vec![9.0] }, ..Options::default() };
     let client = Engine::new(options.clone()).expect("engine");
     assert!(matches!(&client.state.borrow().sched.clock_tape, scheduler::ClockTape::Replay(values) if values.iter().eq([7.0].iter())));

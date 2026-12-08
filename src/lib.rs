@@ -193,8 +193,8 @@ pub struct Options {
     /// [`client_profile::roster`]; `profile` is its first): each is a client of its own linked to the server. Empty in every
     /// other run, and on each side's own options (src/loopback).
     pub roster: Vec<client_profile::ClientProfile>,
-    /// The clocks scripts read, kept in the order read or given back from a run that kept them ([`ClockTapeStart`],
-    /// [`scheduler::ClockTape`]): a host's exact replay of a run. Off by default.
+    /// The work the clock took in at each reading, kept in order or given back from a run that kept it ([`ClockTapeStart`],
+    /// [`scheduler::ClockTape`]): a host's exact replay of a run's clocks. Off by default.
     pub clock_tape: ClockTapeStart,
     pub verbose: bool,
     pub offline: bool,
@@ -216,9 +216,9 @@ pub struct Options {
     pub clock_probe: Option<f64>,
 }
 
-/// How an engine's [`scheduler::ClockTape`] starts: off, keeping every read (`Record`), or giving back a run's reads before its
-/// first frame (`Replay`: its mount's and the frames a host stepped while it opened, for each side of a loopback run; a
-/// session's other clients take the client's).
+/// How an engine's [`scheduler::ClockTape`] starts: off, keeping every reading's work (`Record`), or giving back a run's from
+/// before its first frame (`Replay`: its mount's and the frames a host stepped while it opened, for each side of a loopback
+/// run; a session's other clients take the client's).
 #[derive(Clone, Debug, Default, PartialEq)]
 pub enum ClockTapeStart {
     #[default]

@@ -482,11 +482,9 @@ pub struct Scheduler {
     /// What those reads past the allowance added (this phase) and the last clock they saw, without it
     clock_drift: f64,
     last_clock: f64,
-    /// The clocks scripts read (os.clock, elapsedTime, tick, os.time / DateTime.now, GetServerTimeNow, wait's and delay's
-    /// clock, a Sound's mixer time), kept or given back
-    /// ([`ClockTape`], [`crate::Options::clock_tape`])
+    /// The work the clock took in at each reading, kept or given back ([`ClockTape`], [`crate::Options::clock_tape`])
     pub clock_tape: ClockTape,
-    /// Reads a `Replay` tape had no value left for
+    /// Readings a `Replay` tape had no value left for
     pub clock_tape_short: u64,
     /// Script work charged since the last clock read (seconds of Studio's time, [`crate::cost`]);
     /// shared with the Instance API's C metamethods, which charge without borrowing the state
@@ -693,10 +691,12 @@ pub fn standard_offset_min_seconds() -> f64 {
     }
 }
 
-/// The clocks scripts read, in the order read: what makes a run's work-clock readings (os.clock moves by the work charged,
-/// [`crate::cost`], which a host's own engine calls between frames can move too) the same in a replay of it. A host keeps a
-/// run's (`Record`, taking the values from time to time) and gives them back in a replay (`Replay`, filling it before each
-/// stretch it replays); a replay that reads past them or leaves some unread differs from the run there.
+/// The work the clock took in at each of its readings ([`crate::cost`]: a script's instructions and engine calls, and a host's
+/// own engine calls between frames), in order: everything the work clock moves follows from it (each clock a script reads,
+/// os.clock, elapsedTime, tick, os.time / DateTime.now, GetServerTimeNow, wait's and delay's clock; the frames' stretch after a
+/// long one, the Heartbeat's and the other steps' dt, time(); when a wait ends). A host keeps a run's (`Record`, taking the
+/// values from time to time) and gives them back in a replay of it (`Replay`, filled before each stretch it replays), which then
+/// reads the run's clocks exactly; a replay that reads past them or leaves some unread differs from the run there.
 #[derive(Debug, Default)]
 pub enum ClockTape {
     #[default]
@@ -1036,7 +1036,8 @@ impl Scheduler {
             work += total - self.vm_charged;
             self.vm_charged = total;
         }
-        work * self.price_scale
+        let work = work * self.price_scale;
+        self.taped(work)
     }
 
     /// A frame begins: its first read starts from its own time, unless the work before it ran past
@@ -1148,27 +1149,24 @@ impl Scheduler {
     }
 
     /// os.clock() at the frame's time, before the work charged in the frame, without taking a reading (a reading moves the clock's
-    /// work into it and counts against the busy-loop allowance). Through the [`ClockTape`].
-    pub fn frame_clock(&mut self) -> f64 {
-        let value = self.clock_base + self.now + self.stretch;
-        self.taped(value)
+    /// work into it and counts against the busy-loop allowance)
+    pub fn frame_clock(&self) -> f64 {
+        self.clock_base + self.now + self.stretch
     }
 
-    /// os.clock(). Through the [`ClockTape`].
+    /// os.clock()
     pub fn clock(&mut self) -> f64 {
-        let value = self.clock_base + self.elapsed();
-        self.taped(value)
+        self.clock_base + self.elapsed()
     }
 
-    /// elapsedTime(). Through the [`ClockTape`].
+    /// elapsedTime()
     pub fn elapsed_time(&mut self) -> f64 {
-        let value = self.clock_base + self.elapsed_time_offset + self.elapsed();
-        self.taped(value)
+        self.clock_base + self.elapsed_time_offset + self.elapsed()
     }
 
-    /// A clock read as the [`ClockTape`] has it: kept (`Record`), or the run's value in its place (`Replay`; a read past
-    /// the tape's end keeps its own value and counts in `clock_tape_short`). The read itself still happens, so the
-    /// scheduler's own state (the busy-loop allowance, the work moved into the clock) moves as it did in the run.
+    /// The work the clock takes in at a reading as the [`ClockTape`] has it: kept (`Record`), or the run's in its place
+    /// (`Replay`; a reading past the tape's end keeps its own and counts in `clock_tape_short`). The counters are drained
+    /// either way, so the next reading takes in only what came after this one.
     fn taped(&mut self, value: f64) -> f64 {
         match &mut self.clock_tape {
             ClockTape::Off => value,
@@ -1189,22 +1187,19 @@ impl Scheduler {
         self.epoch_pinned || (self.epoch_millis == current_hour_millis() && self.standard_offset == standard_offset_seconds())
     }
 
-    /// DateTime.now() / os.time() (whole milliseconds). Through the [`ClockTape`].
+    /// DateTime.now() / os.time() (whole milliseconds)
     pub fn unix_millis(&mut self) -> f64 {
-        let value = (self.epoch_millis + self.elapsed() * 1000.0).floor();
-        self.taped(value)
+        (self.epoch_millis + self.elapsed() * 1000.0).floor()
     }
 
-    /// workspace:GetServerTimeNow(). Through the [`ClockTape`].
+    /// workspace:GetServerTimeNow()
     pub fn unix_time(&mut self) -> f64 {
-        let value = (self.epoch_millis + self.elapsed() * 1000.0) / 1000.0 + self.server_offset;
-        self.taped(value)
+        (self.epoch_millis + self.elapsed() * 1000.0) / 1000.0 + self.server_offset
     }
 
-    /// tick(). Through the [`ClockTape`].
+    /// tick()
     pub fn tick(&mut self) -> f64 {
-        let value = (self.epoch_millis + self.elapsed() * 1000.0) / 1000.0 + self.standard_offset;
-        self.taped(value)
+        (self.epoch_millis + self.elapsed() * 1000.0) / 1000.0 + self.standard_offset
     }
 
     /// Scheduler.BeginMount (the host reseeds math.random from `random_seed` right after): the
