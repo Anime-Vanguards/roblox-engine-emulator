@@ -135,6 +135,9 @@ struct Switches {
     /// the cadence dt: Studio's ground-walk-accel and c07walkacc move vx by k·0.533333302 = k·32·0.0166666657 for f5-f17 at
     /// 60 Hz, other rates unmeasured (`REE_CONTROLLER_RAMP_DT=0` steps by the cadence dt).
     ramp_dt: bool,
+    /// Every row but a GroundController's linear ones (its stand row and walk) carries the joint compliance
+    /// (`REE_CONTROLLER_COMPLIANT=0` keeps them all rigid).
+    compliant: bool,
 }
 
 impl Switches {
@@ -150,6 +153,7 @@ impl Switches {
             along: flag(Key::REE_CONTROLLER_EDGE_ALONG) != Some(0),
             lean_ahead: flag(Key::REE_CONTROLLER_LEAN_AHEAD) != Some(0),
             ramp_dt: flag(Key::REE_CONTROLLER_RAMP_DT) != Some(0),
+            compliant: flag(Key::REE_CONTROLLER_COMPLIANT) != Some(0),
         }
     }
 }
@@ -547,6 +551,8 @@ impl Controllers {
             let along = self.switches.along;
             let lean_ahead = self.switches.lean_ahead;
             let first = rows.len();
+            // The rows before this index stay rigid: a GroundController's stand row and walk.
+            let mut rigid_end = first;
             let mut pose_only = None;
             let mut drive = Drive { step, body, rows: &mut *rows };
             let memory = self.memory.entry(id).or_default();
@@ -651,6 +657,7 @@ impl Controllers {
                 for row in &mut drive.rows[first..] {
                     if row.min_impulse != 0.0 { row.target += row.jacobian[0].linear.dot(floor_planar); }
                 }
+                rigid_end = drive.rows.len();
                 // t1g*: the turn's angular acceleration bound is μ²·max(g, 100) for any inertia (c09turn, t03dens10, t04wide).
                 let turn_bound = drive.inertia(up) * mu * mu * gravity.max(100.0) * dt;
                 Self::turn(&mut drive, pose, up, facing, spin, 100.0, turn_limit, turn_bound, dt);
@@ -714,16 +721,26 @@ impl Controllers {
                     for axis in [Vec3::X, Vec3::Y, Vec3::Z] { drive.angular(axis, axis.dot(target), f32::INFINITY); }
                 }
             }
-            // Each row is its own penalty block, rigid (ground-turn: Studio holds the root at vy exactly 0, where the joint
-            // compliance left −1e-7·g·dt), and starts from the force it carried in the previous step (c09turn: the turn
-            // row enters its first unsaturated frame at its bound and stops 0.0018 rad/s short of the clamp; the stand row
-            // starts each step holding the root's weight).
+            // Each row is its own penalty block and starts from the force it carried in the previous step (c09turn: the
+            // turn row enters its first unsaturated frame at its bound and stops 0.0018 rad/s short of the clamp; the
+            // stand row starts each step holding the root's weight). A GroundController's linear rows, the stand row and
+            // the walk, are rigid: ground-turn holds the root at vy exactly 0, where the joint compliance leaves
+            // −1e-7·g·dt. Every other row carries the joint compliance: Studio's climb hold (j01base) ends its steps at
+            // speed 3.2755e-7 and then 3.2662e-7 (1e-7·g·dt = 3.27e-7), which the write-back rounds to vy −2.38e-7
+            // (climb-truss-up f5–f9); swim-move's vertical row matches from its cold f10 (vy −3.81e-6) on; and
+            // air-turn-no-momentum's f5 spin stops 1e-7·8 short of the clamp. Assumed, unmeasured either way: the
+            // AirController's walk rows (no board row moves with them) and BalanceRigidityEnabled's pose-stage rows.
+            // Open leads: a drive's first frame toward a new target (swim-move f10 vx reaches 16 exactly in Studio, 2 ulps
+            // short here; climb-truss-up f10 vy is 4 ulps short in Studio, 2 here); air-move-tilt's f1 wz, where phase 2
+            // loses its exact match and phase 3 gains one; the swim facing PD (R = 20), fitted against rigid rows, may
+            // need refitting on compliant ones (swim-move's quaternion ulps at f11–f12).
+            let compliant = self.switches.compliant;
             for (slot, row) in rows[first..].iter_mut().enumerate() {
                 row.mechanism = Some(id);
                 row.block = slot as u16 + 1;
                 row.penalty_scale = Some(CONTROLLER_PENALTY);
                 row.warm = true;
-                row.rigid = true;
+                row.rigid = !compliant || first + slot < rigid_end;
                 row.impulse = (row.jacobian[0].linear.dot(carried_force) + row.jacobian[0].angular.dot(carried_torque)) * dt;
             }
             // A pose-only stand row: no velocity penalty, so the velocity solve leaves it out (ρ at its 1e-12 floor), and the

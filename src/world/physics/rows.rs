@@ -616,8 +616,9 @@ pub struct Row {
     /// ControllerManager (CONTROLLER-O c09turn: Studio's turn row starts the first unsaturated frame at its bound).
     pub warm: bool,
     /// Next Generation solver: the row has no joint compliance (DebugSimPrimalVel/PosStageMinComplianceE7) in either stage;
-    /// the legacy solver's `compliance` is not read there. A ControllerManager's rows are rigid (CONTROLLER-O: Studio holds
-    /// a standing root at vy exactly 0 where the compliance leaves −1e-7·g·dt).
+    /// the legacy solver's `compliance` is not read there. A GroundController's stand row and walk are rigid (CONTROLLER-O:
+    /// Studio holds a standing root at vy exactly 0 where the compliance leaves −1e-7·g·dt); its other rows and every other
+    /// controller's carry the compliance.
     pub rigid: bool,
     /// Next Generation solver: a one-sided row's friction disc. Nonzero on a ControllerManager's stand row, which the next
     /// two rows, marked `tangent` 1 and 2, follow as a contact's tangent pair: their combined impulse is at most
