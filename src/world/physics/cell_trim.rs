@@ -50,6 +50,9 @@ pub(super) struct Replay {
     pub aero: Option<(Rc<aero::AeroBody>, aero::Air, Mat3, Vec3, f32, bool)>,
     /// A NextGen assembly's world centre at the start of the frame, which its flight steps (`gravity::FlightRules::centre`).
     pub centre: Option<Vec3>,
+    /// A NextGen assembly's root position and offset from the centre, which an unturned flight steps from
+    /// (`gravity::FlightRules::root`).
+    pub root: Option<(Vec3, Vec3)>,
 }
 
 /// One flight step: its first tick, width and rewind in fine ticks, its displacement from the frame-start pose when it
@@ -191,7 +194,8 @@ impl Log {
         let gravity = |_: Quat, _: Vec3| sampled.next().unwrap_or(last);
         gravity::flight_steps::<true>(r.input, r.body, (gravity, |_: Quat, _: Vec3, _: f32| None), r.single, &mut drift,
             gravity::FlightRules { next_generation: true, aero: fluid,
-                centre: r.centre }, |_, _| steps.next()).0
+                centre: r.centre,
+                root: r.root }, |_, _| steps.next()).0
     }
 }
 

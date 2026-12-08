@@ -1344,6 +1344,11 @@ impl Physics {
             let turning = input.spin != Vec3::ZERO || input.twist != Vec3::ZERO || input.blast_twist != Vec3::ZERO;
             // A NextGen assembly steps its world centre (gravity::FlightRules::centre).
             let assembly_centre = (next_generation && single.is_none()).then_some(m.start);
+            // One that has not turned since its frame was set steps from its root part (gravity::FlightRules::root): the
+            // root's stored position and its offset from the centre, which the frame kept (set_frame).
+            let assembly_root = assembly_centre.filter(|_| b.rot[id] == Quat::IDENTITY)
+                .and_then(|_| b.parts[m.parts.clone()].iter().position(|&part| part == m.root))
+                .map(|index| (gravity::stored_position(state, setup, m.root), b.part_pose[m.parts.start + index].pos));
             let single_cut = match m.flight_shape {
                 FlightShape::Cube { speed_cut } if single.is_some() => Some(Vec3::splat(speed_cut)),
                 FlightShape::Cuboid { speed_cut } if next_generation && single.is_some() => {
@@ -1435,7 +1440,8 @@ impl Physics {
                 let drift = if clocked { m.flight_drift } else { gravity::FlightDrift::default() };
                 let fluid = aero_body.clone().zip(flight).map(|(surface, f)| (surface, f.air, f.start_rot, f.start_centre, f.mass, f.shield));
                 trim.begin(cell_trim::Replay { input, body, single, drift, aero: fluid,
-                    centre: assembly_centre }, trim_gravity.len());
+                    centre: assembly_centre,
+                    root: assembly_root }, trim_gravity.len());
             }
             let mut sample_gravity = sample_gravity;
             let sample_gravity = |turn: Quat, linear: Vec3| {
@@ -1450,7 +1456,8 @@ impl Physics {
                 let mut previous_width = if next_generation && previous_end != 0 { m.flight_drift.fine_ticks() } else { 0 };
                 let mut started_here = false;
                 let result = gravity::flight_steps::<true>(input, body, (sample_gravity, steer), single, &mut m.flight_drift, gravity::FlightRules { next_generation, aero: flight,
-                    centre: assembly_centre }, |velocity, spin| {
+                    centre: assembly_centre,
+                    root: assembly_root }, |velocity, spin| {
                     if angular_clock && started_here { m.flight_spin.solved(clock, previous_end - previous_width, previous_width, spin); }
                     let band = if started_here { velocity } else { band_before.unwrap_or(velocity) };
                     let stride = single_cut.map_or(clock.stride, |cut| turned_box_stride(band, if next_generation { spin } else { Vec3::ZERO }, cut));
@@ -1493,7 +1500,8 @@ impl Physics {
                 let mut ticks = intervals.into_iter().flat_map(|(stride, count)| std::iter::repeat_n(stride, count));
                 let mut at = first;
                 gravity::flight_steps::<true>(input, body, (sample_gravity, steer), single, &mut gravity::FlightDrift::default(), gravity::FlightRules { next_generation, aero: flight,
-                    centre: assembly_centre }, |velocity, _| {
+                    centre: assembly_centre,
+                    root: assembly_root }, |velocity, _| {
                     let width = ticks.next()?;
                     if log_cells { trim.step(at, width, 0, velocity); }
                     at += width;
@@ -2218,7 +2226,8 @@ impl Physics {
                 // The first zero-velocity sample of sleep-free had no additional displacement.
                 b.pos[id] = b.meta[id].start;
                 if b.rot[id] != b.meta[id].start_rot { b.orientation(id, b.meta[id].start_rot); }
-                b.meta[id].predicted = Motion { moved: Vec3::ZERO, single_position: None, turn: Quat::IDENTITY, centre: None, rotation: None, linear: Vec3::ZERO, omega: Vec3::ZERO };
+                b.meta[id].predicted = Motion { moved: Vec3::ZERO, single_position: None, turn: Quat::IDENTITY, centre: None, rotation: None, linear: Vec3::ZERO, omega: Vec3::ZERO,
+                    root_position: None };
                 b.place_shapes(id);
             }
             let below = height.is_some_and(|height| b.meta[id].world == workspace && !b.meta[id].held && fallen::below_height(b, id, height));
@@ -2231,7 +2240,8 @@ impl Physics {
                 // cannot write the ulp between rot and start_rot); the turn still places its origin.
                 let rotation = m.stored_frame.map(|frame| (frame, false));
                 Motion { linear: b.velocity.linear[id], omega: b.velocity.spin[id], moved: b.pos[id] - m.start, single_position: None, turn,
-                    centre: (turn != Quat::IDENTITY || b.velocity.spin[id] != Vec3::ZERO || rotation.is_some()).then_some(m.start), rotation }
+                    centre: (turn != Quat::IDENTITY || b.velocity.spin[id] != Vec3::ZERO || rotation.is_some()).then_some(m.start), rotation,
+                    root_position: None }
             } else { m.predicted };
             motion.linear = b.velocity.linear[id];
             motion.omega = b.velocity.spin[id];

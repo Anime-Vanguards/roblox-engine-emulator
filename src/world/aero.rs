@@ -455,7 +455,8 @@ mod tests {
             let mut ticks = std::iter::repeat_n(1.0f32 / 240.0, 4);
             let (motion, _, _) = flight_steps::<true>(Input { linear, spin, ..Input::default() }, Some(body), (|_, _| Vec3::new(0.0, -196.2, 0.0), |_, _, _| None),
                 Some(single), &mut FlightDrift::default(), FlightRules { next_generation: true, aero: Some(flight),
-                    centre: None }, |_, _| ticks.next().map(|dt| (dt, 0.0)));
+                    centre: None,
+                    root: None }, |_, _| ticks.next().map(|dt| (dt, 0.0)));
             centre += motion.moved;
             rot = motion.rotation.map(|(r, _)| r).unwrap_or(Mat3::from_quat(motion.turn) * rot);
             (linear, spin) = (motion.linear, motion.omega);

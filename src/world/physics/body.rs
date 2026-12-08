@@ -582,7 +582,8 @@ impl Bodies {
             published: None,
             band_start: None,
             band_cut: None,
-            predicted: Motion { linear: Vec3::ZERO, omega: Vec3::ZERO, moved: Vec3::ZERO, single_position: None, turn: Quat::IDENTITY, centre: None, rotation: None },
+            predicted: Motion { linear: Vec3::ZERO, omega: Vec3::ZERO, moved: Vec3::ZERO, single_position: None, turn: Quat::IDENTITY, centre: None, rotation: None,
+                root_position: None },
         });
         put(&mut self.pos, id, body.centre);
         put(&mut self.rot, id, Quat::IDENTITY);

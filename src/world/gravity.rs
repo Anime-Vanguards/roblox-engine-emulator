@@ -1087,7 +1087,8 @@ pub(super) fn receive_motion(engine: &Engine, state: &mut State, root: InstanceI
     let centre = Vec3::from(before.translation) + offset;
     let moved = Vec3::from(target.translation - before.translation) + (turn * offset - offset);
     publish(state, &engine.reflection, &engine.hooks.borrow(), &setup, &parts, root,
-        Motion { linear, omega, moved, single_position: None, turn, centre: (turn != Quat::IDENTITY || omega != Vec3::ZERO).then_some(centre), rotation: None });
+        Motion { linear, omega, moved, single_position: None, turn, centre: (turn != Quat::IDENTITY || omega != Vec3::ZERO).then_some(centre), rotation: None,
+            root_position: None });
     if let Some(scene) = &mut state.physics { scene.motion_changed(root); }
 }
 
@@ -1444,6 +1445,9 @@ pub(super) struct Motion {
     /// stepped or composed frame, which also places the part's origin: the centre of mass less that frame times the part's
     /// centre offset, so its pose is one rotation.
     pub rotation: Option<(Mat3, bool)>,
+    /// An unturned NextGen assembly's root part position after a flight stepped from its root ([`FlightRules::root`]):
+    /// publish places the root there and every other part at it plus its offset from the root.
+    pub root_position: Option<Vec3>,
 }
 
 /// State of a single freely moving part on the rigid solver's physical clock.
@@ -1460,6 +1464,11 @@ pub(super) struct SinglePartFlight {
 /// A part's stored float32 rotation.
 pub(super) fn stored_rotation(state: &State, setup: &Setup, part: InstanceId) -> Mat3 {
     Mat3::from(frame::affine_of(state.dom.raw_get(part, setup.cframe)).matrix3)
+}
+
+/// A part's stored float32 position.
+pub(super) fn stored_position(state: &State, setup: &Setup, part: InstanceId) -> Vec3 {
+    Vec3::from(frame::affine_of(state.dom.raw_get(part, setup.cframe)).translation)
 }
 
 /// Last physical translation, retained if a faster step starts before its end.
@@ -1807,6 +1816,21 @@ thread_local! {
     pub(in crate::world) static ASSEMBLY_WORLD_STEP_TEST: std::cell::Cell<Option<bool>> = const { std::cell::Cell::new(None) };
 }
 
+/// Kill switch: `REE_ASSEMBLY_ROOT_STEP=0` moves every part of a NextGen assembly in free flight by its centre's move over
+/// the frame, as before ([`FlightRules::root`]).
+pub(in crate::world) fn assembly_root_step_on() -> bool {
+    #[cfg(test)]
+    if let Some(on) = ASSEMBLY_ROOT_STEP_TEST.with(std::cell::Cell::get) { return on; }
+    static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    crate::env_track::cached_os(crate::env_track::Key::REE_ASSEMBLY_ROOT_STEP, &ON, |v| v.is_none_or(|v| v != "0"))
+}
+
+#[cfg(test)]
+thread_local! {
+    /// A test's own setting of [`assembly_root_step_on`], on its thread.
+    pub(in crate::world) static ASSEMBLY_ROOT_STEP_TEST: std::cell::Cell<Option<bool>> = const { std::cell::Cell::new(None) };
+}
+
 /// Kill switch: `REE_SPIN_RESTART=0` keeps a NextGen restart's scalar spin as it was, without the round trip through
 /// momentum ([`flight_steps`]).
 pub(in crate::world) fn spin_restart_on() -> bool {
@@ -1865,6 +1889,10 @@ pub(super) struct FlightRules<'a> {
     /// A NextGen assembly's world centre of mass at the start of the frame: its flight steps that centre at world size
     /// ([`flight_steps`]).
     pub centre: Option<Vec3>,
+    /// A NextGen assembly's root part position at the start of the frame and the root's offset from the centre of mass
+    /// (the root less the centre), while the body is unturned: a flight that does not turn steps from its root
+    /// ([`flight_steps`], [`Motion::root_position`]).
+    pub root: Option<(Vec3, Vec3)>,
 }
 
 /// The body's own forces: the acceleration in place of gravity for the step's turn and velocity, and the angular impulse of a
@@ -1874,7 +1902,8 @@ pub(super) fn flight_steps<const RIGID: bool>(input: Input, body: Option<Body>,
     part: Option<SinglePartFlight>, drift: &mut FlightDrift,
     rules: FlightRules<'_>, mut next: impl FnMut(Vec3, Vec3) -> Option<(f32, f32)>) -> (Motion, Vec3, Vec3) {
     let FlightRules { next_generation, aero,
-        centre: assembly_centre } = rules;
+        centre: assembly_centre,
+        root } = rules;
     let Input { mut linear, spin, push, twist, mut blast_twist, steering, .. } = input;
     // (an aerodynamic body turns under its torque whether or not it started spinning)
     let wants_spin = spin != Vec3::ZERO || twist != Vec3::ZERO || blast_twist != Vec3::ZERO || aero.is_some() || steering;
@@ -1978,6 +2007,18 @@ pub(super) fn flight_steps<const RIGID: bool>(input: Input, body: Option<Body>,
     let world_centre = assembly_centre.filter(|_| part.is_none() && next_generation && assembly_world_step_on());
     let origin = world_centre.unwrap_or(origin);
     position = world_centre.unwrap_or(position);
+    // An assembly that does not turn steps from its root part (FlightRules::root): each physics step takes the centre as
+    // the root less the root's offset from the centre, steps it, and puts the root back at the stepped centre plus that
+    // offset, all in float32; publish then places every other part at the root plus its own offset from the root.
+    // Studio 0.749 fluid-forces/shield-stack-1 (two 4x0.2x4 plates welded 1.2 apart, the upper one the root, falling from
+    // y = 100 in the drag-free place): moving each part by the centre's move left the lower plate 1 ulp off from f36 at
+    // creation residues 2 and 3 (y crosses 64 between the plate and the centre); the root rule gives every y and vy of
+    // both plates over its 120 and 240 Hz frames (f25-f60) at all 8 takes, and shield-stack-8's 60 Hz fall (f4-f60, the
+    // centre move's rounding off at f38) the same. A rewound (overlap) step leaves the rule for the rest of the frame, on
+    // purpose: the rewind interpolates the centre the earlier steps took from the root, the later steps carry that centre
+    // as before, and publish moves every part by its move from the frame's start (no Motion::root_position), so such a
+    // frame mixes the two rules (no Studio measurement of an assembly rewinding mid-frame yet).
+    let mut root_step = root.filter(|_| world_centre.is_some() && !wants_spin && assembly_root_step_on());
     // A NextGen free single part on the scalar turn steps its stored frame per physics step ([`stored_frame_step`]), a
     // decision per part and per frame: only when every step of the frame turns by the map's series or small branch (at
     // most 0.3 rad) and none is an interpolated overlap. Otherwise the whole frame keeps the quaternion turn below, which
@@ -2030,6 +2071,10 @@ pub(super) fn flight_steps<const RIGID: bool>(input: Input, body: Option<Body>,
                 turn = (Quat::from_scaled_axis(-prior_spin * overlap) * turn).normalize();
             }
             free_spin = restart_spin(free_spin);
+            root_step = None;
+        }
+        if let Some((root_at, offset)) = root_step {
+            position = root_at - offset;
         }
         *drift = FlightDrift { start: position, dt: h };
         let g = gravity(turn, linear);
@@ -2082,6 +2127,9 @@ pub(super) fn flight_steps<const RIGID: bool>(input: Input, body: Option<Body>,
             linear += aero_impulse.0 * inverse_mass;
         }
         position += linear * h;
+        if let Some((root_at, offset)) = root_step.as_mut() {
+            *root_at = position + *offset;
+        }
         if turning.is_some() {
             // (a SkateboardPlatform's Steer torque, from the spin at the start of the step, enters after the damping)
             let steer = steer(turn, prior_spin, h);
@@ -2179,7 +2227,9 @@ pub(super) fn flight_steps<const RIGID: bool>(input: Input, body: Option<Body>,
     // A part that is not turning takes a rotation only from that step, written with its plain move (dom
     // `write_part_motion`): Studio keeps the wedges' origins exactly on the move (drop/wedge-corner-high x, z = 0).
     let rotation = rotation.filter(|_| centre.is_some() || still.is_some());
-    (Motion { linear, omega, moved, single_position, turn, centre, rotation }, initial_linear, initial_spin)
+    let root_position = root_step.filter(|&(root_at, _)| stepped_any && root_at.is_finite()).map(|(root_at, _)| root_at);
+    (Motion { linear, omega, moved, single_position, turn, centre, rotation,
+        root_position }, initial_linear, initial_spin)
 }
 
 pub(super) fn publish(state: &mut State, reflection: &Reflection, hooks: &Hooks, setup: &Setup,
@@ -2194,8 +2244,12 @@ pub(super) fn publish_invalid_rotation(state: &mut State, reflection: &Reflectio
 
 fn publish_motion<const INVALID_ROTATION: bool>(state: &mut State, reflection: &Reflection, hooks: &Hooks, setup: &Setup,
     component: &[InstanceId], part: InstanceId, motion: Motion) {
-    let Motion { mut linear, mut omega, moved, single_position, turn, centre, rotation } = motion;
+    let Motion { mut linear, mut omega, moved, single_position, turn, centre, rotation, root_position } = motion;
     let rotation = rotation.filter(|_| !INVALID_ROTATION && component.len() == 1);
+    // An assembly stepped from its root ([`FlightRules::root`]): the root takes its stepped position, every other part the
+    // root plus its offset from the root before the step, in float32.
+    let placed = root_position.filter(|_| !INVALID_ROTATION && component.len() > 1 && turn == Quat::IDENTITY && centre.is_none())
+        .map(|root_at| (root_at, stored_position(state, setup, part)));
     if INVALID_ROTATION { linear = Vec3::NAN; omega = Vec3::NAN; }
     // (a step that moves the assembly leaves its parts for a client to work out again at their next placed read: placed_read)
     let moves = INVALID_ROTATION || moved != Vec3::ZERO || turn != Quat::IDENTITY;
@@ -2213,6 +2267,7 @@ fn publish_motion<const INVALID_ROTATION: bool>(state: &mut State, reflection: &
     let mut first_cframe_changed = part;
     let mut frame_spare = state.gravity.frame_spare.take();
     for &other in component {
+        let place = placed.map(|(root_at, root_was)| if other == part { root_at } else { root_at + (stored_position(state, setup, other) - root_was) });
         let (mask, velocity) = state.dom.write_part_motion::<INVALID_ROTATION>(
             other,
             setup.cframe,
@@ -2221,7 +2276,7 @@ fn publish_motion<const INVALID_ROTATION: bool>(state: &mut State, reflection: &
             setup.assembly_angular,
             setup.rot_velocity,
             moved,
-            single_position,
+            place.or(single_position),
             turn,
             rotation,
             centre,
@@ -2567,7 +2622,8 @@ mod trapezoid_tests {
             let mut ticks = std::iter::repeat_n(h, 2);
             let steer = |_: Quat, spin: Vec3, step: f32| { assert_eq!(step, h); starts.push(spin); steered.then(|| torque(spin)) };
             let (motion, ..) = flight_steps::<true>(input, Some(body), (|_, _| Vec3::ZERO, steer), Some(part), &mut FlightDrift::default(), FlightRules { next_generation: true, aero: None,
-            centre: None }, |_, _| ticks.next().map(|dt| (dt, 0.0)));
+            centre: None,
+            root: None }, |_, _| ticks.next().map(|dt| (dt, 0.0)));
             (motion.omega, starts)
         };
         // the model: float64 world momentum, damped, plus τ·h from the step's start spin, then the trapezoid (the first start is
@@ -2614,7 +2670,8 @@ mod impulse_tests {
         let part = single.then_some(SinglePartFlight { centre: Vec3::new(0.0, 80.0, 0.0), mass, isotropic: true, centred: true, frame: None });
         let mut once = Some(1.0 / 60.0);
         flight_steps::<true>(input, Some(body), (|_, _| g, |_, _, _| None), part, &mut FlightDrift::default(), FlightRules { next_generation: true, aero: None,
-            centre: None }, |_, _| once.take().map(|h| (h, 0.0))).0.linear
+            centre: None,
+            root: None }, |_, _| once.take().map(|h| (h, 0.0))).0.linear
     }
 
     #[test]
@@ -2650,7 +2707,8 @@ mod flight_twist_tests {
                 restart: None };
             let mut once = Some(1.0 / 60.0);
             flight_steps::<true>(input, Some(body), (|_, _| Vec3::ZERO, |_, _, _| None), Some(part), &mut FlightDrift::default(), FlightRules { next_generation: true, aero: None,
-            centre: None },
+            centre: None,
+            root: None },
                 |_, _| once.take().map(|h| (h, 0.0))).0.omega
         };
         let first = step(Vec3::ZERO, Vec3::X.cross(Vec3::Y * mass));
@@ -2679,7 +2737,8 @@ mod frame_step_tests {
         FRAME_STEP_TEST.with(|c| c.set(Some(true)));
         let motion = flight_steps::<true>(input, Some(body), (|_, _| Vec3::ZERO, |_, _, _| None), Some(part), &mut FlightDrift::default(),
             FlightRules { next_generation: true, aero: None,
-            centre: None }, |_, _| steps.next().map(|h| (h, 0.0))).0;
+            centre: None,
+            root: None }, |_, _| steps.next().map(|h| (h, 0.0))).0;
         FRAME_STEP_TEST.with(|c| c.set(None));
         motion
     }
@@ -2732,7 +2791,8 @@ mod frame_step_tests {
             let mut steps = steps.iter().copied();
             FRAME_STEP_TEST.with(|c| c.set(Some(true)));
             let motion = flight_steps::<true>(input, Some(Body { mass: 1.0, centre: Vec3::ZERO, inertia }), (|_, _| Vec3::ZERO, |_, _, _| None),
-                Some(part), &mut FlightDrift::default(), FlightRules { next_generation: true, aero: None, centre: None },
+                Some(part), &mut FlightDrift::default(), FlightRules { next_generation: true, aero: None, centre: None,
+                    root: None },
                 |_, _| steps.next().map(|h| (h, 0.0))).0;
             FRAME_STEP_TEST.with(|c| c.set(None));
             motion.rotation.expect("a still part takes the zero-turn step").0
@@ -2786,7 +2846,8 @@ mod frame_step_tests {
         SPIN_RESTART_TEST.with(|c| c.set(Some(on)));
         let motion = flight_steps::<true>(input, Some(body), (|_, _| Vec3::ZERO, |_, _, _| None), Some(part), &mut FlightDrift::default(),
             FlightRules { next_generation: true, aero: None,
-            centre: None }, |_, _| steps.next()).0;
+            centre: None,
+            root: None }, |_, _| steps.next()).0;
         SPIN_RESTART_TEST.with(|c| c.set(None));
         motion.omega.x
     }
@@ -2821,7 +2882,8 @@ mod frame_step_tests {
         ASSEMBLY_WORLD_STEP_TEST.with(|c| c.set(Some(on)));
         let motion = flight_steps::<true>(input, None, (|_, _| Vec3::new(0.0, -196.2, 0.0), |_, _, _| None), None, &mut FlightDrift::default(),
             FlightRules { next_generation, aero: None,
-                centre: Some(Vec3::new(0.0, centre, 0.0)) }, |_, _| steps.next()).0;
+                centre: Some(Vec3::new(0.0, centre, 0.0)),
+                root: None }, |_, _| steps.next()).0;
         ASSEMBLY_WORLD_STEP_TEST.with(|c| c.set(None));
         centre + motion.moved.y
     }
@@ -2834,5 +2896,33 @@ mod frame_step_tests {
         // Summed from 0 and added once: an ulp low.
         assert_eq!(assembly_fall(65.0, true, false), 64.965_935);
         assert_eq!(assembly_fall(65.0, false, true), 64.965_935);
+    }
+
+    /// One 120 Hz frame (two 1/120 steps at gravity 196.2) of a NextGen assembly whose root is at `root` and its other
+    /// part at `other`, falling at `vy`, the root `offset` above the centre: the root's and the other part's heights after
+    /// it, as publish places them.
+    fn root_frame(root: f32, other: f32, offset: f32, vy: f32, on: bool) -> (f32, f32) {
+        let mut steps = std::iter::repeat_n((1.0f32 / 120.0, 0.0f32), 2);
+        let input = Input { linear: Vec3::new(0.0, vy, 0.0), ..Input::default() };
+        ASSEMBLY_ROOT_STEP_TEST.with(|c| c.set(Some(on)));
+        let motion = flight_steps::<true>(input, None, (|_, _| Vec3::new(0.0, -196.2, 0.0), |_, _, _| None), None, &mut FlightDrift::default(),
+            FlightRules { next_generation: true, aero: None,
+                centre: Some(Vec3::new(0.0, root - offset, 0.0)),
+                root: Some((Vec3::new(0.0, root, 0.0), Vec3::new(0.0, offset, 0.0))) }, |_, _| steps.next()).0;
+        ASSEMBLY_ROOT_STEP_TEST.with(|c| c.set(None));
+        match motion.root_position {
+            Some(at) => (at.y, at.y + (other - root)),
+            None => (root + motion.moved.y, other + motion.moved.y),
+        }
+    }
+
+    #[test]
+    fn an_unturned_assembly_steps_from_its_root() {
+        // Studio 0.749 fluid-forces/shield-stack-1 at creation residue 3, f35 -> f36: two plates welded 1.2 apart, the
+        // upper the root, falling at 120 Hz; the lower one crosses y = 64 below the centre.
+        let offset = (101.2f32 - 100.0) / 2.0;
+        assert_eq!(root_frame(66.153_091, 64.953_094, offset, -116.902_57, true), (64.163_834, 62.963_837));
+        // Each part moved by the centre's move: the lower plate an ulp high.
+        assert_eq!(root_frame(66.153_091, 64.953_094, offset, -116.902_57, false).1, 62.963_840);
     }
 }
