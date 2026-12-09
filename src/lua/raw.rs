@@ -2502,8 +2502,8 @@ unsafe fn base_call(state: *mut ffi::lua_State, api: &Api, engine: &Engine, id: 
                 Out::Ret(0)
             }
             Base::GetFullName => {
-                let name = linstance::full_name(engine, id);
-                push_bytes(state, name.as_bytes());
+                let name = linstance::full_name_bytes(engine, id);
+                push_bytes(state, &name);
                 Out::Ret(1)
             }
             Base::WaitForChild => {

@@ -24,6 +24,19 @@ pub struct InstanceId {
 /// The serials of the instances [`Dom::create_starting`] makes start here, past any the run's own numbering reaches.
 pub const STARTING_SERIALS: u32 = 1 << 31;
 
+/// The most bytes of an Instance's Name Studio keeps: a longer name is cut to its first 100 bytes when it is set (no error),
+/// and what is read back, GetFullName and a script's chunk name hold the cut name. The cut counts bytes, not characters, and
+/// leaves a multi-byte character it falls inside as the bytes that came before it. Measured, Studio 0.747, a playing client,
+/// a name of 150 ASCII bytes, of 150 two-byte, three-byte and four-byte characters, a character straddling byte 100 and
+/// bytes that are no UTF-8, set by a script and read from a saved place: tools/parity/probes/instance_name_length.luau.
+pub const NAME_LIMIT: usize = 100;
+
+/// `name` as an Instance keeps it: its first [`NAME_LIMIT`] bytes.
+#[inline]
+pub fn cut_name(name: &[u8]) -> &[u8] {
+    &name[..name.len().min(NAME_LIMIT)]
+}
+
 pub mod flags {
     pub const DESTROYED: u16 = 1;
     pub const PARENT_LOCKED: u16 = 1 << 1;
@@ -2647,6 +2660,13 @@ impl Dom {
 
     /// [`Dom::full_name`], and how many names it joined (what a client's GetFullName walks: cost.rs full_name).
     pub fn full_name_counted(&self, reflection: &Reflection, id: InstanceId) -> (String, usize) {
+        let (bytes, names) = self.full_name_bytes_counted(reflection, id);
+        (String::from_utf8(bytes).unwrap_or_else(|error| String::from_utf8_lossy(error.as_bytes()).into_owned()), names)
+    }
+
+    /// [`Dom::full_name_counted`] with the names' bytes as they are: a Name cut inside a character (`cut_name`) is no UTF-8, and
+    /// what GetFullName reads holds those bytes.
+    pub fn full_name_bytes_counted(&self, reflection: &Reflection, id: InstanceId) -> (Vec<u8>, usize) {
         let provider = reflection.class_id("ServiceProvider");
         let is_provider = |node: InstanceId| provider.is_some_and(|class| reflection.class(self.at(node).class).is_a(class));
         // a service provider's own full name is its Name (`game:GetFullName() == game.Name` in a playing client, Studio
@@ -2654,7 +2674,7 @@ impl Dom {
         // UserSettings():GetService("UserGameSettings") is "GameSettings", settings().Rendering is "Rendering", while a
         // parentless Folder's Part is "Folder.Part")
         if is_provider(id) {
-            return (self.at(id).name.to_str_lossy().into_owned(), 1);
+            return (self.at(id).name.as_bytes().to_vec(), 1);
         }
         let mut parts: Vec<&Str> = Vec::new();
         let mut current = Some(id);
@@ -2666,12 +2686,12 @@ impl Dom {
             parts.push(&instance.name);
             current = instance.parent;
         }
-        let mut result = String::new();
+        let mut result = Vec::with_capacity(parts.iter().map(|part| part.len() + 1).sum());
         for (index, part) in parts.iter().rev().enumerate() {
             if index > 0 {
-                result.push('.');
+                result.push(b'.');
             }
-            result.push_str(&part.to_str_lossy());
+            result.extend_from_slice(part.as_bytes());
         }
         (result, parts.len())
     }
@@ -2802,6 +2822,11 @@ impl Dom {
     /// the previous RawGet value when it did (nil when it was unset without a default); nil
     /// otherwise).
     pub fn exchange(&mut self, id: InstanceId, name: NameId, value: Value) -> (bool, Value) {
+        // (a name past the limit is cut before it is compared with the one held: writing the same long name again is no change)
+        let value = match value {
+            Value::String(text) if name == K::Name as NameId && text.len() > NAME_LIMIT => Value::String(Str::new(cut_name(text.as_bytes()))),
+            value => value,
+        };
         let slot = &mut self.slots[id.index as usize];
         assert!(slot.generation == id.generation, "stale instance id");
         let instance = slot.instance.as_mut().expect("stale instance id");

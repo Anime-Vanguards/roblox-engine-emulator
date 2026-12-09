@@ -1,0 +1,69 @@
+# engine: Roblox Studio 0.747.0.7471481, the server of a headless play session (loadstring in the server's bridge, script identity 4; Workspace.SignalBehavior Deferred)
+# captured: 2026-12-10
+ascii-99 | bytes=99 chars=99 tail=61616161
+ascii-100 | bytes=100 chars=100 tail=61616161
+ascii-101 | bytes=100 chars=100 tail=61616161
+ascii-150 | bytes=100 chars=100 tail=61616161
+char2-50 | bytes=100 chars=50 tail=c3a9c3a9
+char2-51 | bytes=100 chars=50 tail=c3a9c3a9
+char2-100 | bytes=100 chars=50 tail=c3a9c3a9
+char2-101 | bytes=100 chars=50 tail=c3a9c3a9
+char2-150 | bytes=100 chars=50 tail=c3a9c3a9
+char3-33 | bytes=99 chars=33 tail=ace282ac
+char3-34 | bytes=100 chars=nil tail=e282ace2
+char3-100 | bytes=100 chars=nil tail=e282ace2
+char3-101 | bytes=100 chars=nil tail=e282ace2
+char3-150 | bytes=100 chars=nil tail=e282ace2
+char4-25 | bytes=100 chars=25 tail=f09f9880
+char4-26 | bytes=100 chars=25 tail=f09f9880
+char4-100 | bytes=100 chars=25 tail=f09f9880
+char4-101 | bytes=100 chars=25 tail=f09f9880
+char4-150 | bytes=100 chars=25 tail=f09f9880
+mid2 | bytes=100 chars=nil tail=616161c3
+mid3 | bytes=100 chars=nil tail=6161e282
+mid3b | bytes=100 chars=nil tail=616161e2
+mid4 | bytes=100 chars=nil tail=61f09f98
+mid4b | bytes=100 chars=nil tail=6161f09f
+mid4c | bytes=100 chars=nil tail=616161f0
+bytes-ff-150 | bytes=100 chars=nil tail=ffffffff
+bytes-lead-150 | bytes=100 chars=nil tail=6161e3e3
+bytes-stray-cont | bytes=100 chars=nil tail=61616180
+slash-140 | bytes=100 chars=100 tail=612f612f
+dots-140 | bytes=100 chars=100 tail=612e612e
+assign-unparented | true | 100
+assign-parented | true | 100
+find-by-cut | true | false
+index-by-cut | ok true | error nnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnn is not a valid member of Folder "ReplicatedStorage.NameLengthHolder"
+clone | bytes=100 chars=100 tail=6e6e6e6e
+clone-of-folder | bytes=100 chars=100 tail=6e6e6e6e
+new-with-parent | bytes=4 chars=4 tail=50617274
+new-with-parent-set | bytes=100 chars=100 tail=6e6e6e6e
+changed-same-cut | 0
+changed-new-cut | 1 | bytes=100 chars=100 tail=6d6d6d6d
+changed-event | 0
+attr-99 | true | 3 | nil
+attr-100 | true | 3 | nil
+attr-101 | false | 148 | Attribute name exceeds 100 character limit ("bbbbbbbbbbbbbbbbbbbbbbbbb
+attr-char2-100 | false | 247 | Attribute name exceeds 100 character limit ("éééééééééééé\xC3
+attr-char2-101 | false | 249 | Attribute name exceeds 100 character limit ("éééééééééééé\xC3
+attr-char3-100 | false | 347 | Attribute name exceeds 100 character limit ("€€€€€€€€\xE2
+attr-char4-100 | false | 447 | Attribute name exceeds 100 character limit ("😀😀😀😀😀😀\xF0
+attr-char4-101 | false | 451 | Attribute name exceeds 100 character limit ("😀😀😀😀😀😀\xF0
+attr-lengths | 99,100
+fullname-loose | 100 | 201 | 302
+fullname-loose-text | true
+fullname-alone | 100
+fullname-parented | 320 | ReplicatedStorage.oo
+fullname-char3 | 135 | nil | 135
+chunk-short-info | 41 | ReplicatedStorag | cripts.Short
+chunk-short-error | 51 | hScripts.Short:3: inside
+chunk-short-equal | true | true
+chunk-long-info | 136 | ReplicatedStorag | cccccccccccc
+chunk-long-error | 146 | cccccccccccccc:3: inside
+chunk-long-equal | true | true
+chunk-loose-info | 100 | llllllllllllllll | llllllllllll
+chunk-loose-error | 110 | llllllllllllll:3: inside
+chunk-loose-equal | true | true
+chunk-deep-info | 255 | ReplicatedStorag | ffffffffffff
+chunk-deep-error | 265 | ffffffffffffff:3: inside
+chunk-deep-equal | false | true

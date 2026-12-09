@@ -777,7 +777,7 @@ impl ModelPlan {
                 folder
             });
             let index = nodes.len() as u32;
-            let name = text.add(source.name.as_bytes());
+            let name = text.add(crate::dom::cut_name(source.name.as_bytes()));
             nodes.push(PlanNode { class, parent, end: index + 1, name, props: Span::default(), unmodeled: Span::default(), extra: NO_EXTRA, refs: 0 });
             indices.insert(referent, index);
             order.push(referent);

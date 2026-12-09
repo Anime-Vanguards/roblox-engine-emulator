@@ -828,6 +828,119 @@ fn an_engine_function_that_returns_nothing_returns_no_values() {
     assert_eq!(lines(&engine), vec!["print: 0 0 0", "print: 1 1"]);
 }
 
+/// An Instance keeps the first 100 bytes of the Name written to it: the cut counts bytes, not characters, and leaves a multi-byte
+/// character it falls inside as the bytes that came before it. Measured, Studio 0.747, a playing client
+/// (tools/parity/probes/instance_name_length.luau, whose lines these are).
+#[test]
+fn a_name_longer_than_100_bytes_is_cut_to_its_first_100_bytes() {
+    let (lua, engine) = start();
+    let output = run(
+        &lua,
+        &engine,
+        r#"
+        local function Shape(Text)
+            local Tail = {}
+            for Index = math.max(1, #Text - 3), #Text do
+                table.insert(Tail, string.format("%02x", string.byte(Text, Index)))
+            end
+            return "bytes=" .. #Text .. " chars=" .. tostring(utf8.len(Text)) .. " tail=" .. table.concat(Tail, "")
+        end
+        local function Named(Text)
+            local Part = Instance.new("Part")
+            Part.Name = Text
+            return Part
+        end
+        local E2, E3, E4 = utf8.char(0xE9), utf8.char(0x20AC), utf8.char(0x1F600)
+        print("ascii-99", Shape(Named(string.rep("a", 99)).Name))
+        print("ascii-101", Shape(Named(string.rep("a", 101)).Name))
+        print("ascii-150", Shape(Named(string.rep("a", 150)).Name))
+        print("char2-51", Shape(Named(string.rep(E2, 51)).Name))
+        print("char3-33", Shape(Named(string.rep(E3, 33)).Name))
+        print("char3-34", Shape(Named(string.rep(E3, 34)).Name))
+        print("char4-26", Shape(Named(string.rep(E4, 26)).Name))
+        print("mid2", Shape(Named(string.rep("a", 99) .. string.rep(E2, 3)).Name))
+        print("mid3", Shape(Named(string.rep("a", 98) .. string.rep(E3, 3)).Name))
+        print("mid4", Shape(Named(string.rep("a", 97) .. string.rep(E4, 3)).Name))
+        print("mid4c", Shape(Named(string.rep("a", 99) .. string.rep(E4, 3)).Name))
+        print("bytes-ff-150", Shape(Named(string.rep("\255", 150)).Name))
+        print("slash-140", Shape(Named(string.rep("a/", 70)).Name))
+        local Cut, Long = string.rep("n", 100), string.rep("n", 150)
+        local Holder = Instance.new("Folder")
+        local Child = Instance.new("Part")
+        Child.Parent = Holder
+        Child.Name = Long
+        print("find", Holder:FindFirstChild(Cut) == Child, Holder:FindFirstChild(Long) == Child, (string.gsub(select(2, pcall(function() return Holder[Long] end)), Long, "LONG")))
+        print("clone", Shape(Child:Clone().Name))
+        local Changes = 0
+        Child:GetPropertyChangedSignal("Name"):Connect(function()
+            Changes += 1
+        end)
+        Child.Name = Long
+        Child.Name = Long .. "x"
+        Child.Name = Cut
+        task.wait()
+        print("same-cut", Changes)
+        Child.Name = string.rep("m", 150)
+        task.wait()
+        print("new-cut", Changes, Shape(Child.Name))
+        local Outer, Middle, Inner = Instance.new("Model"), Instance.new("Folder"), Instance.new("ModuleScript")
+        Outer.Name, Middle.Name, Inner.Name = string.rep("o", 150), string.rep("m", 120), string.rep("i", 150)
+        Middle.Parent, Inner.Parent = Outer, Middle
+        print("fullname", #Outer:GetFullName(), #Middle:GetFullName(), #Inner:GetFullName())
+        local Alone = Instance.new("ModuleScript")
+        Alone.Name = Long
+        print("fullname-alone", #Alone:GetFullName())
+        local Multi = Instance.new("Folder")
+        Multi.Name = string.rep(E3, 60)
+        Multi.Parent = Holder
+        print("fullname-char3", #Multi:GetFullName(), utf8.len(Multi:GetFullName()))
+        "#,
+    );
+    assert_eq!(
+        output,
+        [
+            "print: ascii-99 bytes=99 chars=99 tail=61616161",
+            "print: ascii-101 bytes=100 chars=100 tail=61616161",
+            "print: ascii-150 bytes=100 chars=100 tail=61616161",
+            "print: char2-51 bytes=100 chars=50 tail=c3a9c3a9",
+            "print: char3-33 bytes=99 chars=33 tail=ace282ac",
+            "print: char3-34 bytes=100 chars=nil tail=e282ace2",
+            "print: char4-26 bytes=100 chars=25 tail=f09f9880",
+            "print: mid2 bytes=100 chars=nil tail=616161c3",
+            "print: mid3 bytes=100 chars=nil tail=6161e282",
+            "print: mid4 bytes=100 chars=nil tail=61f09f98",
+            "print: mid4c bytes=100 chars=nil tail=616161f0",
+            "print: bytes-ff-150 bytes=100 chars=nil tail=ffffffff",
+            "print: slash-140 bytes=100 chars=100 tail=612f612f",
+            // (a lookup by the long name finds nothing: only what is stored is cut)
+            "print: find true false LONG is not a valid member of Folder \"Folder\"",
+            "print: clone bytes=100 chars=100 tail=6e6e6e6e",
+            // (the same name written again is no change, a new one is)
+            "print: same-cut 0",
+            "print: new-cut 1 bytes=100 chars=100 tail=6d6d6d6d",
+            "print: fullname 100 201 302",
+            "print: fullname-alone 100",
+            // ("Folder." is the holder's name and a dot: 7 bytes; utf8.len reports the bad byte, 107)
+            "print: fullname-char3 107 nil 107",
+        ]
+    );
+}
+
+/// A name a file holds past 100 bytes is cut as it is read: a saved model's instance, and a file Rojo names after its stem
+/// (a place file's, measured in Studio 0.747 with the sim's place loader, is cut the same way).
+#[test]
+fn a_file_name_longer_than_100_bytes_is_cut_when_it_is_mounted() {
+    let (long, multi) = ("a".repeat(150), "\u{e9}".repeat(150));
+    let model = format!(r#"<roblox version="4"><Item class="Folder" referent="R0"><Properties><string name="Name">{long}</string></Properties><Item class="Folder" referent="R1"><Properties><string name="Name">{multi}</string></Properties></Item></Item></roblox>"#).into_bytes();
+    let script = format!("A/{}.luau", "s".repeat(150));
+    let (tree, _) = mount_and_list("name-limit", &[("A/models/long.rbxmx", &model), (script.as_str(), b"return 1")], &[]);
+    let names: Vec<usize> = tree.iter().map(|line| line.split('"').nth(1).map_or(0, str::len)).collect();
+    assert!(names.iter().all(|&length| length <= 100), "{tree:?}");
+    assert!(tree.iter().any(|line| line.contains(&format!("\"{}\"", "s".repeat(100)))), "{tree:?}");
+    // (the model's root takes its file's name; its child's 150 two-byte characters are cut to 100 bytes, 50 characters)
+    assert!(tree.iter().any(|line| line.contains(&format!("\"{}\"", "\u{e9}".repeat(50)))), "{tree:?}");
+}
+
 #[test]
 fn set_attribute_checks_names_and_types_as_roblox_does() {
     // Measured in a playing client (Studio 0.744, tools/parity/probes/instances.luau)

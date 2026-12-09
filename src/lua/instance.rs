@@ -44,6 +44,13 @@ pub fn full_name(engine: &Engine, id: InstanceId) -> String {
     name
 }
 
+/// [`full_name`] as bytes, the names' as they are (what GetFullName returns: a Name cut inside a character stays so).
+pub fn full_name_bytes(engine: &Engine, id: InstanceId) -> Vec<u8> {
+    let (name, names) = engine.state.borrow().dom.full_name_bytes_counted(&engine.reflection, id);
+    charge_work(engine, crate::cost::full_name(names, name.len()));
+    name
+}
+
 /// IsDescendantOf's answer (IsAncestorOf's the other way round): a script's call walks the parents and pays for each, as a client's
 /// does (cost.rs ANCESTOR_STEP); the engine's own Luau, in a call it prices whole (the clock muted: services.luau's PivotTo asks
 /// whether a part is in the Workspace), reads the homes the dom keeps: one lookup at any depth and below any number of
@@ -2353,7 +2360,7 @@ fn install_base(behaviors: &mut Behaviors, reflection: &crate::Reflection) {
         Ok(values([LuaValue::Boolean(result)]))
     }));
     behaviors.add_method(base, K::GetFullName as NameId, method(|lua, engine, id, _| {
-        Ok(values([LuaValue::String(lua.create_string(full_name(engine, id))?)]))
+        Ok(values([LuaValue::String(lua.create_string(full_name_bytes(engine, id))?)]))
     }));
     let clone_method = method(|lua, engine, id, _| {
         // A service cannot be cloned (`Lighting cannot be cloned`, `Players cannot be cloned`), but Instance.new's, and one a place
