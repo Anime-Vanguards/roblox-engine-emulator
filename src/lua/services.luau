@@ -1197,7 +1197,7 @@ end)
 -- GuiService.TopbarInset: the top bar's band right of Roblox's buttons (R.TopbarStart: services/mod.rs TopBar)
 Getter("GuiService", "TopbarInset", function()
 	if Options.TopbarInset > 0 then
-		return Rect.new(R.TopbarStart(), 0, Options.ViewportWidth, Options.TopbarInset)
+		return Rect.new(R.TopbarStart(), 0, (R.Screen()), Options.TopbarInset)
 	end
 	return Rect.new(0, 0, 0, 0)
 end)
@@ -3037,7 +3037,9 @@ end)
 -- and 844 x 390 touch clients, and a client without them: tools/parity/probes/topbar_inset.luau).
 InsetArea = function(Insets)
 	local Name = CastEnum("ScreenInsets", Insets, 1).Name
-	local Inset, Width, Height = Options.TopbarInset, Options.ViewportWidth, Options.ViewportHeight
+	-- (the screen as it is now: a resized window's)
+	local Width, Height = R.Screen()
+	local Inset = Options.TopbarInset
 	if Inset <= 0 then
 		return Rect.new(0, 0, Width, Height)
 	elseif Name == "TopbarSafeInsets" then

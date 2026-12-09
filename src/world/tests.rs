@@ -1309,6 +1309,51 @@ fn only_the_start_camera_has_the_viewport_and_its_near_plane() {
     );
 }
 
+/// A window resized ([`super::camera::resize_screen`]): the start camera's ViewportSize is the new screen and fires its Changed once
+/// (the same size again fires nothing), GuiService's TopbarInset reaches the new right edge and fires its own, and GetInsetArea
+/// answers the new screen, as a client's do when its window is resized (the host lays its GUI out again).
+#[test]
+fn a_resized_screen_resizes_the_viewport_and_the_top_bar() {
+    let engine = Engine::new(Options {
+        mode: "play".into(),
+        profile: crate::client_profile::ClientProfile::parse(r#"{"device":{"viewport":[1600,900],"topbarInset":58}}"#).unwrap(),
+        ..Options::default()
+    })
+    .expect("engine");
+    let lua = Lua::new();
+    engine_lua::start(&lua, &engine).expect("start");
+    let resized = engine.clone();
+    let resize = lua
+        .create_function(move |_, (width, height): (f64, f64)| {
+            super::camera::resize_screen(&resized, width, height);
+            Ok(())
+        })
+        .expect("resize");
+    let function = compile(
+        &lua,
+        &engine,
+        r##"
+        local Resize = ...
+        local Gui = game:GetService("GuiService")
+        local Camera = workspace.CurrentCamera
+        local Log = {}
+        assert(Camera.ViewportSize == Vector2.new(1600, 900), tostring(Camera.ViewportSize))
+        assert(Gui.TopbarInset.Max == Vector2.new(1600, 58), tostring(Gui.TopbarInset))
+        Camera:GetPropertyChangedSignal("ViewportSize"):Connect(function() table.insert(Log, `ViewportSize {Camera.ViewportSize}`) end)
+        Gui:GetPropertyChangedSignal("TopbarInset"):Connect(function() table.insert(Log, `TopbarInset {Gui.TopbarInset.Max}`) end)
+        task.wait()
+        Resize(1200, 1000)
+        Resize(1200, 1000)
+        task.wait()
+        assert(table.concat(Log, ",") == "ViewportSize 1200, 1000,TopbarInset 1200, 58", table.concat(Log, ","))
+        assert(Camera.ViewportSize == Vector2.new(1200, 1000), tostring(Camera.ViewportSize))
+        local Area = Gui:GetInsetArea(Enum.ScreenInsets.CoreUISafeInsets)
+        assert(Area.Max == Vector2.new(1200, 942), tostring(Area))
+        "##,
+    );
+    call(&lua, &engine, &function, resize);
+}
+
 /// Workspace.CurrentCamera as a playing client takes it (Studio 0.747, tools/parity/probes/camera_current.luau and
 /// camera_current_screen.luau): a write takes at once and parents the Workspace's other Camera children to nil (not a Folder's);
 /// the render step gives the current camera the window and a near plane 0.1 out for good; nil reads nil until the simulation

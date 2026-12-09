@@ -1175,6 +1175,9 @@ pub fn load(lua: &Lua, engine: &Rc<Engine>) -> LuaResult<()> {
     // R.TopbarStart: where the top bar's band right of Roblox's buttons starts now (services/mod.rs TopBar; 0 without the bar)
     let e = engine.clone();
     r.set("TopbarStart", super::lua_fn(lua, move |_, ()| Ok(e.state.borrow().topbar.start))?)?;
+    // R.Screen: the screen's width and height now, GUI pixels (a resized window's: world/camera.rs resize_screen)
+    let e = engine.clone();
+    r.set("Screen", super::lua_fn(lua, move |_, ()| Ok(e.profile().device.viewport()))?)?;
     // R.Placed(instance): GetPivot reads where a part (a Model's PrimaryPart) is (world/gravity.rs placed_read)
     let e = engine.clone();
     r.set(

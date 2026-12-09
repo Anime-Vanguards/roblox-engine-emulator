@@ -1804,7 +1804,9 @@ fn step_topbar(engine: &Rc<Engine>) -> Result<(), Flow> {
         }
     };
     let Some(inset_name) = engine.reflection.name_id("TopbarInset") else { return Ok(()) };
-    let device = &engine.options.profile.device;
+    // (the screen as it is now: a resized window's, world/camera.rs `resize_screen`)
+    let profile = engine.profile();
+    let device = &profile.device;
     let rect = dom::Rect::new(dom::Vector2::new(start as f32, 0.0), dom::Vector2::new(device.viewport().0 as f32, device.topbar_inset() as f32));
     let gui = get_service(engine, engine.world().game, "GuiService")?;
     crate::lua::instance::set_property(engine, gui, inset_name, Value::Rect(rect));

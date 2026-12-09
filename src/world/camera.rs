@@ -117,12 +117,50 @@ pub fn viewport_size(engine: &Engine, camera: InstanceId) -> (f32, f32) {
         return if engine.state.borrow().cameras.screened.contains(&camera) { (800.0, 600.0) } else { (1.0, 1.0) };
     }
     if has_screen(engine, camera) {
-        let device = &engine.options.profile.device;
+        // (the screen as it is now: a resized window's, [`resize_screen`])
+        let profile = engine.profile();
+        let device = &profile.device;
         let (width, height) = device.camera.unwrap_or(device.viewport());
         let (width, height) = (width.max(1.0), height.max(1.0));
         (width as f32, height as f32)
     } else {
         (1.0, 1.0)
+    }
+}
+
+/// The screen resized (a window's): the device's viewport (`--viewport`, GUI pixels) the run reads from now on
+/// ([`Engine::profile`]). As a client's window resized, each camera that has the screen for its viewport ([`has_screen`])
+/// fires ViewportSize's Changed, and GuiService's TopbarInset, whose right edge is the screen's, fires its own (a `--camera`
+/// size stays the start camera's). The host lays its GUI out again at the new size (the ScreenGuis' AbsoluteSize). A server
+/// has no screen: nothing.
+pub fn resize_screen(engine: &Engine, width: f64, height: f64) {
+    let profile = engine.profile();
+    let was = profile.device.viewport();
+    if engine.options.server() || was == (width, height) {
+        return;
+    }
+    let cameras: Vec<InstanceId> = {
+        let state = engine.state.borrow();
+        let mut cameras: Vec<InstanceId> = state.cameras.screened.iter().copied().chain([engine.world().camera]).filter(|&id| state.dom.get(id).is_some()).collect();
+        cameras.sort_unstable();
+        cameras.dedup();
+        cameras
+    };
+    let before: Vec<(f32, f32)> = cameras.iter().map(|&camera| viewport_size(engine, camera)).collect();
+    let mut resized = (*profile).clone();
+    resized.device.viewport = Some((width, height));
+    engine.set_profile(resized);
+    let after: Vec<(f32, f32)> = cameras.iter().map(|&camera| viewport_size(engine, camera)).collect();
+    let gui = crate::services::find_service(engine, engine.world().game, "GuiService");
+    let inset = engine.reflection.name_id("TopbarInset").filter(|_| was.0 != width && !engine.options.edit_mode() && profile.device.topbar_inset() > 0.0);
+    let mut state = engine.state.borrow_mut();
+    for ((&camera, before), after) in cameras.iter().zip(before).zip(after) {
+        if before != after {
+            core::fire_computed_changed(&mut state, &engine.reflection, camera, K::ViewportSize as NameId);
+        }
+    }
+    if let (Some(gui), Some(inset)) = (gui, inset) {
+        core::fire_computed_changed(&mut state, &engine.reflection, gui, inset);
     }
 }
 
