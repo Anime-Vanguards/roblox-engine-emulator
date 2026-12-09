@@ -1365,3 +1365,122 @@ fn huge_camera_fov_is_carried_as_an_infinity_in_typed_take() {
         engine.teardown();
     }
 }
+
+/// Parts moving every frame, a property set every frame and now and then, an emitter's bursts and switches, a part coming
+/// and going: what a recorder hands over each frame, and how much it holds after each.
+const BUSY: &str = r#"
+local a = Instance.new("Part")
+a.Name = "A"
+a.Anchored = true
+a.Parent = workspace
+local a0 = Instance.new("Attachment")
+a0.Name = "A0"
+a0.Parent = a
+local emitter = Instance.new("ParticleEmitter")
+emitter.Parent = a0
+local b = Instance.new("Part")
+b.Name = "B"
+b.Anchored = true
+b.Parent = workspace
+local frame = 0
+game:GetService("RunService").Heartbeat:Connect(function()
+    frame += 1
+    a.CFrame = CFrame.new(frame * 0.1, 5, 0) * CFrame.Angles(0, frame * 0.05, 0)
+    b.CFrame = CFrame.new(0, 3 + math.sin(frame * 0.1), 0)
+    b.Transparency = (frame % 7) / 10
+    if frame % 10 == 0 then
+        b.Color = Color3.new((frame % 3) / 3, 0.5, 0.2)
+        emitter:Emit(3)
+    end
+    if frame % 25 == 0 then
+        emitter.Enabled = not emitter.Enabled
+    end
+    if frame % 50 == 0 then
+        local c = Instance.new("Part")
+        c.Name = "C"
+        c.Parent = workspace
+    end
+    if frame % 50 == 25 then
+        workspace.C:Destroy()
+    end
+end)
+"#;
+
+/// A take's text with each new instance's referent (random) put as the order it first comes in.
+fn without_referents(text: &str) -> String {
+    const REF: &str = "Ref(Some(";
+    let mut seen: std::collections::HashMap<&str, usize> = std::collections::HashMap::new();
+    let (mut out, mut rest) = (String::with_capacity(text.len()), text);
+    while let Some(at) = rest.find(REF) {
+        let start = at + REF.len();
+        let len = rest[start..].find(|c: char| !c.is_ascii_digit()).unwrap_or(rest.len() - start);
+        let count = seen.len();
+        let index = *seen.entry(&rest[start..start + len]).or_insert(count);
+        out.push_str(&rest[..start]);
+        out.push_str(&format!("#{index}"));
+        rest = &rest[start + len..];
+    }
+    out.push_str(rest);
+    out
+}
+
+/// Each frame's take (as text) of two recorders on one engine running `BUSY`, one keeping its history and one keeping none
+/// ([`Recorder::keep_no_history`]), and the entries each holds after each frame.
+fn busy_takes(frames: u32) -> [(Vec<String>, Vec<usize>); 2] {
+    let engine = Engine::new(Options { mode: "play".into(), ..Options::default() }).expect("engine");
+    let lua = Lua::new();
+    engine_lua::start(&lua, &engine).expect("start");
+    let recorders = [Recorder::install(&engine, 60.0), Recorder::install(&engine, 60.0)];
+    for recorder in &recorders {
+        recorder.stream_with(StreamOptions::default());
+    }
+    recorders[1].keep_no_history();
+    let script = {
+        let mut state = engine.state.borrow_mut();
+        let class = engine.reflection.class_id("ModuleScript").unwrap();
+        crate::instance::create_named(&mut state, &engine.reflection, class, "Harness")
+    };
+    let env = engine_lua::modules::environment(&lua, &engine, script).expect("environment");
+    let function = lua.load(BUSY).set_name("=Harness").set_environment(env).into_function().expect("compile");
+    let call = engine_lua::globals::call(&lua, &engine, function, LuaMultiValue::new()).expect("call");
+    if let CallOutcome::Failed(message, _) = call.outcome().unwrap() {
+        panic!("harness failed: {message}");
+    }
+    let mut out: [(Vec<String>, Vec<usize>); 2] = Default::default();
+    for frame in 0..=frames {
+        if frame > 0 {
+            scheduler::step(&lua, &engine, Some(1.0 / 60.0)).expect("frame");
+        }
+        for (recorder, (taken, held)) in recorders.iter().zip(out.iter_mut()) {
+            recorder.sample(&engine, frame);
+            taken.push(without_referents(&format!("{:?}", recorder.take_typed().expect("a typed take"))));
+            held.push(recorder.held());
+        }
+    }
+    let dir = std::env::temp_dir().join(format!("ree-keep-none-{}", std::process::id()));
+    assert!(recorders[1].write(&engine, &dir, Map::new()).is_err(), "a recorder that keeps no history writes no recording");
+    drop(recorders);
+    drop(lua);
+    engine.teardown();
+    out
+}
+
+#[test]
+fn a_recorder_that_keeps_no_history_hands_over_the_same_takes_and_holds_a_frames_worth() {
+    if !super::typed_delta_enabled() {
+        return;
+    }
+    let frames = 400;
+    let [(kept, kept_held), (forgot, forgot_held)] = busy_takes(frames);
+    for (frame, (a, b)) in kept.iter().zip(&forgot).enumerate() {
+        if a != b {
+            let at = a.bytes().zip(b.bytes()).take_while(|(x, y)| x == y).count();
+            panic!("frame {frame}: the takes differ at byte {at}: {} / {}", &a[at.saturating_sub(120)..(at + 120).min(a.len())], &b[at.saturating_sub(120)..(at + 120).min(b.len())]);
+        }
+    }
+    // (keeping it all, it grows by the frames' keys and changes; keeping none, by the last key of each part that came,
+    // fell and went: one every 50 frames)
+    assert!(kept_held[frames as usize] > kept_held[100] + 600, "kept: {} after 100 frames, {} after {frames}", kept_held[100], kept_held[frames as usize]);
+    let most = *forgot_held[50..].iter().max().unwrap();
+    assert!(most <= forgot_held[50] + 16, "keeping none: {} after 50 frames, at most {most} after", forgot_held[50]);
+}

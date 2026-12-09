@@ -1028,6 +1028,8 @@ struct Inner {
     touched: Vec<usize>,
     /// Streaming option: omit PlayerGui ScreenGuis (host draws screen GUI itself); adorned world GUIs inside them stay recorded
     skip_screen_gui: bool,
+    /// A streaming recorder that keeps nothing a take handed over ([`Recorder::keep_no_history`])
+    keep_none: bool,
     /// Enabled unless `REE_TYPED_DELTA=0`: gates typed delta streaming, dirty skip, `needs_walk`, `drawn_cframe_cached`, and lazy `ActionRef`s
     fast_paths: bool,
     /// Shape epoch of the last completed `walk_world`
@@ -1334,6 +1336,9 @@ impl Recorder {
     /// (`ree record`: [`event_line`]) are copied into its `output` array.
     pub fn write(&self, engine: &Rc<Engine>, out: &Path, extra: Map<String, Json>) -> Result<Json, String> {
         let inner = self.inner.borrow();
+        if inner.keep_none {
+            return Err("this run's recorder keeps no history (a recording of it comes from a replay of its input log)".into());
+        }
         std::fs::create_dir_all(out).map_err(|e| format!("{}: {e}", out.display()))?;
         let inner_ref: &Inner = &inner;
         let profiling = crate::timing::enabled();
@@ -3397,7 +3402,8 @@ fn carrier_history(motion: &[(u32, Affine3A)], rest: Option<Affine3A>, from: u32
 /// gets those frames, so the playback does not hold it at its first sample while its part moves.
 fn backfill_carried(inner: &mut Inner, state: &State, engine: &Engine, index: usize, frame: u32) {
     let record = &inner.records[index];
-    if !record.attachment || !record.motion.is_empty() || frame <= record.appear + 1 {
+    // (a recorder that keeps no history has none of the carrier's: the track starts at its own first key)
+    if inner.keep_none || !record.attachment || !record.motion.is_empty() || frame <= record.appear + 1 {
         return;
     }
     let Some(rest) = record.rest else { return };

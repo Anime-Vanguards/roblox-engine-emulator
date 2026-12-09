@@ -328,6 +328,8 @@ pub(super) struct Stream {
     next_sibling: Vec<usize>,
     /// Every action handed over, in order (lazy `ActionRef`s by default, eager bytes under `REE_TYPED_DELTA=0`)
     action_log: ActionLog,
+    /// The records the last take looked at ([`collect_grown`]): what a recorder that keeps no history cuts after it
+    grown: Vec<usize>,
     /// The records of the first take: the scene file's own roots (`~StarterGui`, the run's `Lighting`) come after them
     pub(super) first_take: Option<usize>,
     /// The engine clock at frame 0
@@ -389,6 +391,9 @@ impl Recorder {
         } else {
             None
         };
+        if inner.keep_none && taken.is_some() {
+            forget_handed(&mut inner, &mut stream);
+        }
         inner.stream = Some(stream);
         taken
     }
@@ -412,9 +417,92 @@ impl Recorder {
         } else {
             None
         };
+        if inner.keep_none && taken.is_some() {
+            forget_handed(&mut inner, &mut stream);
+        }
         inner.stream = Some(stream);
         taken
     }
+
+    /// Keeps nothing a take hands over (call before the first sample, with [`Recorder::stream`]): a host that draws each
+    /// take and never writes this run's recording holds only what the next samples read, so the recorder stops growing
+    /// with the frames. [`Recorder::write`] then refuses (a recording of the run comes from a replay of its input), and an
+    /// attachment whose own track starts after it appeared gets no keys before then (its carrier's are gone): it holds
+    /// its first key until there.
+    pub fn keep_no_history(&self) {
+        self.inner.borrow_mut().keep_none = true;
+    }
+
+    /// The motion keys, property changes, events, camera keys and actions the recorder holds: what grows with the frames
+    /// unless it keeps no history (tests, measurements).
+    pub fn held(&self) -> usize {
+        let inner = self.inner.borrow();
+        let lists = |record: &Record| {
+            record.motion.len() + record.changes.iter().map(|(_, _, list)| list.len()).sum::<usize>() + record.emits.len() + record.clears.len() + record.ref_changes.len() + record.parents.len()
+        };
+        let actions = inner.stream.as_deref().map_or(0, |stream| match &stream.action_log {
+            ActionLog::Lazy(log) => log.len(),
+            ActionLog::Eager(log) => log.len(),
+        });
+        inner.records.iter().chain(inner.lighting.as_ref()).chain(inner.clouds.as_ref()).map(lists).sum::<usize>() + inner.camera.len() + inner.listener.len() + actions
+    }
+}
+
+/// What a recorder that keeps no history drops after a take ([`Recorder::keep_no_history`]): of each record the take
+/// looked at, and of Lighting's and the Clouds', what it handed over but the last motion key (the pose the next key is
+/// weighed against; a property's last value is in `Record::last`); the camera's and the listener's keys but the last;
+/// the actions.
+fn forget_handed(inner: &mut Inner, stream: &mut Stream) {
+    for &index in &stream.grown {
+        if let (Some(record), Some(cursor)) = (inner.records.get_mut(index), stream.cursors.get_mut(index)) {
+            forget_record(record, cursor);
+        }
+    }
+    if let Some(record) = inner.lighting.as_mut() {
+        forget_record(record, &mut stream.lighting);
+    }
+    if let Some(record) = inner.clouds.as_mut() {
+        forget_record(record, &mut stream.clouds);
+    }
+    let camera = stream.camera.min(inner.camera.len());
+    if camera > 1 {
+        inner.camera.drain(..camera - 1);
+        stream.camera -= camera - 1;
+    }
+    let listener = inner.listener.len();
+    if listener > 1 {
+        inner.listener.drain(..listener - 1);
+    }
+    match &mut stream.action_log {
+        ActionLog::Lazy(log) => log.clear(),
+        ActionLog::Eager(log) => log.clear(),
+    }
+}
+
+/// A record's lists cut to what the next samples read ([`forget_handed`]).
+fn forget_record(record: &mut Record, cursor: &mut Cursor) {
+    let handed = cursor.motion.min(record.motion.len());
+    if handed > 1 {
+        record.motion.drain(..handed - 1);
+        cursor.motion -= handed - 1;
+    }
+    for ((_, _, list), handed) in record.changes.iter_mut().zip(cursor.changes.iter_mut()) {
+        let count = (*handed).min(list.len());
+        list.drain(..count);
+        *handed -= count;
+    }
+    let count = cursor.emits.min(record.emits.len());
+    record.emits.drain(..count);
+    cursor.emits -= count;
+    let count = cursor.clears.min(record.clears.len());
+    record.clears.drain(..count);
+    cursor.clears -= count;
+    let count = cursor.ref_changes.min(record.ref_changes.len());
+    record.ref_changes.drain(..count);
+    cursor.ref_changes -= count;
+    let count = cursor.parents.min(record.parents.len());
+    record.parents.drain(..count);
+    cursor.parents -= count;
 }
 
 /// The frame's moment for a streaming recorder ([`Recorder::sample`]): the engine clock since frame 0.
@@ -486,6 +574,9 @@ fn take(inner: &Inner, stream: &mut Stream, touched: Vec<usize>) -> Streamed {
         _ => true,
     });
     let grown = collect_grown(inner, stream, from, to, touched);
+    if inner.keep_none {
+        stream.grown.clone_from(&grown);
+    }
     let mut player_first_refs = Vec::new();
     let mut scratch_refs = Vec::new();
     collect_action_refs(inner, stream, &grown, &mut scratch_refs, &mut player_first_refs);
@@ -551,6 +642,9 @@ fn take_typed(inner: &Inner, stream: &mut Stream, touched: Vec<usize>) -> LiveDe
         _ => true,
     });
     let grown = collect_grown(inner, stream, from, to, touched);
+    if inner.keep_none {
+        stream.grown.clone_from(&grown);
+    }
     let mut scratch_refs = Vec::new();
     collect_action_refs(inner, stream, &grown, &mut scratch_refs, &mut delta.refs);
     delta.actions.reserve(scratch_refs.len());
