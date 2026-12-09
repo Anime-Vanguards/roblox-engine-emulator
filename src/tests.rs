@@ -7187,6 +7187,87 @@ fn identical_runs_visit_object_keys_in_the_same_order() {
     assert_eq!(outputs[0], outputs[1], "two runs of one scene differ");
 }
 
+/// Two runs of one build visit light userdata keys in the same order wherever the program was loaded. Luau hashed such a key by its
+/// address, and mlua and the engine key the registry by the addresses of statics, which move with the image base: the registry's
+/// slots, the order the collector marked it in and the work of each of its steps differed between two copies of one exe, and a
+/// profile's replay drifted from its run in Luau work and heap (a few `string.sub` calls fell back from their fast path while a step
+/// was due). The test runs itself twice, from its own file and from a copy (another image base), each walking the registry and two
+/// tables keyed by light userdata (statics, and heap addresses, which differ between the processes anyway).
+#[test]
+fn light_userdata_keys_keep_their_order_wherever_the_program_is_loaded() {
+    const CHILD: &str = "REE_TEST_LIGHTUD_ORDER";
+    static ANCHOR: u8 = 0;
+    static KEYS: [u64; 32] = [0; 32];
+    if std::env::var_os(CHILD).is_some() {
+        let (lua, _engine) = start();
+        let anchor = std::ptr::addr_of!(ANCHOR) as usize;
+        let heap = vec![0u64; 32];
+        let mut orders = Vec::new();
+        for keys in [KEYS.as_ptr(), heap.as_ptr()] {
+            let table = lua.create_table().unwrap();
+            for index in 0..32 {
+                let key = LuaLightUserData(keys.wrapping_add(index).cast_mut().cast());
+                table.raw_set(key, index).unwrap();
+            }
+            let order: Vec<String> = table.pairs::<LuaValue, i64>().map(|pair| pair.unwrap().1.to_string()).collect();
+            orders.push(order.join(","));
+        }
+        // (a key inside the program by its offset from a static beside it, the same in both runs; any other by its kind)
+        let registry: String = unsafe {
+            lua.exec_raw::<String>((), |state| {
+                use mlua::ffi;
+                let mut keys = Vec::new();
+                ffi::lua_pushnil(state);
+                while ffi::lua_next(state, ffi::LUA_REGISTRYINDEX) != 0 {
+                    keys.push(match ffi::lua_type(state, -2) {
+                        ffi::LUA_TLIGHTUSERDATA => {
+                            let offset = (ffi::lua_touserdata(state, -2) as usize).wrapping_sub(anchor) as isize;
+                            if offset.unsigned_abs() < 1 << 31 { format!("p{offset}") } else { "p".to_string() }
+                        }
+                        ffi::LUA_TNUMBER => format!("n{}", ffi::lua_tonumber(state, -2)),
+                        ffi::LUA_TSTRING => {
+                            let mut len = 0;
+                            let text = ffi::lua_tolstring(state, -2, &mut len);
+                            format!("s{}", String::from_utf8_lossy(std::slice::from_raw_parts(text.cast::<u8>(), len)))
+                        }
+                        kind => format!("t{kind}"),
+                    });
+                    ffi::lua_pop(state, 1);
+                }
+                let keys = keys.join(",");
+                ffi::lua_pushlstring(state, keys.as_ptr().cast(), keys.len());
+            })
+            .unwrap()
+        };
+        println!("LIGHTUD {anchor:x} {} {} {registry}", orders[0], orders[1]);
+        return;
+    }
+
+    let exe = std::env::current_exe().unwrap();
+    let dir = std::env::temp_dir().join(format!("ree-lightud-order-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let copy = dir.join(exe.file_name().unwrap());
+    std::fs::copy(&exe, &copy).unwrap();
+    let name = format!("{}::light_userdata_keys_keep_their_order_wherever_the_program_is_loaded", module_path!().split_once("::").unwrap().1);
+    let run = |exe: &std::path::Path| -> (String, String) {
+        let output = std::process::Command::new(exe)
+            .args(["--exact", &name, "--nocapture", "--test-threads", "1"])
+            .env(CHILD, "1")
+            .output()
+            .unwrap();
+        let stdout = String::from_utf8_lossy(&output.stdout);
+        let line = stdout.lines().find_map(|line| line.split_once("LIGHTUD ").map(|(_, rest)| rest)).unwrap_or_else(|| panic!("no order from {exe:?}: {stdout}"));
+        let (base, order) = line.split_once(' ').unwrap();
+        (base.to_string(), order.to_string())
+    };
+    let (first_base, first) = run(&exe);
+    let (second_base, second) = run(&copy);
+    let _ = std::fs::remove_file(&copy);
+    let _ = std::fs::remove_dir(&dir);
+    assert!(first.len() > 100, "the walk found nothing: {first}");
+    assert_eq!(first, second, "two copies of one program (statics at {first_base} and {second_base}) order light userdata keys differently");
+}
+
 /// GuiService:GetInsetArea answered nil, so a panel that sizes its backdrop from it failed on `.Width`.
 #[test]
 fn gui_service_reports_the_inset_area() {
