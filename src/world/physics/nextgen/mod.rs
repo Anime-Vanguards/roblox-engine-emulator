@@ -64,6 +64,24 @@ const PENALTY_MAX: f64 = 1e9;
 /// DebugSimPrimalPenaltyScaling 250: a joint or mover row's penalty is `PenaltyScaling · μ̄`, μ̄ its block's scalar
 /// effective mass (NEXTGEN-MEASURE §13; Penalty and gravity had no effect).
 const JOINT_PENALTY: f64 = 250.0;
+/// DebugSimPrimalPenaltyAngular 1000 (Studio 0.749's compiled value, beside DebugSimPrimalPenalty 750): an angular joint
+/// row's lagged penalty is `PenaltyAngular · |λ_prev| / 240²`, a linear row's `Penalty · |λ_prev| / 240²`. On
+/// vehicles/sprung-buggy's first lagged solve (Studio AL before 5658, ree 4670) the prismatic lock's and the hinge motor's
+/// angular rows at 1000 bring the first three iterates' logged terms from 12.9% to 2.0% rms of Studio's. The other
+/// angular flags of 0.749: PenaltyMinAngular 1000 and PenaltyMaxAngular 1e9 equal their linear siblings (ree's joint rows
+/// take neither; contacts have no angular rows), and FixedPenaltyAngular 1e6 (Linear 1e5) belongs to a fixed-penalty
+/// mode ree does not model. PenaltyScaling has no angular sibling: angular rows keep the 250·μ̄ floor, which no
+/// angular-only case has measured. Open, apart from this rule: the remaining 2.0% on that sprung-buggy solve, and
+/// fuzz-reduce-c1/r1337-nocontact's velocity-stage start from Studio's second solve on (al_start feasibility 0.0256
+/// against ree's 0.0017, converged inertial term 4.066 against 4.333, before any angular row is lag-raised), which a
+/// stiffer angular penalty only hides.
+const PENALTY_ANGULAR: f64 = 1000.0;
+
+/// REE_PENALTY_ANGULAR=0: an angular joint row's lagged penalty uses Penalty (750), as a linear row's does.
+fn penalty_angular() -> f64 {
+    static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    if crate::env_track::cached(crate::env_track::Key::REE_PENALTY_ANGULAR, &ON, |v| v != Some("0")) { PENALTY_ANGULAR } else { PENALTY }
+}
 /// The dual iterate a slack contact normal leaves the velocity stage's Newton matrix at, when gravity carries its body
 /// apart and the float32 free velocity overshoots the exact one: fl32(c0 + fl32(g·dt)) > c0 + g·dt, c0 the start
 /// separation speed. Otherwise it keeps its penalty for every iterate (ties included: a touching rest, c0 = 0, stays).
@@ -1408,9 +1426,11 @@ impl NextGen {
             let effective = if w > 0.0 { 1.0 / w } else { 0.0 };
             if eq.joint {
                 // ρ = max(PenaltyScaling·μ̄, Penalty·|λ_prev|/240²) (NEXTGEN-MEASURE: hanging chains of 2 to 8 bodies, mass
-                // ratios 0.01 to 100, 240 and 60 Hz). The multiplier keeps its start from `Eq::warm_start`.
+                // ratios 0.01 to 100, 240 and 60 Hz), PenaltyAngular in place of Penalty on an angular row. The multiplier
+                // keeps its start from `Eq::warm_start`.
                 let _ = effective;
-                eq.rho = (eq.scale * eq.mass).max(PENALTY * eq.lagged / (FINE * FINE)).max(1e-12);
+                let penalty = if eq.angular { penalty_angular() } else { PENALTY };
+                eq.rho = (eq.scale * eq.mass).max(penalty * eq.lagged / (FINE * FINE)).max(1e-12);
                 // A soft row's compliance is its spring-damper's (`Row::soft`) on its own effective mass.
                 eq.alpha = if eq.soft > 0.0 { eq.soft * w } else { eq.joint_compliance(eq.mass, w) };
             } else {
