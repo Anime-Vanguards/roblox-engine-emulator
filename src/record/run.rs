@@ -2504,7 +2504,8 @@ fn context_table(lua: &Lua, engine: &Rc<Engine>, checkpoint: &Rc<Checkpoint>, sp
 /// format's defaults: client_profile.rs player_profile) makes a new player of that identity, whose answers (policy, ownership,
 /// social, country) are its own. Without one it is the run's own player, the run's client profile's: a client's local player, a
 /// loopback pair's client (let in at the end of the frame when the harness held its join, HoldJoin), or on a server a Player made
-/// the first time and again after it left. A user in the game already is refused.
+/// the first time and again after it left. A user in the game already is refused, as is a loopback client's while it is connected;
+/// once that client left, its user may join again with a profile, as a player with no client (services/players.rs join).
 ///
 /// Leave lets the player go as its client leaving does, at the next frame's network step (services/players.rs leave_soon), the
 /// engine's own step no script pays for; a loopback pair's client leaves at the next frame boundary (its client steps no more, the

@@ -3823,6 +3823,51 @@ return {
     assert!(lines.iter().any(|line| line.starts_with("server print: destroyed 0.9") || line.starts_with("server print: destroyed 1.0")), "{lines:?}");
 }
 
+/// A loopback client's user is refused another player while that client is connected (waiting to join, then in), and may join
+/// again under the same UserId once the client left, as a player with no client (as Roblox lets a user who left join the same
+/// server again); Context.Join() with no profile does not bring the client back. The left client's user used to stay refused,
+/// in a message that named a --client-profile the run did not have.
+#[test]
+fn a_loopback_clients_user_joins_again_after_it_left() {
+    let summary = run_pair(
+        "rejoin",
+        r##"
+local Players = game:GetService("Players")
+return {
+	Server = function(Context)
+		Context.HoldJoin()
+		local Player = Context.Player
+		local Ann = { identity = { name = "Ann", userId = Player.UserId } }
+		print("waiting", pcall(Context.Join, Ann))
+		Context.Join()
+		task.wait(0.1)
+		print("in", Player.Parent == Players, pcall(Context.Join, Ann))
+		Context.Leave()
+		repeat task.wait() until Player.Parent == nil
+		print("again", pcall(Context.Join))
+		local Back = Context.Join(Ann)
+		print("back", Back.Name, Back.UserId == Player.UserId, Back ~= Player, Back.Parent == Players, #Players:GetPlayers())
+		print("twice", pcall(Context.Join, Ann))
+		print("@done")
+	end,
+	Client = function()
+		task.wait(5)
+	end,
+}
+"##,
+        None,
+        &["--player", "Ann"],
+    );
+    let lines = lines(&summary);
+    let printed = |start: &str| lines.iter().find(|line| line.starts_with(start)).cloned().unwrap_or_else(|| panic!("{start}: {lines:?}"));
+    let waiting = printed("server print: waiting false");
+    assert!(waiting.contains("is the run's loopback client: give the player an identity.userId of its own") && !waiting.contains("--client-profile"), "{waiting}");
+    assert!(printed("server print: in true false").contains("is in the game already (Ann)"), "{lines:?}");
+    assert!(printed("server print: again false").contains("the run's player left; a loopback pair's client does not come back"), "{lines:?}");
+    assert!(has(&lines, "server print: back Ann true true true 1"), "{lines:?}");
+    assert!(printed("server print: twice false").contains("is in the game already (Ann)"), "{lines:?}");
+}
+
 /// What the other side sent runs at the receiving side's frame start, before PreAnimation, and reads that side's last frame's
 /// time() (the time() of its Heartbeat before), equal to its DistributedGameTime: a RemoteEvent's handlers, a RemoteFunction's
 /// callback and the call's return, on both sides (Studio 0.747, tools/parity/probes/loopback/remote_time.luau); ree read the
