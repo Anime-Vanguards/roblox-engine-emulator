@@ -102,7 +102,9 @@ base64 = "0.13.1"
 cc = "1.5.1"
 rbx_dom_weak = "4.2.0"
 rbx_reflection = "6.1.0"
-rbx_reflection_database = "2.0.2"
+# Build scripts resolve features apart from the engine's, so build.rs's pre-baked supplement (`emit_lune_supplement`)
+# reads the bundled database only with the feature here too.
+rbx_reflection_database = { version = "2.0.2", features = ["debug_always_use_bundled"] }
 rustc-hash = "2.1.3"
 serde = { version = "1.0.228", features = ["derive"] }
 serde_json = { version = "1.0.145", features = ["float_roundtrip", "raw_value"] }
