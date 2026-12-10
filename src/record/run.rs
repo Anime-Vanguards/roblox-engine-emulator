@@ -2381,7 +2381,8 @@ fn context_table(lua: &Lua, engine: &Rc<Engine>, checkpoint: &Rc<Checkpoint>, sp
         context.set("OnRequest", on_request)?;
     }
     // Context.Secret(Name, Value, Domain): the Secret HttpService:GetSecret would return for that secret, the domain a host,
-    // `*.` and a host, or `*` for any. Context.RevealSecret(Secret): what a request sends for one (lua/secret.rs)
+    // `*.` and a host, or `*` for any. A server's GetSecret(Name) returns a new one from then on. Context.RevealSecret(Secret):
+    // what a request sends for one (lua/secret.rs)
     context.set("Secret", crate::lua::secret::make_function(lua)?)?;
     context.set("RevealSecret", crate::lua::secret::reveal_function(lua, engine)?)?;
     // Context.HostCall(Request): the request (a string, any bytes) sent to the program that started ree, its reply's bytes the

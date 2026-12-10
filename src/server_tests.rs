@@ -2116,7 +2116,8 @@ fn secrets_follow_a_live_server() {
 
 /// HttpService:GetSecret raises a live server's error for a name it has none of (0.750.0.7502040). The requests take a Secret as a
 /// header's value and as the Url and send it only to a host its domain takes, raising the server's error before the handler is
-/// asked and before they yield. The handler gets the Secrets as they were given.
+/// asked and before they yield, as they do for a missing Url or one that is no string or Secret. The handler gets the Secrets as
+/// they were given. A request that holds no Secret is not checked.
 #[test]
 fn secrets_go_only_to_their_domains() {
     let (lua, engine, globals) = secret_server(true);
@@ -2167,6 +2168,11 @@ fn secrets_go_only_to_their_domains() {
         local First, Url, Get, Post = Seen[1], Seen[8], Seen[9], Seen[10]
         print("seen", #Seen, rawequal(First.Headers.Authorization, Bearer), RevealSecret(First.Headers.Authorization) == "Bearer fake-root-value", First.Url)
         print("seen url", typeof(Url.Url), RevealSecret(Url.Url) == "https://example.com/?k=fake-root-value", rawequal(Get.Headers.Authorization, Exact), Post.Body)
+        print("no url", Header(nil, Exact), Header(5, Any), Header({}, Any))
+        print("no url body", Sent({ Method = "POST", Body = Any }), Sent({ Url = 5, Method = "POST", Body = Any }))
+        print("get no url", pcall(Http.GetAsync, Http, nil, false, { Authorization = Any }))
+        print("post url table", pcall(Http.PostAsync, Http, {}, "x", Enum.HttpContentType.TextPlain, false, { Authorization = Any }))
+        print("no secret", #Seen, Sent({}), Sent({ Url = 5 }), #Seen)
         "#,
         1.0,
         &globals,
@@ -2194,6 +2200,53 @@ fn secrets_go_only_to_their_domains() {
             "post data true answered",
             "seen 10 true true https://example.com/v1",
             "seen url Secret true true Secret(exact)",
+            "no url Invalid request options, Url is empty at once Invalid URL type, URL should be a string or secret. at once Invalid URL type, URL should be a string or secret. at once",
+            "no url body Invalid request options, Url is empty at once Invalid URL type, URL should be a string or secret. at once",
+            "get no url false Argument 1 missing or nil",
+            "post url table false Invalid URL type, URL should be a string or secret.",
+            "no secret 10 200 200 12",
+        ],
+        "{lines:?}"
+    );
+}
+
+/// Context.Secret gives the run that secret: GetSecret(name) returns a new Secret of it on each call (two calls on a live server,
+/// 0.750.0.7502040, were not rawequal), and a second Context.Secret of the name replaces it for later calls, the Secrets already
+/// made keeping theirs. Other names raise, case-sensitively.
+#[test]
+fn a_harness_gives_the_run_its_secrets() {
+    let (lua, engine, globals) = secret_server(true);
+    let lines = run_with(
+        &lua,
+        &engine,
+        r#"
+        local Http = game:GetService("HttpService")
+        OnRequest(function()
+            return { Body = "answered" }
+        end)
+        local Given = Secret("ree_exact", "fake-first-value", "example.com")
+        local A, B = Http:GetSecret("ree_exact"), Http:GetSecret("ree_exact")
+        print(typeof(A), tostring(A), A == B, rawequal(A, B), rawequal(A, Given), RevealSecret(A) == "fake-first-value")
+        print(pcall(Http.GetSecret, Http, "REE_EXACT"))
+        Secret("ree_exact", "fake-second-value", "*")
+        local C = Http:GetSecret("ree_exact")
+        print(RevealSecret(C) == "fake-second-value", RevealSecret(A) == "fake-first-value")
+        print(pcall(Http.GetAsync, Http, "https://example.org/", false, { Authorization = C }))
+        print(pcall(Http.GetAsync, Http, "https://example.org/", false, { Authorization = A }))
+        "#,
+        1.0,
+        &globals,
+    );
+    assert!(lines.iter().all(|line| !line.contains("fake-")), "{lines:?}");
+    let prints: Vec<&str> = lines.iter().filter_map(|line| line.strip_prefix("print: ")).collect();
+    assert_eq!(
+        prints,
+        [
+            "Secret Secret(ree_exact) false false false true",
+            "false Can't find secret with given key",
+            "true true",
+            "true answered",
+            "false This secret cannot be used for a specified domain",
         ],
         "{lines:?}"
     );

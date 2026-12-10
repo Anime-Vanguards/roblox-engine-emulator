@@ -1554,10 +1554,12 @@ end
 --
 -- Secrets (lua/secret.rs), measured on a live server, 0.750.0.7502040: the three requests take one as a header's value and as the
 -- Url, and the handler gets them as they were given (Context.RevealSecret reads what would be sent). Before anything is asked or
--- yields, a request whose URL's host a Secret's domain does not take raises "This secret cannot be used for a specified domain",
--- without a position. RequestAsync refuses a Secret Body ("Invalid request options, Body should be a string"). PostAsync's data
--- is a string parameter, so a Secret there is its tostring, and no domain is checked for it (a POST of one to a host its domain
--- refuses got the host's answer).
+-- yields, a request that holds one raises, without a position: for a missing Url "Invalid request options, Url is empty"
+-- (GetAsync's and PostAsync's "Argument 1 missing or nil"), for a Url that is no string or Secret "Invalid URL type, URL should be
+-- a string or secret.", for RequestAsync's Secret Body "Invalid request options, Body should be a string", and for a URL whose host
+-- a Secret's domain does not take "This secret cannot be used for a specified domain". A request that holds none is checked as
+-- before. PostAsync's data is a string parameter, so a Secret there is its tostring, and no domain is checked for it (a POST of
+-- one to a host its domain refuses got the host's answer).
 
 local REASONS = {
 	[200] = "OK", [201] = "Created", [202] = "Accepted", [204] = "No Content", [301] = "Moved Permanently", [302] = "Found",
@@ -1586,11 +1588,9 @@ local function HttpAsked(Self, Request)
 	if R.RawGet(Self, "HttpEnabled") ~= true then
 		error("Http requests are not enabled. Enable via game settings", 0)
 	end
-	if typeof(Request.Body) == "Secret" then
-		error("Invalid request options, Body should be a string", 0)
-	end
-	if not R.SecretsAllowed(Request.Url, Request.Headers) then
-		error("This secret cannot be used for a specified domain", 0)
+	local Refusal = R.SecretRefusal(Request.Url, Request.Headers, Request.Body)
+	if Refusal then
+		error(if Request.Url == nil and Request.Method ~= "RequestAsync" then "Argument 1 missing or nil" else Refusal, 0)
 	end
 	local Response
 	if Handler then
@@ -1678,11 +1678,16 @@ Method("HttpService", "RequestAsync", function(Self, Options)
 	return Response
 end)
 
--- HttpService:GetSecret: a run has no secrets, so every name raises what a live server raises for a name it has none of
--- (0.750.0.7502040, without a position). Its argument is checked as a client checks it (lua/arguments.rs CHECKED_EMULATED). A
--- harness hands the code it tests Secrets made with Context.Secret.
-Method("HttpService", "GetSecret", function()
-	error("Can't find secret with given key", 0)
+-- HttpService:GetSecret: the secrets are the ones the harness made with Context.Secret, and each call returns a new Secret, as two
+-- calls on a live server returned two that were not rawequal (0.750.0.7502040). A name it has none of (names are case-sensitive)
+-- raises what the server raised, without a position. Its argument is checked as a client checks it (lua/arguments.rs
+-- CHECKED_EMULATED).
+Method("HttpService", "GetSecret", function(_, Name)
+	local Found = R.NamedSecret(Name)
+	if Found == nil then
+		error("Can't find secret with given key", 0)
+	end
+	return Found
 end)
 
 -- InsertService:LoadAsset: the asset as the asset worker downloads it, in a Model, or the failure of a server
