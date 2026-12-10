@@ -164,8 +164,8 @@ pub struct Options {
     /// RunService:IsStudio(): true for a Studio session (the default), false for a live game's
     /// server or client (`--studio false`), whose scripts then take their live branches
     pub studio: bool,
-    /// HttpService.HttpEnabled, the place's Allow HTTP Requests setting (`--http-enabled`), over a place snapshot's or a
-    /// project file's. None keeps the place's, else off.
+    /// HttpService.HttpEnabled, the place's Allow HTTP Requests setting (`--http-enabled`), over every place setting (a
+    /// snapshot's, a project file's or place content's). None keeps the place's, else off.
     pub http_enabled: Option<bool>,
     /// The script identity the harness's own code runs at (`--identity`): 2, a game script's (the default), 4, the command bar's,
     /// or 5, a plugin's, whose capabilities the harness's threads then hold (services/reflection_data.rs IDENTITY_4_CAPS and

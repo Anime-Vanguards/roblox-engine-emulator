@@ -97,6 +97,12 @@ impl Mounting {
         }
         #[cfg(feature = "bundles")]
         project::model_assets::mount(engine, &place_roots, &spec.model_assets);
+        // (last, so --http-enabled wins over the HttpEnabled a snapshot, a project file, or place content sets)
+        if engine.options.http_enabled.is_some()
+            && let Ok(http) = services::get_service(engine, engine.world().game, "HttpService")
+        {
+            project::mount_http(engine, http, engine.options.http_enabled);
+        }
         self.phase(engine, "studio hierarchy");
         if let Ok(path) = std::env::var("RUR_ENGINE_DUMP") {
             let state = engine.state.borrow();
@@ -224,12 +230,6 @@ pub(crate) fn begin_project_with_prescan(
     }
     if !spec.mounts.is_empty() {
         mounting.phase(engine, "mounts");
-    }
-    // (after the snapshots, the roots, a Rojo tree, and the mounts, so --http-enabled wins over the HttpEnabled any of them sets)
-    if engine.options.http_enabled.is_some()
-        && let Ok(http) = services::get_service(engine, game, "HttpService")
-    {
-        project::mount_http(engine, http, engine.options.http_enabled);
     }
     // (Rojo's Ref attributes, once everything a project builds is there)
     project::resolve_rojo_refs(engine);
