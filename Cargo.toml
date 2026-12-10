@@ -65,7 +65,7 @@ rayon = "1.11.0"
 rbx_binary = "2.0.1"
 rbx_dom_weak = "4.2.0"
 rbx_reflection = "6.1.0"
-# The bundled database for every rbx-dom crate in the build (Cargo unifies features). Otherwise `get()` reads the
+# The bundled database for every rbx-dom crate the engine links (Cargo unifies a normal dependency's features). Otherwise `get()` reads the
 # `.rbxreflection/database.msgpack` other tools keep in the local data folder (or the file `RBX_DATABASE` names), so a run's
 # output depends on the machine, and a newer rbx-dom's file (a migration rbx_reflection 6 does not know, such as
 # Int64ToContent) fails to decode and panics every run at lune-roblox's `get().unwrap()`.
