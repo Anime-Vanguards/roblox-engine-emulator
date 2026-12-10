@@ -27,6 +27,7 @@ pub mod dom;
 pub mod emulator;
 pub mod env_track;
 pub mod files;
+pub mod gui;
 pub mod hostcall;
 pub mod images;
 pub mod instance;
@@ -1289,6 +1290,8 @@ pub struct Engine {
     pub modules: RefCell<lua::modules::ModuleRecords>,
     /// The host's layers, installed by Engine.Start in this order
     layers: Vec<Rc<dyn Layer>>,
+    /// The GUI's layout, its LayerCollectors' order and who measures its text (gui/mod.rs)
+    pub gui: gui::Gui,
     /// The host's per-engine state, by type (set once, dropped by [`Engine::teardown`]'s turn)
     extensions: [OnceCell<Box<dyn Extension>>; EXTENSIONS],
     /// Where manifest bundles come from (project::model_assets); the asset worker unless set
@@ -1386,6 +1389,7 @@ impl Engine {
             hooks: RefCell::new(Hooks::default()),
             modules: RefCell::new(Default::default()),
             layers,
+            gui: gui::Gui::default(),
             extensions: Default::default(),
             #[cfg(feature = "bundles")]
             bundles: RefCell::new(None),
@@ -1408,6 +1412,12 @@ impl Engine {
 
     pub fn world(&self) -> World {
         self.world.get().expect("engine not started")
+    }
+
+    /// The GUI layout's state (gui::layout): None before Engine.Start installs it, or with `REE_GUI_LAYOUT=0`
+    #[inline]
+    pub fn layout(&self) -> &RefCell<Option<gui::layout::Layout>> {
+        &self.gui.layout
     }
 
     /// The client profile as the run has it now (the start's, [`Options::profile`], unless a harness changed what is read
@@ -1491,6 +1501,7 @@ impl Engine {
         for extension in self.extensions.iter().filter_map(OnceCell::get) {
             extension.teardown();
         }
+        self.gui.teardown();
         drop(std::mem::take(&mut *self.member_cache.borrow_mut()));
         let signals = std::mem::take(&mut self.state.borrow_mut().signals);
         drop(signals);

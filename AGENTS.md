@@ -77,9 +77,10 @@ nearly every file.
   emulated reports itself (Output `missing`).
 - **Output must not change by accident.** Script-visible output is checked downstream (rur's golden tests); a change of
   output needs a Studio measurement that shows the new output is right.
-- **The GUI stays out of the core.** No layout, text measurement, input or scene export here. A host adds them as a
-  `Layer` with an `Extension` (docs/engine.md "Layers and extensions"); the core keeps the static answers Roblox gives
-  without them.
+- **The GUI's layout is the core's; drawing stays out.** `src/gui/` lays every client's GUI out (the Absolute* values,
+  TextBounds, scrolling) with text measured by `src/text_measure.rs`; no fonts, FreeType or other C library come in. A
+  host adds its fonts (a `gui::text::TextLayouter`), input, drawing and scene export as a `Layer` with an `Extension`
+  (docs/engine.md "Layers and extensions").
 - **The VM is vendored.** The Luau VM, mlua-sys and Lune's datatypes come from pinned archives plus patches/ (the VM's are a topic
   series, patches/luau/NN-<topic>.patch): change a patch (`node tools/vendor.mjs edit` for a topic in the middle), run
   `node tools/vendor.mjs`, commit both; never edit vendor/ by hand. Run `node tools/vendor.mjs --check` (seconds, no

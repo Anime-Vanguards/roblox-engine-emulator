@@ -222,9 +222,21 @@ pub struct Face {
 pub fn face(engine: &Engine, font: &FontValue) -> Face {
     let reflection = &engine.reflection;
     let named = font.family.to_str_lossy();
-    let (weight, style) = (&*reflection.enum_item_info(font.weight).name, &*reflection.enum_item_info(font.style).name);
+    face_named(&named, &reflection.enum_item_info(font.weight).name, &reflection.enum_item_info(font.style).name)
+}
+
+/// The table [`measure`] reads for a FontFace as the GUI layout gives it (gui::text: its family, numeric weight and "normal" /
+/// "italic"): [`face`]'s, and SourceSans's where that face's load fails.
+pub fn face_table(family: &str, weight: f64, style: &str) -> &'static str {
+    let weight = WEIGHTS[((weight / 100.0).round().clamp(1.0, 9.0) as usize) - 1];
+    let style = if style.eq_ignore_ascii_case("italic") { "Italic" } else { "Normal" };
+    face_named(family, weight, style).table.unwrap_or("SourceSans")
+}
+
+/// [`face`] of a family and its weight and style names
+fn face_named(named: &str, weight: &str, style: &str) -> Face {
     let own = || format!("{named} {weight} {style}");
-    match cloud_id(&named) {
+    match cloud_id(named) {
         Some(CloudId::Asset(id, load)) => {
             let family = format!("rbxassetid://{id}");
             let (Some(slots), Some(cloud)) = (cloud_faces().families.get(&family), cloud_faces().file.cloud.get(&family)) else {
@@ -244,7 +256,7 @@ pub fn face(engine: &Engine, font: &FontValue) -> Face {
         Some(CloudId::Unread) => return Face { table: Ok("SourceSans"), exact: false, load: own() },
         None => {}
     }
-    let Some((_, slots)) = family_file(&named) else {
+    let Some((_, slots)) = family_file(named) else {
         return Face { table: Err("Temp read failed."), exact: true, load: own() };
     };
     match slot(weight, style).and_then(|face| slots[face].as_ref()) {
@@ -407,10 +419,8 @@ fn shape(font: &Font, column: Option<usize>, paragraph: &str, size: f64, lettere
             }
             None => (character as u32, advance(character)),
         };
-        if let Some((left, last)) = before {
-            if *lettered || !MARKS.contains(&last) {
-                pen += kerns.get(&(left, cluster)).copied().unwrap_or(0.0);
-            }
+        if let Some((left, last)) = before && (*lettered || !MARKS.contains(&last)) {
+            pen += kerns.get(&(left, cluster)).copied().unwrap_or(0.0);
         }
         pens.push(pen);
         spaces.push(character == ' ');
@@ -471,8 +481,8 @@ pub fn measure(font: &str, text: &str, size: f64, limit: f64) -> (f64, f64) {
         let mut start = 0;
         // (where the line could break: after its last run of spaces)
         let mut opening = 0;
-        for index in 0..count {
-            if spaces[index] {
+        for (index, &space) in spaces.iter().enumerate().take(count) {
+            if space {
                 opening = index + 1;
                 continue;
             }

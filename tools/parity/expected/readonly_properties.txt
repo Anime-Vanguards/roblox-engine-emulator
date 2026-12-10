@@ -1,5 +1,5 @@
 # engine: Roblox Studio 0.747.0.7471481, a headless playing client (script identity 2; Workspace.SignalBehavior Deferred)
-# captured: 2026-11-26
+# captured: 2026-12-10
 readonly AdGui.Status (AdGui) loose=EnumItem(Enum.AdUnitStatus.Inactive) world=EnumItem(Enum.AdUnitStatus.Inactive)
 readonly AdPlacement.RewardId (AdPlacement) loose="" world=""
 readonly AdPlacement.RewardImageContent (AdPlacement) loose=Content(Content{SourceType=None}) world=Content(Content{SourceType=None})
@@ -131,18 +131,18 @@ readonly TerrainRegion.IsSmooth (TerrainRegion) loose=true world=true
 readonly TerrainRegion.SizeInCells (TerrainRegion) loose=V3(1 1 1) world=V3(1 1 1)
 readonly TextBox.ContentText (TextBox) loose="TextBox" world="TextBox"
 readonly TextBox.OpenTypeFeaturesError (TextBox) loose="" world=""
-readonly TextBox.TextBounds (TextBox) loose=V2(0 0) world=V2(34 12)
+readonly TextBox.TextBounds (TextBox) loose=V2(0 0)
 readonly TextBox.TextFits (TextBox) loose=false world=false
 readonly TextButton.ContentText (TextButton) loose="Button" world="Button"
 readonly TextButton.LocalizedText (TextButton) loose="" world="Button"
 readonly TextButton.OpenTypeFeaturesError (TextButton) loose="" world=""
-readonly TextButton.TextBounds (TextButton) loose=V2(0 0) world=V2(30 12)
+readonly TextButton.TextBounds (TextButton) loose=V2(0 0)
 readonly TextButton.TextFits (TextButton) loose=false world=false
 readonly TextChannel.DirectChatRequester (TextChannel) loose=nil world=nil
 readonly TextLabel.ContentText (TextLabel) loose="Label" world="Label"
 readonly TextLabel.LocalizedText (TextLabel) loose="" world="Label"
 readonly TextLabel.OpenTypeFeaturesError (TextLabel) loose="" world=""
-readonly TextLabel.TextBounds (TextLabel) loose=V2(0 0) world=V2(24 12)
+readonly TextLabel.TextBounds (TextLabel) loose=V2(0 0)
 readonly TextLabel.TextFits (TextLabel) loose=false world=false
 readonly TorsionSpringConstraint.CurrentAngle (TorsionSpringConstraint) loose=0 world=0
 readonly TriangleMeshPart.CollisionFidelity (MeshPart) loose=EnumItem(Enum.CollisionFidelity.Box) world=EnumItem(Enum.CollisionFidelity.Box)

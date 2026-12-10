@@ -1079,9 +1079,13 @@ pub fn start(lua: &Lua, engine: &Rc<Engine>) -> LuaResult<()> {
     // The 3D world's views, queries and reported calls (engine::world; after the derived views)
     crate::world::install(engine);
     services::install_gui_behaviors(engine);
+    // The GUI's layout (gui/mod.rs), before the host's layers, which read it; a server lays nothing out
+    if crate::gui::enabled() && !engine.options.server() {
+        crate::gui::install(engine);
+    }
     super::arguments::check_stand_ins(engine);
     super::capabilities::guard_emulated(engine);
-    // The host's layers (roblox-ui-renderer: text measurement, layout, input), in their order
+    // The host's layers (roblox-ui-renderer: its text measurement, input, drawing), in their order
     for layer in engine.layers() {
         layer.install(engine);
         engine.clear_member_cache();

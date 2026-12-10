@@ -125,6 +125,7 @@ pub(crate) const CHECKED_EMULATED: &[(&str, &str)] = &[
     ("SoundService", "PlayLocalSound"),
     ("TextService", "GetTextSize"),
     ("TweenService", "GetValue"), ("TweenService", "SmoothDamp"),
+    ("UIPageLayout", "JumpTo"), ("UIPageLayout", "JumpToIndex"),
     ("WireframeHandleAdornment", "AddText"),
 ];
 

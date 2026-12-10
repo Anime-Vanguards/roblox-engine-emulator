@@ -28,7 +28,7 @@ Additional demo: [second cutscene from the same game](docs/media/cutscene-2.mp4)
 
 `ree` ships both as an embeddable Rust crate (`roblox_engine_emulator`) and as a standalone CLI binary (`ree`):
 
-- **UI renderer foundation:** [roblox-ui-renderer](https://github.com/Anime-Vanguards/roblox-ui-renderer) (`rur`) builds on `ree`, layering GUI layout, text shaping, input, and scene export on top via the engine's extension hooks ([docs/engine.md](docs/engine.md)). (`ree` was extracted from `rur` on 2026-10-10.)
+- **UI renderer foundation:** [roblox-ui-renderer](https://github.com/Anime-Vanguards/roblox-ui-renderer) (`rur`) builds on `ree`, layering text shaping with real fonts, input, drawing, and scene export on top via the engine's extension hooks ([docs/engine.md](docs/engine.md)). (`ree` was extracted from `rur` on 2026-10-10.)
 - **Headless 3D recording (`ree record`):** Runs a Luau harness against a project and writes a deterministic scene + timeline recording that `ror` renders as stills or video.
 - **Paired client + server (`ree run --run-context loopback`):** Runs a server and its client in a single process with live instance replication and remotes between them ([docs/engine.md](docs/engine.md#loopback-run-context---run-context-loopback-srcloopback)).
 - **Roblox API metadata for tools:** Editors, documentation generators and linters can read Studio's classes, members and enums through the crate's `reflection` module, with no `Engine` needed: each property's Properties-panel category, deprecation messages, permits and security capabilities, parameters with their types and defaults, return types, and rbx-dom's tags and serialization, with members listed in a stable order ([docs/api.md](docs/api.md#class-member-and-enum-metadata)).

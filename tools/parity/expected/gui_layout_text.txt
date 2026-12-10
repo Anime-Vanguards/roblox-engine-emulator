@@ -1,0 +1,19 @@
+# engine: Roblox Studio 0.747.0.7471481, a rendered desktop playing client (script identity 2; Workspace.SignalBehavior Deferred)
+# captured: 2026-12-10
+plain SourceSans bounds 77 18 fits true
+plain Arial bounds 88 18 fits true
+plain FredokaOne bounds 89 18 fits true
+wrapped SourceSans bounds 139 60 fits true
+wrapped Gotham bounds 148 60 fits true
+wrapped GothamBold bounds 136 80 fits true
+wrapped FredokaOne bounds 137 60 fits true
+scaled capped bounds 80 30 fits true
+line height bounds 33 64 fits true
+uiscale bounds 138 24 fits true
+button bounds 54 22 fits true
+empty bounds 0 18 fits true
+auto x bounds 97 18 fits true
+auto xy bounds 46 48 fits true
+auto x size 97 30
+auto xy size 46 48
+card 162 78 162 78

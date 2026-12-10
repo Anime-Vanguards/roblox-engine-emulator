@@ -6,9 +6,9 @@
 //! BindToRenderStep), CollectionService, GuiService, UserInputService (the static answers; runtime/
 //! input's live state is phase 5), StarterGui, ContextActionService, Debris, Sound, Bindable* /
 //! Remote*, HttpService (GUIDs, URL / JSON encoding, disabled requests); TweenService (tween.rs),
-//! QueryDescendants (query.rs), PhysicsService's collision groups (physics.rs), LocalizationTable and Translator (localization.rs); derived property views are engine::derived. GUI behaviours that
-//! need layout or text measurement (Absolute*, TextBounds, TextService:GetTextSize, ContentText)
-//! and live input are a host layer's (crate::Layer; roblox-ui-renderer installs them). The script-data stubs (Player methods, 3D model helpers,
+//! QueryDescendants (query.rs), PhysicsService's collision groups (physics.rs), LocalizationTable and Translator (localization.rs); derived property views are engine::derived. The GUI's
+//! layout (Absolute*, TextBounds, CanvasPosition clamping, UIPageLayout navigation) is crate::gui; ContentText, a
+//! host's own text measurement and live input are a host layer's (crate::Layer; roblox-ui-renderer installs them). The script-data stubs (Player methods, 3D model helpers,
 //! humanoid stand-ins (AnimationTracks: crate::animation), EditableImage, ContentProvider, marketplace / policy /
 //! social mocks) are Luau (lua/services.luau). The UI Labs package is the Luau
 //! runtime's own file (runtime/engine/packages/ui-labs.luau, mounted by project.rs).
@@ -1742,15 +1742,22 @@ const CHAT_ON_STEPS: &[(u64, f64)] = &[(2, 145.0), (3, 148.0), (4, 155.0), (5, 1
 const TOPBAR_START: f64 = 164.0;
 const TOPBAR_START_NO_CHAT: f64 = 120.0;
 
+/// Where the band right of the top bar's buttons starts as a run begins ([`TopBar`]): 164, 0 on a gamepad client (no
+/// buttons); None for a run without the bar (a server, Studio's edit mode, a client profile without a top-bar inset).
+pub fn topbar_band_start(options: &crate::Options) -> Option<f64> {
+    let device = &options.profile.device;
+    if options.server() || options.edit_mode() || device.topbar_inset() <= 0.0 {
+        return None;
+    }
+    Some(if device.preferred_input() != Some("Gamepad") { TOPBAR_START } else { 0.0 })
+}
+
 /// Gives a playing client with a top-bar inset its bar ([`TopBar`]) and the frame step that moves its band.
 fn install_topbar(engine: &Rc<Engine>) {
-    let device = &engine.options.profile.device;
-    if engine.options.server() || engine.options.edit_mode() || device.topbar_inset() <= 0.0 {
-        return;
-    }
-    let buttons = device.preferred_input() != Some("Gamepad");
+    let Some(start) = topbar_band_start(&engine.options) else { return };
+    let buttons = start > 0.0;
     let mut state = engine.state.borrow_mut();
-    state.topbar = TopBar { shown: true, buttons, start: if buttons { TOPBAR_START } else { 0.0 }, chat: true, chat_enabled: true, asked: None, steps: None };
+    state.topbar = TopBar { shown: true, buttons, start, chat: true, chat_enabled: true, asked: None, steps: None };
     state.sched.add_hook(Phase::PreRender, Rc::new(|_, engine, _| step_topbar(engine).map_err(|flow| match flow {
         Flow::Fail(error) => error,
         Flow::Error(error) => LuaError::runtime(error.message),
@@ -1772,6 +1779,9 @@ fn note_chat(engine: &Engine, enabled: bool) {
         bar.chat = enabled;
         bar.start = if enabled { TOPBAR_START } else { TOPBAR_START_NO_CHAT };
         bar.steps = None;
+        let start = bar.start;
+        drop(state);
+        crate::gui::layout::topbar_moved(engine, start);
         return;
     }
     bar.asked.get_or_insert(frame);
@@ -1803,6 +1813,7 @@ fn step_topbar(engine: &Rc<Engine>) -> Result<(), Flow> {
             None => return Ok(()),
         }
     };
+    crate::gui::layout::topbar_moved(engine, start);
     let Some(inset_name) = engine.reflection.name_id("TopbarInset") else { return Ok(()) };
     // (the screen as it is now: a resized window's, world/camera.rs `resize_screen`)
     let profile = engine.profile();
@@ -2632,8 +2643,8 @@ fn fire_frame_event(lua: &Lua, engine: &Rc<Engine>, event: NameId, args: &[Value
 /// Script-visible GUI behaviours that need no layout (runtime/layout/install.luau's property rules:
 /// TextScaled / TextWrapped, UICorner radii, Tween* methods, the static GuiState and TextBox
 /// answers). The geometry parts (Absolute* / TextBounds getters, CanvasPosition clamping,
-/// ApplyLayout, UIPageLayout navigation, the layout pass and its invalidation hooks), ContentText,
-/// TextService's measurements and live input are a host layer's (crate::Layer).
+/// ApplyLayout, UIPageLayout navigation, the layout pass and its invalidation hooks) are crate::gui's;
+/// ContentText and live input are a host layer's (crate::Layer).
 /// A Player's movement, camera and mouse-lock modes, which a server's scripts set: (property, the name a client's refusal gives it)
 const PLAYER_MODES: &[(&str, &str)] = &[
     ("DevCameraOcclusionMode", "DevCameraOcclusionMode"),
@@ -2998,7 +3009,7 @@ pub fn install_gui_behaviors(engine: &Rc<Engine>) {
         }));
     }
     // (ApplyLayout, UIPageLayout navigation, the Absolute* / TextBounds getters and the
-    // CanvasPosition setter are a layout layer's)
+    // CanvasPosition setter are the layout's: crate::gui)
     // Measured: CornerRadius writes all four per-corner radii and reads back TopLeftRadius.
     if let (Some(corner), Some(radius)) = (class(&reflection, "UICorner"), n("CornerRadius")) {
         behaviors.add_getter(corner, radius, getter(|lua, engine, id| {

@@ -122,7 +122,9 @@ for _, Entry in Classes do
 		Placed.Parent = Holder
 	end)
 	for _, Name in Names do
-		print("readonly " .. Owner .. "." .. Name .. " (" .. ClassName .. ") loose=" .. Read(Loose, Name) .. " world=" .. (if Parented then Read(Placed, Name) else "-"))
+		-- (a text object's TextBounds in the Workspace measures its text, which docs/engine.md "GUI layout" compares: loose alone)
+		local World = if Name == "TextBounds" then "" elseif Parented then " world=" .. Read(Placed, Name) else " world=-"
+		print("readonly " .. Owner .. "." .. Name .. " (" .. ClassName .. ") loose=" .. Read(Loose, Name) .. World)
 	end
 end
 Holder:Destroy()

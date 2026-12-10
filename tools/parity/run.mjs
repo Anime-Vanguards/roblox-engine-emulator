@@ -180,6 +180,9 @@ export function serverProbe(name) {
 // ("topbar": a probe of Roblox's top bar, captured on a client running its core scripts with a 58 px inset on a 1280 x 720 screen;
 // ree runs it with a client profile of that device. capture_sim.py runs no core scripts, so --capture leaves it out: README.md)
 export const TOPBAR_PROFILE = JSON.stringify({ device: { topbarInset: 58, viewport: [1280, 720] } });
+// ("rendered": a probe captured on a rendered desktop client, 1920 x 1080 at device scale 1 under a 58 px top-bar inset, with no
+// core scripts)
+export const RENDERED_PROFILE = JSON.stringify({ device: { topbarInset: 58, viewport: [1920, 1080] } });
 // ("topbar=gamepad": the same on a client whose only input is a gamepad)
 export const TOPBAR_GAMEPAD_PROFILE = JSON.stringify({ device: { kind: "gamepad", topbarInset: 58, viewport: [1280, 720] } });
 
@@ -229,6 +232,9 @@ export function reeRun(name, scratch, server = false, realAssets = false) {
 	if (options.topbar && !server) context.push("--client-profile", options.topbar === "gamepad" ? TOPBAR_GAMEPAD_PROFILE : TOPBAR_PROFILE);
 	// ("device=phone": captured on the sim's phone, an 844 x 390 touch screen; ree's phone preset is that device)
 	if (options.device === "phone" && !server) context.push("--client-profile", "phone");
+	// ("device=desktop rendered": captured on a rendered 1920 x 1080 desktop client at device scale 1, whose GUI sits below a
+	// 58 px top-bar inset)
+	else if (options.rendered && !options.topbar && !server) context.push("--client-profile", RENDERED_PROFILE, "--scale", "1");
 	// (300 s of the run's clock, the capture's cap on one job: a probe may wait on the engine, ten seconds a translator)
 	return { harness, text, seconds: 300, args: ["--roots", emptyRoot(scratch), "--seconds", "300", ...context] };
 }

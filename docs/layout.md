@@ -24,6 +24,11 @@ src/
   scheduler.rs         Virtual clock, task library, RunService frame phases, recorded Studio clocks
   cost.rs              Work-clock instruction and engine-call prices
   services/            Per-class Roblox service and instance behaviors
+  gui/                 The GUI layout a client computes (layout/: sizes, AutomaticSize, constraints, list / grid / page /
+                       table / flex layouts, scrolling, text bounds, the per-frame pass; tests in layout/tests.rs), the
+                       LayerCollectors' order (layers.rs), styled values (styled.rs), Path2D parents (path2d_layout.rs) and
+                       the text interface with its default (text.rs, measuring with text_measure.rs)
+  text_measure.rs      Text measured with Studio's per-font advances: TextService and the layout's text
   project.rs, project/ Rojo mounting, models, snapshots, Studio placeholders, bundles,
                        ModelPlan & lazy instantiation (plan.rs, plan/codec.rs), JSON models (json_model.rs)
   loopback/            `--run-context loopback`: paired server + client replication and remotes, their C-API copier, lazily

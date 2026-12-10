@@ -323,6 +323,9 @@ fn probe_job(scratch: &Path, empty: &Path, name: &str, source: &str, server: boo
     // ("device=phone": the sim's phone, an 844 x 390 touch screen, is ree's phone preset: run.mjs runInRee)
     if directive("device=phone") && !server {
         args.extend(["--client-profile", "phone"].map(str::to_owned));
+    } else if directive("rendered") && !directive("topbar") && !directive("topbar=gamepad") && !server {
+        // ("rendered": a rendered 1920 x 1080 desktop client at device scale 1 under a 58 px top-bar inset: run.mjs RENDERED_PROFILE)
+        args.extend(["--client-profile", r#"{"device":{"topbarInset":58,"viewport":[1920,1080]}}"#, "--scale", "1"].map(str::to_owned));
     }
     serde_json::json!({ "id": name, "args": args })
 }
