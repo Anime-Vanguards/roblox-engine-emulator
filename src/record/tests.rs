@@ -4636,7 +4636,8 @@ end
 }
 
 /// `--http-enabled true` turns on HttpService.HttpEnabled, so RequestAsync reaches Context.OnRequest. Without it, or with
-/// `--http-enabled false` over a place snapshot that saved it on, the request is refused before the handler is asked
+/// `--http-enabled false` over a place snapshot or a Rojo project that saved it on, the request is refused before the handler
+/// is asked
 #[test]
 fn http_enabled_flag_lets_requests_reach_the_harness() {
     let harness = r##"return function(Context)
@@ -4651,6 +4652,14 @@ fn http_enabled_flag_lets_requests_reach_the_harness() {
 end
 "##;
     let snapshot = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/data/http-enabled.rbxlx").to_string_lossy().into_owned();
+    let projects = std::env::temp_dir().join(format!("ree-http-enabled-rojo-{}", std::process::id()));
+    std::fs::create_dir_all(&projects).unwrap();
+    let project = |on: bool| {
+        let file = projects.join(format!("{on}.project.json"));
+        std::fs::write(&file, format!(r#"{{"name":"g","tree":{{"$className":"DataModel","HttpService":{{"$properties":{{"HttpEnabled":{on}}}}}}}}}"#)).unwrap();
+        file.to_string_lossy().into_owned()
+    };
+    let (rojo_on, rojo_off) = (project(true), project(false));
     let refused = ["false false Http requests are not enabled. Enable via game settings"];
     let answered = ["asked GET https://example.test/v1", "true true answered"];
     for (extra, expected) in [
@@ -4658,9 +4667,13 @@ end
         (&["--http-enabled", "true"], &answered),
         (&["--snapshot", &snapshot], &answered),
         (&["--snapshot", &snapshot, "--http-enabled", "false"], &refused),
+        (&["--roots", "", "--rojo", &rojo_on], &answered),
+        (&["--roots", "", "--rojo", &rojo_on, "--http-enabled", "false"], &refused),
+        (&["--roots", "", "--rojo", &rojo_off, "--http-enabled", "true"], &answered),
     ] {
         assert_eq!(harness_lines("http-enabled", harness, true, extra), expected, "{extra:?}");
     }
+    let _ = std::fs::remove_dir_all(&projects);
 }
 
 /// In a loopback run `--identity 4` puts each side's harness in that side's Studio VM: a game script on either side keeps its own
