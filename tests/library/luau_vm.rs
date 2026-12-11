@@ -88,6 +88,30 @@ fn release_749_errors_and_while_local_follow_the_client() -> Result<()> {
     Ok(())
 }
 
+/// The 0.750 client enables LuauCoroWrapFinalizeClear. A rejected finalizer must not run on a later close.
+#[test]
+fn release_750_wrapped_coroutine_discards_finalizers() -> Result<()> {
+    for jit in [false, true] {
+        let lua = Lua::new();
+        lua.enable_jit(jit && codegen_supported());
+        lua.load(r#"
+            local thread
+            local calls = 0
+            local run = coroutine.wrap(function()
+                thread = coroutine.running()
+                coroutine.finally(thread, function()
+                    calls += 1
+                end)
+            end)
+            local ok, err = pcall(run)
+            assert(not ok and string.find(err, "cannot run finalizers from a wrapped coroutine", 1, true))
+            assert(coroutine.close(thread))
+            assert(calls == 0)
+        "#).set_name("release_750").exec()?;
+    }
+    Ok(())
+}
+
 /// Lune's `Luau.load` with `environment` and `injectGlobals = false`: a fresh environment table
 /// carrying the custom environment's metatable and raw fields. JIT is off because the environment
 /// changed (as in Lune).

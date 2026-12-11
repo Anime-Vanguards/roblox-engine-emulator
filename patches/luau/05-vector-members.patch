@@ -8,10 +8,10 @@
 # vector metatable.
 
 diff --git a/luau/VM/src/lvmutils.cpp b/luau/VM/src/lvmutils.cpp
-index 6fc1cf1..bc7d005 100644
+index b29542d..4a05a3b 100644
 --- a/luau/VM/src/lvmutils.cpp
 +++ b/luau/VM/src/lvmutils.cpp
-@@ -170,6 +170,48 @@ static LUAU_NOINLINE void callTM(lua_State* L, const TValue* f, const TValue* p1
+@@ -169,6 +169,48 @@ static LUAU_NOINLINE void callTM(lua_State* L, const TValue* f, const TValue* p1
      }
  }
  
@@ -60,7 +60,7 @@ index 6fc1cf1..bc7d005 100644
  void luaV_gettable(lua_State* L, const TValue* t, TValue* key, StkId val)
  {
      int loop;
-@@ -242,6 +284,8 @@ void luaV_gettable(lua_State* L, const TValue* t, TValue* key, StkId val)
+@@ -241,6 +283,8 @@ void luaV_gettable(lua_State* L, const TValue* t, TValue* key, StkId val)
              setobj2s(L, val, &lco->staticmembers[offset - lco->numberofinstancemembers]);
              return;
          }

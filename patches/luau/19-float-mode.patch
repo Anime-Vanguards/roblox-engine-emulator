@@ -219,7 +219,7 @@ index 48f5576..3f89a6c 100644
  // function a frame's script work touches first finds it out of the CPU's caches. On, the VM marks each table, Luau closure and
  // function its instructions touch, in the object's header (a bit no other use has; nothing a script reads changes), and counts the
 diff --git a/luau/VM/src/lapi.cpp b/luau/VM/src/lapi.cpp
-index 23cd222..60eab5c 100644
+index 3398f47..f572e50 100644
 --- a/luau/VM/src/lapi.cpp
 +++ b/luau/VM/src/lapi.cpp
 @@ -2,6 +2,8 @@
@@ -231,7 +231,7 @@ index 23cd222..60eab5c 100644
  #include <atomic>
  #include <mutex>
  #include <type_traits>
-@@ -1546,6 +1548,13 @@ void lua_setgcclock(lua_State* L, double (*clock)(void* ud), void* ud)
+@@ -1545,6 +1547,13 @@ void lua_setgcclock(lua_State* L, double (*clock)(void* ud), void* ud)
      L->global->gcclockud = ud;
  }
  
@@ -246,7 +246,7 @@ index 23cd222..60eab5c 100644
  {
      const TValue* names = index2addr(L, idx);
 diff --git a/luau/VM/src/ldo.cpp b/luau/VM/src/ldo.cpp
-index fe8e129..9a05084 100644
+index 2f7a50e..1b7dffa 100644
 --- a/luau/VM/src/ldo.cpp
 +++ b/luau/VM/src/ldo.cpp
 @@ -10,6 +10,23 @@
@@ -273,7 +273,7 @@ index fe8e129..9a05084 100644
  #if LUA_USE_LONGJMP
  #include <setjmp.h>
  #include <stdlib.h>
-@@ -54,11 +71,17 @@ int luaD_rawrunprotected(lua_State* L, Pfunc f, void* ud)
+@@ -53,11 +70,17 @@ int luaD_rawrunprotected(lua_State* L, Pfunc f, void* ud)
      jb.prev = L->global->errorjmp;
      jb.status = 0;
      L->global->errorjmp = &jb;
@@ -293,7 +293,7 @@ index fe8e129..9a05084 100644
  
      L->global->errorjmp = jb.prev;
      return jb.status;
-@@ -127,6 +150,9 @@ private:
+@@ -126,6 +149,9 @@ private:
  int luaD_rawrunprotected(lua_State* L, Pfunc f, void* ud)
  {
      int status = 0;
@@ -303,7 +303,7 @@ index fe8e129..9a05084 100644
  
      try
      {
-@@ -165,6 +191,9 @@ int luaD_rawrunprotected(lua_State* L, Pfunc f, void* ud)
+@@ -164,6 +190,9 @@ int luaD_rawrunprotected(lua_State* L, Pfunc f, void* ud)
          }
      }
  
@@ -313,7 +313,7 @@ index fe8e129..9a05084 100644
      return status;
  }
  
-@@ -302,6 +331,7 @@ static void performcall(lua_State* L, StkId func, int nresults, bool preparereen
+@@ -301,6 +330,7 @@ static void performcall(lua_State* L, StkId func, int nresults, bool preparereen
          else
          {
              ptrdiff_t basecioffset = saveci(L, L->ci - 1);
@@ -321,7 +321,7 @@ index fe8e129..9a05084 100644
  
              luau_execute(L);
  
-@@ -843,6 +873,7 @@ int lua_resume(lua_State* L, lua_State* from, int nargs)
+@@ -842,6 +872,7 @@ int lua_resume(lua_State* L, lua_State* from, int nargs)
          L->global->cb.preresume(L);
  
      int oldnCcalls = L->nCcalls;
@@ -329,7 +329,7 @@ index fe8e129..9a05084 100644
  
      int status = luaD_rawrunprotected(L, resume, L->top - nargs);
  
-@@ -873,6 +904,7 @@ int lua_resumeerror(lua_State* L, lua_State* from)
+@@ -872,6 +903,7 @@ int lua_resumeerror(lua_State* L, lua_State* from)
          L->global->cb.preresume(L);
  
      int oldnCcalls = L->nCcalls;
@@ -411,10 +411,10 @@ index e7fc01e..89a9938 100644
  // clang-format on
  
 diff --git a/luau/VM/src/lvmexecute.cpp b/luau/VM/src/lvmexecute.cpp
-index cae0125..b4dccbb 100644
+index 56cef55..a9116cc 100644
 --- a/luau/VM/src/lvmexecute.cpp
 +++ b/luau/VM/src/lvmexecute.cpp
-@@ -4139,6 +4139,7 @@ void luaP_executeprofiled(lua_State* L)
+@@ -4125,6 +4125,7 @@ void luaP_executeprofiled(lua_State* L)
  #else
  void luau_execute(lua_State* L)
  {
@@ -423,10 +423,10 @@ index cae0125..b4dccbb 100644
      // (luaP_Execute). Under a profile the entry picks one of three copies: the stepping one for a thread the profile
      // steps, the call-sampling one (compiled apart: lvmexecute_profiled.cpp) while a call hook is set, else the plain one
 diff --git a/luau/VM/src/lvmutils.cpp b/luau/VM/src/lvmutils.cpp
-index 02f6129..7806d8c 100644
+index a3e6804..5c6caa5 100644
 --- a/luau/VM/src/lvmutils.cpp
 +++ b/luau/VM/src/lvmutils.cpp
-@@ -99,6 +99,8 @@ static LUAU_FORCEINLINE void callTMluau(lua_State* L, StkId top, Closure* ccl, i
+@@ -98,6 +98,8 @@ static LUAU_FORCEINLINE void callTMluau(lua_State* L, StkId top, Closure* ccl, i
      if (LUAU_UNLIKELY(L->global->profilecalls))
          luaP_callenter(L);
  

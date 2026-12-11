@@ -13,10 +13,10 @@
 # work counters (15-input-size-work), and cold-code attribution (16-cold-attribution) are
 # emulator-specific patches.
 diff --git a/luau/VM/src/lgc.cpp b/luau/VM/src/lgc.cpp
-index d9afc28..743b89d 100644
+index 75424da..ee7a59f 100644
 --- a/luau/VM/src/lgc.cpp
 +++ b/luau/VM/src/lgc.cpp
-@@ -1690,25 +1690,40 @@ const char* luaC_statename(int state)
+@@ -1689,25 +1689,40 @@ const char* luaC_statename(int state)
  ** heap's size, the collector's pace and every value a script reads stay the same. A collected object's page goes back to the allocator
  ** only after the marks are cleared (luaC_colddefer), so the list never points into freed memory.
  */
@@ -67,7 +67,7 @@ index d9afc28..743b89d 100644
  };
  
  // the states that track cold touches, by global_State::coldslot (0: none); slots are taken and given back under the lock, and each
-@@ -1761,6 +1776,19 @@ static void coldpush(global_State* g, GCObject* o)
+@@ -1760,6 +1775,19 @@ static void coldpush(global_State* g, GCObject* o)
  static void coldrecent(global_State* g, GCObject* o, bool charge = true)
  {
      ColdState* c = coldstates[g->coldslot];
@@ -87,7 +87,7 @@ index d9afc28..743b89d 100644
      if (!c->protolast)
          c->protolast = new (std::nothrow) std::unordered_map<const void*, uint32_t>();
      if (!c->protolast)
-@@ -1808,8 +1836,50 @@ void luaC_coldprepare(lua_State* L, Proto* p)
+@@ -1807,8 +1835,50 @@ void luaC_coldprepare(lua_State* L, Proto* p)
      if (p->coldslot)
          return;
      ColdState* c = coldstates[L->global->coldslot];
@@ -140,7 +140,7 @@ index d9afc28..743b89d 100644
      for (int pc = 0; pc < p->sizecode;)
      {
          int op = LUAU_INSN_OP(p->code[pc]);
-@@ -1825,15 +1895,31 @@ void luaC_coldinstruction(lua_State* L, Closure* cl, const Instruction* pc)
+@@ -1824,15 +1894,31 @@ void luaC_coldinstruction(lua_State* L, Closure* cl, const Instruction* pc)
      Proto* p = L->ci->p;
      *const_cast<Instruction*>(pc) &= ~Instruction(LUAU_INSN_COLD);
      ColdState* c = coldstates[L->global->coldslot];
@@ -179,7 +179,7 @@ index d9afc28..743b89d 100644
      if (luaE_scriptwork(L))
      {
          luaC_touch(L, cl);
-@@ -1889,13 +1975,33 @@ void luaC_coldtouch(lua_State* L, GCObject* o)
+@@ -1888,13 +1974,33 @@ void luaC_coldtouch(lua_State* L, GCObject* o)
  
  void luaC_coldfreed(lua_State* L, Proto* p)
  {
@@ -219,7 +219,7 @@ index d9afc28..743b89d 100644
      }
      if (c->protolast)
          c->protolast->erase(p);
-@@ -1953,17 +2059,32 @@ bool luaC_colddefer(lua_State* L, lua_Page* page)
+@@ -1952,17 +2058,32 @@ bool luaC_colddefer(lua_State* L, lua_Page* page)
  // clears the marks of the objects marked since the last frame and returns the pages freed since then to the allocator
  static void coldclear(lua_State* L, ColdState* c)
  {
@@ -259,7 +259,7 @@ index d9afc28..743b89d 100644
      // (a marked object may have been collected since: its block is still in a page of the VM's, kept by luaC_colddefer, and a mark
      // written into a free block or a new object of another kind means nothing)
      for (size_t i = 0; i < c->touchedcount; ++i)
-@@ -1974,15 +2095,37 @@ static void coldclear(lua_State* L, ColdState* c)
+@@ -1973,15 +2094,37 @@ static void coldclear(lua_State* L, ColdState* c)
      c->pagecount = 0;
  }
  
@@ -303,7 +303,7 @@ index d9afc28..743b89d 100644
  }
  
  void luaC_coldfree(lua_State* L)
-@@ -1992,10 +2135,11 @@ void luaC_coldfree(lua_State* L)
+@@ -1991,10 +2134,11 @@ void luaC_coldfree(lua_State* L)
          return;
      ColdState* c = coldstates[g->coldslot];
      coldclear(L, c);
@@ -316,7 +316,7 @@ index d9afc28..743b89d 100644
      delete c;
      {
          std::lock_guard<std::mutex> guard(coldlock);
-@@ -2045,7 +2189,7 @@ LUA_API void lua_coldtracking(lua_State* L, int on)
+@@ -2044,7 +2188,7 @@ LUA_API void lua_coldtracking(lua_State* L, int on)
      else if (!on && g->coldon)
      {
          coldclear(L, coldstates[g->coldslot]);
@@ -348,7 +348,7 @@ index 157b82c..7e1b584 100644
          L->global->work.hostops[LUA_WORK_LIBOBJECTS]++;
          dirty |= luaE_workhostopbit(LUA_WORK_LIBOBJECTS);
 diff --git a/luau/VM/src/lprofile.cpp b/luau/VM/src/lprofile.cpp
-index 984d916..4c4458a 100644
+index 48704c7..6292df0 100644
 --- a/luau/VM/src/lprofile.cpp
 +++ b/luau/VM/src/lprofile.cpp
 @@ -3332,7 +3332,7 @@ void luaP_rehash(lua_State* L, LuaTable* t, int oldarray, int oldnodes, int keys
@@ -501,7 +501,7 @@ index d8c88ee..241c835 100644
  
  LUAI_FUNC lua_State* luaE_newthread(lua_State* L);
 diff --git a/luau/VM/src/ltable.cpp b/luau/VM/src/ltable.cpp
-index 51500df..b6cbc4a 100644
+index 1534ee8..08579d1 100644
 --- a/luau/VM/src/ltable.cpp
 +++ b/luau/VM/src/ltable.cpp
 @@ -25,7 +25,6 @@
@@ -699,10 +699,10 @@ index 51500df..b6cbc4a 100644
          L->global->work.hostops[LUA_WORK_ALLOCBYTES] += bytes;
          dirty |= luaE_workhostopbit(LUA_WORK_ALLOCBYTES);
 diff --git a/luau/VM/src/lvmexecute.cpp b/luau/VM/src/lvmexecute.cpp
-index 98a27bc..cce07b0 100644
+index f95499f..90be71a 100644
 --- a/luau/VM/src/lvmexecute.cpp
 +++ b/luau/VM/src/lvmexecute.cpp
-@@ -1214,7 +1214,7 @@ reentry:
+@@ -1207,7 +1207,7 @@ reentry:
                      lua_CFunction func = ccl->c.f;
                      if (CountWork && (cl->l.p->flags & LUAU_PROTO_WORK_EXEMPT) == 0)
                      {
@@ -711,7 +711,7 @@ index 98a27bc..cce07b0 100644
                              ci->flags |= LUA_CALLINFO_WORK_CCALL;
                          luaE_workccall(L, ccl);
                          luaC_coldcall(L, ccl, 0, L->base < L->top ? L->base : NULL, cl->l.p);
-@@ -1354,7 +1354,7 @@ reentry:
+@@ -1347,7 +1347,7 @@ reentry:
                      lua_CFunction func = ccl->c.f;
                      if (CountWork && (cl->l.p->flags & LUAU_PROTO_WORK_EXEMPT) == 0)
                      {
@@ -720,7 +720,7 @@ index 98a27bc..cce07b0 100644
                              ci->flags |= LUA_CALLINFO_WORK_CCALL;
                          luaE_workccall(L, ccl);
                          luaC_coldcall(L, ccl, 0, L->base < L->top ? L->base : NULL, cl->l.p);
-@@ -4350,7 +4350,7 @@ int luau_precall(lua_State* L, StkId func, int nresults)
+@@ -4332,7 +4332,7 @@ int luau_precall(lua_State* L, StkId func, int nresults)
          // (a C function an engine function calls is part of its work, whoever called the engine function: lua_setenginecfunction)
          if (luaE_scriptwork(L) && !((L->ci - 1)->flags & LUA_CALLINFO_WORK_CCALL) && !luaE_engineframe(L, L->ci - 1))
          {

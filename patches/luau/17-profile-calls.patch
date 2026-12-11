@@ -45,10 +45,10 @@ index 9feed76..48f5576 100644
  #define LUA_ALLOC_OTHER 0
  #define LUA_ALLOC_OBJECT 1 // a collectable object: lua_allocblock returns its block
 diff --git a/luau/VM/src/ldo.cpp b/luau/VM/src/ldo.cpp
-index 95d4a32..fe8e129 100644
+index a13390c..2f7a50e 100644
 --- a/luau/VM/src/ldo.cpp
 +++ b/luau/VM/src/ldo.cpp
-@@ -712,7 +712,9 @@ static void resume_handle(lua_State* L, void* ud)
+@@ -711,7 +711,9 @@ static void resume_handle(lua_State* L, void* ud)
      // restore nCcalls to base for the continuation
      L->nCcalls = L->baseCcalls;
  
@@ -59,7 +59,7 @@ index 95d4a32..fe8e129 100644
  
      // restore the stack frame to the frame with continuation
      L->ci = ci;
-@@ -846,6 +848,10 @@ int lua_resume(lua_State* L, lua_State* from, int nargs)
+@@ -845,6 +847,10 @@ int lua_resume(lua_State* L, lua_State* from, int nargs)
  
      int result = resume_finish(L, status, oldnCcalls);
  
@@ -70,7 +70,7 @@ index 95d4a32..fe8e129 100644
      if (LUAU_UNLIKELY(!!L->global->cb.postresume))
          L->global->cb.postresume(L);
  
-@@ -878,6 +884,10 @@ int lua_resumeerror(lua_State* L, lua_State* from)
+@@ -877,6 +883,10 @@ int lua_resumeerror(lua_State* L, lua_State* from)
  
      int result = resume_finish(L, status, oldnCcalls);
  
@@ -81,7 +81,7 @@ index 95d4a32..fe8e129 100644
      if (LUAU_UNLIKELY(!!L->global->cb.postresume))
          L->global->cb.postresume(L);
  
-@@ -967,8 +977,9 @@ int luaD_pcall(lua_State* L, Pfunc func, void* u, ptrdiff_t old_top, ptrdiff_t e
+@@ -966,8 +976,9 @@ int luaD_pcall(lua_State* L, Pfunc func, void* u, ptrdiff_t old_top, ptrdiff_t e
          StkId oldtop = restorestack(L, old_top);
          luaF_close(L, oldtop); // close eventual pending closures
          luaD_seterrorobj(L, errstatus, oldtop);
@@ -94,7 +94,7 @@ index 95d4a32..fe8e129 100644
          L->base = L->ci->base;
          restore_stack_limit(L);
 diff --git a/luau/VM/src/lprofile.cpp b/luau/VM/src/lprofile.cpp
-index b849acf..777f258 100644
+index 7afcfbb..9e3e635 100644
 --- a/luau/VM/src/lprofile.cpp
 +++ b/luau/VM/src/lprofile.cpp
 @@ -444,6 +444,31 @@ const BuiltinShape kBuiltins[] = {
@@ -282,7 +282,7 @@ index b849acf..777f258 100644
  {
      lua_ProfileState* s = stateof(L);
 diff --git a/luau/VM/src/lprofile.h b/luau/VM/src/lprofile.h
-index 0805d3d..48c1f2a 100644
+index f46678a..e3fb236 100644
 --- a/luau/VM/src/lprofile.h
 +++ b/luau/VM/src/lprofile.h
 @@ -59,6 +59,22 @@ LUAI_FUNC void luaP_coldframe(lua_State* L);
@@ -351,10 +351,10 @@ index b3cc72f..e7fc01e 100644
      GCObject* gray;      // list of gray objects
      GCObject* grayagain; // list of objects to be traversed atomically
 diff --git a/luau/VM/src/lvmexecute.cpp b/luau/VM/src/lvmexecute.cpp
-index e6f634a..cae0125 100644
+index 0bad16c..56cef55 100644
 --- a/luau/VM/src/lvmexecute.cpp
 +++ b/luau/VM/src/lvmexecute.cpp
-@@ -18,8 +18,15 @@
+@@ -18,7 +18,13 @@
  
  #include <string.h>
  
@@ -362,23 +362,21 @@ index e6f634a..cae0125 100644
 +// defined here only)
 +#ifndef LUAU_EXECUTE_PROFILED_UNIT
  LUAU_FASTFLAGVARIABLE(DebugLuauUserDefinedClassesRuntime)
- LUAU_FASTFLAGVARIABLE(LuauPromoteProto)
 +#else
 +LUAU_FASTFLAG(DebugLuauUserDefinedClassesRuntime)
-+LUAU_FASTFLAG(LuauPromoteProto)
 +#endif
  LUAU_FASTFLAG(LuauRuntimeFeedback)
  
  // Disable c99-designator to avoid the warning in computed goto dispatch table
-@@ -158,6 +165,7 @@ static_assert(LOP__COUNT + LUAU_INSN_COLD <= LUA_WORK_FIRSTSLOT, "cold opcode al
- // Does VM support native execution via ExecutionCallbacks? We mostly assume it does but keep the define to make it easy to quantify the cost.
- #define VM_HAS_NATIVE 1
+@@ -154,6 +160,7 @@ static_assert(LOP__COUNT + LUAU_INSN_COLD <= LUA_WORK_FIRSTSLOT, "cold opcode al
+     goto dispatchContinue
+ #endif
  
 +#ifndef LUAU_EXECUTE_PROFILED_UNIT
  LUAU_NOINLINE void luau_callhook(lua_State* L, lua_Hook hook, void* userdata)
  {
      ptrdiff_t base = savestack(L, L->base);
-@@ -211,12 +219,15 @@ LUAU_NOINLINE void luau_callhook(lua_State* L, lua_Hook hook, void* userdata)
+@@ -207,12 +214,15 @@ LUAU_NOINLINE void luau_callhook(lua_State* L, lua_Hook hook, void* userdata)
          L->base = restorestack(L, base);
      }
  }
@@ -394,7 +392,7 @@ index e6f634a..cae0125 100644
  LUAU_NOINLINE void luau_setupcci(lua_State* L, int nresults, StkId fun)
  {
      CallInfo* ci = incr_ci(L);
-@@ -236,6 +247,7 @@ LUAU_NOINLINE void luau_setupcci(lua_State* L, int nresults, StkId fun)
+@@ -232,6 +242,7 @@ LUAU_NOINLINE void luau_setupcci(lua_State* L, int nresults, StkId fun)
      LUAU_ASSERT(ci->top <= L->stack_last);
      LUAU_ASSERT(ttisfunction(ci->func));
  }
@@ -402,7 +400,7 @@ index e6f634a..cae0125 100644
  
  // Batch addition of loop execution counter increments
  static void luau_addexeccount(Proto* p, double count)
-@@ -249,10 +261,12 @@ static void luau_addexeccount(Proto* p, double count)
+@@ -245,10 +256,12 @@ static void luau_addexeccount(Proto* p, double count)
      }
  }
  
@@ -417,7 +415,7 @@ index e6f634a..cae0125 100644
  #if VM_USE_CGOTO
      static_assert(LOP__COUNT == 95, "update the dispatch table padding after an opcode change");
      static const void* kDispatchTable[256] = {
-@@ -1156,6 +1170,10 @@ reentry:
+@@ -1150,6 +1163,10 @@ reentry:
                          setnilvalue(argi++); // complete missing arguments
                      L->top = p->is_vararg ? argi : ci->top;
  
@@ -428,7 +426,7 @@ index e6f634a..cae0125 100644
                      // reentry
                      // codeentry may point to NATIVECALL instruction when proto is compiled to native code
                      // this will result in execution continuing in native code, and is equivalent to if (p->execdata) but has no additional overhead
-@@ -1285,6 +1303,10 @@ reentry:
+@@ -1279,6 +1296,10 @@ reentry:
                          setnilvalue(argi++); // complete missing arguments
                      L->top = p->is_vararg ? argi : ci->top;
  
@@ -439,7 +437,7 @@ index e6f634a..cae0125 100644
                      // reentry
                      // codeentry may point to NATIVECALL instruction when proto is compiled to native code
                      // this will result in execution continuing in native code, and is equivalent to if (p->execdata) but has no additional overhead
-@@ -1361,6 +1383,10 @@ reentry:
+@@ -1355,6 +1376,10 @@ reentry:
                  CallInfo* ci = L->ci;
                  CallInfo* cip = ci - 1;
  
@@ -450,7 +448,7 @@ index e6f634a..cae0125 100644
                  StkId res = ci->func; // note: we assume CALL always puts func+args and expects results to start at func
  
                  StkId vali = ra;
-@@ -4103,24 +4129,38 @@ exit:;
+@@ -4090,24 +4115,38 @@ exit:;
      return false;
  }
  
@@ -494,18 +492,18 @@ index e6f634a..cae0125 100644
          {
          }
      else
-@@ -4138,7 +4178,7 @@ void luau_execute(lua_State* L)
+@@ -4123,7 +4162,7 @@ void luau_execute(lua_State* L)
+                 return;
          }
- #endif
  #endif
 -        while (luau_execute<false>(L))
 +        while (luau_execute<false, false>(L))
          {
          }
      }
-@@ -4222,6 +4262,10 @@ int luau_precall(lua_State* L, StkId func, int nresults)
+@@ -4205,6 +4244,10 @@ int luau_precall(lua_State* L, StkId func, int nresults)
+         if (p->exectarget != 0 && p->execdata)
              ci->flags = LUA_CALLINFO_NATIVE;
- #endif
  
 +        // a host's profile samples calls here (lprofile.cpp luaP_callenter)
 +        if (LUAU_UNLIKELY(L->global->profilecalls))
@@ -514,7 +512,7 @@ index e6f634a..cae0125 100644
          return PCRLUA;
      }
      else
-@@ -4340,3 +4384,4 @@ void luau_pospcallsuccess(lua_State* L)
+@@ -4323,3 +4366,4 @@ void luau_pospcallsuccess(lua_State* L)
      L->base = cip->base;
      L->top = (calleeresults == LUA_MULTRET) ? res : cip->top;
  }
@@ -533,7 +531,7 @@ index 0000000..b28f503
 +#define LUAU_EXECUTE_PROFILED_UNIT 1
 +#include "lvmexecute.cpp"
 diff --git a/luau/VM/src/lvmutils.cpp b/luau/VM/src/lvmutils.cpp
-index 574d776..02f6129 100644
+index 0c2ef64..a3e6804 100644
 --- a/luau/VM/src/lvmutils.cpp
 +++ b/luau/VM/src/lvmutils.cpp
 @@ -3,6 +3,7 @@
@@ -544,7 +542,7 @@ index 574d776..02f6129 100644
  
  #include "lstate.h"
  #include "lstring.h"
-@@ -94,6 +95,10 @@ static LUAU_FORCEINLINE void callTMluau(lua_State* L, StkId top, Closure* ccl, i
+@@ -93,6 +94,10 @@ static LUAU_FORCEINLINE void callTMluau(lua_State* L, StkId top, Closure* ccl, i
      if (p->exectarget != 0 && p->execdata)
          ci->flags |= LUA_CALLINFO_NATIVE;
  

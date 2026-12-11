@@ -27,10 +27,10 @@ index fd05437..6024f78 100644
  ** all allocated bytes are attributed to the memory category of the running thread (0..LUA_MEMORY_CATEGORIES-1)
  */
 diff --git a/luau/VM/src/lapi.cpp b/luau/VM/src/lapi.cpp
-index c554b3d..084928e 100644
+index 2eb8b74..b79b881 100644
 --- a/luau/VM/src/lapi.cpp
 +++ b/luau/VM/src/lapi.cpp
-@@ -1441,6 +1441,14 @@ void lua_setgcclock(lua_State* L, double (*clock)(void* ud), void* ud)
+@@ -1440,6 +1440,14 @@ void lua_setgcclock(lua_State* L, double (*clock)(void* ud), void* ud)
      L->global->gcclockud = ud;
  }
  
@@ -74,10 +74,10 @@ index 4e6885d..5c0eca5 100644
  
          setsvalue(L, res, ttname);
 diff --git a/luau/VM/src/lgc.cpp b/luau/VM/src/lgc.cpp
-index 5fd1fa7..cca8a27 100644
+index 538ae8b..553c8a2 100644
 --- a/luau/VM/src/lgc.cpp
 +++ b/luau/VM/src/lgc.cpp
-@@ -974,6 +974,11 @@ static void markroot(lua_State* L)
+@@ -973,6 +973,11 @@ static void markroot(lua_State* L)
  
      marktaggetmt(g);
  

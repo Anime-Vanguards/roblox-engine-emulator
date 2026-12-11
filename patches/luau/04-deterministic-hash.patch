@@ -8,10 +8,10 @@
 # Why upstream lacks it: hashing by address is cheaper, and a game never depends on the order being reproducible.
 
 diff --git a/luau/VM/src/lgc.cpp b/luau/VM/src/lgc.cpp
-index 36e69b2..5fd1fa7 100644
+index 4ff2420..538ae8b 100644
 --- a/luau/VM/src/lgc.cpp
 +++ b/luau/VM/src/lgc.cpp
-@@ -782,6 +782,8 @@ static size_t cleartable(lua_State* L, GCObject* l)
+@@ -781,6 +781,8 @@ static size_t cleartable(lua_State* L, GCObject* l)
  
  static void freeobj(lua_State* L, GCObject* o, lua_Page* page)
  {
@@ -20,7 +20,7 @@ index 36e69b2..5fd1fa7 100644
      switch (o->gch.tt)
      {
      case LUA_TPROTO:
-@@ -829,6 +831,8 @@ static void freeobjtagged(lua_State* L, GCObject* o, lua_Page* page);
+@@ -828,6 +830,8 @@ static void freeobjtagged(lua_State* L, GCObject* o, lua_Page* page);
  template<>
  void freeobjtagged<LUA_TBUFFER>(lua_State* L, GCObject* o, lua_Page* page)
  {
@@ -43,7 +43,7 @@ index fc8966b..e941b21 100644
  
  #define maskmarks cast_byte(~(bitmask(BLACKBIT) | WHITEBITS))
 diff --git a/luau/VM/src/ltable.cpp b/luau/VM/src/ltable.cpp
-index 2ad7474..bbb6674 100644
+index 2ad7474..98ba582 100644
 --- a/luau/VM/src/ltable.cpp
 +++ b/luau/VM/src/ltable.cpp
 @@ -25,7 +25,10 @@

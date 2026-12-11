@@ -18,7 +18,7 @@ index 0000000..7b4b013
 +// tools/vendor.mjs writes this file from its data/luau-flags.json; with no such file there are none.
 diff --git a/luau/Common/include/Luau/ClientFlags.h b/luau/Common/include/Luau/ClientFlags.h
 new file mode 100644
-index 0000000..7053700
+index 0000000..8e50bf4
 --- /dev/null
 +++ b/luau/Common/include/Luau/ClientFlags.h
 @@ -0,0 +1,114 @@

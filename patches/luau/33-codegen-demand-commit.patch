@@ -82,7 +82,7 @@ index db892c0..570b423 100644
          unwindInfos.push_back(unwindInfo);
      }
 diff --git a/luau/CodeGen/src/CodeGenContext.cpp b/luau/CodeGen/src/CodeGenContext.cpp
-index f3460c3..6cb31c5 100644
+index cad3973..34f09b8 100644
 --- a/luau/CodeGen/src/CodeGenContext.cpp
 +++ b/luau/CodeGen/src/CodeGenContext.cpp
 @@ -249,6 +249,15 @@ StandaloneCodeGenContext::StandaloneCodeGenContext(

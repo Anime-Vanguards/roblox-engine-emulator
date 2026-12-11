@@ -25,10 +25,10 @@ index 3e2312e..9233889 100644
  // operation the host prices itself, so the library counts above (LUA_WORK_LIBOBJECTS, ALLOCBYTES, GCOBJECTS) leave it out
  LUA_API void lua_sethostcfunction(lua_CFunction f);
 diff --git a/luau/VM/src/ldo.cpp b/luau/VM/src/ldo.cpp
-index 4c147b4..c759ac1 100644
+index a277815..a733f09 100644
 --- a/luau/VM/src/ldo.cpp
 +++ b/luau/VM/src/ldo.cpp
-@@ -97,6 +97,7 @@ int luaD_rawrunprotected(lua_State* L, Pfunc f, void* ud)
+@@ -96,6 +96,7 @@ int luaD_rawrunprotected(lua_State* L, Pfunc f, void* ud)
  
  l_noret luaD_throw(lua_State* L, int errcode)
  {
@@ -36,7 +36,7 @@ index 4c147b4..c759ac1 100644
      if (lua_jmpbuf* jb = L->global->errorjmp)
      {
          jb->status = errcode;
-@@ -246,6 +247,7 @@ int luaD_rawrunprotected(lua_State* L, Pfunc f, void* ud)
+@@ -245,6 +246,7 @@ int luaD_rawrunprotected(lua_State* L, Pfunc f, void* ud)
  
  l_noret luaD_throw(lua_State* L, int errcode)
  {

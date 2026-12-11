@@ -2155,6 +2155,8 @@ mod tests {
             end
             local function typed_write(p: Instance, i: number)
                 p.Name = "n" .. i
+                -- A work-clocked NAMECALL must leave CALL to charge its own instruction, even on a typed receiver.
+                assert(p:IsA("Folder"))
             end
             calls.typed_read, calls.typed_write = typed_read, typed_write
             local folder = Instance.new("Folder")

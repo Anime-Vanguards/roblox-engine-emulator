@@ -25,10 +25,10 @@ index 0a320a8..2f54f66 100644
  // set the next cycle's trigger): the wall clock (lua_clock) by default, so where it steps depends on how fast the host ran; a host
  // that must collect at the same points in every run gives it a clock of the work done instead. NULL restores the wall clock.
 diff --git a/luau/VM/src/lapi.cpp b/luau/VM/src/lapi.cpp
-index 8aaab37..0aef7be 100644
+index 47e1383..9156ffa 100644
 --- a/luau/VM/src/lapi.cpp
 +++ b/luau/VM/src/lapi.cpp
-@@ -1051,6 +1051,8 @@ int lua_setmetatable(lua_State* L, int objindex)
+@@ -1050,6 +1050,8 @@ int lua_setmetatable(lua_State* L, int objindex)
      {
          if (hvalue(obj)->readonly)
              luaG_readonlyerror(L);
@@ -37,7 +37,7 @@ index 8aaab37..0aef7be 100644
          hvalue(obj)->metatable = mt;
          if (mt)
              luaC_objbarrier(L, hvalue(obj), mt);
-@@ -1579,6 +1581,32 @@ void lua_setworkcounting(lua_State* L, int on)
+@@ -1578,6 +1580,32 @@ void lua_setworkcounting(lua_State* L, int on)
      L->global->workoff = on ? 0 : 1;
  }
  
@@ -211,7 +211,7 @@ index 69dffc3..5764ef1 100644
      uint8_t floatmode; // the float mode the interpreter runs in and native code compiles in (lua_setfloatmode)
      bool floatchanged; // the outermost interpreter entry changed the thread's mode bits, which floatsaved holds
 diff --git a/luau/VM/src/ltable.cpp b/luau/VM/src/ltable.cpp
-index 9de58ff..828e0b9 100644
+index 44eb255..e911eea 100644
 --- a/luau/VM/src/ltable.cpp
 +++ b/luau/VM/src/ltable.cpp
 @@ -1208,6 +1208,8 @@ TValue* luaH_set(lua_State* L, LuaTable* t, const TValue* key)

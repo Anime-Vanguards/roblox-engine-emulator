@@ -13,7 +13,7 @@
 # reproducible.
 
 diff --git a/luau/VM/src/ltable.cpp b/luau/VM/src/ltable.cpp
-index b6cbc4a..178bacb 100644
+index 08579d1..1778420 100644
 --- a/luau/VM/src/ltable.cpp
 +++ b/luau/VM/src/ltable.cpp
 @@ -37,6 +37,9 @@

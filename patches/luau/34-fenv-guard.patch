@@ -33,10 +33,10 @@ index df5142c..51edb20 100644
  // the instructions that called it already count more than Studio spent on the whole operation)
  LUA_API void lua_workhostnanos(lua_State* L, int nanos);
 diff --git a/luau/VM/src/lapi.cpp b/luau/VM/src/lapi.cpp
-index e846698..ad89065 100644
+index 9d5ff4a..f897b96 100644
 --- a/luau/VM/src/lapi.cpp
 +++ b/luau/VM/src/lapi.cpp
-@@ -1621,6 +1621,12 @@ void lua_setworkexempt(lua_State* L, int idx)
+@@ -1620,6 +1620,12 @@ void lua_setworkexempt(lua_State* L, int idx)
      setworkexempt(L, clvalue(o)->l.p);
  }
  

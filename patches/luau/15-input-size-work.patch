@@ -56,7 +56,7 @@ index 65229d4..d078099 100644
  // the names a host's typeof gives its own values, for the builtin typeof (a script's fast call) to give them too: the table at
  // `idx` maps a table or a userdata to its name, looked up before the value's own type name, and `vectorname` (NULL: none) names
 diff --git a/luau/VM/src/lapi.cpp b/luau/VM/src/lapi.cpp
-index 084928e..dde6daa 100644
+index b79b881..6406c59 100644
 --- a/luau/VM/src/lapi.cpp
 +++ b/luau/VM/src/lapi.cpp
 @@ -2,6 +2,10 @@
@@ -70,7 +70,7 @@ index 084928e..dde6daa 100644
  #include "lbytecode.h"
  #include "lobject.h"
  #include "lstate.h"
-@@ -1394,6 +1398,106 @@ void lua_setthreaddata(lua_State* L, void* data)
+@@ -1393,6 +1397,106 @@ void lua_setthreaddata(lua_State* L, void* data)
  ** Garbage-collection function
  */
  
@@ -199,7 +199,7 @@ index 398d385..ec6231c 100644
      return b;
  }
 diff --git a/luau/VM/src/lbuflib.cpp b/luau/VM/src/lbuflib.cpp
-index 07b63d5..8f14824 100644
+index 66ca43d..34098ec 100644
 --- a/luau/VM/src/lbuflib.cpp
 +++ b/luau/VM/src/lbuflib.cpp
 @@ -3,6 +3,7 @@
@@ -336,7 +336,7 @@ index a38b9c4..54f2d1e 100644
      if (LUAU_UNLIKELY(!!g->cb.onallocate))
      {
 diff --git a/luau/VM/src/lprofile.cpp b/luau/VM/src/lprofile.cpp
-index 090e383..ae83859 100644
+index a5c88d7..653f153 100644
 --- a/luau/VM/src/lprofile.cpp
 +++ b/luau/VM/src/lprofile.cpp
 @@ -415,6 +415,8 @@ struct lua_ProfileState
@@ -437,7 +437,7 @@ index 090e383..ae83859 100644
  
  void luaP_coldtouch(lua_State* L, GCObject* o)
 diff --git a/luau/VM/src/lprofile.h b/luau/VM/src/lprofile.h
-index 49f8f6b..98086ee 100644
+index 2cb95c1..1b7a142 100644
 --- a/luau/VM/src/lprofile.h
 +++ b/luau/VM/src/lprofile.h
 @@ -3,9 +3,6 @@
@@ -698,7 +698,7 @@ index 7dc6d32..2fe4da7 100644
      lua_pushinteger(L, n); // number of substitutions
      return 2;
 diff --git a/luau/VM/src/ltable.cpp b/luau/VM/src/ltable.cpp
-index 87d0cfe..4580c65 100644
+index ff068a8..fcb7931 100644
 --- a/luau/VM/src/ltable.cpp
 +++ b/luau/VM/src/ltable.cpp
 @@ -626,7 +626,15 @@ static void countstored(lua_State* L, size_t bytes)
@@ -898,10 +898,10 @@ index a45db25..7ce3cf7 100644
          lua_pushinteger(L, code);
          return 2;
 diff --git a/luau/VM/src/lvmexecute.cpp b/luau/VM/src/lvmexecute.cpp
-index 5d304c7..b7f2ddd 100644
+index 5129e3f..ebcf967 100644
 --- a/luau/VM/src/lvmexecute.cpp
 +++ b/luau/VM/src/lvmexecute.cpp
-@@ -1175,6 +1175,8 @@ reentry:
+@@ -1169,6 +1169,8 @@ reentry:
                      if ((cl->l.p->flags & LUAU_PROTO_WORK_EXEMPT) == 0)
                      {
                          L->global->work.ccalls++;
@@ -910,7 +910,7 @@ index 5d304c7..b7f2ddd 100644
                          luaC_coldcall(L, ccl, 0, L->base < L->top ? L->base : NULL, cl->l.p);
                      }
                      int n = func(L);
-@@ -1303,6 +1305,8 @@ reentry:
+@@ -1297,6 +1299,8 @@ reentry:
                      if ((cl->l.p->flags & LUAU_PROTO_WORK_EXEMPT) == 0)
                      {
                          L->global->work.ccalls++;
@@ -919,7 +919,7 @@ index 5d304c7..b7f2ddd 100644
                          luaC_coldcall(L, ccl, 0, L->base < L->top ? L->base : NULL, cl->l.p);
                      }
                      int n = func(L);
-@@ -4186,9 +4190,11 @@ int luau_precall(lua_State* L, StkId func, int nresults)
+@@ -4169,9 +4173,11 @@ int luau_precall(lua_State* L, StkId func, int nresults)
      else
      {
          lua_CFunction func = ccl->c.f;

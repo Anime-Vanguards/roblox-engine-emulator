@@ -33,7 +33,6 @@ LUAU_FLAGVERSION(LuauGcTraceUdata, 5)
 LUAU_DYNAMIC_FASTFLAGVARIABLE(LuauGcHeapShrinkFix, false)
 LUAU_FASTFLAGVARIABLE(LuauRuntimeFeedback)
 LUAU_FLAGVERSION(LuauRuntimeFeedback, 2)
-LUAU_FASTFLAG(LuauLoadExplicitGcDisable)
 
 /*
  * Luau uses an incremental non-generational non-moving mark&sweep garbage collector.

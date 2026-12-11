@@ -34,10 +34,10 @@ index 9233889..8e247d8 100644
  LUA_API int lua_hasfinalizers(lua_State* L);
  LUA_API void lua_pushfinalizerfunction(lua_State* L, lua_State* co, int toclose);
 diff --git a/luau/VM/src/lapi.cpp b/luau/VM/src/lapi.cpp
-index 1fbfa97..e846698 100644
+index 4ec18dd..9d5ff4a 100644
 --- a/luau/VM/src/lapi.cpp
 +++ b/luau/VM/src/lapi.cpp
-@@ -1421,6 +1421,50 @@ void lua_setthreaddata(lua_State* L, void* data)
+@@ -1420,6 +1420,50 @@ void lua_setthreaddata(lua_State* L, void* data)
      L->userdata = data;
  }
  
@@ -119,10 +119,10 @@ index 9034104..d8b746f 100644
      }
      else if (lua_iscfunction(L, -2) || lua_setfenv(L, -2) == 0)
 diff --git a/luau/VM/src/lgc.cpp b/luau/VM/src/lgc.cpp
-index 743b89d..d8574c3 100644
+index ee7a59f..2e5cdf0 100644
 --- a/luau/VM/src/lgc.cpp
 +++ b/luau/VM/src/lgc.cpp
-@@ -467,6 +467,8 @@ static void traverseclosure(global_State* g, Closure* cl)
+@@ -466,6 +466,8 @@ static void traverseclosure(global_State* g, Closure* cl)
  static void traversestack(global_State* g, lua_State* l)
  {
      markobject(g, l->gt);

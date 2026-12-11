@@ -8,7 +8,7 @@
 # Why upstream lacks it: upstream luau_codegen_compile compiles an entire chunk tree up front,
 # which spends hundreds of milliseconds compiling cold test-framework modules on startup.
 diff --git a/luau/CodeGen/include/Luau/CodeGen.h b/luau/CodeGen/include/Luau/CodeGen.h
-index b45e217..402f69f 100644
+index 0bcd287..e6a9406 100644
 --- a/luau/CodeGen/include/Luau/CodeGen.h
 +++ b/luau/CodeGen/include/Luau/CodeGen.h
 @@ -127,6 +127,8 @@ void create(lua_State* L, SharedCodeGenContext* codeGenContext);
@@ -35,7 +35,7 @@ index 9de15e6..069d398 100644
 +// control whether newly loaded protos arm for tiered compilation (keeps already-armed protos active)
 +LUACODEGEN_API void luau_codegen_set_tiered_load(lua_State* L, int enabled);
 diff --git a/luau/CodeGen/src/CodeGenContext.cpp b/luau/CodeGen/src/CodeGenContext.cpp
-index b7cfa1d..f3460c3 100644
+index 51bfcc4..cad3973 100644
 --- a/luau/CodeGen/src/CodeGenContext.cpp
 +++ b/luau/CodeGen/src/CodeGenContext.cpp
 @@ -7,6 +7,7 @@
@@ -135,10 +135,10 @@ index 5764ef1..91df81b 100644
  // clang-format on
  
 diff --git a/luau/VM/src/lvmexecute.cpp b/luau/VM/src/lvmexecute.cpp
-index 7c17383..3b75fe4 100644
+index f4beef7..06bd57c 100644
 --- a/luau/VM/src/lvmexecute.cpp
 +++ b/luau/VM/src/lvmexecute.cpp
-@@ -2996,18 +2996,46 @@ reentry:
+@@ -2987,18 +2987,46 @@ reentry:
              {
                  Proto* p = L->ci->p;
  
@@ -193,8 +193,8 @@ index 7c17383..3b75fe4 100644
                  }
  
                  LUAU_ASSERT(p->execdata);
-@@ -4284,6 +4312,17 @@ int luau_precall(lua_State* L, StkId func, int nresults)
- #if VM_HAS_NATIVE
+@@ -4267,6 +4295,17 @@ int luau_precall(lua_State* L, StkId func, int nresults)
+ 
          if (p->exectarget != 0 && p->execdata)
              ci->flags = LUA_CALLINFO_NATIVE;
 +        else if (LUAU_UNLIKELY(L->global->tiered_threshold > 0 && !p->execdata && !p->lazychunk && p->codeentry != p->code && L->global->tiered_compile))
@@ -208,14 +208,14 @@ index 7c17383..3b75fe4 100644
 +                    p->codeentry = p->code;
 +            }
 +        }
- #endif
  
          // a host's profile samples calls here (lprofile.cpp luaP_callenter)
+         if (LUAU_UNLIKELY(L->global->profilecalls))
 diff --git a/luau/VM/src/lvmload.cpp b/luau/VM/src/lvmload.cpp
-index e352ba3..cde7081 100644
+index 9ea9591..a7f870d 100644
 --- a/luau/VM/src/lvmload.cpp
 +++ b/luau/VM/src/lvmload.cpp
-@@ -588,7 +588,7 @@ static void loadProto(
+@@ -574,7 +574,7 @@ static void loadProto(
      for (int j = 0; j < p->sizecode; ++j)
          p->code[j] = read<uint32_t>(data, size, offset);
  

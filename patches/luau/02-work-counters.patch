@@ -71,10 +71,10 @@ index 5a16941..e552193 100644
  ** all allocated bytes are attributed to the memory category of the running thread (0..LUA_MEMORY_CATEGORIES-1)
  */
 diff --git a/luau/VM/src/lapi.cpp b/luau/VM/src/lapi.cpp
-index 1ed83b6..70d3868 100644
+index 910a10e..007a19c 100644
 --- a/luau/VM/src/lapi.cpp
 +++ b/luau/VM/src/lapi.cpp
-@@ -1394,6 +1394,47 @@ void lua_setthreaddata(lua_State* L, void* data)
+@@ -1393,6 +1393,47 @@ void lua_setthreaddata(lua_State* L, void* data)
  ** Garbage-collection function
  */
  
@@ -499,10 +499,10 @@ index 6d51442..6cd70c9 100644
      TValue v;
      sethvalue(L, &v, tt);
 diff --git a/luau/VM/src/lvmexecute.cpp b/luau/VM/src/lvmexecute.cpp
-index 7cba7d8..4dcd96f 100644
+index fe2e99e..0f19fbf 100644
 --- a/luau/VM/src/lvmexecute.cpp
 +++ b/luau/VM/src/lvmexecute.cpp
-@@ -140,9 +140,12 @@ LUAU_FASTFLAG(LuauRuntimeFeedback)
+@@ -139,9 +139,12 @@ LUAU_FASTFLAG(LuauRuntimeFeedback)
   * VM_CONTINUE() Use an opcode override to dispatch with computed goto or
   * switch statement to skip a LOP_BREAK instruction.
   */
@@ -516,7 +516,7 @@ index 7cba7d8..4dcd96f 100644
  #define VM_CONTINUE(op) goto* kDispatchTable[uint8_t(op)]
  #else
  #define VM_CASE(op) case op:
-@@ -259,6 +262,7 @@ static void luau_execute(lua_State* L)
+@@ -255,6 +258,7 @@ static void luau_execute(lua_State* L)
      StkId base;
      TValue* k;
      const Instruction* pc;
@@ -524,7 +524,7 @@ index 7cba7d8..4dcd96f 100644
  
      // In debug builds, compilers will often layout each variable in its own stack slot
      // This can considerably increase the stack frame of the interpreter loop and cause C stack overflows under the LUAI_MAXCCALLS limit
-@@ -284,6 +288,11 @@ static void luau_execute(lua_State* L)
+@@ -280,6 +284,11 @@ static void luau_execute(lua_State* L)
      LUAU_ASSERT(L->isactive);
      LUAU_ASSERT(!isblack(obj2gco(L))); // we don't use luaC_threadbarrier because active threads never turn black
  
@@ -533,10 +533,10 @@ index 7cba7d8..4dcd96f 100644
 +    if ((clvalue(L->ci->func)->l.p->flags & LUAU_PROTO_WORK_EXEMPT) && L->ci->savedpc == L->ci->p->code && luaE_scriptframe(L, L->ci - 1))
 +        L->global->work.hostcalls++;
 +
- #if VM_HAS_NATIVE
  #if !(defined(_MSC_VER) && _MSC_VER < 1930)
      if ((L->ci->flags & LUA_CALLINFO_NATIVE) && !SingleStep)
-@@ -304,6 +313,7 @@ reentry:
+     {
+@@ -298,6 +307,7 @@ reentry:
  
      pc = L->ci->savedpc;
      cl = clvalue(L->ci->func);
@@ -544,7 +544,7 @@ index 7cba7d8..4dcd96f 100644
      base = L->base;
      k = L->ci->p->k;
  
-@@ -329,12 +339,14 @@ reentry:
+@@ -323,12 +333,14 @@ reentry:
              }
  
  #if VM_USE_CGOTO
@@ -559,7 +559,7 @@ index 7cba7d8..4dcd96f 100644
  
      dispatchContinue:
          switch (dispatchOp)
-@@ -510,6 +522,9 @@ reentry:
+@@ -504,6 +516,9 @@ reentry:
                  {
                      uint32_t aux = *pc++;
  
@@ -569,7 +569,7 @@ index 7cba7d8..4dcd96f 100644
                      VM_PROTECT(luaV_getimport(L, cl->env, k, ra, aux, /* propagatenil= */ false));
                      VM_NEXT();
                  }
-@@ -983,6 +998,9 @@ reentry:
+@@ -977,6 +992,9 @@ reentry:
                      LuaTable* mt = ttisuserdata(rb) ? uvalue(rb)->metatable : L->global->mt[ttype(rb)];
                      const TValue* tmi = 0;
  
@@ -579,7 +579,7 @@ index 7cba7d8..4dcd96f 100644
                      // fast-path: metatable with __namecall
                      if (const TValue* fn = fasttm(L, mt, TM_NAMECALL))
                      {
-@@ -1118,7 +1136,10 @@ reentry:
+@@ -1112,7 +1130,10 @@ reentry:
                      // this will result in execution continuing in native code, and is equivalent to if (p->execdata) but has no additional overhead
                      // note that p->codeentry may point *outside* of p->code..p->code+p->sizecode, but that pointer never gets saved to savedpc.
                      pc = SingleStep ? p->code : p->codeentry;
@@ -590,7 +590,7 @@ index 7cba7d8..4dcd96f 100644
                      base = L->base;
                      k = p->k;
                      VM_NEXT();
-@@ -1126,6 +1147,8 @@ reentry:
+@@ -1120,6 +1141,8 @@ reentry:
                  else
                  {
                      lua_CFunction func = ccl->c.f;
@@ -599,7 +599,7 @@ index 7cba7d8..4dcd96f 100644
                      int n = func(L);
  
                      // yield
-@@ -1230,7 +1253,10 @@ reentry:
+@@ -1224,7 +1247,10 @@ reentry:
                      // this will result in execution continuing in native code, and is equivalent to if (p->execdata) but has no additional overhead
                      // note that p->codeentry may point *outside* of p->code..p->code+p->sizecode, but that pointer never gets saved to savedpc.
                      pc = SingleStep ? p->code : p->codeentry;
@@ -610,7 +610,7 @@ index 7cba7d8..4dcd96f 100644
                      base = L->base;
                      k = p->k;
                      VM_NEXT();
-@@ -1241,6 +1267,8 @@ reentry:
+@@ -1235,6 +1261,8 @@ reentry:
                          VM_PATCH_AUX(pc - 1, LUAU_INSN_FBSLOT_SEALED);
  
                      lua_CFunction func = ccl->c.f;
@@ -619,7 +619,7 @@ index 7cba7d8..4dcd96f 100644
                      int n = func(L);
  
                      // yield
-@@ -1330,6 +1358,7 @@ reentry:
+@@ -1322,6 +1350,7 @@ reentry:
                  // reentry
                  pc = cip->savedpc;
                  cl = nextcl;
@@ -627,7 +627,7 @@ index 7cba7d8..4dcd96f 100644
                  base = L->base;
                  k = nextproto->k;
                  VM_NEXT();
-@@ -3760,6 +3789,11 @@ reentry:
+@@ -3747,6 +3776,11 @@ reentry:
                  if (errfunc < 0)
                      VM_NEXT();
  
@@ -639,7 +639,7 @@ index 7cba7d8..4dcd96f 100644
                  L->ci->savedpc = pc + skip + 1; // return skips the fallback path
  
                  L->top = ra + 1 + nparams;
-@@ -3782,7 +3816,10 @@ reentry:
+@@ -3769,7 +3803,10 @@ reentry:
  
                      // reentry into the call (see LOP_CALL for description of how native calls are handled with 'codeentry')
                      pc = SingleStep ? p->code : p->codeentry;
@@ -650,7 +650,7 @@ index 7cba7d8..4dcd96f 100644
                      base = L->base;
                      k = p->k;
                      VM_NEXT();
-@@ -4093,6 +4130,8 @@ int luau_precall(lua_State* L, StkId func, int nresults)
+@@ -4076,6 +4113,8 @@ int luau_precall(lua_State* L, StkId func, int nresults)
      else
      {
          lua_CFunction func = ccl->c.f;
@@ -660,10 +660,10 @@ index 7cba7d8..4dcd96f 100644
  
          // yield
 diff --git a/luau/VM/src/lvmload.cpp b/luau/VM/src/lvmload.cpp
-index 12e4e1a..8fd4b8d 100644
+index dfa1529..2ee910f 100644
 --- a/luau/VM/src/lvmload.cpp
 +++ b/luau/VM/src/lvmload.cpp
-@@ -1008,6 +1008,17 @@ static int loadsafe(
+@@ -994,6 +994,17 @@ static int loadsafe(
      uint32_t mainid = readVarInt(data, size, offset);
      Proto* main = protos[mainid];
  
@@ -682,10 +682,10 @@ index 12e4e1a..8fd4b8d 100644
  
      Closure* cl = luaF_newLclosure(L, 0, envt, main);
 diff --git a/luau/VM/src/lvmutils.cpp b/luau/VM/src/lvmutils.cpp
-index 9d6de05..6fc1cf1 100644
+index 53e6841..b29542d 100644
 --- a/luau/VM/src/lvmutils.cpp
 +++ b/luau/VM/src/lvmutils.cpp
-@@ -46,6 +46,8 @@ int luaV_tostring(lua_State* L, StkId obj)
+@@ -45,6 +45,8 @@ int luaV_tostring(lua_State* L, StkId obj)
          char* e = luai_num2str(s, n);
          LUAU_ASSERT(e < s + sizeof(s));
          setsvalue(L, obj, luaS_newlstr(L, s, e - s));
@@ -694,7 +694,7 @@ index 9d6de05..6fc1cf1 100644
          return 1;
      }
  }
-@@ -759,6 +761,8 @@ LUAU_NOINLINE void luaV_callTM(lua_State* L, int nparams, int res)
+@@ -758,6 +760,8 @@ LUAU_NOINLINE void luaV_callTM(lua_State* L, int nparams, int res)
      LUAU_ASSERT(L->top == L->base + nparams);
  
      lua_CFunction func = clvalue(fun)->c.f;

@@ -15,7 +15,7 @@
 # allocates tombstone slots on t[missing] = nil; r-engine keeps default work-counted runs unchanged for profiler
 # and parity accuracy.
 diff --git a/luau/VM/src/lapi.cpp b/luau/VM/src/lapi.cpp
-index 0aef7be..a942982 100644
+index 9156ffa..9c91386 100644
 --- a/luau/VM/src/lapi.cpp
 +++ b/luau/VM/src/lapi.cpp
 @@ -25,6 +25,24 @@
@@ -41,9 +41,9 @@ index 0aef7be..a942982 100644
 +} // namespace
 +
  LUAU_FASTFLAG(LuauGcTraceUdata)
- LUAU_FASTFLAG(LuauLoadExplicitGcDisable)
  LUAU_FASTFLAG(LuauSaltedInterningTable)
-@@ -814,6 +832,7 @@ int lua_gettable(lua_State* L, int idx)
+ 
+@@ -813,6 +831,7 @@ int lua_gettable(lua_State* L, int idx)
      luaC_threadbarrier(L);
      StkId t = index2addr(L, idx);
      api_checkvalidindex(L, t);
@@ -51,7 +51,7 @@ index 0aef7be..a942982 100644
      luaV_gettable(L, t, L->top - 1, L->top - 1);
      return ttype(L->top - 1);
  }
-@@ -826,6 +845,7 @@ int lua_getfield(lua_State* L, int idx, const char* k)
+@@ -825,6 +844,7 @@ int lua_getfield(lua_State* L, int idx, const char* k)
      api_checkvalidindex(L, t);
      TValue key;
      setsvalue(L, &key, luaS_new(L, k));
@@ -59,7 +59,7 @@ index 0aef7be..a942982 100644
      luaV_gettable(L, t, &key, L->top);
      api_incr_top(L);
      return ttype(L->top - 1);
-@@ -971,6 +991,7 @@ void lua_settable(lua_State* L, int idx)
+@@ -970,6 +990,7 @@ void lua_settable(lua_State* L, int idx)
      api_checknelems(L, 2);
      StkId t = index2addr(L, idx);
      api_checkvalidindex(L, t);
@@ -67,7 +67,7 @@ index 0aef7be..a942982 100644
      luaV_settable(L, t, L->top - 2, L->top - 1);
      L->top -= 2; // pop index and value
  }
-@@ -982,6 +1003,7 @@ void lua_setfield(lua_State* L, int idx, const char* k)
+@@ -981,6 +1002,7 @@ void lua_setfield(lua_State* L, int idx, const char* k)
      api_checkvalidindex(L, t);
      TValue key;
      setsvalue(L, &key, luaS_new(L, k));
@@ -75,7 +75,7 @@ index 0aef7be..a942982 100644
      luaV_settable(L, t, &key, L->top - 1);
      L->top--;
  }
-@@ -1124,6 +1146,7 @@ void lua_call(lua_State* L, int nargs, int nresults)
+@@ -1123,6 +1145,7 @@ void lua_call(lua_State* L, int nargs, int nresults)
  
      StkId func = L->top - (nargs + 1);
  
@@ -83,7 +83,7 @@ index 0aef7be..a942982 100644
      luaD_call(L, func, nresults);
  
      adjustresults(L, nresults);
-@@ -1556,12 +1579,16 @@ void lua_setworkexempt(lua_State* L, int idx)
+@@ -1555,12 +1578,16 @@ void lua_setworkexempt(lua_State* L, int idx)
  
  void lua_workhostcalls(lua_State* L, int calls)
  {
@@ -101,7 +101,7 @@ index 0aef7be..a942982 100644
      if (L->global->work.muted == 0 && luaE_workframe(L, L->ci) != 0)
          L->global->work.hostnanos += nanos;
 diff --git a/luau/VM/src/ldo.cpp b/luau/VM/src/ldo.cpp
-index 9a05084..4c147b4 100644
+index 1b7dffa..a277815 100644
 --- a/luau/VM/src/ldo.cpp
 +++ b/luau/VM/src/ldo.cpp
 @@ -27,8 +27,8 @@ static void luaD_floatunwound(lua_State* L, int depth)
@@ -114,7 +114,7 @@ index 9a05084..4c147b4 100644
  #include <stdlib.h>
  #else
  #include <stdexcept>
-@@ -48,7 +48,6 @@ LUAU_FASTFLAGVARIABLE(LuauIsYieldableSimplify)
+@@ -47,7 +47,6 @@ LUAU_FASTFLAGVARIABLE(LuauIsYieldableSimplify)
  ** =======================================================
  */
  
@@ -122,7 +122,7 @@ index 9a05084..4c147b4 100644
  struct lua_jmpbuf
  {
      lua_jmpbuf* volatile prev;
-@@ -65,6 +64,8 @@ struct lua_jmpbuf
+@@ -64,6 +63,8 @@ struct lua_jmpbuf
  #define LUAU_LONGJMP(buf, code) longjmp(buf, code)
  #endif
  
@@ -131,7 +131,7 @@ index 9a05084..4c147b4 100644
  int luaD_rawrunprotected(lua_State* L, Pfunc f, void* ud)
  {
      lua_jmpbuf jb;
-@@ -74,7 +75,14 @@ int luaD_rawrunprotected(lua_State* L, Pfunc f, void* ud)
+@@ -73,7 +74,14 @@ int luaD_rawrunprotected(lua_State* L, Pfunc f, void* ud)
      // (the interpreter's entries in progress: an error that unwinds some skips their exits, luaD_floatunwound)
      const int floatdepth = L->global->floatdepth;
  
@@ -147,7 +147,7 @@ index 9a05084..4c147b4 100644
          f(L, ud);
      else
      {
-@@ -147,17 +155,56 @@ private:
+@@ -146,17 +154,56 @@ private:
      int status;
  };
  
@@ -206,7 +206,7 @@ index 9a05084..4c147b4 100644
      }
      catch (lua_exception& e)
      {
-@@ -199,6 +246,12 @@ int luaD_rawrunprotected(lua_State* L, Pfunc f, void* ud)
+@@ -198,6 +245,12 @@ int luaD_rawrunprotected(lua_State* L, Pfunc f, void* ud)
  
  l_noret luaD_throw(lua_State* L, int errcode)
  {
@@ -220,10 +220,10 @@ index 9a05084..4c147b4 100644
  }
  #endif
 diff --git a/luau/VM/src/lvmutils.cpp b/luau/VM/src/lvmutils.cpp
-index 7a25dad..8268cfb 100644
+index f5c81fa..4ec3321 100644
 --- a/luau/VM/src/lvmutils.cpp
 +++ b/luau/VM/src/lvmutils.cpp
-@@ -326,6 +326,20 @@ void luaV_settable(lua_State* L, const TValue* t, TValue* key, StkId val)
+@@ -325,6 +325,20 @@ void luaV_settable(lua_State* L, const TValue* t, TValue* key, StkId val)
                  if (h->readonly)
                      luaG_readonlyerror(L);
  

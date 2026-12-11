@@ -14,10 +14,10 @@
 # Why upstream lacks it: the stepping work profiler (12-profiling) and its scalar counters
 # are emulator-specific patches.
 diff --git a/luau/VM/src/lapi.cpp b/luau/VM/src/lapi.cpp
-index a942982..1fbfa97 100644
+index 9c91386..4ec18dd 100644
 --- a/luau/VM/src/lapi.cpp
 +++ b/luau/VM/src/lapi.cpp
-@@ -1582,7 +1582,10 @@ void lua_workhostcalls(lua_State* L, int calls)
+@@ -1581,7 +1581,10 @@ void lua_workhostcalls(lua_State* L, int calls)
      if (L->global->workoff)
          return;
      if (luaE_scriptwork(L))
@@ -28,7 +28,7 @@ index a942982..1fbfa97 100644
  }
  
  void lua_workhostnanos(lua_State* L, int nanos)
-@@ -1591,16 +1594,25 @@ void lua_workhostnanos(lua_State* L, int nanos)
+@@ -1590,16 +1593,25 @@ void lua_workhostnanos(lua_State* L, int nanos)
          return;
      // (also for a constructor the engine's wrapper calls for a script: the host's work for a script)
      if (L->global->work.muted == 0 && luaE_workframe(L, L->ci) != 0)
@@ -81,10 +81,10 @@ index af047db..173e21c 100644
          if (nparams >= 2)
          {
 diff --git a/luau/VM/src/lgc.cpp b/luau/VM/src/lgc.cpp
-index 40d7a96..d9afc28 100644
+index 1ebb3b9..75424da 100644
 --- a/luau/VM/src/lgc.cpp
 +++ b/luau/VM/src/lgc.cpp
-@@ -1767,7 +1767,10 @@ static void coldrecent(global_State* g, GCObject* o, bool charge = true)
+@@ -1766,7 +1766,10 @@ static void coldrecent(global_State* g, GCObject* o, bool charge = true)
          return;
      uint32_t& last = (*c->protolast)[o];
      if (charge && (last == 0 || last + 1 < c->frame))
@@ -95,7 +95,7 @@ index 40d7a96..d9afc28 100644
      last = c->frame;
  }
  
-@@ -1840,6 +1843,7 @@ void luaC_coldinstruction(lua_State* L, Closure* cl, const Instruction* pc)
+@@ -1839,6 +1842,7 @@ void luaC_coldinstruction(lua_State* L, Closure* cl, const Instruction* pc)
          if (first)
              coldrecent(L->global, obj2gco(p), false);
          L->global->work.coldcode++;
@@ -103,7 +103,7 @@ index 40d7a96..d9afc28 100644
          if (luaP_state)
              luaP_coldcode(L, p, at);
      }
-@@ -1863,6 +1867,7 @@ void luaC_coldtouch(lua_State* L, GCObject* o)
+@@ -1862,6 +1866,7 @@ void luaC_coldtouch(lua_State* L, GCObject* o)
      {
      case LUA_TTABLE:
          g->work.coldtables++;
@@ -111,7 +111,7 @@ index 40d7a96..d9afc28 100644
          if (luaP_state)
          {
              luaP_coldtouch(L, o);
-@@ -1871,9 +1876,11 @@ void luaC_coldtouch(lua_State* L, GCObject* o)
+@@ -1870,9 +1875,11 @@ void luaC_coldtouch(lua_State* L, GCObject* o)
          break;
      case LUA_TFUNCTION:
          g->work.coldclosures++;
@@ -123,7 +123,7 @@ index 40d7a96..d9afc28 100644
          coldrecent(g, o);
          luaC_coldprepare(L, gco2p(o));
          break;
-@@ -1918,6 +1925,7 @@ void luaC_coldcall(lua_State* L, Closure* cl, int host, const TValue* self, cons
+@@ -1917,6 +1924,7 @@ void luaC_coldcall(lua_State* L, Closure* cl, int host, const TValue* self, cons
      bool served = !host && cl->isC && luaE_cfunctionkind(cl) == LUAE_SERVEDCFUNCTION;
      int slot = host || served ? LUA_WORK_COLDHOSTFUNCS : LUA_WORK_COLDCFUNCS;
      g->work.hostops[slot]++;
@@ -168,7 +168,7 @@ index 54f2d1e..157b82c 100644
  
  void* luaM_new_(lua_State* L, size_t nsize, uint8_t memcat)
 diff --git a/luau/VM/src/lprofile.cpp b/luau/VM/src/lprofile.cpp
-index 777f258..984d916 100644
+index 9e3e635..48704c7 100644
 --- a/luau/VM/src/lprofile.cpp
 +++ b/luau/VM/src/lprofile.cpp
 @@ -37,6 +37,9 @@
@@ -950,7 +950,7 @@ index 2fe4da7..4f6ef53 100644
  
      return 1;
 diff --git a/luau/VM/src/ltable.cpp b/luau/VM/src/ltable.cpp
-index 828e0b9..51500df 100644
+index e911eea..1534ee8 100644
 --- a/luau/VM/src/ltable.cpp
 +++ b/luau/VM/src/ltable.cpp
 @@ -623,18 +623,28 @@ static int hashslotsused(const LuaTable* t)
@@ -1066,10 +1066,10 @@ index aca10c3..f57fbcd 100644
  
      TValue v;
 diff --git a/luau/VM/src/lvmexecute.cpp b/luau/VM/src/lvmexecute.cpp
-index 3b75fe4..98a27bc 100644
+index 06bd57c..f95499f 100644
 --- a/luau/VM/src/lvmexecute.cpp
 +++ b/luau/VM/src/lvmexecute.cpp
-@@ -316,6 +316,7 @@ static bool luau_execute(lua_State* L)
+@@ -311,6 +311,7 @@ static bool luau_execute(lua_State* L)
          !luaE_enginecallframe(L, L->ci - 1))
      {
          L->global->work.hostcalls++;
@@ -1077,7 +1077,7 @@ index 3b75fe4..98a27bc 100644
          luaC_coldcall(L, clvalue(L->ci->func), 1, NULL, isLua(L->ci - 1) ? clvalue((L->ci - 1)->func)->l.p : NULL);
      }
  
-@@ -562,7 +563,10 @@ reentry:
+@@ -555,7 +556,10 @@ reentry:
  
                      // (a host's work counters: the lookup a resolved import saves)
                      if (CountWork && !(cl->l.p->flags & LUAU_PROTO_WORK_EXEMPT))
@@ -1088,7 +1088,7 @@ index 3b75fe4..98a27bc 100644
                      VM_PROTECT(luaV_getimport(L, cl->env, k, ra, aux, /* propagatenil= */ false));
                      VM_NEXT();
                  }
-@@ -1044,7 +1048,10 @@ reentry:
+@@ -1037,7 +1041,10 @@ reentry:
                      const TValue* tmi = 0;
  
                      if (ttisvector(rb) && luaE_interpretedinsn(L))
@@ -1099,7 +1099,7 @@ index 3b75fe4..98a27bc 100644
  
                      // fast-path: metatable with __namecall
                      if (const TValue* fn = fasttm(L, mt, TM_NAMECALL))
-@@ -1190,6 +1197,7 @@ reentry:
+@@ -1183,6 +1190,7 @@ reentry:
                          if ((ccl->l.p->flags & LUAU_PROTO_WORK_EXEMPT) && !(cl->l.p->flags & LUAU_PROTO_WORK_EXEMPT))
                          {
                              L->global->work.hostcalls++;
@@ -1107,7 +1107,7 @@ index 3b75fe4..98a27bc 100644
                              luaC_coldcall(L, ccl, 1, NULL, cl->l.p);
                          }
                          workops = luaE_workops(L, ccl);
-@@ -1326,6 +1334,7 @@ reentry:
+@@ -1319,6 +1327,7 @@ reentry:
                          if ((ccl->l.p->flags & LUAU_PROTO_WORK_EXEMPT) && !(cl->l.p->flags & LUAU_PROTO_WORK_EXEMPT))
                          {
                              L->global->work.hostcalls++;
@@ -1115,7 +1115,7 @@ index 3b75fe4..98a27bc 100644
                              luaC_coldcall(L, ccl, 1, NULL, cl->l.p);
                          }
                          workops = luaE_workops(L, ccl);
-@@ -3914,7 +3923,10 @@ reentry:
+@@ -3900,7 +3909,10 @@ reentry:
                  // (the call of pcall / xpcall the skipped fallback makes, counted as the C call it is: a client's fast protected
                  // call costs what that call did, 18 ns a pcall in a 0.747 client against 17.9 in a 0.744 one that made the call)
                  if (CountWork && (cl->l.p->flags & LUAU_PROTO_WORK_EXEMPT) == 0)
@@ -1126,7 +1126,7 @@ index 3b75fe4..98a27bc 100644
  
                  L->ci->savedpc = pc + skip + 1; // return skips the fallback path
  
-@@ -3943,6 +3955,7 @@ reentry:
+@@ -3929,6 +3941,7 @@ reentry:
                          if ((fcl->l.p->flags & LUAU_PROTO_WORK_EXEMPT) && !(cl->l.p->flags & LUAU_PROTO_WORK_EXEMPT))
                          {
                              L->global->work.hostcalls++;
@@ -1135,10 +1135,10 @@ index 3b75fe4..98a27bc 100644
                          }
                          workops = luaE_workops(L, fcl);
 diff --git a/luau/VM/src/lvmutils.cpp b/luau/VM/src/lvmutils.cpp
-index 8268cfb..5bbce6b 100644
+index 4ec3321..71d7c02 100644
 --- a/luau/VM/src/lvmutils.cpp
 +++ b/luau/VM/src/lvmutils.cpp
-@@ -48,7 +48,10 @@ int luaV_tostring(lua_State* L, StkId obj)
+@@ -47,7 +47,10 @@ int luaV_tostring(lua_State* L, StkId obj)
          LUAU_ASSERT(e < s + sizeof(s));
          setsvalue(L, obj, luaS_newlstr(L, s, e - s));
          if (luaE_scriptwork(L))
@@ -1149,7 +1149,7 @@ index 8268cfb..5bbce6b 100644
          return 1;
      }
  }
-@@ -195,7 +198,10 @@ static bool luaV_vectormember(lua_State* L, const float* v, const TString* name,
+@@ -194,7 +197,10 @@ static bool luaV_vectormember(lua_State* L, const float* v, const TString* name,
      if (strcmp(s + 1, "agnitude") == 0 && (s[0] == 'M' || s[0] == 'm'))
      {
          if (luaE_interpretedinsn(L))
@@ -1160,7 +1160,7 @@ index 8268cfb..5bbce6b 100644
  #if LUA_VECTOR_SIZE == 4
          setnvalue(res, sqrtf(v[0] * v[0] + v[1] * v[1] + v[2] * v[2] + v[3] * v[3]));
  #else
-@@ -206,7 +212,10 @@ static bool luaV_vectormember(lua_State* L, const float* v, const TString* name,
+@@ -205,7 +211,10 @@ static bool luaV_vectormember(lua_State* L, const float* v, const TString* name,
      if (strcmp(s + 1, "nit") == 0 && (s[0] == 'U' || s[0] == 'u'))
      {
          if (luaE_interpretedinsn(L))
@@ -1171,7 +1171,7 @@ index 8268cfb..5bbce6b 100644
  #if LUA_VECTOR_SIZE == 4
          float invSqrt = 1.0f / sqrtf(v[0] * v[0] + v[1] * v[1] + v[2] * v[2] + v[3] * v[3]);
          setvvalue(L, res, v[0] * invSqrt, v[1] * invSqrt, v[2] * invSqrt, v[3] * invSqrt);
-@@ -831,6 +840,7 @@ LUAU_NOINLINE void luaV_callTM(lua_State* L, int nparams, int res)
+@@ -830,6 +839,7 @@ LUAU_NOINLINE void luaV_callTM(lua_State* L, int nparams, int res)
      if (luaE_scriptwork(L))
      {
          L->global->work.tmcalls++;

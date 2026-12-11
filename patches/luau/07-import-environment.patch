@@ -8,10 +8,10 @@
 # load, so every import was a global lookup.
 
 diff --git a/luau/VM/src/lvmload.cpp b/luau/VM/src/lvmload.cpp
-index 8fd4b8d..1412c1a 100644
+index 2ee910f..3e8fd3a 100644
 --- a/luau/VM/src/lvmload.cpp
 +++ b/luau/VM/src/lvmload.cpp
-@@ -993,7 +993,10 @@ static int loadsafe(
+@@ -979,7 +979,10 @@ static int loadsafe(
          p->bytecodeid = int(i);
          p->funid = L->global->lastprotoid == 0 ? 0 : L->global->lastprotoid++;
  
@@ -23,7 +23,7 @@ index 8fd4b8d..1412c1a 100644
  
          if (version >= 12)
          {
-@@ -1165,7 +1168,7 @@ static int loadlazysafe(lua_State* L, LuauLazyChunk* chunk, const char* chunknam
+@@ -1151,7 +1154,7 @@ static int loadlazysafe(lua_State* L, LuauLazyChunk* chunk, const char* chunknam
      main->funid = L->global->lastprotoid == 0 ? 0 : L->global->lastprotoid++;
  
      chunk->envt = envt;

@@ -238,7 +238,7 @@ index 6024f78..5c92bb3 100644
  ** all allocated bytes are attributed to the memory category of the running thread (0..LUA_MEMORY_CATEGORIES-1)
  */
 diff --git a/luau/VM/src/ldo.cpp b/luau/VM/src/ldo.cpp
-index 5abb3b7..4304df9 100644
+index 310e097..a1f48e4 100644
 --- a/luau/VM/src/ldo.cpp
 +++ b/luau/VM/src/ldo.cpp
 @@ -8,6 +8,7 @@
@@ -249,7 +249,7 @@ index 5abb3b7..4304df9 100644
  
  #if LUA_USE_LONGJMP
  #include <setjmp.h>
-@@ -56,6 +57,8 @@ int luaD_rawrunprotected(lua_State* L, Pfunc f, void* ud)
+@@ -55,6 +56,8 @@ int luaD_rawrunprotected(lua_State* L, Pfunc f, void* ud)
  
      if (LUAU_SETJMP(jb.buf) == 0)
          f(L, ud);
@@ -258,7 +258,7 @@ index 5abb3b7..4304df9 100644
  
      L->global->errorjmp = jb.prev;
      return jb.status;
-@@ -139,9 +142,15 @@ int luaD_rawrunprotected(lua_State* L, Pfunc f, void* ud)
+@@ -138,9 +141,15 @@ int luaD_rawrunprotected(lua_State* L, Pfunc f, void* ud)
          LUAU_ASSERT(e.getThread() == L);
  
          status = e.getStatus();
@@ -274,7 +274,7 @@ index 5abb3b7..4304df9 100644
          // Luau will never throw this, but this can catch exceptions that escape from C++ implementations of external functions
          try
          {
-@@ -181,6 +190,23 @@ static void correctstack(lua_State* L, TValue* oldstack)
+@@ -180,6 +189,23 @@ static void correctstack(lua_State* L, TValue* oldstack)
      L->base = (L->base - oldstack) + L->stack;
  }
  
@@ -298,7 +298,7 @@ index 5abb3b7..4304df9 100644
  void luaD_reallocstack(lua_State* L, int newsize, int fornewci)
  {
      // throw 'out of memory' error because space for a custom error message cannot be guaranteed here
-@@ -201,6 +227,7 @@ void luaD_reallocstack(lua_State* L, int newsize, int fornewci)
+@@ -200,6 +226,7 @@ void luaD_reallocstack(lua_State* L, int newsize, int fornewci)
  
      TValue* oldstack = L->stack;
      int realsize = newsize + EXTRA_STACK;
@@ -306,7 +306,7 @@ index 5abb3b7..4304df9 100644
      LUAU_ASSERT(L->stack_last - L->stack == L->stacksize - EXTRA_STACK);
      luaM_reallocarray(L, L->stack, L->stacksize, realsize, TValue, L->memcat);
      TValue* newstack = L->stack;
-@@ -209,15 +236,18 @@ void luaD_reallocstack(lua_State* L, int newsize, int fornewci)
+@@ -208,15 +235,18 @@ void luaD_reallocstack(lua_State* L, int newsize, int fornewci)
      L->stacksize = realsize;
      L->stack_last = newstack + newsize;
      correctstack(L, oldstack);
@@ -326,7 +326,7 @@ index 5abb3b7..4304df9 100644
  
  void luaD_growstack(lua_State* L, int n)
 diff --git a/luau/VM/src/lgc.cpp b/luau/VM/src/lgc.cpp
-index cca8a27..7a671f5 100644
+index 553c8a2..835cb3b 100644
 --- a/luau/VM/src/lgc.cpp
 +++ b/luau/VM/src/lgc.cpp
 @@ -12,6 +12,7 @@
@@ -337,7 +337,7 @@ index cca8a27..7a671f5 100644
  
  #include <string.h>
  
-@@ -784,6 +785,9 @@ static void freeobj(lua_State* L, GCObject* o, lua_Page* page)
+@@ -783,6 +784,9 @@ static void freeobj(lua_State* L, GCObject* o, lua_Page* page)
  {
      if (o->gch.marked & bitmask(HASHIDBIT))
          luaH_forgetid(o);
@@ -347,7 +347,7 @@ index cca8a27..7a671f5 100644
      switch (o->gch.tt)
      {
      case LUA_TPROTO:
-@@ -833,6 +837,8 @@ void freeobjtagged<LUA_TBUFFER>(lua_State* L, GCObject* o, lua_Page* page)
+@@ -832,6 +836,8 @@ void freeobjtagged<LUA_TBUFFER>(lua_State* L, GCObject* o, lua_Page* page)
  {
      if (o->gch.marked & bitmask(HASHIDBIT))
          luaH_forgetid(o);
@@ -461,7 +461,7 @@ index bf69fa1..c03ea8a 100644
      return result;
 diff --git a/luau/VM/src/lprofile.cpp b/luau/VM/src/lprofile.cpp
 new file mode 100644
-index 0000000..090e383
+index 0000000..a5c88d7
 --- /dev/null
 +++ b/luau/VM/src/lprofile.cpp
 @@ -0,0 +1,2824 @@
@@ -3291,7 +3291,7 @@ index 0000000..090e383
 +}
 diff --git a/luau/VM/src/lprofile.h b/luau/VM/src/lprofile.h
 new file mode 100644
-index 0000000..49f8f6b
+index 0000000..2cb95c1
 --- /dev/null
 +++ b/luau/VM/src/lprofile.h
 @@ -0,0 +1,70 @@
@@ -3430,7 +3430,7 @@ index 0012c63..2a07368 100644
      stringtable* tb = &g->strt;
      uint8_t hashshift = uint8_t(32 - luaO_log2(unsigned(newsize)));
 diff --git a/luau/VM/src/ltable.cpp b/luau/VM/src/ltable.cpp
-index bbb6674..7ea9793 100644
+index 98ba582..dbcb8e4 100644
 --- a/luau/VM/src/ltable.cpp
 +++ b/luau/VM/src/ltable.cpp
 @@ -34,6 +34,7 @@
@@ -3540,7 +3540,7 @@ index bbb6674..7ea9793 100644
          t->lsizenode = tt->lsizenode;
          t->nodemask8 = tt->nodemask8;
 diff --git a/luau/VM/src/lvmexecute.cpp b/luau/VM/src/lvmexecute.cpp
-index 4dcd96f..fc05e38 100644
+index 0f19fbf..fb1a759 100644
 --- a/luau/VM/src/lvmexecute.cpp
 +++ b/luau/VM/src/lvmexecute.cpp
 @@ -14,6 +14,7 @@
@@ -3551,9 +3551,9 @@ index 4dcd96f..fc05e38 100644
  
  #include <string.h>
  
-@@ -295,10 +296,13 @@ static void luau_execute(lua_State* L)
+@@ -290,10 +291,13 @@ static void luau_execute(lua_State* L)
+         L->global->work.hostcalls++;
  
- #if VM_HAS_NATIVE
  #if !(defined(_MSC_VER) && _MSC_VER < 1930)
 -    if ((L->ci->flags & LUA_CALLINFO_NATIVE) && !SingleStep)
 +    // (native code runs natively while a profile steps the rest)
@@ -3566,7 +3566,7 @@ index 4dcd96f..fc05e38 100644
  
          if (L->global->ecb.enter(L, p) == 0)
              return;
-@@ -338,6 +342,10 @@ reentry:
+@@ -332,6 +336,10 @@ reentry:
                      goto exit;
              }
  
@@ -3577,7 +3577,7 @@ index 4dcd96f..fc05e38 100644
  #if VM_USE_CGOTO
              VM_COUNT_OP(LUAU_INSN_OP(*pc));
              VM_CONTINUE(LUAU_INSN_OP(*pc));
-@@ -1135,7 +1143,7 @@ reentry:
+@@ -1129,7 +1137,7 @@ reentry:
                      // codeentry may point to NATIVECALL instruction when proto is compiled to native code
                      // this will result in execution continuing in native code, and is equivalent to if (p->execdata) but has no additional overhead
                      // note that p->codeentry may point *outside* of p->code..p->code+p->sizecode, but that pointer never gets saved to savedpc.
@@ -3586,7 +3586,7 @@ index 4dcd96f..fc05e38 100644
                      if ((ccl->l.p->flags & LUAU_PROTO_WORK_EXEMPT) && !(cl->l.p->flags & LUAU_PROTO_WORK_EXEMPT))
                          L->global->work.hostcalls++;
                      cl = ccl;
-@@ -1252,7 +1260,7 @@ reentry:
+@@ -1246,7 +1254,7 @@ reentry:
                      // codeentry may point to NATIVECALL instruction when proto is compiled to native code
                      // this will result in execution continuing in native code, and is equivalent to if (p->execdata) but has no additional overhead
                      // note that p->codeentry may point *outside* of p->code..p->code+p->sizecode, but that pointer never gets saved to savedpc.
@@ -3595,10 +3595,10 @@ index 4dcd96f..fc05e38 100644
                      if ((ccl->l.p->flags & LUAU_PROTO_WORK_EXEMPT) && !(cl->l.p->flags & LUAU_PROTO_WORK_EXEMPT))
                          L->global->work.hostcalls++;
                      cl = ccl;
-@@ -1346,8 +1354,10 @@ reentry:
+@@ -1339,8 +1347,10 @@ reentry:
+                 LUAU_ASSERT(cip->p != nullptr);
                  Proto* nextproto = cip->p;
  
- #if VM_HAS_NATIVE
 -                if (LUAU_UNLIKELY((cip->flags & LUA_CALLINFO_NATIVE) && !SingleStep))
 +                if (LUAU_UNLIKELY((cip->flags & LUA_CALLINFO_NATIVE) && (!SingleStep || luaP_native(L))))
                  {
@@ -3607,7 +3607,7 @@ index 4dcd96f..fc05e38 100644
                      if (L->global->ecb.enter(L, nextproto) == 1)
                          goto reentry;
                      else
-@@ -3815,7 +3825,7 @@ reentry:
+@@ -3802,7 +3812,7 @@ reentry:
                      Proto* p = L->ci->p;
  
                      // reentry into the call (see LOP_CALL for description of how native calls are handled with 'codeentry')
@@ -3616,7 +3616,7 @@ index 4dcd96f..fc05e38 100644
                      if ((fcl->l.p->flags & LUAU_PROTO_WORK_EXEMPT) && !(cl->l.p->flags & LUAU_PROTO_WORK_EXEMPT))
                          L->global->work.hostcalls++;
                      cl = fcl;
-@@ -4026,6 +4036,17 @@ exit:;
+@@ -4013,6 +4023,17 @@ exit:;
  
  void luau_execute(lua_State* L)
  {
@@ -3635,7 +3635,7 @@ index 4dcd96f..fc05e38 100644
          luau_execute<true>(L);
      else
 diff --git a/luau/VM/src/lvmload.cpp b/luau/VM/src/lvmload.cpp
-index 1412c1a..5b0485f 100644
+index 3e8fd3a..aa19796 100644
 --- a/luau/VM/src/lvmload.cpp
 +++ b/luau/VM/src/lvmload.cpp
 @@ -13,6 +13,7 @@
@@ -3646,7 +3646,7 @@ index 1412c1a..5b0485f 100644
  
  #include <string.h>
  
-@@ -48,6 +49,7 @@ struct TempBuffer
+@@ -46,6 +47,7 @@ struct TempBuffer
      {
          LUAU_ASSERT(this->L == nullptr);
          this->L = L;
@@ -3654,7 +3654,7 @@ index 1412c1a..5b0485f 100644
          this->data = luaM_newarray(L, count, T, 0);
          this->count = count;
      }
-@@ -533,6 +535,7 @@ static void loadProto(
+@@ -519,6 +521,7 @@ static void loadProto(
                  // transform v1 into v2 format
                  int headersize = typesize > 127 ? 4 : 3;
  
@@ -3662,7 +3662,7 @@ index 1412c1a..5b0485f 100644
                  p->typeinfo = luaM_newarray(L, headersize + typesize, uint8_t, p->memcat);
                  p->sizetypeinfo = headersize + typesize;
  
-@@ -563,6 +566,7 @@ static void loadProto(
+@@ -549,6 +552,7 @@ static void loadProto(
              {
                  uint8_t* types = (uint8_t*)data + offset;
  
@@ -3670,7 +3670,7 @@ index 1412c1a..5b0485f 100644
                  p->typeinfo = luaM_newarray(L, typesize, uint8_t, p->memcat);
                  p->sizetypeinfo = typesize;
                  memcpy(p->typeinfo, types, typesize);
-@@ -577,6 +581,7 @@ static void loadProto(
+@@ -563,6 +567,7 @@ static void loadProto(
      }
  
      const int sizecode = readVarInt(data, size, offset);
@@ -3678,7 +3678,7 @@ index 1412c1a..5b0485f 100644
      p->code = luaM_newarray(L, sizecode, Instruction, p->memcat);
      p->sizecode = sizecode;
  
-@@ -586,6 +591,7 @@ static void loadProto(
+@@ -572,6 +577,7 @@ static void loadProto(
      p->codeentry = p->code;
  
      const int sizek = readVarInt(data, size, offset);
@@ -3686,7 +3686,7 @@ index 1412c1a..5b0485f 100644
      p->k = luaM_newarray(L, sizek, TValue, p->memcat);
      p->sizek = sizek;
  
-@@ -815,6 +821,7 @@ static void loadProto(
+@@ -801,6 +807,7 @@ static void loadProto(
      }
  
      const int sizep = readVarInt(data, size, offset);
@@ -3694,7 +3694,7 @@ index 1412c1a..5b0485f 100644
      p->p = luaM_newarray(L, sizep, Proto*, p->memcat);
      p->sizep = sizep;
  
-@@ -841,6 +848,7 @@ static void loadProto(
+@@ -827,6 +834,7 @@ static void loadProto(
          int absoffset = (p->sizecode + 3) & ~3;
  
          const int sizelineinfo = absoffset + intervals * sizeof(int);
@@ -3702,7 +3702,7 @@ index 1412c1a..5b0485f 100644
          p->lineinfo = luaM_newarray(L, sizelineinfo, uint8_t, p->memcat);
          p->sizelineinfo = sizelineinfo;
  
-@@ -866,6 +874,7 @@ static void loadProto(
+@@ -852,6 +860,7 @@ static void loadProto(
      if (debuginfo)
      {
          const int sizelocvars = readVarInt(data, size, offset);
@@ -3710,7 +3710,7 @@ index 1412c1a..5b0485f 100644
          p->locvars = luaM_newarray(L, sizelocvars, LocVar, p->memcat);
          p->sizelocvars = sizelocvars;
  
-@@ -883,6 +892,7 @@ static void loadProto(
+@@ -869,6 +878,7 @@ static void loadProto(
          const int sizeupvalues = readVarInt(data, size, offset);
          LUAU_ASSERT(sizeupvalues == p->nups);
  
@@ -3718,7 +3718,7 @@ index 1412c1a..5b0485f 100644
          p->upvalues = luaM_newarray(L, sizeupvalues, TString*, p->memcat);
          p->sizeupvalues = sizeupvalues;
  
-@@ -1022,6 +1032,10 @@ static int loadsafe(
+@@ -1008,6 +1018,10 @@ static int loadsafe(
              p->flags |= LUAU_PROTO_WORK_NATIVE;
      }
  
@@ -3729,7 +3729,7 @@ index 1412c1a..5b0485f 100644
      luaC_threadbarrier(L);
  
      Closure* cl = luaF_newLclosure(L, 0, envt, main);
-@@ -1128,6 +1142,7 @@ static int loadlazysafe(lua_State* L, LuauLazyChunk* chunk, const char* chunknam
+@@ -1114,6 +1128,7 @@ static int loadlazysafe(lua_State* L, LuauLazyChunk* chunk, const char* chunknam
  
      // string table: just the offsets, a string is created when a function that uses it is built
      unsigned int stringCount = readVarInt(data, size, offset);
@@ -3737,7 +3737,7 @@ index 1412c1a..5b0485f 100644
      chunk->stringOffsets = luaM_newarray(L, stringCount, uint32_t, chunk->memcat);
      chunk->stringCount = stringCount;
  
-@@ -1143,6 +1158,7 @@ static int loadlazysafe(lua_State* L, LuauLazyChunk* chunk, const char* chunknam
+@@ -1129,6 +1144,7 @@ static int loadlazysafe(lua_State* L, LuauLazyChunk* chunk, const char* chunknam
      readUserdataRemapping(L, chunk->typesversion, strings, chunk->userdataRemapping, data, size, offset);
  
      unsigned int protoCount = readVarInt(data, size, offset);
@@ -3745,7 +3745,7 @@ index 1412c1a..5b0485f 100644
      chunk->protoOffsets = luaM_newarray(L, protoCount, uint32_t, chunk->memcat);
      chunk->protoCount = protoCount;
  
-@@ -1198,6 +1214,7 @@ static void runLazyLoad(lua_State* L, void* ud)
+@@ -1184,6 +1200,7 @@ static void runLazyLoad(lua_State* L, void* ud)
  {
      LazyLoadContext* ctx = static_cast<LazyLoadContext*>(ud);
  
