@@ -730,6 +730,10 @@ fn connect_as(lua: &Lua, engine: &Rc<Engine>, args: LuaMultiValue, once: bool, p
             {
                 return raise(format!("The current thread cannot connect '{event}' (lacking capability {capability})"));
             }
+            // (an event only the reflection data lists, read by code that may not connect to it: lua/listed_members.rs)
+            if let Some(refusal) = super::listed_members::connect_refusal(lua, engine, label) {
+                return raise(refusal);
+            }
         }
         // (a loopback run refuses the other side's remote event)
         if (flags & crate::signal::FLAG_REMOTE_EVENT) != 0 {

@@ -846,9 +846,14 @@ pub fn install(lua: &Lua, engine: &Rc<Engine>) -> LuaResult<()> {
     let e = engine.clone();
     let resolve_call = lua.create_function(move |lua, (this, key): (LuaValue, LuaString)| {
         let Some(id) = instance_id(&this) else { return Err(LuaError::runtime("invalid Instance")) };
-        let Some(name) = e.reflection.name_id_bytes(&key.as_bytes()) else { return Ok(LuaValue::Nil) };
+        // (a method Roblox's reflection data lists and the engine lacks: lua/listed_members.rs)
+        let listed = || Ok(super::listed_members::method_for_call(lua, &e, id, &key.as_bytes())?.map_or(LuaValue::Nil, LuaValue::Function));
+        let Some(name) = e.reflection.name_id_bytes(&key.as_bytes()) else { return listed() };
         let class = e.state.borrow().dom.at(id).class;
         let function = linstance::call_function(lua, &e, class, name)?;
+        if function.is_none() {
+            return listed();
+        }
         if let (Some(function), Some(api)) = (&function, api(&e)) {
             let slot = api.next_function_slot();
             api.functions.raw_set(slot, function.clone())?;
@@ -1935,7 +1940,32 @@ unsafe extern "C-unwind" fn meta_namecall(state: *mut ffi::lua_State) -> c_int {
         Out::Ret(count) => count,
         Out::Raise(message, level) => unsafe { raise(state, message, level) },
         Out::General => unsafe { namecall_general(state) },
-        Out::NotMethod | Out::Slow => unsafe { namecall_index(state) },
+        Out::NotMethod | Out::Slow => unsafe { namecall_listed(state) },
+    }
+}
+
+/// A method call whose key names no method the engine has: the method Roblox's reflection data lists for the class, when it
+/// does (resolve_call's fallback, lua/listed_members.rs), else [`namecall_index`]'s error
+unsafe fn namecall_listed(state: *mut ffi::lua_State) -> c_int {
+    unsafe {
+        let Some((api, _)) = this(state) else { raise(state, "invalid Instance".into(), 0) };
+        let key = ffi::lua_namecallatom(state, std::ptr::null_mut());
+        if key.is_null() {
+            raise(state, "invalid namecall".into(), 0)
+        }
+        ffi::lua_rawgeti_(state, REGISTRY, api.refs.resolve_call);
+        ffi::lua_pushvalue(state, 1);
+        ffi::lua_pushstring_(state, key);
+        ffi::lua_call(state, 2, 1);
+        if ffi::lua_type(state, -1) == ffi::LUA_TNIL {
+            ffi::lua_pop(state, 1);
+            return namecall_index(state);
+        }
+        // (its function neither yields nor answers the engine's protocol: a report, or a refusal raised)
+        ffi::lua_insert(state, 1);
+        let count = ffi::lua_gettop(state) - 1;
+        ffi::lua_call(state, count, ffi::LUA_MULTRET);
+        ffi::lua_gettop(state)
     }
 }
 

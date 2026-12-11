@@ -223,6 +223,14 @@ impl Signals {
         (self.signals.len() - 1) as SignalId
     }
 
+    /// [`Self::create_labelled`] for an event only Roblox's reflection data lists, whose Connect asks whether the calling code
+    /// may connect (lua/listed_members.rs `connect_refusal`)
+    pub(crate) fn create_restricted(&mut self, name: Str, label: Str) -> SignalId {
+        let id = self.create_labelled(name, label);
+        self.signals[id as usize].flags |= FLAG_CAPABILITY_RESTRICTED;
+        id
+    }
+
     /// What connects to `signal` or waits on it joins `other`'s handlers from now on, in one list with them: a signal of its own to
     /// scripts (`Value.changed ~= Value.Changed`) that fires as the other does.
     pub fn share(&mut self, signal: SignalId, other: SignalId) {

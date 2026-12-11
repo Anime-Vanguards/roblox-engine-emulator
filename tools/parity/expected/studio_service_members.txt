@@ -1,0 +1,81 @@
+# engine: Roblox Studio 0.747.0.7471481, a headless playing client (script identity 4; Workspace.SignalBehavior Deferred)
+# captured: 2026-12-10
+service: ok Instance StudioService StudioService StudioService
+property ActiveScript: ok nil nil
+property AlignDraggedObjects: error The current thread cannot read 'AlignDraggedObjects' (lacking capability RobloxScript)
+property DraggerSolveConstraints: ok boolean false
+property HoverInstance: error The current thread cannot read 'HoverInstance' (lacking capability RobloxScript)
+property InstalledPluginData: error The current thread cannot read 'InstalledPluginData' (lacking capability RobloxScript)
+property PivotSnapToGeometry: error The current thread cannot read 'PivotSnapToGeometry' (lacking capability RobloxScript)
+property Secrets: error The current thread cannot read 'Secrets' (lacking capability RobloxScript)
+property ShowConstraintDetails: ok boolean false
+property ShowWeldDetails: error The current thread cannot read 'ShowWeldDetails' (lacking capability RobloxScript)
+method AnimationIdSelected: ok function function: ADDR
+  call: error The current thread cannot call 'AnimationIdSelected' (lacking capability RobloxScript)
+method CopyToClipboard: ok function function: ADDR
+  call: error The current thread cannot call 'CopyToClipboard' (lacking capability RobloxScript)
+method GetBadgeConfigureUrl: ok function function: ADDR
+  call: error The current thread cannot call 'GetBadgeConfigureUrl' (lacking capability RobloxScript)
+method GetBadgeUploadUrl: ok function function: ADDR
+  call: error The current thread cannot call 'GetBadgeUploadUrl' (lacking capability RobloxScript)
+method GetClassIcon: ok function function: ADDR
+  call: error Expected ':' not '.' calling member function GetClassIcon
+method GetResourceByCategory: ok function function: ADDR
+  call: error The current thread cannot call 'GetResourceByCategory' (lacking capability RobloxScript)
+method GetStartupAssetId: ok function function: ADDR
+  call: error The current thread cannot call 'GetStartupAssetId' (lacking capability RobloxScript)
+method GetStartupPluginId: ok function function: ADDR
+  call: error The current thread cannot call 'GetStartupPluginId' (lacking capability RobloxScript)
+method GetTermsOfUseUrl: ok function function: ADDR
+  call: error The current thread cannot call 'GetTermsOfUseUrl' (lacking capability RobloxScript)
+method GetUserId: ok function function: ADDR
+  call: error Expected ':' not '.' calling member function GetUserId
+method GizmoRaycast: ok function function: ADDR
+  call: error Expected ':' not '.' calling member function GizmoRaycast
+method HasInternalPermission: ok function function: ADDR
+  call: error The current thread cannot call 'HasInternalPermission' (lacking capability RobloxScript)
+method IsPluginInstalled: ok function function: ADDR
+  call: error The current thread cannot call 'IsPluginInstalled' (lacking capability RobloxScript)
+method IsPluginUpToDate: ok function function: ADDR
+  call: error The current thread cannot call 'IsPluginUpToDate' (lacking capability RobloxScript)
+method OpenInBrowser_DONOTUSE: ok function function: ADDR
+  call: error The current thread cannot call 'OpenInBrowser_DONOTUSE' (lacking capability RobloxScript)
+method SetPluginEnabled: ok function function: ADDR
+  call: error The current thread cannot call 'SetPluginEnabled' (lacking capability RobloxScript)
+method ShowPublishToRoblox: ok function function: ADDR
+  call: error The current thread cannot call 'ShowPublishToRoblox' (lacking capability RobloxScript)
+method UninstallPlugin: ok function function: ADDR
+  call: error The current thread cannot call 'UninstallPlugin' (lacking capability RobloxScript)
+method UpdatePluginManagement: ok function function: ADDR
+  call: error The current thread cannot call 'UpdatePluginManagement' (lacking capability RobloxScript)
+method PromptImportFile: ok function function: ADDR
+  call: error Expected ':' not '.' calling member function PromptImportFile
+method PromptImportFileAsync: ok function function: ADDR
+  call: error Expected ':' not '.' calling member function PromptImportFileAsync
+method PromptImportFiles: ok function function: ADDR
+  call: error Expected ':' not '.' calling member function PromptImportFiles
+method PromptImportFilesAsync: ok function function: ADDR
+  call: error Expected ':' not '.' calling member function PromptImportFilesAsync
+method TryInstallPlugin: ok function function: ADDR
+  call: error The current thread cannot call 'TryInstallPlugin' (lacking capability RobloxScript)
+event OnImportFromRoblox: ok RBXScriptSignal Signal OnImportFromRoblox
+  connect: error The current thread cannot connect 'OnImportFromRoblox' (lacking capability RobloxScript)
+event OnOpenGameSettings: ok RBXScriptSignal Signal OnOpenGameSettings
+  connect: error The current thread cannot connect 'OnOpenGameSettings' (lacking capability RobloxScript)
+event OnOpenManagePackagePlugin: ok RBXScriptSignal Signal OnOpenManagePackagePlugin
+  connect: error The current thread cannot connect 'OnOpenManagePackagePlugin' (lacking capability RobloxScript)
+event OnPluginInstalledFromToolbox: ok RBXScriptSignal Signal OnPluginInstalledFromToolbox
+  connect: error The current thread cannot connect 'OnPluginInstalledFromToolbox' (lacking capability RobloxScript)
+event OnPluginInstalledFromWeb: ok RBXScriptSignal Signal OnPluginInstalledFromWeb
+  connect: error The current thread cannot connect 'OnPluginInstalledFromWeb' (lacking capability RobloxScript)
+event OnPublishAsPlugin: ok RBXScriptSignal Signal OnPublishAsPlugin
+  connect: error The current thread cannot connect 'OnPublishAsPlugin' (lacking capability RobloxScript)
+event OnSaveToRoblox: ok RBXScriptSignal Signal OnSaveToRoblox
+  connect: error The current thread cannot connect 'OnSaveToRoblox' (lacking capability RobloxScript)
+event PromptTransformPluginCheckEnable: ok RBXScriptSignal Signal PromptTransformPluginCheckEnable
+  connect: error The current thread cannot connect 'PromptTransformPluginCheckEnable' (lacking capability RobloxScript)
+event SaveLocallyAsComplete: ok RBXScriptSignal Signal SaveLocallyAsComplete
+  connect: error The current thread cannot connect 'SaveLocallyAsComplete' (lacking capability RobloxScript)
+unlisted Nope: error Nope is not a valid member of StudioService "StudioService"
+unlisted getUserId: ok function function: ADDR
+unlisted GetUserID: error GetUserID is not a valid member of StudioService "StudioService"

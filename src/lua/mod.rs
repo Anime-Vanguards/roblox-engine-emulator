@@ -20,6 +20,7 @@ pub mod globals;
 pub mod holders;
 pub mod instance;
 pub mod leaks;
+pub(crate) mod listed_members;
 pub mod loading;
 pub mod modules;
 pub mod normalize;
@@ -194,6 +195,12 @@ pub struct LuaRefs {
     /// Stand-ins for reflected methods without a behaviour (report + return nil), and for those a game script may not call, by the
     /// class that declares each (capabilities.rs: one function on every class that has it)
     pub unimplemented: FxHashMap<(ClassId, NameId), LuaFunction>,
+    /// The functions methods the reflection data lists and the engine lacks read as (listed_members.rs), by the class in the
+    /// reflection data that declares each and its name
+    pub listed: FxHashMap<(u32, &'static str), LuaFunction>,
+    /// The signals events the reflection data lists and the engine lacks read as where the code may not connect to them
+    /// (listed_members.rs), by instance and event name
+    pub listed_signals: FxHashMap<(InstanceId, &'static str), crate::signal::SignalId>,
     /// Behaviour methods in the engine's Luau as scripts call them, one C function each (instance.rs `lua_method`), by the
     /// (class, name) that defines them, with the Luau function each stands for
     pub lua_methods: FxHashMap<(ClassId, NameId), (usize, LuaFunction)>,

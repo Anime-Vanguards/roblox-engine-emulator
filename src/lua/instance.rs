@@ -505,6 +505,10 @@ pub fn get(lua: &Lua, engine: &Rc<Engine>, id: InstanceId, key: &LuaValue) -> Re
             None => LuaValue::Nil,
         });
     }
+    // (a member Roblox's reflection data lists and the engine lacks: not emulated, or what a client raises for it)
+    if let Some(read) = super::listed_members::read(lua, engine, id, key_bytes) {
+        return read;
+    }
     Err(not_a_member(engine, id, key))
 }
 
@@ -547,9 +551,17 @@ fn get_member(lua: &Lua, engine: &Rc<Engine>, id: InstanceId, class: ClassId, na
 /// client and a server), and what a client spends on it beside the error's own price (cost.rs CAPABILITY_READ_REFUSED,
 /// CAPABILITY_WRITE_REFUSED)
 fn refused<T>(engine: &Engine, action: &str, name: NameId, capability: &str) -> Result<T, Flow> {
-    let price = if action == "read" { crate::cost::CAPABILITY_READ_REFUSED } else { crate::cost::CAPABILITY_WRITE_REFUSED };
-    charge_work(engine, price);
-    raise(format!("The current thread cannot {action} '{}' (lacking capability {capability})", engine.reflection.name(name)))
+    refused_named(engine, action, engine.reflection.name(name), capability)
+}
+
+/// [`refused`] for a member by its name (a read or a write is priced; another action costs the error alone)
+pub(crate) fn refused_named<T>(engine: &Engine, action: &str, name: &str, capability: &str) -> Result<T, Flow> {
+    match action {
+        "read" => charge_work(engine, crate::cost::CAPABILITY_READ_REFUSED),
+        "write" => charge_work(engine, crate::cost::CAPABILITY_WRITE_REFUSED),
+        _ => {}
+    }
+    raise(format!("The current thread cannot {action} '{name}' (lacking capability {capability})"))
 }
 
 /// The error a client raises for a key that names nothing on an instance: no member, no child (and for a method call, no

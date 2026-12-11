@@ -1145,3 +1145,49 @@ end
     assert_eq!(lines[1..], ["print: false true".to_string(), "print: next test".to_string()], "{summary}");
     assert_eq!(summary["unemulated"][0]["count"], 2, "{summary}");
 }
+
+/// A member Roblox's reflection data lists for the class and the engine lacks (StudioService's methods, at a plugin's identity 5,
+/// which holds Plugin) is unemulated: it reads as a function whose call, by `:` or `.`, raises `<Class>.<Member> is not emulated`
+/// under `--unemulated error` with a missing line each, and is recorded otherwise. What the identity may not use answers what a
+/// client raises, and a name the data does not list is no member (lua/listed_members.rs; tools/parity/probes/studio_service_members.luau)
+#[test]
+fn a_listed_member_the_engine_lacks_is_unemulated() {
+    let harness = r##"return function(Context)
+	local Studio = game:FindService("StudioService")
+	local function Try(Label, Call)
+		local Ok, Answer = pcall(Call)
+		print(Label, Ok, if Ok then typeof(Answer) else (string.gsub(tostring(Answer), "^.-:%d+: ", "")))
+	end
+	Try("read", function() return Studio.GetUserId end)
+	Try("call", function() return Studio:GetUserId() end)
+	Try("dot", function() return Studio.GetUserId(Studio) end)
+	Try("lower", function() return Studio:getUserId() end)
+	Try("refused call", function() return Studio:CopyToClipboard("x") end)
+	Try("refused read", function() return Studio.Secrets end)
+	Try("refused connect", function() return Studio.OnSaveToRoblox:Connect(function() end) end)
+	Try("unlisted", function() return Studio.GetUserID end)
+	Try("unlisted call", function() return Studio:Nope() end)
+end
+"##;
+    let summary = run_harness("Listed", harness, &["--run-context", "server", "--identity", "5", "--unemulated", "error"]);
+    let not_emulated = "StudioService.GetUserId is not emulated";
+    assert_eq!(other_lines(&summary), [
+        "print: read true function".to_string(),
+        format!("print: call false {not_emulated}"),
+        format!("print: dot false {not_emulated}"),
+        format!("print: lower false {not_emulated}"),
+        "print: refused call false The current thread cannot call 'CopyToClipboard' (lacking capability RobloxScript)".to_string(),
+        "print: refused read false The current thread cannot read 'Secrets' (lacking capability RobloxScript)".to_string(),
+        "print: refused connect false The current thread cannot connect 'OnSaveToRoblox' (lacking capability RobloxScript)".to_string(),
+        "print: unlisted false GetUserID is not a valid member of StudioService \"StudioService\"".to_string(),
+        "print: unlisted call false Nope is not a valid member of StudioService \"StudioService\"".to_string(),
+    ], "{summary}");
+    assert_eq!(missing_lines(&summary), [8, 9, 10].map(|line| format!("{not_emulated} @ ReplicatedStorage.RURFixtures.Listed:{line}")), "{summary}");
+    // (recorded, not raised, without the option: the call answers nil)
+    let summary = run_harness("ListedReport", r##"return function(Context)
+	print(game:FindService("StudioService"):GetUserId())
+end
+"##, &["--run-context", "server", "--identity", "5"]);
+    assert_eq!(other_lines(&summary), ["print: nil"], "{summary}");
+    assert_eq!(missing_lines(&summary), [format!("{not_emulated} @ ReplicatedStorage.RURFixtures.ListedReport:2")], "{summary}");
+}
