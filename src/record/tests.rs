@@ -2722,6 +2722,8 @@ fn a_frame_schedule_of_thirty_days_works_out_its_frames() {
     assert_eq!((schedule.at(0), schedule.at(77_759_999), schedule.at(155_519_999)), (1.0 / 60.0, 1_296_000.0, seconds));
     let listed = schedule_args(seconds, 60.0, Some(vec![0.01, 0.02])).frame_schedule();
     assert_eq!((listed.len(), listed.at(0), listed.at(1), listed.at(2)), (155_520_000, 0.01, 0.02, 0.02 + 1.0 / 60.0));
+    // (more frames than a usize counts: the schedule stops at the most it can count)
+    assert_eq!(schedule_args(1e18, 60.0, Some(vec![0.01, 0.02])).frame_schedule().len(), usize::MAX);
     for (seconds, fps, frame_times) in [(seconds, 60.0, vec![0.01, 0.02]), (1073741824.8666666, 60.0, vec![2e9]), (31536001.15115115, 59.94, vec![1e9])] {
         let schedule = schedule_args(seconds, fps, Some(frame_times)).frame_schedule();
         let last = schedule.len() - 1;

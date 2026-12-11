@@ -521,11 +521,12 @@ mod run_memory {
     #[test]
     fn a_run_holds_no_memory_for_the_frames_its_seconds_could_reach() {
         let dir = std::env::temp_dir().join(format!("ree-run-memory-{}", std::process::id()));
-        std::fs::create_dir_all(&dir).unwrap();
+        let empty = dir.join("empty");
+        std::fs::create_dir_all(&empty).unwrap();
         let harness = dir.join("Done.luau");
         std::fs::write(&harness, "return function()\n\tprint(\"@done\")\nend\n").unwrap();
         let peak = |seconds: &str| {
-            let words: Vec<String> = ["--harness", &harness.to_string_lossy(), "--seconds", seconds].iter().map(|s| s.to_string()).collect();
+            let words: Vec<String> = ["--harness", &harness.to_string_lossy(), "--roots", &empty.to_string_lossy(), "--seconds", seconds].iter().map(|s| s.to_string()).collect();
             let args = run::parse(&words, false).unwrap();
             let mut summary = None;
             let peak = peak_during(|| summary = Some(run::run_only(&args, &Host::default()).unwrap()));

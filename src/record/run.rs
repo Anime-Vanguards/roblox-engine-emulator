@@ -112,7 +112,7 @@ impl RecordArgs {
             // (the frames every 1 / fps after the listed ones that are within --seconds: the closed form's count, moved to
             // where the rounded moments cross the limit)
             let within = |step: usize| after + step as f64 / self.fps <= limit;
-            let mut steps = ((limit - after) * self.fps).floor().max(0.0) as usize;
+            let mut steps = (((limit - after) * self.fps).floor().max(0.0) as usize).min(usize::MAX - listed.len());
             while steps > 0 && !within(steps) {
                 steps -= 1;
             }
