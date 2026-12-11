@@ -32,7 +32,7 @@ function checkWallPassage() {
 		for (const count of ticks) times.push(times.at(-1) + Math.fround(Number(count) * Math.fround(1 / 240)));
 		fs.writeFileSync(clockFile, JSON.stringify(times));
 		for (const residue of residues) {
-			process.env.REE_PHYSICS_WORLD_PHASE = String(residue);
+			process.env.R_ENGINE_PHYSICS_WORLD_PHASE = String(residue);
 			const [result] = runBatch(process.argv[2], [run]);
 			assert.deepEqual(result.errors, []);
 			const { rows } = parseTrace(result.chunks ?? result.lines, wall.frames).items.get("t2_3_1_1");
@@ -50,8 +50,8 @@ function checkWallPassage() {
 
 try {
 	fs.mkdirSync(path.join(scratch, "empty"));
-	process.env.REE_PHYSICS_WORLD_PHASE = "0";
-	delete process.env.REE_PHYSICS_BIRTH_TICKS;
+	process.env.R_ENGINE_PHYSICS_WORLD_PHASE = "0";
+	delete process.env.R_ENGINE_PHYSICS_BIRTH_TICKS;
 	const results = runBatch(process.argv[2], runs);
 	assert.equal(results.length, Object.keys(fixtures).length);
 	const observed = {}, expected = {};

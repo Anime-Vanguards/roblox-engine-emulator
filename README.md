@@ -49,7 +49,7 @@ ree = "Anime-Vanguards/roblox-engine-emulator@0.1.0"
 
 For a build of `main` between releases, download `ree-canary-<os>-<arch>.zip` from the nightly [canary](https://github.com/Anime-Vanguards/roblox-engine-emulator/releases/tag/canary) prerelease. It is not tested as a release and may break.
 
-Release binaries run standalone: caches go to `RUR_STATE_DIR`, else `RUR_CACHE_DIR`, else your per-user `ree` cache directory, and `--repo` refers only to input data. `--version`, `--help`, and stateless commands work without a cache folder. See [docs/building.md](docs/building.md#release-binaries) for state paths, requirements, and provenance verification.
+Release binaries run standalone: caches go to `R_INTERFACE_STATE_DIR`, else `R_INTERFACE_CACHE_DIR`, else your per-user `ree` cache directory, and `--repo` refers only to input data. `--version`, `--help`, and stateless commands work without a cache folder. See [docs/building.md](docs/building.md#release-binaries) for state paths, requirements, and provenance verification.
 
 ### Option 2: Build from source
 

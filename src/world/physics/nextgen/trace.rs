@@ -1,7 +1,7 @@
-//! The solver trace: with `REE_PHYSICS_SOLVER_TRACE=<file>`, every island step appends one JSON line with the quantities
+//! The solver trace: with `R_ENGINE_PHYSICS_SOLVER_TRACE=<file>`, every island step appends one JSON line with the quantities
 //! Roblox's own trace logs (`DFFlagDebugSimPrimalConvergenceLogging` / `ObjectiveLogging`): dt, bodies, rows, budgets, the
 //! linear solver and its iterations, the KKT residuals and the objective terms per dual iteration, and the step's end.
-//! With `REE_PHYSICS_SOLVER_TRACE_ROWS=<n>` the first n island steps also list every row (owner, block, bodies, axis
+//! With `R_ENGINE_PHYSICS_SOLVER_TRACE_ROWS=<n>` the first n island steps also list every row (owner, block, bodies, axis
 //! kind), its signed residual `Jv − target + αμ` and multiplier after each dual iteration, and its position-stage input
 //! shift beside the moved `J·dx`. It changes no result.
 use super::{Eq, Kind, Local, NextGen, FIXED};
@@ -31,15 +31,15 @@ pub(super) struct Trace {
 
 impl Trace {
     pub fn from_environment() -> Option<Self> {
-        let path = crate::env_track::var_os(crate::env_track::Key::REE_PHYSICS_SOLVER_TRACE)?;
+        let path = crate::env_track::var_os(crate::env_track::Key::R_ENGINE_PHYSICS_SOLVER_TRACE)?;
         let file = std::fs::OpenOptions::new().create(true).append(true).open(path).ok()?;
         let number = |key| crate::env_track::var(key).and_then(|n| n.trim().parse().ok()).unwrap_or(0);
-        Some(Self { out: std::io::BufWriter::new(file), rows_left: number(crate::env_track::Key::REE_PHYSICS_SOLVER_TRACE_ROWS),
-            rows_from: number(crate::env_track::Key::REE_PHYSICS_SOLVER_TRACE_ROWS_FROM) })
+        Some(Self { out: std::io::BufWriter::new(file), rows_left: number(crate::env_track::Key::R_ENGINE_PHYSICS_SOLVER_TRACE_ROWS),
+            rows_from: number(crate::env_track::Key::R_ENGINE_PHYSICS_SOLVER_TRACE_ROWS_FROM) })
     }
 
-    /// Whether this island step lists its rows: the first `REE_PHYSICS_SOLVER_TRACE_ROWS` steps from frame
-    /// `REE_PHYSICS_SOLVER_TRACE_ROWS_FROM` (default 0) on.
+    /// Whether this island step lists its rows: the first `R_ENGINE_PHYSICS_SOLVER_TRACE_ROWS` steps from frame
+    /// `R_ENGINE_PHYSICS_SOLVER_TRACE_ROWS_FROM` (default 0) on.
     pub fn take_rows(&mut self, frame: u64) -> bool {
         if self.rows_left == 0 || frame < self.rows_from { return false; }
         self.rows_left -= 1;
@@ -119,7 +119,7 @@ fn studio_counts(eqs: &[Eq]) -> (Vec<Option<usize>>, [usize; 3], usize) {
         if eq.joint {
             // A limit's rows (a rod's two cones, a spring's stop, a hinge's lower and upper limit) are one constraint to
             // Studio, engaged or not; ree gives them their own blocks for the block penalty. A cylinder's linear and
-            // angular limits stay two (REE_IDLE_LIMIT_ROWS=0: one, as before).
+            // angular limits stay two (R_ENGINE_IDLE_LIMIT_ROWS=0: one, as before).
             let key = (eq.owner, match eq.logged {
                 Logged::AsSolved | Logged::Linear | Logged::ZeroAxis => eq.block,
                 Logged::Idle | Logged::RodCone | Logged::AngularLimit => u16::MAX - u16::from(eq.angular && idle_limits_on()),

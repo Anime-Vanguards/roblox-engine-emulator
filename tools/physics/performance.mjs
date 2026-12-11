@@ -15,7 +15,7 @@ export function median(values) {
 }
 
 function withWallProfile(file, run) {
-	const options = { RUR_LUAU_PROFILE: file, RUR_LUAU_PROFILE_CLOCK: "host", RUR_LUAU_PROFILE_UNIT: "ms" };
+	const options = { R_INTERFACE_LUAU_PROFILE: file, R_INTERFACE_LUAU_PROFILE_CLOCK: "host", R_INTERFACE_LUAU_PROFILE_UNIT: "ms" };
 	const saved = new Map(Object.keys(options).map(key => [key, process.env[key]]));
 	Object.assign(process.env, options);
 	try { return run(); }
@@ -53,7 +53,7 @@ function nativeSample(s, ree, scratch, extra) {
 	const run = reeRun(s, scratch, extra, 1, "timing");
 	fs.writeFileSync(run.harness, run.text);
 	const { value: result, host } = measureRee(lane => spawnSync(...lane(ree, ["run", "--harness", run.harness, ...run.args]), {
-		env: { ...process.env, REE_PHYSICS_TIMING: "1" }, encoding: "utf8", windowsHide: true,
+		env: { ...process.env, R_ENGINE_PHYSICS_TIMING: "1" }, encoding: "utf8", windowsHide: true,
 		timeout: 300_000, maxBuffer: 128 * 1024 * 1024,
 	}));
 	if (result.error || result.status !== 0) throw result.error || new Error("ree timing failed: " + result.stderr.slice(-500));

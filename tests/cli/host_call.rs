@@ -1,5 +1,5 @@
 //! `Context.HostCall` (src/hostcall.rs) through the built `ree`: a test host listens on an ephemeral port of 127.0.0.1, ree is
-//! started with REE_HOST_CALL and REE_HOST_TOKEN, and the harness's calls reach it. A run reads the same for the same replies
+//! started with R_ENGINE_HOST_CALL and R_ENGINE_HOST_TOKEN, and the harness's calls reach it. A run reads the same for the same replies
 //! however slowly they come; a refused, closed or garbled connection raises in the harness and the run goes on, the session gone;
 //! nothing runs the harness twice while it talks to a host; an address that is not a numeric loopback one fails the run at its
 //! start; the token reaches the host alone; game code cannot redirect a harness's Context.
@@ -39,7 +39,7 @@ fn token() -> String {
 fn ree_command(words: &[&str]) -> Command {
     let mut command = Command::new(env!("CARGO_BIN_EXE_ree"));
     command.args(words);
-    for name in ["REE_SCRIPT_TIMEOUT", "REE_MAX_WALL_SECONDS", "REE_MAX_SCRIPT_TIMEOUTS", "REE_PARENT_WATCH", "REE_HOST_CALL", "REE_HOST_TOKEN", "REE_TIMING_CHECK"] {
+    for name in ["R_ENGINE_SCRIPT_TIMEOUT", "R_ENGINE_MAX_WALL_SECONDS", "R_ENGINE_MAX_SCRIPT_TIMEOUTS", "R_ENGINE_PARENT_WATCH", "R_ENGINE_HOST_CALL", "R_ENGINE_HOST_TOKEN", "R_ENGINE_TIMING_CHECK"] {
         command.env_remove(name);
     }
     command
@@ -173,7 +173,7 @@ impl Host {
     }
 
     fn command(&self, command: &mut Command) {
-        command.env("REE_HOST_CALL", &self.address).env("REE_HOST_TOKEN", &self.token);
+        command.env("R_ENGINE_HOST_CALL", &self.address).env("R_ENGINE_HOST_TOKEN", &self.token);
     }
 
     fn requests(&self) -> Vec<String> {
@@ -392,10 +392,10 @@ end",
     let address = listener.local_addr().unwrap().to_string();
     drop(listener);
     let refused = harness(&root, "return function(Context) print(pcall(Context.HostCall, 'x')) print(pcall(Context.HostCall, 'y')) end");
-    let done = output_within(ree(&root, &refused, &["--seconds", "0.05"]).env("REE_HOST_CALL", &address).env("REE_HOST_TOKEN", "t"), LIMIT);
+    let done = output_within(ree(&root, &refused, &["--seconds", "0.05"]).env("R_ENGINE_HOST_CALL", &address).env("R_ENGINE_HOST_TOKEN", "t"), LIMIT);
     assert_eq!(done.status.code(), Some(0), "{}", String::from_utf8_lossy(&done.stderr));
     let lines = messages(&summary_of(&done));
-    assert!(lines[0].starts_with(&format!("false Context.HostCall: cannot connect to the host at {address} (REE_HOST_CALL): ")), "{}", lines[0]);
+    assert!(lines[0].starts_with(&format!("false Context.HostCall: cannot connect to the host at {address} (R_ENGINE_HOST_CALL): ")), "{}", lines[0]);
     assert!(lines[1].starts_with("false Context.HostCall: the connection to the host is gone (cannot connect to the host at "), "{}", lines[1]);
     let _ = std::fs::remove_dir_all(&root);
 }
@@ -403,7 +403,7 @@ end",
 /// A host that takes a request and never answers holds the call until the run's wall-clock cap: a run's ends the process with
 /// 124. A batch's job ends at its own cap with 124 (the call raises the cap's message) and the session with it: the jobs before it
 /// were answered, the one after it is told the session is gone. A batch job given no `--max-wall-seconds` has the cap a run has
-/// (here REE_MAX_WALL_SECONDS), so a silent host never holds a batch for good.
+/// (here R_ENGINE_MAX_WALL_SECONDS), so a silent host never holds a batch for good.
 #[test]
 fn a_silent_host_is_bounded_by_the_runs_wall_clock_cap() {
     let root = scratch("silent");
@@ -460,8 +460,8 @@ fn a_silent_host_is_bounded_by_the_runs_wall_clock_cap() {
     let after = result(&results, "b");
     assert_eq!(after["code"], 1, "{after}");
     assert!(after["summary"]["failure"].as_str().unwrap().contains("Context.HostCall: the connection to the host is gone (the run reached its wall-clock cap"), "{after}");
-    // no --max-wall-seconds: REE_MAX_WALL_SECONDS caps the job
-    let (results, took) = batch("default-cap", serde_json::json!([job("silent", "silent", None)]), Some(("REE_MAX_WALL_SECONDS", "2")));
+    // no --max-wall-seconds: R_ENGINE_MAX_WALL_SECONDS caps the job
+    let (results, took) = batch("default-cap", serde_json::json!([job("silent", "silent", None)]), Some(("R_ENGINE_MAX_WALL_SECONDS", "2")));
     let capped = result(&results, "silent");
     assert_eq!(capped["code"], 124, "{capped}");
     assert!(took < Duration::from_secs(30), "{took:?}");
@@ -514,18 +514,18 @@ fn a_host_address_that_is_not_numeric_loopback_fails_the_run_at_its_start() {
         ("127.0.0.1:05000", "write 127.0.0.1:5000"),
         (secret.as_str(), "is not a numeric loopback address"),
     ] {
-        let done = output_within(ree(&root, &plain, &["--seconds", "0.05"]).env("REE_HOST_CALL", address).env("REE_HOST_TOKEN", &secret), LIMIT);
+        let done = output_within(ree(&root, &plain, &["--seconds", "0.05"]).env("R_ENGINE_HOST_CALL", address).env("R_ENGINE_HOST_TOKEN", &secret), LIMIT);
         let stderr = String::from_utf8_lossy(&done.stderr);
         assert_eq!(done.status.code(), Some(2), "{address}: {stderr}");
-        assert!(stderr.starts_with("ree run: REE_HOST_CALL ") && stderr.contains(says), "{address}: {stderr}");
+        assert!(stderr.starts_with("ree run: R_ENGINE_HOST_CALL ") && stderr.contains(says), "{address}: {stderr}");
         assert!(!stderr.contains(address) && !stderr.contains(&secret) && done.stdout.is_empty(), "{address}: {stderr}");
     }
-    let done = output_within(ree(&root, &plain, &["--seconds", "0.05"]).env("REE_HOST_CALL", "127.0.0.1:5000"), LIMIT);
+    let done = output_within(ree(&root, &plain, &["--seconds", "0.05"]).env("R_ENGINE_HOST_CALL", "127.0.0.1:5000"), LIMIT);
     assert_eq!(done.status.code(), Some(2));
-    assert!(String::from_utf8_lossy(&done.stderr).contains("REE_HOST_CALL is set without REE_HOST_TOKEN"));
-    let done = output_within(ree_command(&["record", "--harness", &plain, "--out", &root.join("out").to_string_lossy()]).env("REE_HOST_TOKEN", &secret), LIMIT);
+    assert!(String::from_utf8_lossy(&done.stderr).contains("R_ENGINE_HOST_CALL is set without R_ENGINE_HOST_TOKEN"));
+    let done = output_within(ree_command(&["record", "--harness", &plain, "--out", &root.join("out").to_string_lossy()]).env("R_ENGINE_HOST_TOKEN", &secret), LIMIT);
     assert_eq!(done.status.code(), Some(2));
-    assert!(String::from_utf8_lossy(&done.stderr).starts_with("ree record: REE_HOST_TOKEN is set without REE_HOST_CALL"));
+    assert!(String::from_utf8_lossy(&done.stderr).starts_with("ree record: R_ENGINE_HOST_TOKEN is set without R_ENGINE_HOST_CALL"));
     let _ = std::fs::remove_dir_all(&root);
 }
 
@@ -533,9 +533,9 @@ fn a_host_address_that_is_not_numeric_loopback_fails_the_run_at_its_start() {
 /// which leaves its environment as it found it), printing the variables it was given
 #[test]
 fn env_probe_child() {
-    let Ok(mark) = std::env::var("REE_HOSTCALL_TEST_MARK") else { return };
+    let Ok(mark) = std::env::var("R_ENGINE_HOSTCALL_TEST_MARK") else { return };
     let get = |name: &str| std::env::var(name).unwrap_or_else(|_| "nil".into());
-    println!("child:{},{},{mark}", get("REE_HOST_CALL"), get("REE_HOST_TOKEN"));
+    println!("child:{},{},{mark}", get("R_ENGINE_HOST_CALL"), get("R_ENGINE_HOST_TOKEN"));
 }
 
 /// The variables never reach a process ree starts: ree takes them out of its environment as it starts, so a Lune script's
@@ -549,7 +549,7 @@ fn the_token_reaches_no_process_ree_starts() {
         root.join("Parent.luau"),
         "local process = require('@lune/process')
 local E = process.env
-print('self:' .. tostring(E.REE_HOST_CALL) .. ',' .. tostring(E.REE_HOST_TOKEN) .. ',' .. tostring(E.REE_HOSTCALL_TEST_MARK))
+print('self:' .. tostring(E.R_ENGINE_HOST_CALL) .. ',' .. tostring(E.R_ENGINE_HOST_TOKEN) .. ',' .. tostring(E.R_ENGINE_HOSTCALL_TEST_MARK))
 local Child = process.exec(process.args[1], { '--exact', 'host_call::env_probe_child', '--nocapture', '--test-threads', '1' })
 print(Child.stdout)",
     )
@@ -557,9 +557,9 @@ print(Child.stdout)",
     let child = std::env::current_exe().unwrap();
     let done = output_within(
         ree_command(&["lune", &root.join("Parent.luau").to_string_lossy(), "--", &child.to_string_lossy()])
-            .env("REE_HOST_CALL", "127.0.0.1:5000")
-            .env("REE_HOST_TOKEN", &secret)
-            .env("REE_HOSTCALL_TEST_MARK", "inherited"),
+            .env("R_ENGINE_HOST_CALL", "127.0.0.1:5000")
+            .env("R_ENGINE_HOST_TOKEN", &secret)
+            .env("R_ENGINE_HOSTCALL_TEST_MARK", "inherited"),
         LIMIT,
     );
     let stdout = String::from_utf8_lossy(&done.stdout);
@@ -574,7 +574,7 @@ print(Child.stdout)",
     let done = output_within(&mut command, LIMIT);
     let stderr = String::from_utf8_lossy(&done.stderr);
     assert_eq!(done.status.code(), Some(0), "{stderr}");
-    assert!(stderr.contains("the cpu pass: skipped: the run talks to its host (REE_HOST_CALL), and a pass would run it again"), "{stderr}");
+    assert!(stderr.contains("the cpu pass: skipped: the run talks to its host (R_ENGINE_HOST_CALL), and a pass would run it again"), "{stderr}");
     assert!(!root.join("p").join("cpu-pass").exists());
     assert_eq!(host.requests(), ["once"]);
     let profile = std::fs::read_to_string(root.join("p").join("profile.json")).unwrap();
@@ -585,7 +585,7 @@ print(Child.stdout)",
 }
 
 /// A recording's timing check records the run again in probes, each of which would talk to the host as the recording did: with a
-/// host it is skipped (`--timing-check` and REE_TIMING_CHECK=1 alike), the summary and the status line say so, and the host is asked
+/// host it is skipped (`--timing-check` and R_ENGINE_TIMING_CHECK=1 alike), the summary and the status line say so, and the host is asked
 /// once
 #[test]
 fn a_recording_with_a_host_skips_its_timing_check() {
@@ -596,7 +596,7 @@ fn a_recording_with_a_host_skips_its_timing_check() {
         let out = root.join(format!("out-{by_variable}"));
         let mut command = ree_command(&["record", "--harness", &ping, "--roots", &root.join("empty").to_string_lossy(), "--out", &out.to_string_lossy(), "--seconds", "0.2"]);
         if by_variable {
-            command.env("REE_TIMING_CHECK", "1");
+            command.env("R_ENGINE_TIMING_CHECK", "1");
         } else {
             command.arg("--timing-check");
         }
@@ -605,7 +605,7 @@ fn a_recording_with_a_host_skips_its_timing_check() {
         let stderr = String::from_utf8_lossy(&done.stderr);
         assert_eq!(done.status.code(), Some(0), "{stderr}");
         assert_eq!(host.requests(), ["ping"], "the host is asked once");
-        assert!(stderr.contains("timing check skipped: the recording talks to its host (REE_HOST_CALL)"), "{stderr}");
+        assert!(stderr.contains("timing check skipped: the recording talks to its host (R_ENGINE_HOST_CALL)"), "{stderr}");
         let summary: serde_json::Value = serde_json::from_slice(&std::fs::read(out.join("summary.json")).unwrap()).unwrap();
         assert!(summary["timing"]["skipped"].as_str().unwrap().starts_with("skipped: the recording talks to its host"), "{summary}");
         assert!(!out.join("timing-check-0").exists());
@@ -739,24 +739,24 @@ fn both_sides_of_a_loopback_run_and_each_roster_client_call_the_host() {
     let _ = std::fs::remove_dir_all(&root);
 }
 
-/// A wall-clock cap that is no cap (NaN, a negative, an infinite or a too-long one), from the flag or REE_MAX_WALL_SECONDS, fails
+/// A wall-clock cap that is no cap (NaN, a negative, an infinite or a too-long one), from the flag or R_ENGINE_MAX_WALL_SECONDS, fails
 /// the command before it runs anything, named: before, NaN removed the cap and 1e20 panicked a batch's worker, losing every result.
-/// A batch with a host checks REE_MAX_WALL_SECONDS before it dispatches; a job's own flag is that job's error, and the batch's
+/// A batch with a host checks R_ENGINE_MAX_WALL_SECONDS before it dispatches; a job's own flag is that job's error, and the batch's
 /// other results are printed. 0 stays no cap.
 #[test]
 fn a_wall_clock_cap_that_is_no_cap_fails_before_anything_runs() {
     let root = scratch("caps");
     let plain = harness(&root, "return function() print('ran') end");
     for (variable, says) in [("NaN", "NaN is no wall-clock cap"), ("-3", "-3 is no wall-clock cap"), ("inf", "inf is no wall-clock cap"), ("1e20", "too long a wall-clock cap"), ("soon", "not a number of seconds")] {
-        let done = output_within(ree(&root, &plain, &["--seconds", "0.05"]).env("REE_MAX_WALL_SECONDS", variable), LIMIT);
+        let done = output_within(ree(&root, &plain, &["--seconds", "0.05"]).env("R_ENGINE_MAX_WALL_SECONDS", variable), LIMIT);
         let stderr = String::from_utf8_lossy(&done.stderr);
         assert_eq!(done.status.code(), Some(1), "{variable}: {stderr}");
-        assert!(stderr.contains("REE_MAX_WALL_SECONDS") && stderr.contains(says) && done.stdout.is_empty(), "{variable}: {stderr}");
+        assert!(stderr.contains("R_ENGINE_MAX_WALL_SECONDS") && stderr.contains(says) && done.stdout.is_empty(), "{variable}: {stderr}");
     }
     let done = output_within(&mut ree(&root, &plain, &["--seconds", "0.05", "--max-wall-seconds", "1e20"]), LIMIT);
     assert_eq!(done.status.code(), Some(1), "{}", String::from_utf8_lossy(&done.stderr));
     assert!(String::from_utf8_lossy(&done.stderr).contains("--max-wall-seconds: 100000000000000000000 s is too long a wall-clock cap"));
-    let done = output_within(ree(&root, &plain, &["--seconds", "0.05"]).env("REE_MAX_WALL_SECONDS", "0"), LIMIT);
+    let done = output_within(ree(&root, &plain, &["--seconds", "0.05"]).env("R_ENGINE_MAX_WALL_SECONDS", "0"), LIMIT);
     assert_eq!(done.status.code(), Some(0), "0 is no cap: {}", String::from_utf8_lossy(&done.stderr));
     // a batch with a host: the variable checked before any job; a job's own flag fails that job alone
     let empty = root.join("empty").to_string_lossy().into_owned();
@@ -776,10 +776,10 @@ fn a_wall_clock_cap_that_is_no_cap_fails_before_anything_runs() {
     for variable in ["NaN", "1e20"] {
         let mut batch = ree_command(&["run", "--batch", &root.join("jobs.json").to_string_lossy()]);
         host.command(&mut batch);
-        let done = output_within(batch.env("REE_MAX_WALL_SECONDS", variable), LIMIT);
+        let done = output_within(batch.env("R_ENGINE_MAX_WALL_SECONDS", variable), LIMIT);
         let stderr = String::from_utf8_lossy(&done.stderr);
         assert_eq!(done.status.code(), Some(2), "{variable}: {stderr}");
-        assert!(stderr.starts_with("ree run --batch: REE_MAX_WALL_SECONDS") && done.stdout.is_empty(), "{variable}: {stderr}");
+        assert!(stderr.starts_with("ree run --batch: R_ENGINE_MAX_WALL_SECONDS") && done.stdout.is_empty(), "{variable}: {stderr}");
     }
     // (the variable is the batch's configuration: the whole batch fails on it, an empty one and one whose every job gives a flag of
     // its own too; before, an empty batch gave an empty list and exit 0)
@@ -789,10 +789,10 @@ fn a_wall_clock_cap_that_is_no_cap_fails_before_anything_runs() {
     for file in ["jobs-none.json", "jobs-flagged.json"] {
         let mut batch = ree_command(&["run", "--batch", &root.join(file).to_string_lossy()]);
         host.command(&mut batch);
-        let done = output_within(batch.env("REE_MAX_WALL_SECONDS", "NaN"), LIMIT);
+        let done = output_within(batch.env("R_ENGINE_MAX_WALL_SECONDS", "NaN"), LIMIT);
         let stderr = String::from_utf8_lossy(&done.stderr);
         assert_eq!(done.status.code(), Some(2), "{file}: {stderr}");
-        assert!(stderr.starts_with("ree run --batch: REE_MAX_WALL_SECONDS") && done.stdout.is_empty(), "{file}: {stderr}");
+        assert!(stderr.starts_with("ree run --batch: R_ENGINE_MAX_WALL_SECONDS") && done.stdout.is_empty(), "{file}: {stderr}");
     }
     let mut batch = ree_command(&["run", "--batch", &root.join("jobs-flag.json").to_string_lossy()]);
     host.command(&mut batch);
@@ -817,7 +817,7 @@ fn a_batch_given_service_runs_its_jobs() {
     let job = |id: &str, file: &str| serde_json::json!({ "id": id, "args": ["--harness", root.join(file).to_string_lossy(), "--roots", empty, "--seconds", "0.05"] });
     std::fs::write(root.join("jobs.json"), serde_json::json!({ "jobs": [job("a", "A.luau"), job("b", "B.luau")] }).to_string()).unwrap();
     let state = root.join("state");
-    let done = output_within(ree_command(&["run", "--service", "--batch", &root.join("jobs.json").to_string_lossy()]).env("RUR_STATE_DIR", &state), LIMIT);
+    let done = output_within(ree_command(&["run", "--service", "--batch", &root.join("jobs.json").to_string_lossy()]).env("R_INTERFACE_STATE_DIR", &state), LIMIT);
     assert_eq!(done.status.code(), Some(0), "{}", String::from_utf8_lossy(&done.stderr));
     let results: serde_json::Value = serde_json::from_slice(&done.stdout).unwrap();
     let got: Vec<Vec<String>> = results["results"].as_array().unwrap().iter().map(|result| messages(&result["summary"])).collect();
@@ -868,7 +868,7 @@ fn a_batch_jobs_cap_counts_its_setup_and_none_of_its_harness_runs_past_it() {
     let _ = std::fs::remove_dir_all(&root);
 }
 
-/// A REE_MAX_WALL_SECONDS that is set but does not decode as text is a configuration error, not an absent variable (before, the
+/// A R_ENGINE_MAX_WALL_SECONDS that is set but does not decode as text is a configuration error, not an absent variable (before, the
 /// default cap was taken and the run went on)
 #[test]
 fn a_wall_clock_cap_variable_that_does_not_decode_fails_the_run() {
@@ -884,18 +884,18 @@ fn a_wall_clock_cap_variable_that_does_not_decode_fails_the_run() {
         use std::os::unix::ffi::OsStringExt;
         std::ffi::OsString::from_vec(vec![b'1', 0xFF])
     };
-    let done = output_within(ree(&root, &plain, &["--seconds", "0.05"]).env("REE_MAX_WALL_SECONDS", &undecodable), LIMIT);
+    let done = output_within(ree(&root, &plain, &["--seconds", "0.05"]).env("R_ENGINE_MAX_WALL_SECONDS", &undecodable), LIMIT);
     let stderr = String::from_utf8_lossy(&done.stderr);
     assert_eq!(done.status.code(), Some(1), "{stderr}");
-    assert!(stderr.contains("REE_MAX_WALL_SECONDS is not text") && done.stdout.is_empty(), "{stderr}");
+    assert!(stderr.contains("R_ENGINE_MAX_WALL_SECONDS is not text") && done.stdout.is_empty(), "{stderr}");
     let host = Host::replying(Duration::ZERO);
     let empty = root.join("empty").to_string_lossy().into_owned();
     std::fs::write(root.join("jobs.json"), serde_json::json!({ "jobs": [{ "id": "a", "args": ["--harness", plain, "--roots", empty, "--seconds", "0.05"] }] }).to_string()).unwrap();
     let mut batch = ree_command(&["run", "--batch", &root.join("jobs.json").to_string_lossy()]);
     host.command(&mut batch);
-    let done = output_within(batch.env("REE_MAX_WALL_SECONDS", &undecodable), LIMIT);
+    let done = output_within(batch.env("R_ENGINE_MAX_WALL_SECONDS", &undecodable), LIMIT);
     assert_eq!(done.status.code(), Some(2), "{}", String::from_utf8_lossy(&done.stderr));
-    assert!(String::from_utf8_lossy(&done.stderr).contains("REE_MAX_WALL_SECONDS is not text") && done.stdout.is_empty());
+    assert!(String::from_utf8_lossy(&done.stderr).contains("R_ENGINE_MAX_WALL_SECONDS is not text") && done.stdout.is_empty());
     let _ = std::fs::remove_dir_all(&root);
 }
 

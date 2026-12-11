@@ -19,7 +19,7 @@ impl Fluid {
             wind: r.name_id("GlobalWind"), enable: r.name_id("EnableFluidForces") }
     }
 
-    /// Whether `world` simulates fluid forces (and REE_AERO is not 0).
+    /// Whether `world` simulates fluid forces (and R_ENGINE_AERO is not 0).
     pub fn active(&self, state: &State, world: InstanceId) -> bool {
         crate::world::aero::enabled() && self.mode.is_some_and(|(name, on)| state.dom.raw_get(world, name).and_then(crate::value::Value::as_enum) == Some(on))
     }

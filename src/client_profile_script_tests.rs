@@ -463,15 +463,15 @@ fn a_device_flag_is_in_the_summary() {
     assert!(run_harness("no-device-summary", harness, &["--viewport", "844x390", "--player", "Bob", "--place-id", "7"]).get("clientProfile").is_none());
 }
 
-/// REE_CLIENT_PROFILE is the default profile, under the command line's layers; the shorthand variables sit between the two
+/// R_ENGINE_CLIENT_PROFILE is the default profile, under the command line's layers; the shorthand variables sit between the two
 #[test]
 fn the_environment_gives_the_default_profile() {
     // (a child process: the variables are the process's)
-    if std::env::var_os("REE_CLIENT_PROFILE_TEST_CHILD").is_none() {
+    if std::env::var_os("R_ENGINE_CLIENT_PROFILE_TEST_CHILD").is_none() {
         let mut child = std::process::Command::new(std::env::current_exe().unwrap());
         child.args(["--exact", "client_profile_script_tests::the_environment_gives_the_default_profile", "--nocapture"]);
-        child.env("REE_CLIENT_PROFILE_TEST_CHILD", "1").env("REE_CLIENT_PROFILE", "console").env("RUR_PLAYER", "FromEnv").env("RUR_PLAYER_ID", "12");
-        child.env_remove("REE_DEVICE").env_remove("RUR_PLACE_ID").env_remove("RUR_CAMERA").env_remove("RUR_PLAYER_DISPLAY");
+        child.env("R_ENGINE_CLIENT_PROFILE_TEST_CHILD", "1").env("R_ENGINE_CLIENT_PROFILE", "console").env("R_INTERFACE_PLAYER", "FromEnv").env("R_INTERFACE_PLAYER_ID", "12");
+        child.env_remove("R_ENGINE_DEVICE").env_remove("R_INTERFACE_PLACE_ID").env_remove("R_INTERFACE_CAMERA").env_remove("R_INTERFACE_PLAYER_DISPLAY");
         let output = child.output().unwrap();
         assert!(output.status.success(), "{}\n{}", String::from_utf8_lossy(&output.stdout), String::from_utf8_lossy(&output.stderr));
         return;
@@ -512,7 +512,7 @@ fn prepared_runs_are_keyed_by_the_profile() {
     let _ = std::fs::remove_dir_all(&dir);
 }
 
-/// `--device` (and REE_DEVICE) now gives PreferredInput what a client of that device reports: Touch on a touch device or a
+/// `--device` (and R_ENGINE_DEVICE) now gives PreferredInput what a client of that device reports: Touch on a touch device or a
 /// phone, Gamepad on a gamepad (the sim's 0.747 clients read the same); a desktop keeps KeyboardAndMouse. Main read
 /// KeyboardAndMouse for every device: such runs are not byte-identical to main (review finding 1)
 #[test]

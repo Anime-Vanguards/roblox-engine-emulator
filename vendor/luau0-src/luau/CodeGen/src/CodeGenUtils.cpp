@@ -208,7 +208,7 @@ void forgPrepXnextFallback(lua_State* L, TValue* ra, int pc)
 static bool workJitTraceEnabled()
 {
     static const bool enabled = []() {
-        const char* value = std::getenv("REE_WORK_JIT_TRACE");
+        const char* value = std::getenv("R_ENGINE_WORK_JIT_TRACE");
         return value != nullptr && value[0] != '\0' && (value[0] != '0' || value[1] != '\0');
     }();
     return enabled;

@@ -19,7 +19,7 @@
 //! - the project's directory listings (project::Listing): the same entries, and the same stamps for
 //!   every file but the Luau sources it did not read (those are read later, as they are then);
 //! - the wall clock's hour and zone (os.time, DateTime.now, tick read the hour the engine was made);
-//! - no image read or written, no bundle, animation or mesh that failed to load, no recorded clock (RUR_CLOCK).
+//! - no image read or written, no bundle, animation or mesh that failed to load, no recorded clock (R_INTERFACE_CLOCK).
 //!
 //! Anything else is the same by construction: the arguments, the environment and the build are the
 //! service's and the job's own, and the run's clocks are virtual. The files and listings are checked
@@ -139,8 +139,8 @@ fn prepare_with(args: &[String], host: &Host, record: bool, host_call: bool) -> 
     if host_call {
         return Err("a run that talks to its host (Context.HostCall) is never prepared ahead: its calls would be made twice".into());
     }
-    if crate::env_track::var_os(crate::env_track::Key::RUR_CLOCK).is_some_and(|clock| !clock.is_empty()) {
-        return Err("a recorded clock (RUR_CLOCK)".into());
+    if crate::env_track::var_os(crate::env_track::Key::R_INTERFACE_CLOCK).is_some_and(|clock| !clock.is_empty()) {
+        return Err("a recorded clock (R_INTERFACE_CLOCK)".into());
     }
     let parsed = run::parse(&crate::launch::split_equals(args), record)?;
     crate::files::start_noting();

@@ -8,7 +8,7 @@
 //!
 //! ```text
 //! ree-hw-counters service --allow <SID>   what the service manager runs (setup.ps1 installs it)
-//! ree-hw-counters serve [--allow <SID>]   the same in a console, on a pipe of its own (REE_HW_COUNTERS=console)
+//! ree-hw-counters serve [--allow <SID>]   the same in a console, on a pipe of its own (R_ENGINE_HW_COUNTERS=console)
 //! ree-hw-counters probe [--console]       checks each counter on kernels whose counts are known
 //! ree-hw-counters sources                 the counters the CPU offers
 //! ree-hw-counters profile                 the counter definitions it registers with Windows (a WPR profile)

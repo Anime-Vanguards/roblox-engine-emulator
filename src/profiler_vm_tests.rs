@@ -1288,7 +1288,7 @@ fn short_names_are_qualified_where_two_modules_share_one() {
     assert_eq!(shorts["rur.record"], "record");
 }
 
-/// The harness of a run a tool of ree's made (the what-if runner sets REE_PROFILE_TOOL_HARNESS) is ree's own code (`tool`), as the
+/// The harness of a run a tool of ree's made (the what-if runner sets R_ENGINE_PROFILE_TOOL_HARNESS) is ree's own code (`tool`), as the
 /// engine's chunks that drive a harness are; a user's harness and the game's code are not
 #[test]
 fn a_tools_harness_is_rees_own_code() {

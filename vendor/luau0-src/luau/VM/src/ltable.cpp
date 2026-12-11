@@ -91,12 +91,12 @@ static LuaNode* hashpointer(const LuaTable* t, const void* p)
 // a table keyed by objects (so the order handlers run in, and where each one's work lands in a frame). An Instance (userdata tag 73,
 // lua/raw.rs: slot index, generation, creation serial) hashes by its serial. Any other object (table, function, thread, buffer, userdata) hashes by an
 // id handed out the first time it is a key, from a per-thread counter; the map forgets it when the object is freed (lgc.cpp freeobj,
-// HASHIDBIT marks the objects that have one). REE_HASH_ADDRESS=1 hashes by address, as stock Luau does.
+// HASHIDBIT marks the objects that have one). R_ENGINE_HASH_ADDRESS=1 hashes by address, as stock Luau does.
 static unsigned int mixid(unsigned int h)
 {
-    // REE_HASH_SEED=<n> deals every id a different table order, the same in every run: what a code change that only reorders
+    // R_ENGINE_HASH_SEED=<n> deals every id a different table order, the same in every run: what a code change that only reorders
     // handlers writes is measured against (a trace differ's noise floor)
-    static const unsigned int seed = getenv("REE_HASH_SEED") ? unsigned(atoi(getenv("REE_HASH_SEED"))) * 0x2545f491u : 0u;
+    static const unsigned int seed = getenv("R_ENGINE_HASH_SEED") ? unsigned(atoi(getenv("R_ENGINE_HASH_SEED"))) * 0x2545f491u : 0u;
     h += seed;
     h ^= h >> 16;
     h *= 0xc2b2ae35u;
@@ -252,7 +252,7 @@ void luaH_forgetid(const void* object)
 
 static LuaNode* hashgcobject(const LuaTable* t, GCObject* o)
 {
-    static const bool byaddress = getenv("REE_HASH_ADDRESS") != nullptr;
+    static const bool byaddress = getenv("R_ENGINE_HASH_ADDRESS") != nullptr;
     if (byaddress)
         return hashpointer(t, o);
 
@@ -279,11 +279,11 @@ static LuaNode* hashuserdata(const LuaTable* t, Udata* u)
 // addresses of statics, which move with the image base (ASLR), so the registry's slots, the order the collector marks it in, the work
 // of each of its steps and so GCthreshold differed between two runs of one build. An address inside the module the VM is linked into
 // hashes by its offset from the module's base, the same in every run of one build; any other address by an id handed out the first
-// time it is a key, as an object's is (up to LIGHTUD_IDS a thread; past that, by address). REE_HASH_SEED offsets both;
-// REE_HASH_ADDRESS=1 hashes by address, as stock Luau does.
+// time it is a key, as an object's is (up to LIGHTUD_IDS a thread; past that, by address). R_ENGINE_HASH_SEED offsets both;
+// R_ENGINE_HASH_ADDRESS=1 hashes by address, as stock Luau does.
 struct LightudHash
 {
-    uintptr_t base; // the module: an address in [base, base + size) hashes by its offset (size 0 under REE_HASH_ADDRESS)
+    uintptr_t base; // the module: an address in [base, base + size) hashes by its offset (size 0 under R_ENGINE_HASH_ADDRESS)
     uintptr_t size;
     unsigned int seed;
     bool byaddress;
@@ -351,8 +351,8 @@ static LUAU_NOINLINE const LightudHash& lightudinit()
     static std::once_flag once;
     std::call_once(once, []
     {
-        lightud.byaddress = getenv("REE_HASH_ADDRESS") != nullptr;
-        lightud.seed = getenv("REE_HASH_SEED") ? unsigned(atoi(getenv("REE_HASH_SEED"))) * 0x2545f491u : 0u;
+        lightud.byaddress = getenv("R_ENGINE_HASH_ADDRESS") != nullptr;
+        lightud.seed = getenv("R_ENGINE_HASH_SEED") ? unsigned(atoi(getenv("R_ENGINE_HASH_SEED"))) * 0x2545f491u : 0u;
         if (!lightud.byaddress)
             findmodule(lightud);
         lightudready.store(true, std::memory_order_release);

@@ -77,10 +77,10 @@ const JOINT_PENALTY: f64 = 250.0;
 /// stiffer angular penalty only hides.
 const PENALTY_ANGULAR: f64 = 1000.0;
 
-/// REE_PENALTY_ANGULAR=0: an angular joint row's lagged penalty uses Penalty (750), as a linear row's does.
+/// R_ENGINE_PENALTY_ANGULAR=0: an angular joint row's lagged penalty uses Penalty (750), as a linear row's does.
 fn penalty_angular() -> f64 {
     static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
-    if crate::env_track::cached(crate::env_track::Key::REE_PENALTY_ANGULAR, &ON, |v| v != Some("0")) { PENALTY_ANGULAR } else { PENALTY }
+    if crate::env_track::cached(crate::env_track::Key::R_ENGINE_PENALTY_ANGULAR, &ON, |v| v != Some("0")) { PENALTY_ANGULAR } else { PENALTY }
 }
 /// The dual iterate a slack contact normal leaves the velocity stage's Newton matrix at, when gravity carries its body
 /// apart and the float32 free velocity overshoots the exact one: fl32(c0 + fl32(g·dt)) > c0 + g·dt, c0 the start
@@ -98,20 +98,20 @@ fn penalty_angular() -> f64 {
 /// 7e-7 from the line. Contact normals between one free body and a fixed one only: joint and limit rows and a pair of
 /// free bodies keep every iterate (no traced lane shows two free bodies leaving).
 const SLACK_EXIT_ITERATE: usize = 2;
-/// `REE_SLACK_EXIT=0` keeps every slack row for all iterates, as before the exit rule.
+/// `R_ENGINE_SLACK_EXIT=0` keeps every slack row for all iterates, as before the exit rule.
 fn slack_exit() -> bool {
     static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
-    crate::env_track::cached_os(crate::env_track::Key::REE_SLACK_EXIT, &ON, |v| v.is_none_or(|v| v != "0"))
+    crate::env_track::cached_os(crate::env_track::Key::R_ENGINE_SLACK_EXIT, &ON, |v| v.is_none_or(|v| v != "0"))
 }
-/// `REE_NEXTGEN_RAIL_CURVATURE=0` leaves a rail's curvature out of the position stage (`rail_curvature`).
+/// `R_ENGINE_NEXTGEN_RAIL_CURVATURE=0` leaves a rail's curvature out of the position stage (`rail_curvature`).
 fn rail_curvature_on() -> bool {
     static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
-    crate::env_track::cached_os(crate::env_track::Key::REE_NEXTGEN_RAIL_CURVATURE, &ON, |v| v.is_none_or(|v| v != "0"))
+    crate::env_track::cached_os(crate::env_track::Key::R_ENGINE_NEXTGEN_RAIL_CURVATURE, &ON, |v| v.is_none_or(|v| v != "0"))
 }
-/// `REE_POSITION_FRICTION=0` leaves a contact's friction rows out of the position stage, as before FRICTION-O's rule.
+/// `R_ENGINE_POSITION_FRICTION=0` leaves a contact's friction rows out of the position stage, as before FRICTION-O's rule.
 fn position_friction() -> bool {
     static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
-    crate::env_track::cached_os(crate::env_track::Key::REE_POSITION_FRICTION, &ON, |v| v.is_none_or(|v| v != "0"))
+    crate::env_track::cached_os(crate::env_track::Key::R_ENGINE_POSITION_FRICTION, &ON, |v| v.is_none_or(|v| v != "0"))
 }
 /// DebugSimPrimalCollisionVelStageMinComplianceE7 10010: contact compliance per unit of the point's inverse effective
 /// mass. A body resting on a support then sinks at `c/(1+c) · g·dt` (0.003273 stud/s at 60 Hz, solver-probes/rest-creep).
@@ -131,7 +131,7 @@ const RESOLUTION: f64 = 0.1;
 /// digits come from Studio's own position shift (maxCorr plus its final constitutive residual) at ree's depth on the first
 /// sliding solve: friction/weights-equal and slide-plastic at residues 0 and 3, 60 and 240 Hz, imply -0.0025263177 to
 /// 1.2e-10 (FRICTION-O L5). -0.0025262 tipped py's float32 write-back by one ulp there. That fit holds with the split pose
-/// step only: with the single add (`REE_POSE_SPLIT=0`) -0.0025263177 moves friction/weights-body-zero and weights-both-zero
+/// step only: with the single add (`R_ENGINE_POSE_SPLIT=0`) -0.0025263177 moves friction/weights-body-zero and weights-both-zero
 /// from f11 to f7, so the kill switch restores -0.0025262 as well.
 const SLIDE_ALLOWANCE: f64 = 0.0026264;
 fn slide_allowance_floor() -> f64 {
@@ -499,29 +499,29 @@ pub(super) struct NextGen {
     /// The frame's first fine step, and the current step's offset from it: the solver trace's clock for free flight.
     pub frame_first: usize,
     substep: usize,
-    /// The world's creation phase (REE_PHYSICS_WORLD_PHASE), recorded in the trace.
+    /// The world's creation phase (R_ENGINE_PHYSICS_WORLD_PHASE), recorded in the trace.
     pub world_phase: u8,
     solves: u64,
     trace: Option<trace::Trace>,
-    /// REE_COLD_CONTACT=0 (kill switch): a cold contact's start force keeps the older sum m·g + m_eff·v/dt instead of
+    /// R_ENGINE_COLD_CONTACT=0 (kill switch): a cold contact's start force keeps the older sum m·g + m_eff·v/dt instead of
     /// Studio's cold-contact law. False by default, so a default solver runs the law.
     cold_sum: bool,
-    /// REE_ROLL_ALLOWANCE=0 (kill switch): a rolling contact keeps the plain overlap allowance instead of shrinking it by
+    /// R_ENGINE_ROLL_ALLOWANCE=0 (kill switch): a rolling contact keeps the plain overlap allowance instead of shrinking it by
     /// its spin. False by default.
     roll_plain: bool,
-    /// REE_NEXTGEN_FRICTION_BASIS=0 (kill switch): a contact's friction tangents take glam's basis on its unit normal, as
+    /// R_ENGINE_NEXTGEN_FRICTION_BASIS=0 (kill switch): a contact's friction tangents take glam's basis on its unit normal, as
     /// before, instead of Studio's (`friction_basis`). False by default.
     glam_basis: bool,
-    /// REE_WARM_TANGENT_RHO=0 (kill switch): a warm contact's tangents take its normal's ρ instead of one sized by their
+    /// R_ENGINE_WARM_TANGENT_RHO=0 (kill switch): a warm contact's tangents take its normal's ρ instead of one sized by their
     /// own lagged friction force (share_tangent_penalties). False by default.
     warm_tangent_shared: bool,
-    /// REE_COLD_TANGENT_CAP=0 (kill switch): a cold contact's tangent penalty Penalty·m·|g| is not capped at PenaltyMax
+    /// R_ENGINE_COLD_TANGENT_CAP=0 (kill switch): a cold contact's tangent penalty Penalty·m·|g| is not capped at PenaltyMax
     /// (share_tangent_penalties). False by default.
     cold_tangent_uncapped: bool,
-    /// REE_BALL_CONTACT_CARRY=0 (kill switch): a ball pair's point keeps its carried impulse only when the cache matches
+    /// R_ENGINE_BALL_CONTACT_CARRY=0 (kill switch): a ball pair's point keeps its carried impulse only when the cache matches
     /// its feature or anchors, as before, instead of across a feature change (`carry_ball_point`). False by default.
     ball_feature_strict: bool,
-    /// REE_TANGENT_BASIS_CARRY=0 (kill switch): a warm point's tangent rows start from its carried world-space friction
+    /// R_ENGINE_TANGENT_BASIS_CARRY=0 (kill switch): a warm point's tangent rows start from its carried world-space friction
     /// force projected on this step's basis, as before, instead of from the components it had in its last basis.
     /// False by default.
     tangent_world_carry: bool,
@@ -551,17 +551,17 @@ fn mat(m: Mat3) -> [f64; 9] {
     std::array::from_fn(|i| f64::from(c[i]))
 }
 
-/// REE_SOLVED_FORCES=1: a mover force is a Prescribed row inside the solve, as before forces joined ṽ (see `Row::applied`).
+/// R_ENGINE_SOLVED_FORCES=1: a mover force is a Prescribed row inside the solve, as before forces joined ṽ (see `Row::applied`).
 fn solved_forces() -> bool {
     static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
-    crate::env_track::cached(crate::env_track::Key::REE_SOLVED_FORCES, &ON, |value| value == Some("1"))
+    crate::env_track::cached(crate::env_track::Key::R_ENGINE_SOLVED_FORCES, &ON, |value| value == Some("1"))
 }
 
-/// REE_FORCE_FLAT=0: a saturated force row keeps the curvature k·MaxForce/|f| and settles on the interior force, as
+/// R_ENGINE_FORCE_FLAT=0: a saturated force row keeps the curvature k·MaxForce/|f| and settles on the interior force, as
 /// before the flat rule (see Kind::Force in NextGen::evaluate).
 fn force_flat_off() -> bool {
     static OFF: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
-    crate::env_track::cached(crate::env_track::Key::REE_FORCE_FLAT, &OFF, |v| v == Some("0"))
+    crate::env_track::cached(crate::env_track::Key::R_ENGINE_FORCE_FLAT, &OFF, |v| v == Some("0"))
 }
 
 #[inline]
@@ -579,34 +579,34 @@ fn row6(linear: Vec3, angular: Vec3) -> [f64; 6] {
 fn dot6(a: &[f64; 6], b: &[f64; 6]) -> f64 { a.iter().zip(b).map(|(x, y)| x * y).sum() }
 
 /// Whether a pin's two-body island takes Studio's pin form of Direct_TwoBody (`direct_two_body` with `pin`): attachment 1's
-/// body eliminated first, reciprocal pivots, velocity units and the pin penalty chain (`pin_penalty`). REE_PIN_D2B=0
+/// body eliminated first, reciprocal pivots, velocity units and the pin penalty chain (`pin_penalty`). R_ENGINE_PIN_D2B=0
 /// keeps every two-body island on the plane and rod form.
 fn pin_d2b() -> bool {
     static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
-    crate::env_track::cached(crate::env_track::Key::REE_PIN_D2B, &ON, |v| v != Some("0"))
+    crate::env_track::cached(crate::env_track::Key::R_ENGINE_PIN_D2B, &ON, |v| v != Some("0"))
 }
 
-/// Whether a pin's Direct_TwoBody eliminates the body Studio numbers first in the island (body::Rank). REE_TWO_BODY_ORDER=0
+/// Whether a pin's Direct_TwoBody eliminates the body Studio numbers first in the island (body::Rank). R_ENGINE_TWO_BODY_ORDER=0
 /// eliminates attachment 1's body first, as before.
 fn two_body_order() -> bool {
     static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
-    crate::env_track::cached(crate::env_track::Key::REE_TWO_BODY_ORDER, &ON, |v| v != Some("0"))
+    crate::env_track::cached(crate::env_track::Key::R_ENGINE_TWO_BODY_ORDER, &ON, |v| v != Some("0"))
 }
 
-/// REE_TWO_BODY_PLANE=1: the plane form eliminates the body Studio numbers last, not attachment 0's. Studio's plane island
+/// R_ENGINE_TWO_BODY_PLANE=1: the plane form eliminates the body Studio numbers last, not attachment 0's. Studio's plane island
 /// numbers its bodies like a pin's, and on measure-constraints/plane-offset-clock's free pair (equal parts, attachment 0's
 /// made first) it eliminates the last. Where the two rules part (zz-probe/pin-order-size pbig1, pbig2, plate) ree's plane
 /// form is a few dozen ulps off Studio either way, so the default stays with attachment 0.
 fn plane_by_rank() -> bool {
     static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
-    crate::env_track::cached(crate::env_track::Key::REE_TWO_BODY_PLANE, &ON, |v| v == Some("1"))
+    crate::env_track::cached(crate::env_track::Key::R_ENGINE_TWO_BODY_PLANE, &ON, |v| v == Some("1"))
 }
 
-/// REE_CONTROLLER_DISC_F32=0: a ControllerManager walk's friction disc is μ·p_n in float64, as before Studio's float32
+/// R_ENGINE_CONTROLLER_DISC_F32=0: a ControllerManager walk's friction disc is μ·p_n in float64, as before Studio's float32
 /// stand force (see Kind::Tangent in NextGen::evaluate).
 fn controller_disc_f32() -> bool {
     static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
-    crate::env_track::cached(crate::env_track::Key::REE_CONTROLLER_DISC_F32, &ON, |v| v != Some("0"))
+    crate::env_track::cached(crate::env_track::Key::R_ENGINE_CONTROLLER_DISC_F32, &ON, |v| v != Some("0"))
 }
 
 /// Studio's float32 penalty chain for a pin's Direct_TwoBody, as [K, ρh, sc], for a row of PenaltyScaling `scale` on a
@@ -634,20 +634,20 @@ fn pin_penalty(scale: f32, block: f32, rigid: bool, dt: f64) -> [f32; 3] {
 /// with zero multipliers, and the friction between the blocks turns half of each launch into spin
 /// (far-origin/cutscene-props-50k, Debris4 at f10: vx 14.6 and 7.2 rad/s, Studio 30.0 and none). `Assembly::unkicked`
 /// is recorded either way, because the damp-then-add of an angular impulse reads its written spin.
-/// REE_UNKICKED_START=1 turns the rule on.
+/// R_ENGINE_UNKICKED_START=1 turns the rule on.
 /// Box on box's strict first contact and per-solve overlap test (`NextGen::box_rows_need_overlap`), on C7's framed depth.
-/// REE_BOX_OVERLAP=0 gives C7 as landed: `box_admission`'s closing and seed waiting for new pairs, then kept rows. The
+/// R_ENGINE_BOX_OVERLAP=0 gives C7 as landed: `box_admission`'s closing and seed waiting for new pairs, then kept rows. The
 /// 1e-4 first-contact tolerance comes back only with C7 off too.
 fn box_overlap_rule() -> bool {
     static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
-    crate::env_track::cached(crate::env_track::Key::REE_BOX_OVERLAP, &ON, |value| value != Some("0"))
+    crate::env_track::cached(crate::env_track::Key::R_ENGINE_BOX_OVERLAP, &ON, |value| value != Some("0"))
 }
 
 fn unkicked_start() -> bool {
     #[cfg(test)]
     if let Some(on) = UNKICKED_START.with(std::cell::Cell::get) { return on; }
     static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
-    crate::env_track::cached(crate::env_track::Key::REE_UNKICKED_START, &ON, |value| value == Some("1"))
+    crate::env_track::cached(crate::env_track::Key::R_ENGINE_UNKICKED_START, &ON, |value| value == Some("1"))
 }
 
 #[cfg(test)]
@@ -658,13 +658,13 @@ thread_local! {
 
 impl NextGen {
     pub fn new() -> Self {
-        Self { trace: trace::Trace::from_environment(), cold_sum: crate::env_track::var(crate::env_track::Key::REE_COLD_CONTACT).as_deref() == Some("0"),
-            glam_basis: crate::env_track::var(crate::env_track::Key::REE_NEXTGEN_FRICTION_BASIS).as_deref() == Some("0"),
-            roll_plain: crate::env_track::var(crate::env_track::Key::REE_ROLL_ALLOWANCE).as_deref() == Some("0"),
-            warm_tangent_shared: crate::env_track::var(crate::env_track::Key::REE_WARM_TANGENT_RHO).as_deref() == Some("0"),
-            cold_tangent_uncapped: crate::env_track::var(crate::env_track::Key::REE_COLD_TANGENT_CAP).as_deref() == Some("0"),
-            ball_feature_strict: crate::env_track::var(crate::env_track::Key::REE_BALL_CONTACT_CARRY).as_deref() == Some("0"),
-            tangent_world_carry: crate::env_track::var(crate::env_track::Key::REE_TANGENT_BASIS_CARRY).as_deref() == Some("0"),
+        Self { trace: trace::Trace::from_environment(), cold_sum: crate::env_track::var(crate::env_track::Key::R_ENGINE_COLD_CONTACT).as_deref() == Some("0"),
+            glam_basis: crate::env_track::var(crate::env_track::Key::R_ENGINE_NEXTGEN_FRICTION_BASIS).as_deref() == Some("0"),
+            roll_plain: crate::env_track::var(crate::env_track::Key::R_ENGINE_ROLL_ALLOWANCE).as_deref() == Some("0"),
+            warm_tangent_shared: crate::env_track::var(crate::env_track::Key::R_ENGINE_WARM_TANGENT_RHO).as_deref() == Some("0"),
+            cold_tangent_uncapped: crate::env_track::var(crate::env_track::Key::R_ENGINE_COLD_TANGENT_CAP).as_deref() == Some("0"),
+            ball_feature_strict: crate::env_track::var(crate::env_track::Key::R_ENGINE_BALL_CONTACT_CARRY).as_deref() == Some("0"),
+            tangent_world_carry: crate::env_track::var(crate::env_track::Key::R_ENGINE_TANGENT_BASIS_CARRY).as_deref() == Some("0"),
             ..Self::default() }
     }
 
@@ -699,7 +699,7 @@ impl NextGen {
     /// components' length, not its projection's (shorter by the normal's turn). That matches Studio if Studio
     /// sizes from the μ it carries, which is untraced on a turned contact. Which way a flip points the friction
     /// depends on the two regimes' relative sign (friction_basis), which those stationarities, being norms, cannot see.
-    /// `world` (REE_TANGENT_BASIS_CARRY=0) projects the carried world-space force on this step's basis instead.
+    /// `world` (R_ENGINE_TANGENT_BASIS_CARRY=0) projects the carried world-space force on this step's basis instead.
     fn warm_tangents(warm: &Impulse, t1: Vec3, t2: Vec3, world: bool) -> [f32; 2] {
         if world { [warm.tangent.dot(t1), warm.tangent.dot(t2)] } else { warm.basis }
     }
@@ -718,7 +718,7 @@ impl NextGen {
     /// built on the unit direction, so they stay square to a float32 face normal 0.99999994 long (a ball resting on a
     /// floor keeps qx exactly 0, measure-contact/supported-restitution; a basis built on the shorter normal tilts t1 by
     /// 1.19e-7 into it, and the resting creep then turns the ball by 2.3e-12 at frame 4). `glam` keeps the previous
-    /// basis, glam's on the same unit direction (REE_NEXTGEN_FRICTION_BASIS=0).
+    /// basis, glam's on the same unit direction (R_ENGINE_NEXTGEN_FRICTION_BASIS=0).
     fn friction_basis(normal: Vec3, glam: bool) -> (Vec3, Vec3) {
         let direction = normal.normalize();
         if glam {
@@ -818,7 +818,7 @@ impl NextGen {
                 continue;
             }
             // A new contact may have to wait for overlap first (`first_contact_tolerance`), and box on box keeps its rows
-            // only while it overlaps (`box_rows_need_overlap`). With REE_BOX_OVERLAP=0 a new box–box pair follows
+            // only while it overlaps (`box_rows_need_overlap`). With R_ENGINE_BOX_OVERLAP=0 a new box–box pair follows
             // `box_admission` instead and a kept one keeps its rows.
             let recheck = cache.len != 0 && Self::box_rows_need_overlap(&a.shape, &b.shape);
             if (cache.len == 0 || recheck) && !held && match admission.get(pair_index).copied().flatten() {
@@ -1111,7 +1111,7 @@ impl NextGen {
     /// - Box on box is strict too, with its depth read in float32 in each box's frame (collide/framed.rs
     ///   `round_to_faces`): boxes at y = 0.5, 1.5, 2.5, 3.5 falling together leave L3 1.19e-7 into L2, which Studio
     ///   admits on tick 3 (nextgen-triage/stack-touching-three and -four), and measure-contact/incline's 48 lanes all
-    ///   match Studio at frame 1 with it. `box_rows_need_overlap` is the other half of the rule. With REE_BOX_OVERLAP=0
+    ///   match Studio at frame 1 with it. `box_rows_need_overlap` is the other half of the rule. With R_ENGINE_BOX_OVERLAP=0
     ///   which new box–box pairs wait is `box_admission`.
     fn first_contact_tolerance(a: &super::collide::Shape, b: &super::collide::Shape) -> Option<f32> {
         use super::collide::Shape::{self, Ball, Box, CornerWedge, Hull, Wedge};
@@ -1143,7 +1143,7 @@ impl NextGen {
     /// {L4,L5} 4.77e-7 and {L8,L9} 9.54e-7 between free boxes move neither box; Studio's solver traces (measure-contact/
     /// box-cofall-admit lanes 4 and 8, perf-baseline/tower-ten-high solve 5260) admit such a pair and drop it on the next
     /// solve without overlap, which is the default rule (`box_rows_need_overlap`), so this waiting is
-    /// REE_BOX_OVERLAP=0's. tower-levels' poses match either way (its pin test passes with the rule on).
+    /// R_ENGINE_BOX_OVERLAP=0's. tower-levels' poses match either way (its pin test passes with the rule on).
     /// nextgen-triage/stack-touching-* r0: L2–L3 at 1.19e-7 is admitted on tick 3, with L1–L2. Pair order does not
     /// matter: waiting pairs are decided after every seed, and an admitted waiting pair seeds both its ends in turn, to a
     /// fixpoint (`seed_waiting`). One pass instead leaves tower-levels' third birth phase 0.33 stud off where the
@@ -1672,7 +1672,7 @@ impl NextGen {
     /// The force a contact row's start penalty is sized by: max(m·g, F), F its lagged force once it has one. A cold
     /// contact (no lagged force yet) takes F = m_eff·(g_c + v/dt): the force that stops its approach v within the step
     /// after gravity's share g_c along its normal (`closing`, see closing_gravity), m_eff the point's effective mass.
-    /// `closing` None keeps the older cold sum m·g + m_eff·v/dt (REE_COLD_CONTACT=0, or a tangent row).
+    /// `closing` None keeps the older cold sum m·g + m_eff·v/dt (R_ENGINE_COLD_CONTACT=0, or a tangent row).
     fn start_force(eq: &Eq, effective: f64, approach: f64, g: f64, closing: Option<f64>) -> f64 {
         if eq.lagged > 0.0 { return (eq.mass * g).max(eq.lagged); }
         match closing {
@@ -1713,16 +1713,16 @@ impl NextGen {
     /// tangents by the weight alone, ρ_t = max(min(Penalty·m·|g|, PenaltyMax)/240², 1/w_t). m is the normal's mass,
     /// ree's lighter-end mass, measured; 1/w_t is the tangent row's own effective mass, computed once per step here,
     /// when the rows are prepared. Studio 0.749 solver traces at world phase 3 (FRICTION-O fo-probe, worst relative gap
-    /// of the impact solve's inertial term over every iterate, REE_COLD_CONTACT=0 -> on, which switches both halves of
+    /// of the impact solve's inertial term over every iterate, R_ENGINE_COLD_CONTACT=0 -> on, which switches both halves of
     /// the cold law): a cube freed and written into the floor 2.2e-1 -> 2.5e-6, with bounce 0 2.7e-1 -> 3.1e-6, over a
     /// gap 2.1e-1 -> 1.4e-6, sliding in 5.6e-2 -> 2.5e-7, into a wall 2.2e-2 -> 1.1e-7, at zero gravity 5.3e-1 ->
     /// 1.2e-6. What decided this half: gravity along n instead of |g| misses the wall by 1.0e-1; without the 1/w_t
     /// floor zero gravity misses by 0.53 (no fixed ρ_t gets under 1.8e-2); for two free bodies the sum, the heavier end
     /// and the reduced mass miss by 1.3e-3, 1.1e-3 and 6.0e-4, the lighter end by 2.9e-7. `cold` false
-    /// (REE_COLD_CONTACT=0) shares the normal's ρ on a cold contact too. PenaltyMax caps this half as well: on the
+    /// (R_ENGINE_COLD_CONTACT=0) shares the normal's ρ on a cold contact too. PenaltyMax caps this half as well: on the
     /// heavy cube's cold solve Studio has ρ_t = ρ_n = 1e9/240² = 17361.1, where Penalty·m·|g|/240² is 39256.3; capping
     /// it takes heavy-slide's cold solve 1.5e-4 -> 2.0e-7 and heavy-land's 7.2e-3 -> 1.8e-7. `cold_cap` false
-    /// (REE_COLD_TANGENT_CAP=0) leaves it uncapped. 
+    /// (R_ENGINE_COLD_TANGENT_CAP=0) leaves it uncapped. 
     ///
     /// A warm contact's tangents are sized by their own lagged force too, not the normal's: a contact pressed harder
     /// than its weight (an impact's second step, a stack) gets its normal ρ from the lagged normal force and its tangent
@@ -1732,7 +1732,7 @@ impl NextGen {
     /// m·g 662, friction 2326) 4.8e-3 -> 9.9e-6, which Studio's iterates pin on the start of the friction multiplier
     /// against the curvature; fo-probe/cold-pair-drop f11 (a cube resting on a dropped plate, sticking) 1.9e-2 -> 7.4e-5,
     /// where friction·(lagged normal) gives 2.4e-3. Without the m·g floor the weight-sized solves of those probes miss
-    /// by up to 0.4. `warm` false (REE_WARM_TANGENT_RHO=0) shares the normal's ρ on a warm contact.
+    /// by up to 0.4. `warm` false (R_ENGINE_WARM_TANGENT_RHO=0) shares the normal's ρ on a warm contact.
     fn share_tangent_penalties(eqs: &mut [Eq], local: &Local, g: f64, dt: f64, cold: bool, warm: bool, cold_cap: bool) {
         for e in 0..eqs.len() {
             if eqs[e].kind == Kind::Normal && !eqs[e].joint && e + 2 < eqs.len() && eqs[e + 1].kind == Kind::Tangent && eqs[e + 2].kind == Kind::TangentSecond {
@@ -1859,7 +1859,7 @@ impl NextGen {
                     // float32 step: f32(p_n/h32)·h32 with h32 = f32(dt), 549.3599854 for ground-walk-stop's 2.8-mass
                     // root at 60 Hz, where float64 p_n/dt gives 549.3600464. Offline this gives ground-walk-stop and
                     // sensor-step-walk f5 vx 4.32457495 as Studio does (4.32457542 in float64). Fitted at 60 Hz only.
-                    // Off with REE_CONTROLLER_DISC_F32=0.
+                    // Off with R_ENGINE_CONTROLLER_DISC_F32=0.
                     let h32 = f64::from(dt as f32);
                     let bound = normal.map_or(0.0, |n| if n.joint && controller_disc_f32() {
                         n.friction * (f64::from((n.p / h32) as f32) * h32)

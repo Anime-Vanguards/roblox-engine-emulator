@@ -2,8 +2,8 @@
 //! build and environment ([`super`]) when one runs, or when jobs come in a burst ([`BURST`]): then it
 //! is started (once, under a lock, detached from the caller) when missing. The client prints what the
 //! command printed and exits with its code. It runs the command itself otherwise (a lone job), when
-//! the service cannot be reached, and for a Luau profile (RUR_LUAU_PROFILE or
-//! RUR_LUAU_ALLOC_PROFILE, sampled in the process that runs the VM).
+//! the service cannot be reached, and for a Luau profile (R_INTERFACE_LUAU_PROFILE or
+//! R_INTERFACE_LUAU_ALLOC_PROFILE, sampled in the process that runs the VM).
 
 use std::{
     fs::OpenOptions,
@@ -29,7 +29,7 @@ pub fn cli(argv: &[String], record: bool) -> i32 {
         return 1;
     }
     // (a profile is of this process, and so is a run's host, Context.HostCall's: the client runs the command itself)
-    if ["RUR_LUAU_PROFILE", "RUR_LUAU_ALLOC_PROFILE"].iter().any(|name| std::env::var_os(name).is_some_and(|value| !value.is_empty())) || crate::profiler::requested(&args) || crate::hostcall::configured() {
+    if ["R_INTERFACE_LUAU_PROFILE", "R_INTERFACE_LUAU_ALLOC_PROFILE"].iter().any(|name| std::env::var_os(name).is_some_and(|value| !value.is_empty())) || crate::profiler::requested(&args) || crate::hostcall::configured() {
         return run_here(&args, record);
     }
     let Some(state_dir) = super::default_state_dir("ree") else { return 2 };
@@ -63,7 +63,7 @@ pub fn cli(argv: &[String], record: bool) -> i32 {
 
 /// The command run by this process after all, on a thread with an engine's stack ([`command::on_run_stack`]): the client
 /// itself asks a service and prints its reply, which the thread it was called on is enough for (the `ree` binary calls
-/// it on the process's first thread, with 1 MiB). The charge tally (`RUR_CHARGE_TALLY`) is the thread's that ran the
+/// it on the process's first thread, with 1 MiB). The charge tally (`R_INTERFACE_CHARGE_TALLY`) is the thread's that ran the
 /// engine, so it is printed from there.
 fn run_here(args: &[String], record: bool) -> i32 {
     // (the pool a run of its own sizes, whichever way the client came to run it: a profile, a host, no service)
@@ -311,7 +311,7 @@ enum ServiceBinary {
 }
 
 impl ServiceBinary {
-    /// `REE_SERVICE_LINK`: `0` a copy, `1` a link, and otherwise what costs no copy on the system (`unix`: the binary
+    /// `R_ENGINE_SERVICE_LINK`: `0` a copy, `1` a link, and otherwise what costs no copy on the system (`unix`: the binary
     /// itself; Windows: a link).
     fn chosen(setting: Option<&str>, unix: bool) -> ServiceBinary {
         match setting {
@@ -517,7 +517,7 @@ fn start(state_dir: &Path, build: &str, env: &str) -> Result<ServiceInfo, String
     let state_dir = &std::path::absolute(state_dir).map_err(|e| format!("{}: {e}", state_dir.display()))?;
     let running = std::env::current_exe().map_err(|e| format!("locating ree: {e}"))?;
     // (the binaries' lock is kept until the service's process is started from its file: service_binary_held)
-    let (exe, bin_lock) = match ServiceBinary::chosen(std::env::var("REE_SERVICE_LINK").ok().as_deref(), cfg!(unix)) {
+    let (exe, bin_lock) = match ServiceBinary::chosen(std::env::var("R_ENGINE_SERVICE_LINK").ok().as_deref(), cfg!(unix)) {
         ServiceBinary::Itself => {
             // (what an earlier start left in the state dir; a service that still runs from one, or is being started
             // from one, keeps its file. Without the lock nothing is removed: the files go on a later start.)
@@ -650,9 +650,9 @@ mod tests {
         assert_eq!(service_binary(&exe, &linked, "b", true).unwrap(), link, "made once");
         let left: Vec<String> = std::fs::read_dir(linked.join("bin")).unwrap().map(|entry| entry.unwrap().file_name().to_string_lossy().into_owned()).collect();
         assert_eq!(left, [link.file_name().unwrap().to_string_lossy().into_owned()], "no other build's file nor a temporary one");
-        // Switching from link=true to link=false (REE_SERVICE_LINK=0) must produce an independent copy rather than reusing the hard link.
+        // Switching from link=true to link=false (R_ENGINE_SERVICE_LINK=0) must produce an independent copy rather than reusing the hard link.
         let copy_after_link = service_binary(&exe, &linked, "b", false).unwrap();
-        assert!(!crate::files::same_file(&copy_after_link, &exe), "REE_SERVICE_LINK=0 must not reuse an existing hard link");
+        assert!(!crate::files::same_file(&copy_after_link, &exe), "R_ENGINE_SERVICE_LINK=0 must not reuse an existing hard link");
         assert_eq!(std::fs::read(&copy_after_link).unwrap(), b"the running binary");
         // Cleanup must not delete another concurrent starter's fresh .tmp file.
         let fresh_tmp = linked.join("bin").join("ree-other.99999-0.tmp");
@@ -759,7 +759,7 @@ mod tests {
         let _ = std::fs::remove_dir_all(&state);
     }
 
-    /// With no setting a service's binary costs no copy: the binary itself on Unix, a link on Windows. `REE_SERVICE_LINK`
+    /// With no setting a service's binary costs no copy: the binary itself on Unix, a link on Windows. `R_ENGINE_SERVICE_LINK`
     /// asks for a copy (0) or a link (1) on either.
     #[test]
     fn a_services_binary_is_no_copy_unless_one_is_asked_for() {

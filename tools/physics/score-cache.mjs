@@ -1,5 +1,5 @@
 // A per-scene cache of scored rows, so scoring an unchanged ree executable again skips the scenes it already scored.
-// A row is reused only when everything that could change it is the same: the executable's SHA-256, every REE_*
+// A row is reused only when everything that could change it is the same: the executable's SHA-256, every R_ENGINE_*
 // variable, the scene's source, its truth file (and whether its archived object and raw step witnesses are present),
 // the solver profile (startup setting, residue and flag file), the Studio pin, the score version, the requested birth
 // ticks, and the scorer itself (every tools/physics module and Luau helper, and the batch runner it falls back to).
@@ -39,7 +39,7 @@ export function scorerDigest(root = here) {
 }
 
 export function reeEnvironment(env = process.env) {
-	return Object.keys(env).filter(k => /^REE_/i.test(k)).sort().map(k => [k.toUpperCase(), env[k]]);
+	return Object.keys(env).filter(k => /^R_ENGINE_/i.test(k)).sort().map(k => [k.toUpperCase(), env[k]]);
 }
 
 // Completed raw capture sessions for a scene: decode() may read a step witness from them, so their presence is part of

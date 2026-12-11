@@ -1,4 +1,4 @@
-//! Optional sampling profiler for the engine's Luau VM (`RUR_LUAU_PROFILE=<file>`: the native app
+//! Optional sampling profiler for the engine's Luau VM (`R_INTERFACE_LUAU_PROFILE=<file>`: the native app
 //! and `rur-native engine`, so every host).
 //!
 //! A ticker thread advances a shared counter every millisecond. The VM's existing interrupt
@@ -8,20 +8,20 @@
 //! (`root;caller;callee count`) read by flame graph tools, with separate `startup` and `frames`
 //! roots. Without the environment variable the interrupt only performs one relaxed load.
 //!
-//! `RUR_LUAU_PROFILE_CLOCK=work` profiles the engine's work clock (cost.rs) instead of the host's: a
+//! `R_INTERFACE_LUAU_PROFILE_CLOCK=work` profiles the engine's work clock (cost.rs) instead of the host's: a
 //! stack is recorded each time another microsecond of Studio time has been charged (the VM's
 //! instructions, calls and allocations, a datatype operation's host call, the Instance API's reads
 //! and calls), weighted by that charge, so a CFrame operation costs the 15 ns the model fitted to
 //! Studio, not what the emulator's Rust takes, and a run gives the same profile every time. The
-//! weights are milliseconds like the time profile's (rounded); `RUR_LUAU_PROFILE_UNIT=us` writes
+//! weights are milliseconds like the time profile's (rounded); `R_INTERFACE_LUAU_PROFILE_UNIT=us` writes
 //! microseconds.
 //!
-//! `RUR_LUAU_ALLOC_PROFILE=<file>` samples allocations instead of time. The VM's `onallocate`
+//! `R_INTERFACE_LUAU_ALLOC_PROFILE=<file>` samples allocations instead of time. The VM's `onallocate`
 //! callback sees every allocation, those of a native function included (the stack then ends in the
 //! native function, `rep [C]:-1 @-1`). An allocation of `size` bytes is recorded with probability
 //! `size / step` (always when it is at least `step`) and weighted by the inverse, so the folded
 //! totals estimate the bytes allocated without aliasing with a program's own period.
-//! `RUR_LUAU_ALLOC_STEP=<bytes>` sets the step (default 1024; 1 records every allocation). The bytes go
+//! `R_INTERFACE_LUAU_ALLOC_STEP=<bytes>` sets the step (default 1024; 1 records every allocation). The bytes go
 //! to `<file>` and the allocation counts to `<file>.counts`, both in the folded-stack format of
 //! the time profile. A realloc counts the bytes it grows by (what paces the collector), a shrink
 //! nothing. A realloc of a thread's own stack or call-info array calls back before the thread
@@ -350,7 +350,7 @@ struct Samples {
     /// The work-clock profile: seconds of Studio time per stack, and the total when last sampled
     work: FxHashMap<String, f64>,
     work_seen: f64,
-    /// Weights in microseconds instead of milliseconds (`RUR_LUAU_PROFILE_UNIT=us`)
+    /// Weights in microseconds instead of milliseconds (`R_INTERFACE_LUAU_PROFILE_UNIT=us`)
     microseconds: bool,
 }
 
@@ -394,7 +394,7 @@ pub(crate) fn set_active_here(time: bool, allocations: bool) -> (bool, bool) {
     (LOCAL_ENABLED.with(|enabled| enabled.replace(time)), LOCAL_ALLOC_ENABLED.with(|enabled| enabled.replace(allocations)))
 }
 
-/// Starts sampling on this thread when `RUR_LUAU_PROFILE` (time) or `RUR_LUAU_ALLOC_PROFILE`
+/// Starts sampling on this thread when `R_INTERFACE_LUAU_PROFILE` (time) or `R_INTERFACE_LUAU_ALLOC_PROFILE`
 /// (allocations) names an output file.
 pub fn begin() -> Option<ProfileGuard> {
     let time = begin_time();
@@ -403,11 +403,11 @@ pub fn begin() -> Option<ProfileGuard> {
 }
 
 fn begin_time() -> bool {
-    let Some(path) = std::env::var_os("RUR_LUAU_PROFILE").filter(|path| !path.is_empty()) else {
+    let Some(path) = std::env::var_os("R_INTERFACE_LUAU_PROFILE").filter(|path| !path.is_empty()) else {
         return false;
     };
-    let work_clock = std::env::var("RUR_LUAU_PROFILE_CLOCK").as_deref() == Ok("work");
-    let microseconds = std::env::var("RUR_LUAU_PROFILE_UNIT").as_deref() == Ok("us");
+    let work_clock = std::env::var("R_INTERFACE_LUAU_PROFILE_CLOCK").as_deref() == Ok("work");
+    let microseconds = std::env::var("R_INTERFACE_LUAU_PROFILE_UNIT").as_deref() == Ok("us");
     begin_time_at(PathBuf::from(path), work_clock, microseconds)
 }
 
@@ -462,10 +462,10 @@ pub fn set_work_source(work: Rc<Cell<f64>>, drained: Rc<Cell<f64>>, counters: *c
 }
 
 fn begin_allocations_from_env() -> bool {
-    let Some(path) = std::env::var_os("RUR_LUAU_ALLOC_PROFILE").filter(|path| !path.is_empty()) else {
+    let Some(path) = std::env::var_os("R_INTERFACE_LUAU_ALLOC_PROFILE").filter(|path| !path.is_empty()) else {
         return false;
     };
-    let step = std::env::var("RUR_LUAU_ALLOC_STEP").ok().and_then(|step| step.parse().ok()).unwrap_or(1024);
+    let step = std::env::var("R_INTERFACE_LUAU_ALLOC_STEP").ok().and_then(|step| step.parse().ok()).unwrap_or(1024);
     begin_allocations(PathBuf::from(path), step);
     true
 }
@@ -733,7 +733,7 @@ pub fn install(lua: &mlua::Lua) {
     if allocations && !suite_allocations {
         hook_allocations(lua);
     } else if allocations {
-        eprintln!("RUR_LUAU_ALLOC_PROFILE is not written: the profile's own allocation profile (--profile alloc) takes the VM's allocation callback");
+        eprintln!("R_INTERFACE_LUAU_ALLOC_PROFILE is not written: the profile's own allocation profile (--profile alloc) takes the VM's allocation callback");
     }
     if suite {
         crate::profiler::install(lua);

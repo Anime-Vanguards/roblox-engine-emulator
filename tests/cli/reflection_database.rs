@@ -16,7 +16,7 @@ fn a_local_reflection_database_is_not_read() {
         std::fs::write(root.join(name), bytes).unwrap();
         let output = Command::new(env!("CARGO_BIN_EXE_ree"))
             .args(["run", "--harness", &root.join("Probe.luau").to_string_lossy(), "--roots", &root.join("empty").to_string_lossy(), "--seconds", "0.1"])
-            .env("RUR_STATE_DIR", root.join("state"))
+            .env("R_INTERFACE_STATE_DIR", root.join("state"))
             .env("RBX_DATABASE", root.join(name))
             .output()
             .unwrap();

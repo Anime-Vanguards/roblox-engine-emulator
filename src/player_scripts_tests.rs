@@ -241,7 +241,7 @@ fn the_profile_field_is_a_boolean_of_loopback_runs() {
     let _ = std::fs::remove_dir_all(&dir);
 }
 
-/// The install is the parent of RUR_ROBLOX_CONTENT's content folder when it holds the player scripts, else the newest
+/// The install is the parent of R_INTERFACE_ROBLOX_CONTENT's content folder when it holds the player scripts, else the newest
 /// Windows install that does; never one without them
 #[test]
 fn the_install_is_found_as_rur_finds_studio() {
@@ -259,7 +259,7 @@ fn the_install_is_found_as_rur_finds_studio() {
     let set = |content: Option<PathBuf>| {
         let base = base.clone();
         move |name: &str| match name {
-            "RUR_ROBLOX_CONTENT" => content.clone().map(PathBuf::into_os_string),
+            "R_INTERFACE_ROBLOX_CONTENT" => content.clone().map(PathBuf::into_os_string),
             "LOCALAPPDATA" => Some(base.clone().into_os_string()),
             _ => None,
         }

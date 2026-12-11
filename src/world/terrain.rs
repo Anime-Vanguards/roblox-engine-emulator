@@ -1,4 +1,4 @@
-//! Terrain voxels (REE_TERRAIN_VOXELS): the Workspace's Terrain as a sparse grid of 4-stud cells, each a material and an
+//! Terrain voxels (R_ENGINE_TERRAIN_VOXELS): the Workspace's Terrain as a sparse grid of 4-stud cells, each a material and an
 //! occupancy, written by `FillBlock`, `FillBall`, `FillWedge`, `FillRegion`, `WriteVoxels` and an explosion's crater, read by
 //! `ReadVoxels` and counted by `CountCells`. Nothing collides with it yet: the cells are data only.
 //!
@@ -44,11 +44,11 @@ use crate::{
     services::MethodFn,
 };
 
-/// REE_TERRAIN_VOXELS=0: Terrain holds no voxels, as before: its Fill*, ReadVoxels and WriteVoxels are not emulated, CountCells
+/// R_ENGINE_TERRAIN_VOXELS=0: Terrain holds no voxels, as before: its Fill*, ReadVoxels and WriteVoxels are not emulated, CountCells
 /// returns 0 and an explosion's crater cuts nothing.
 pub fn voxels_on() -> bool {
     static ON: OnceLock<bool> = OnceLock::new();
-    crate::env_track::cached(crate::env_track::Key::REE_TERRAIN_VOXELS, &ON, |value| value != Some("0"))
+    crate::env_track::cached(crate::env_track::Key::R_ENGINE_TERRAIN_VOXELS, &ON, |value| value != Some("0"))
 }
 
 /// A cell's side, in studs

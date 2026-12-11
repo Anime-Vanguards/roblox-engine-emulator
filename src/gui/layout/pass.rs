@@ -3829,7 +3829,7 @@ impl<'a> Pass<'a> {
             // over the scale in float32: a 200 x 100 frame at (20, 30) reads 300 x 150 at (30, 45), a (0.25, 10) one centred
             // 415.00003 x 265 at 592.5, a wrapped AutomaticSize Y label's TextBounds 280 x 169.56 where unscaled it is
             // 189 x 113.04; the ScreenGui keeps the screen's AbsoluteSize, and a new Scale fires the label's TextBounds
-            // Changed. RUR_SCREEN_UISCALE=0: ignored, as before.
+            // Changed. R_INTERFACE_SCREEN_UISCALE=0: ignored, as before.
             let scale = if class == c.ScreenGui && self.l.screen_ui_scale { self.own_scale(root) } else { 1.0 };
             let mut record = Record {
                 x,

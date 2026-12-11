@@ -2,7 +2,7 @@
 #
 # What it does: a table key that is an object hashes by an id handed out the first time it is a key (an Instance
 # userdata, tag 73, by its creation serial), so `pairs` visits a table keyed by objects in the same order in every run.
-# REE_HASH_SEED=<n> deals a different order, the same in every run; REE_HASH_ADDRESS=1 hashes by address as upstream
+# R_ENGINE_HASH_SEED=<n> deals a different order, the same in every run; R_ENGINE_HASH_ADDRESS=1 hashes by address as upstream
 # does.
 #
 # Why upstream lacks it: hashing by address is cheaper, and a game never depends on the order being reproducible.
@@ -65,12 +65,12 @@ index 2ad7474..bbb6674 100644
 +// a table keyed by objects (so the order handlers run in, and where each one's work lands in a frame). An Instance (userdata tag 73,
 +// lua/raw.rs: slot index, generation, creation serial) hashes by its serial. Any other object (table, function, thread, buffer, userdata) hashes by an
 +// id handed out the first time it is a key, from a per-thread counter; the map forgets it when the object is freed (lgc.cpp freeobj,
-+// HASHIDBIT marks the objects that have one). REE_HASH_ADDRESS=1 hashes by address, as stock Luau does.
++// HASHIDBIT marks the objects that have one). R_ENGINE_HASH_ADDRESS=1 hashes by address, as stock Luau does.
 +static unsigned int mixid(unsigned int h)
 +{
-+    // REE_HASH_SEED=<n> deals every id a different table order, the same in every run: what a code change that only reorders
++    // R_ENGINE_HASH_SEED=<n> deals every id a different table order, the same in every run: what a code change that only reorders
 +    // handlers writes is measured against (a trace differ's noise floor)
-+    static const unsigned int seed = getenv("REE_HASH_SEED") ? unsigned(atoi(getenv("REE_HASH_SEED"))) * 0x2545f491u : 0u;
++    static const unsigned int seed = getenv("R_ENGINE_HASH_SEED") ? unsigned(atoi(getenv("R_ENGINE_HASH_SEED"))) * 0x2545f491u : 0u;
 +    h += seed;
 +    h ^= h >> 16;
 +    h *= 0xc2b2ae35u;
@@ -93,7 +93,7 @@ index 2ad7474..bbb6674 100644
 +
 +static LuaNode* hashgcobject(const LuaTable* t, GCObject* o)
 +{
-+    static const bool byaddress = getenv("REE_HASH_ADDRESS") != nullptr;
++    static const bool byaddress = getenv("R_ENGINE_HASH_ADDRESS") != nullptr;
 +    if (byaddress)
 +        return hashpointer(t, o);
 +

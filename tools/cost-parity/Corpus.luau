@@ -3111,7 +3111,7 @@ local function languageRows(Language)
 	return Rows
 end
 
--- ree's VM work counters across one call (ree with REE_WORK_COUNTERS=1 only; the engine has no os.workcounters): what a
+-- ree's VM work counters across one call (ree with R_ENGINE_WORK_COUNTERS=1 only; the engine has no os.workcounters): what a
 -- round did, for fitting prices to the engine's times (tools/cost-parity/fit.py)
 local Counters = (os :: any).workcounters
 local CounterKeys = { "allocated", "ccalls", "tmcalls", "hostcalls", "objects", "stored", "rehashed", "hostnanos", "vectormagnitudes", "vectorunits", "vectormethods",

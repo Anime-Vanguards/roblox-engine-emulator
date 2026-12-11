@@ -51,7 +51,7 @@ const guide = [
 	`${command} run                    Score all captured scenarios`,
 	`${command} run --solver both      Compare both solvers on the same scenarios`,
 	`${command} run --canary           Score a 60-scene stratified probe set in the foreground`,
-	`${command} run --sweep-env REE_A=1,REE_B=1+REE_C=2   Score one exe under each switch set, compared with the base`,
+	`${command} run --sweep-env R_ENGINE_A=1,R_ENGINE_B=1+R_ENGINE_C=2   Score one exe under each switch set, compared with the base`,
 	`${command} capture                Capture missing or stale scenarios twice`,
 	`${command} explain group/name     Print the first difference side by side`,
 	`${command} perf                   Time the performance scenarios`,
@@ -270,7 +270,7 @@ export function options(argv) {
 	if (opts.pending && !opts.capture) throw new Error("--pending requires --capture");
 	if (opts["birth-ticks"] != null && (opts.capture || opts.perf || opts.clock || opts.restore || opts.compact || opts.ci))
 		throw new Error("Use run or explain --birth-ticks N to select a native first-step count.");
-	const phase = opts["birth-ticks"] ?? (!opts.capture && !opts.perf && !opts.ci ? process.env.REE_PHYSICS_BIRTH_TICKS : null);
+	const phase = opts["birth-ticks"] ?? (!opts.capture && !opts.perf && !opts.ci ? process.env.R_ENGINE_PHYSICS_BIRTH_TICKS : null);
 	if (phase != null) {
 		if (!/^[0-7]$/.test(phase)) throw new Error("Choose a birth count from 0 through 7 fine steps.");
 		opts.birthTicks = Number(phase);
@@ -318,7 +318,7 @@ export function options(argv) {
 	if (opts.canary && (!scoring || opts.ci)) throw new Error(`Use ${command} run --canary [--solver nextgen] for the stratified probe set.`);
 	if (opts.sweepEnv) {
 		if (!scoring || opts.ci || opts.out || opts.previous || opts.solver === "both")
-			throw new Error(`Use ${command} run [names] --sweep-env REE_A=1,REE_B=1+REE_C=2 [--solver nextgen] [--json file]; a sweep writes no scoreboard.`);
+			throw new Error(`Use ${command} run [names] --sweep-env R_ENGINE_A=1,R_ENGINE_B=1+R_ENGINE_C=2 [--solver nextgen] [--json file]; a sweep writes no scoreboard.`);
 		opts.sweep = sweepMatrix(opts.sweepEnv);
 	}
 	opts.solver ??= opts.ci && supportsNextgen(reePath(opts)) ? "both" : "legacy";
@@ -346,24 +346,24 @@ export function timingSelection(items, named) {
 	return named ? items : items.filter(s => s.tags.has("perf"));
 }
 
-// --sweep-env: the REE_* switch sets to score one exe under. Commas separate sets, `+` joins switches within a set, a
+// --sweep-env: the R_ENGINE_* switch sets to score one exe under. Commas separate sets, `+` joins switches within a set, a
 // bare name means NAME=1 and NAME= unsets it; the option can repeat. The first arm is always the caller's own
 // environment ("base"), which the others are compared with.
-const SWEEP_RESERVED = new Set(["REE_BIN", "REE_PHYSICS", "REE_PHYSICS_SOLVER"]);
+const SWEEP_RESERVED = new Set(["R_ENGINE_BIN", "R_ENGINE_PHYSICS", "R_ENGINE_PHYSICS_SOLVER"]);
 export function sweepMatrix(specs) {
 	const arms = [{ label: "base", env: {} }];
 	for (const set of specs.flatMap(spec => spec.split(",")).map(s => s.trim()).filter(Boolean)) {
 		const env = {};
 		for (const part of set.split("+").map(s => s.trim()).filter(Boolean)) {
 			const [name, ...rest] = part.split("=");
-			if (!/^REE_[A-Z0-9_]+$/.test(name) || SWEEP_RESERVED.has(name))
-				throw new Error(`--sweep-env takes REE_* switches (not ${name || part}${SWEEP_RESERVED.has(name) ? ", which the harness sets" : ""}), e.g. REE_A=1,REE_B=1+REE_C=2`);
+			if (!/^R_ENGINE_[A-Z0-9_]+$/.test(name) || SWEEP_RESERVED.has(name))
+				throw new Error(`--sweep-env takes R_ENGINE_* switches (not ${name || part}${SWEEP_RESERVED.has(name) ? ", which the harness sets" : ""}), e.g. R_ENGINE_A=1,R_ENGINE_B=1+R_ENGINE_C=2`);
 			env[name] = rest.length ? rest.join("=") : "1";
 		}
 		const label = Object.entries(env).map(([k, v]) => k + "=" + v).join("+");
 		if (label && !arms.some(a => a.label === label)) arms.push({ label, env });
 	}
-	if (arms.length < 2) throw new Error("--sweep-env needs at least one REE_* switch set");
+	if (arms.length < 2) throw new Error("--sweep-env needs at least one R_ENGINE_* switch set");
 	return arms;
 }
 
@@ -448,7 +448,7 @@ export function parentNames(pid = process.ppid) {
 }
 
 function agentJobPath() {
-	if (process.env.REE_PHYSICS_AGENT_JOB) return process.env.REE_PHYSICS_AGENT_JOB;
+	if (process.env.R_ENGINE_PHYSICS_AGENT_JOB) return process.env.R_ENGINE_PHYSICS_AGENT_JOB;
 	for (let dir = here; ; dir = path.dirname(dir)) {
 		const folder = path.join(dir, ".tools");
 		const found = fs.existsSync(folder) && fs.readdirSync(folder).map(name => path.join(folder, name, "tools", "agent-job.mjs")).find(f => fs.existsSync(f));
@@ -592,7 +592,7 @@ function capture(items, opts, scratch) {
 	if (opts.perf) items = timingSelection(items, opts.names.length > 0);
 	const mode = opts.perf ? "timing" : "trace";
 	if (opts.resume) {
-		if (!cache) throw new Error("Set REE_PHYSICS_TRUTH_CACHE to a writable directory to recover individual takes");
+		if (!cache) throw new Error("Set R_ENGINE_PHYSICS_TRUTH_CACHE to a writable directory to recover individual takes");
 		const folder = path.resolve(opts.resume), native = attestedSession(folder, undefined, undefined, true);
 		const manifest = read(path.join(folder, "capture.json")), errorFile = path.join(folder, "capture-errors.json");
 		if (manifest.studio && manifest.studio !== studio) throw new Error("Resume with the same Studio startup settings as the original capture.");
@@ -811,7 +811,7 @@ function tracedTakes(items, takes, scratch) {
 // residue bit for bit (keepSolverTraces); otherwise it is dropped with a note. A failure here is a note, never a lost
 // capture.
 export function traceProbeTakes(items, opts, scratch, cache) {
-	if (!cache) return ["Solver traces not kept: set REE_PHYSICS_TRUTH_CACHE to keep them."];
+	if (!cache) return ["Solver traces not kept: set R_ENGINE_PHYSICS_TRUTH_CACHE to keep them."];
 	const folder = path.join(scratch, "solver-trace");
 	fs.mkdirSync(folder, { recursive: true });
 	const manifest = path.join(folder, "capture.json");
@@ -829,7 +829,7 @@ export function traceProbeTakes(items, opts, scratch, cache) {
 // big for the repository). Only a take bit-identical to a published take is kept, so a cached trace is always of a run
 // the truth recorded. solve-diff.mjs reads them there by default. Returns notes.
 export function keepSolverTraces(items, scratch, takes, cache, agree = (s, raw) => traceAgreement(s, raw, readTruth(s))) {
-	if (!cache) return ["Solver traces not kept: set REE_PHYSICS_TRUTH_CACHE to keep them."];
+	if (!cache) return ["Solver traces not kept: set R_ENGINE_PHYSICS_TRUTH_CACHE to keep them."];
 	const notes = [];
 	let stored = 0, dropped = 0;
 	for (const { s, n, raw, tag, section } of tracedTakes(items.filter(solverTraceScene), takes, scratch)) {
@@ -866,7 +866,7 @@ export function captureLoopbackSessions(items, opts, scratch) {
 	if (!opts["birth-witness"] || solver.name !== "nextgen")
 		throw new Error("Loopback --sessions needs the birth witness and the NextGen solver: capture --solver nextgen group/name --sessions 2.");
 	const cache = cacheDirectory();
-	if (!cache) throw new Error("Set REE_PHYSICS_TRUTH_CACHE to a writable directory to combine loopback sessions");
+	if (!cache) throw new Error("Set R_ENGINE_PHYSICS_TRUTH_CACHE to a writable directory to combine loopback sessions");
 	const sessions = opts.sessions, rounds = 4 * sessions, problems = [];
 	for (const [i, s] of items.entries()) {
 		let found = loopbackResidues(s, opts.takes, cache, opts["birth-witness"], sessions);
@@ -904,7 +904,7 @@ export function loopbackResidues(s, count, cache, witness, sessions, recorded = 
 // round captures one more session for every scene still short of N.
 function captureResidues(items, opts, scratch) {
 	const cache = cacheDirectory();
-	if (!cache) throw new Error("Set REE_PHYSICS_TRUTH_CACHE to a writable directory to combine creation residues");
+	if (!cache) throw new Error("Set R_ENGINE_PHYSICS_TRUTH_CACHE to a writable directory to combine creation residues");
 	if (items.some(s => s.context !== items[0].context || s.context === "loopback"))
 		throw new Error("Select one playing role for a targeted creation residue.");
 	const witness = opts["birth-witness"], sessions = opts.sessions, problems = [];
@@ -1019,19 +1019,19 @@ export async function runPhysicsBatchAsync(ree, items, scratch, extra, birthTick
 		return reeRun(s,scratch,[...extra,"--frame-times",file],1,false,observeSteps);
 	});
 	const controlledEnv={...process.env};
-	if (items.every(s => s.replayFrameClock)) controlledEnv.REE_FROZEN_CLOCK = "1";
+	if (items.every(s => s.replayFrameClock)) controlledEnv.R_ENGINE_FROZEN_CLOCK = "1";
 	if (worldPhase != null) {
-		delete controlledEnv.REE_PHYSICS_BIRTH_TICKS;
-		controlledEnv.REE_PHYSICS_WORLD_PHASE=String(worldPhase);
+		delete controlledEnv.R_ENGINE_PHYSICS_BIRTH_TICKS;
+		controlledEnv.R_ENGINE_PHYSICS_WORLD_PHASE=String(worldPhase);
 	} else if (birthTicks != null) {
-		delete controlledEnv.REE_PHYSICS_WORLD_PHASE;
-		controlledEnv.REE_PHYSICS_BIRTH_TICKS=String(birthTicks);
+		delete controlledEnv.R_ENGINE_PHYSICS_WORLD_PHASE;
+		controlledEnv.R_ENGINE_PHYSICS_BIRTH_TICKS=String(birthTicks);
 	}
 	const label = observeSteps || birthTicks != null || worldPhase != null ? "reeProcess.replay" : "reeProcess.pass1";
 	const pass1 = birthTicks == null && worldPhase == null && !observeSteps;
 	if (boardJobs) {
 		// (jobs share a process only with jobs that need exactly this environment)
-		const group = JSON.stringify(["REE_FROZEN_CLOCK", "REE_PHYSICS_WORLD_PHASE", "REE_PHYSICS_BIRTH_TICKS", "RAYON_NUM_THREADS"].map(k => controlledEnv[k] ?? null));
+		const group = JSON.stringify(["R_ENGINE_FROZEN_CLOCK", "R_ENGINE_PHYSICS_WORLD_PHASE", "R_ENGINE_PHYSICS_BIRTH_TICKS", "RAYON_NUM_THREADS"].map(k => controlledEnv[k] ?? null));
 		return Promise.all(items.map((s, idx) => {
 			const key = s.name + (pass1 ? "|1" : "|r"), seconds = jobSeconds.known.get(key) ?? jobSeconds.estimate(s);
 			const bodies = Number(s.name.match(/(\d{3,4})/)?.[1] ?? 4);
@@ -1143,8 +1143,8 @@ function saveJobSeconds(pack, name) {
 async function spawnBatch(ree, specs, workers, env, label) {
 	const results = new Array(specs.length).fill(null);
 	results.walls = new Array(specs.length).fill(null);
-	const fromEnvironment = Number(process.env.REE_MAX_WALL_SECONDS?.trim() || NaN);
-	const envTimeoutMs = Number(process.env.REE_BATCH_TIMEOUT_MS?.trim() || NaN);
+	const fromEnvironment = Number(process.env.R_ENGINE_MAX_WALL_SECONDS?.trim() || NaN);
+	const envTimeoutMs = Number(process.env.R_ENGINE_BATCH_TIMEOUT_MS?.trim() || NaN);
 	let maxCapSeconds = 0;
 	const jobs = specs.map((run, idx) => {
 		const cap = Number.isFinite(fromEnvironment) ? fromEnvironment : 600 + 20 * run.seconds;
@@ -1464,32 +1464,32 @@ function inspectReeBinary(ree, needDigest) {
 }
 
 function reePath(opts) {
-	return path.resolve(opts.ree || process.env.REE_BIN || path.join(here, "../../target/release", process.platform === "win32" ? "ree.exe" : "ree"));
+	return path.resolve(opts.ree || process.env.R_ENGINE_BIN || path.join(here, "../../target/release", process.platform === "win32" ? "ree.exe" : "ree"));
 }
 
 // Main's board, published once per landing by the team's merge train: a plain full board (`run [--solver …] --ree <exe>
 // --out <dir>`) of an executable and a clean tools/physics tree that already have one is copied, not scored again.
 // The executable is matched by its SHA-256, the tree by its git id. Any other option scores as usual, and so does a
-// REE_* switch or a truth cache other than the default one the board was scored against, saying why on stderr.
-// AV_REUSE_MAIN_BOARD=0 always scores; REE_PHYSICS_MAIN_BOARDS names the published boards' folder.
+// R_ENGINE_* switch or a truth cache other than the default one the board was scored against, saying why on stderr.
+// AV_REUSE_MAIN_BOARD=0 always scores; R_ENGINE_PHYSICS_MAIN_BOARDS names the published boards' folder.
 const PLAIN_RUN = new Set(["--ree", "--out", "--solver", "--workers"]);
-const NEUTRAL_ENV = new Set(["REE_BIN", "REE_PHYSICS_TRUTH_CACHE", "REE_PHYSICS_MAIN_BOARDS"]);
+const NEUTRAL_ENV = new Set(["R_ENGINE_BIN", "R_ENGINE_PHYSICS_TRUTH_CACHE", "R_ENGINE_PHYSICS_MAIN_BOARDS"]);
 
 function publishedBoardsRoot(env) {
-	if (env.REE_PHYSICS_MAIN_BOARDS) return env.REE_PHYSICS_MAIN_BOARDS;
+	if (env.R_ENGINE_PHYSICS_MAIN_BOARDS) return env.R_ENGINE_PHYSICS_MAIN_BOARDS;
 	return null;
 }
 
-// The truth cache published boards are scored against: truth.mjs's default, with REE_PHYSICS_TRUTH_CACHE unset.
+// The truth cache published boards are scored against: truth.mjs's default, with R_ENGINE_PHYSICS_TRUTH_CACHE unset.
 function defaultTruthCache() {
 	return null;
 }
 
 function sameTruthCache(env) {
-	if (!env.REE_PHYSICS_TRUTH_CACHE) return true;
+	if (!env.R_ENGINE_PHYSICS_TRUTH_CACHE) return true;
 	const fallback = defaultTruthCache();
 	const norm = dir => (process.platform === "win32" ? path.resolve(dir).toLowerCase() : path.resolve(dir));
-	return Boolean(fallback) && norm(env.REE_PHYSICS_TRUTH_CACHE) === norm(fallback);
+	return Boolean(fallback) && norm(env.R_ENGINE_PHYSICS_TRUTH_CACHE) === norm(fallback);
 }
 
 export function reusePublishedBoard(argv, opts, env = process.env) {
@@ -1513,9 +1513,9 @@ export function reusePublishedBoard(argv, opts, env = process.env) {
 	const hit = metas.find(meta => meta.exeSha256 === exe);
 	const source = hit && (opts.solver === "both" ? hit.dir : path.join(hit.dir, opts.solver));
 	if (!source || !fs.existsSync(path.join(source, "scoreboard.json"))) return null;
-	const switches = Object.keys(env).filter(key => key.startsWith("REE_") && !NEUTRAL_ENV.has(key));
+	const switches = Object.keys(env).filter(key => key.startsWith("R_ENGINE_") && !NEUTRAL_ENV.has(key));
 	const why = switches.length ? `${switches.join(", ")} set`
-		: !sameTruthCache(env) ? `REE_PHYSICS_TRUTH_CACHE=${env.REE_PHYSICS_TRUTH_CACHE} is not the truth cache main's board was scored against` : null;
+		: !sameTruthCache(env) ? `R_ENGINE_PHYSICS_TRUTH_CACHE=${env.R_ENGINE_PHYSICS_TRUTH_CACHE} is not the truth cache main's board was scored against` : null;
 	if (why) {
 		console.error(`[run.mjs] not reusing published main board ${source}: ${why}; scoring`);
 		return null;
@@ -1875,8 +1875,8 @@ export async function main(argv) {
 		boardYield = sessionYield(opts);
 		await boardYield?.refresh();
 		const ree = reePath(opts);
-		if (key === solver.name) process.env.REE_PHYSICS_SOLVER = solver.name;
-		else delete process.env.REE_PHYSICS_SOLVER; // Replay the saved Workspace rollout setting.
+		if (key === solver.name) process.env.R_ENGINE_PHYSICS_SOLVER = solver.name;
+		else delete process.env.R_ENGINE_PHYSICS_SOLVER; // Replay the saved Workspace rollout setting.
 		if (opts.solver === "nextgen" && !supportsNextgen(ree))
 			throw new Error("NextGen requires a ree executable with --physics-solver nextgen. Check --ree.");
 		if (opts["ree-only"]) {
@@ -1930,7 +1930,7 @@ export async function main(argv) {
 		const writeScoreboard = Boolean(opts.out || ((!opts.perf || opts.solver === "legacy") && opts.birthTicks == null && !opts.ci && !opts.explain && !opts.names.length && !opts.json));
 		const needPrevious = Boolean(opts.ci || writeScoreboard || opts.json);
 		const { active, build } = inspectReeBinary(ree, needPrevious);
-		process.env.REE_PHYSICS = "1";
+		process.env.R_ENGINE_PHYSICS = "1";
 		const extra = active ? ["--physics", "on"] : [];
 		fs.mkdirSync(path.join(scratch, "empty"));
 		const previousFile = path.join(boardRoot, "scoreboard.json");
@@ -2557,7 +2557,7 @@ export async function sceneReplays(ree, name, scratch) {
 	const [s] = scenariosDirect([name]);
 	if (!s) throw new Error(`no scenario ${name}`);
 	fs.mkdirSync(path.join(scratch, "empty"), { recursive: true });
-	process.env.REE_PHYSICS = "1";
+	process.env.R_ENGINE_PHYSICS = "1";
 	const extra = ["--physics", "on"];
 	const [runs, { prepared }] = await Promise.all([runPhysicsBatchAsync(ree, [s], scratch, extra, null), prepareTruthsAsync([s], new Set())]);
 	const entry = prepared.get(s.name);

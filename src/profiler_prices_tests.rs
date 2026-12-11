@@ -3,10 +3,10 @@
 //! builtin call are the clock's own charges, read off a profile, so none is calibrated). Ignored by default (a session takes a
 //! minute); its output is the table prices.rs holds:
 //!
-//!   REE_CALIBRATE_SESSIONS=<file> cargo test --release --lib -- --ignored --nocapture --exact profiler_prices_tests::calibrate_prices
+//!   R_ENGINE_CALIBRATE_SESSIONS=<file> cargo test --release --lib -- --ignored --nocapture --exact profiler_prices_tests::calibrate_prices
 //!
 //! A session runs [`calibrate_prices_once`] in several processes of its own (the test binary again), each one's figures a ratio's
-//! median over its rounds; with REE_CALIBRATE_SESSIONS it adds the session's figures to that file, and prints the table of every
+//! median over its rounds; with R_ENGINE_CALIBRATE_SESSIONS it adds the session's figures to that file, and prints the table of every
 //! session the file holds: the median of all their processes' medians, with the least and greatest as the spread. What moves from
 //! one process to the next (code placement, the clock's frequency) and from one session to the next (the machine's other work at
 //! another time) is the uncertainty, which one session's processes understate: run sessions at different times. Every loop runs in a module's environment (safe, as the engine makes
@@ -298,7 +298,7 @@ fn calibrate_prices() {
     }
     // (the sessions so far, this one with them: each a line of its processes' figures)
     let mut sessions = 1;
-    if let Some(file) = std::env::var_os("REE_CALIBRATE_SESSIONS") {
+    if let Some(file) = std::env::var_os("R_ENGINE_CALIBRATE_SESSIONS") {
         let session = serde_json::json!({
             "when": std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_secs(),
             "bases": bases, "cases": cases.iter().map(|(name, ratios)| (name.clone(), serde_json::json!(ratios))).collect::<serde_json::Map<_, _>>(),

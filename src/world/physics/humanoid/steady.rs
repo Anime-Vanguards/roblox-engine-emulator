@@ -42,7 +42,7 @@ pub(super) struct Steady {
 
 impl Steady {
     pub fn new() -> Self {
-        let mode = match crate::env_track::var(crate::env_track::Key::REE_HUMANOID_STEADY).as_deref() {
+        let mode = match crate::env_track::var(crate::env_track::Key::R_ENGINE_HUMANOID_STEADY).as_deref() {
             Some("0" | "off") => Mode::Ordinary,
             Some("verify") => Mode::Verify,
             _ => Mode::Advance,

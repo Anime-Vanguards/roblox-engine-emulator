@@ -19,7 +19,7 @@
 //             holds an Enum.Font's: a least-squares line `round(a x size + c)` over 23 sizes, a line `floor(height x size)`
 //             (a cloud face measuring as a family file's face of its own measures with that file's table).
 //
-//   REE_PARITY_CAPTURE="<command>" node tools/text-faces.mjs [--families <dir>] [--cloud <id,...>]   # capture, then write both
+//   R_ENGINE_PARITY_CAPTURE="<command>" node tools/text-faces.mjs [--families <dir>] [--cloud <id,...>]   # capture, then write both
 //   node tools/text-faces.mjs --from <outputs.json>                                 # write from a capture's output
 //   ... --keep <outputs.json>                                                        # also keep the capture's output there
 import { spawnSync } from "node:child_process";
@@ -57,9 +57,9 @@ function candidates() {
 
 /** The sweep over `families` in a client of its own: the capture's output */
 function capture(families) {
-	const command = process.env.REE_PARITY_CAPTURE;
+	const command = process.env.R_ENGINE_PARITY_CAPTURE;
 	if (!command) {
-		console.error("text-faces: set REE_PARITY_CAPTURE to the parity capture command, or pass --from <outputs.json>");
+		console.error("text-faces: set R_ENGINE_PARITY_CAPTURE to the parity capture command, or pass --from <outputs.json>");
 		process.exit(2);
 	}
 	const scratch = fs.mkdtempSync(path.join(os.tmpdir(), "ree-text-faces-"));

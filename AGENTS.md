@@ -91,7 +91,7 @@ nearly every file.
   ownership, groups and friends, the game's ids and the stores' starting data come only from `Options::profile`
   (`src/client_profile.rs`, docs/engine.md "Client profile"): read them through it (`engine.profile()`, its accessors), add a
   field there for anything new a client reads about itself, and never add a constant, an Options field or a flag of its own.
-- **Names other tools set stay as they are**: environment variables (`RUR_*`, `REE_*`), chunk names (`=rur.prelude`,
+- **Names other tools set stay as they are**: environment variables (`R_INTERFACE_*`, `R_ENGINE_*`), chunk names (`=rur.prelude`,
   `=rur.record`, ...) and the `RURFixtures` folder keep their names, because rur's tools set them and its golden output
   records them.
 

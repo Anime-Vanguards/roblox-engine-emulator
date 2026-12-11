@@ -255,7 +255,7 @@ fn main() {
     #[cfg(all(windows, target_env = "msvc", target_arch = "x86_64", not(feature = "dhat-heap")))]
     let _ = cpp_heap::link_anchor();
     let argv: Vec<String> = std::env::args().collect();
-    // (REE_HOST_CALL and REE_HOST_TOKEN out of the environment before anything else runs, so no process ree starts sees them; a
+    // (R_ENGINE_HOST_CALL and R_ENGINE_HOST_TOKEN out of the environment before anything else runs, so no process ree starts sees them; a
     // run's Context.HostCall reads them from here: hostcall.rs)
     // SAFETY: the process's first thread, before it starts any other
     let host_call = unsafe { roblox_engine_emulator::hostcall::take_environment(matches!(argv.get(1).map(String::as_str), Some("record" | "run"))) };
@@ -283,7 +283,7 @@ fn main() {
         eprintln!("ree {}: {error}", argv[1]);
         std::process::exit(2);
     }
-    if std::env::var_os("RUR_CHARGE_TALLY").is_some() {
+    if std::env::var_os("R_INTERFACE_CHARGE_TALLY").is_some() {
         roblox_engine_emulator::cost::enable_tally();
     }
     let service = argv.iter().any(|arg| arg == "--service");

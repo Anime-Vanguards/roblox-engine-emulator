@@ -34,7 +34,7 @@ pub const SCHEMA: &str = include_str!("../data/client-profile.schema.json");
 
 /// The environment variable naming the default profile: layers as `--client-profile` takes them, separated by `;` (inline
 /// JSON may hold `;`: [`split_spec`]). The command line's `--client-profile` layers go over it.
-pub const ENV: &str = "REE_CLIENT_PROFILE";
+pub const ENV: &str = "R_ENGINE_CLIENT_PROFILE";
 
 /// What a client is played on: its inputs' defaults ([`Device`]), and for a phone the work clock's phone prices
 /// (cost.rs `device_scale`).

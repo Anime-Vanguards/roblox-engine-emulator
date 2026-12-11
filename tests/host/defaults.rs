@@ -34,10 +34,10 @@ fn assert_service_paths_are_absolute() {
     assert_eq!(absolute_paths(&inline), inline);
 }
 
-/// Child process: ree's binary defaults, after `init_binary` finds no ree checkout above `REE_TEST_BINARY_SOURCE`.
+/// Child process: ree's binary defaults, after `init_binary` finds no ree checkout above `R_ENGINE_TEST_BINARY_SOURCE`.
 #[test]
 fn binary_defaults() {
-    let Some(source) = std::env::var_os("REE_TEST_BINARY_SOURCE") else { return };
+    let Some(source) = std::env::var_os("R_ENGINE_TEST_BINARY_SOURCE") else { return };
     let root = std::env::current_dir().unwrap();
     roblox_engine_emulator::init_binary(Path::new(&source), None).unwrap();
 
@@ -79,10 +79,10 @@ fn binary_defaults() {
     assert!(prepared.snapshot_dir.is_none());
 }
 
-/// Child process: a host that depends on ree keeps the defaults it had, where `REE_TEST_HOST` is the repo they name.
+/// Child process: a host that depends on ree keeps the defaults it had, where `R_ENGINE_TEST_HOST` is the repo they name.
 #[test]
 fn consumer_defaults() {
-    let Some(expected) = std::env::var_os("REE_TEST_HOST") else { return };
+    let Some(expected) = std::env::var_os("R_ENGINE_TEST_HOST") else { return };
     let expected = PathBuf::from(expected);
     assert_ne!(env!("CARGO_PKG_NAME"), "roblox-engine-emulator", "the host is not ree");
 
@@ -108,9 +108,9 @@ fn consumer_defaults() {
 /// launch does.
 #[test]
 fn binary_without_cache() {
-    let Some(source) = std::env::var_os("REE_TEST_BINARY_WITHOUT_CACHE") else { return };
+    let Some(source) = std::env::var_os("R_ENGINE_TEST_BINARY_WITHOUT_CACHE") else { return };
     roblox_engine_emulator::init_binary(Path::new(&source), None).unwrap();
-    let expected = "cannot find a per-user cache folder; set RUR_STATE_DIR to a writable folder";
+    let expected = "cannot find a per-user cache folder; set R_INTERFACE_STATE_DIR to a writable folder";
     assert_eq!(roblox_engine_emulator::Engine::new(Options::default()).err().unwrap(), expected);
     assert_eq!(launch::prepare(&Default::default(), &default_repo()).err().unwrap(), expected);
 }
@@ -155,18 +155,18 @@ fn a_consumer_keeps_its_checkout_and_dot_fallback() {
     // the child runs from `root`, with no cache folder chosen by the environment
     let child = |exe: &Path, test: &str| {
         let mut command = Command::new(exe);
-        command.args(["--exact", test, "--nocapture"]).env_remove("RUR_STATE_DIR").env_remove("RUR_CACHE_DIR").current_dir(&root);
+        command.args(["--exact", test, "--nocapture"]).env_remove("R_INTERFACE_STATE_DIR").env_remove("R_INTERFACE_CACHE_DIR").current_dir(&root);
         command
     };
     let (locked_out, dot_out, binary_out, no_cache_out) = std::thread::scope(|scope| {
         // with a lockfile above the executable the repo is that checkout
-        let h_locked = scope.spawn(|| child(&binary, "consumer_defaults").env("REE_TEST_HOST", &host).output().unwrap());
+        let h_locked = scope.spawn(|| child(&binary, "consumer_defaults").env("R_ENGINE_TEST_HOST", &host).output().unwrap());
         // without a lockfile it is `.`
-        let h_dot = scope.spawn(|| child(&binary_without_lock, "consumer_defaults").env("REE_TEST_HOST", Path::new(".")).output().unwrap());
+        let h_dot = scope.spawn(|| child(&binary_without_lock, "consumer_defaults").env("R_ENGINE_TEST_HOST", Path::new(".")).output().unwrap());
         // ree's own binary, with the per-user folders redirected into the made-up root
         let h_binary = scope.spawn(|| {
             child(&binary_without_lock, "binary_defaults")
-                .env("REE_TEST_BINARY_SOURCE", &binary_without_lock)
+                .env("R_ENGINE_TEST_BINARY_SOURCE", &binary_without_lock)
                 .env("LOCALAPPDATA", root.join("local"))
                 .env("HOME", root.join("home"))
                 .env("XDG_CACHE_HOME", root.join("xdg"))
@@ -176,7 +176,7 @@ fn a_consumer_keeps_its_checkout_and_dot_fallback() {
         // the same binary where the environment names no per-user folder at all
         let h_no_cache = scope.spawn(|| {
             child(&binary_without_lock, "binary_without_cache")
-                .env("REE_TEST_BINARY_WITHOUT_CACHE", &binary_without_lock)
+                .env("R_ENGINE_TEST_BINARY_WITHOUT_CACHE", &binary_without_lock)
                 .env_remove("LOCALAPPDATA")
                 .env_remove("HOME")
                 .env_remove("XDG_CACHE_HOME")

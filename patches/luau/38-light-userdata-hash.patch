@@ -6,7 +6,7 @@
 # handed out the first time it is a key, from a per-thread map (04's ids; 65,536 a thread, then by address). A static's
 # address moves with the image base (ASLR), so the registry's slots, the order the collector marked it in and the work of
 # each collector step differed between two copies of one build, and with them when a step came due; with it a run and
-# its replay take every step at the same point. REE_HASH_SEED offsets these hashes too; REE_HASH_ADDRESS=1 hashes by
+# its replay take every step at the same point. R_ENGINE_HASH_SEED offsets these hashes too; R_ENGINE_HASH_ADDRESS=1 hashes by
 # address as upstream does.
 #
 # Why upstream lacks it: hashing by address is cheaper, and a game never depends on the collector's pace being
@@ -59,11 +59,11 @@ index b6cbc4a..178bacb 100644
 +// addresses of statics, which move with the image base (ASLR), so the registry's slots, the order the collector marks it in, the work
 +// of each of its steps and so GCthreshold differed between two runs of one build. An address inside the module the VM is linked into
 +// hashes by its offset from the module's base, the same in every run of one build; any other address by an id handed out the first
-+// time it is a key, as an object's is (up to LIGHTUD_IDS a thread; past that, by address). REE_HASH_SEED offsets both;
-+// REE_HASH_ADDRESS=1 hashes by address, as stock Luau does.
++// time it is a key, as an object's is (up to LIGHTUD_IDS a thread; past that, by address). R_ENGINE_HASH_SEED offsets both;
++// R_ENGINE_HASH_ADDRESS=1 hashes by address, as stock Luau does.
 +struct LightudHash
 +{
-+    uintptr_t base; // the module: an address in [base, base + size) hashes by its offset (size 0 under REE_HASH_ADDRESS)
++    uintptr_t base; // the module: an address in [base, base + size) hashes by its offset (size 0 under R_ENGINE_HASH_ADDRESS)
 +    uintptr_t size;
 +    unsigned int seed;
 +    bool byaddress;
@@ -131,8 +131,8 @@ index b6cbc4a..178bacb 100644
 +    static std::once_flag once;
 +    std::call_once(once, []
 +    {
-+        lightud.byaddress = getenv("REE_HASH_ADDRESS") != nullptr;
-+        lightud.seed = getenv("REE_HASH_SEED") ? unsigned(atoi(getenv("REE_HASH_SEED"))) * 0x2545f491u : 0u;
++        lightud.byaddress = getenv("R_ENGINE_HASH_ADDRESS") != nullptr;
++        lightud.seed = getenv("R_ENGINE_HASH_SEED") ? unsigned(atoi(getenv("R_ENGINE_HASH_SEED"))) * 0x2545f491u : 0u;
 +        if (!lightud.byaddress)
 +            findmodule(lightud);
 +        lightudready.store(true, std::memory_order_release);

@@ -15,7 +15,7 @@ node tools/parity/run.mjs --no-batch                     # Run each probe in a `
 node tools/parity/run.mjs --lines actual.json             # Save every probe's lines and errors for a byte comparison
 
 # Re-capture expected outputs after a Roblox update
-REE_PARITY_CAPTURE="<command>" node tools/parity/run.mjs --capture [probe ...]
+R_ENGINE_PARITY_CAPTURE="<command>" node tools/parity/run.mjs --capture [probe ...]
 ```
 
 `cargo test --release --test parity` enforces the exact same checks across client, server, and loopback sets: any line that previously matched must keep matching, any remaining discrepancy must be recorded in `known*.json`, and newly matching entries are flagged so you can remove them from `known*.json`.
@@ -61,14 +61,14 @@ A probe that plays an animation names a real asset, which the real engine fetche
   - `place=studio` — capture on a place that holds what Studio puts into every place it opens (StarterPlayer's script folders, TextChatService's configurations), which a place file other tools wrote lacks; `ree` has them in every run.
   - `joints=off` — a paired probe whose place has `StarterPlayer.AvatarJointUpgrade` Disabled (characters rigged with Motor6Ds): the capture sets it in its place copy, and `ree` runs the project `places/joints-off.project.json` (`AvatarJointUpgrade_SerializedRollout`, the name a place file keeps it under) in place of the empty roots.
   - `web=off` — a paired probe whose session cannot reach Roblox's web, as no `ree` run can: the capture sends every request its server and client make to a closed port (`HTTPS_PROXY`), so each fails to connect, and its header says so. So a probe whose answer depends on the web (an avatar's appearance or how long it takes, a group's info) is captured with it: `loopback/character_appearance_offline`, `loopback/character_join`.
-  - `-- parity: device=desktop rendered` — capture on a rendered 1920x1080 desktop client at device scale 1 (58 px top-bar inset); `ree` runs it with that screen (`--client-profile` with the inset, `--scale 1`). `--rur <checkout>` runs it through rur's layer instead (`RUR_NATIVE_ENGINE` overrides the `rur-native` binary).
+  - `-- parity: device=desktop rendered` — capture on a rendered 1920x1080 desktop client at device scale 1 (58 px top-bar inset); `ree` runs it with that screen (`--client-profile` with the inset, `--scale 1`). `--rur <checkout>` runs it through rur's layer instead (`R_INTERFACE_BIN` overrides the `rur-native` binary).
   - `device=phone` — capture on the sim's phone, a headless 844 x 390 touch-screen client (58 px top-bar inset); `ree` runs it with the client profile preset `phone` (that screen, touch input), and not on a server.
 - Capture new probes twice and verify identical output before checking them in.
 - A probe of what crosses between a server and its clients (remotes, replication, shared clocks) or how a value is packed to cross (JSON, buffers, attributes) goes into a group of `NETWORKING` in `tools/parity-page/collect.mjs`, the parity page's Networking category. `collect.test.mjs` fails when a `remote_*`, `replicat*` or `clients_*` probe is left out.
 
 ## Capture harness contract
 
-`expected/*.txt` headers record the Roblox engine version and date. `--capture` executes `<REE_PARITY_CAPTURE> <bodies.json> <outputs.json>`:
+`expected/*.txt` headers record the Roblox engine version and date. `--capture` executes `<R_ENGINE_PARITY_CAPTURE> <bodies.json> <outputs.json>`:
 - Input: `[{"name", "body", "server"?}]`.
 - Output: `{"engine", "date", "probes": {"<name>": {"ok", "lines", "error", "engine"?}}}`.
 - Run client bodies at identity 2 (unless overridden) in a play client with `Workspace.SignalBehavior = Deferred`; run `"server": true` bodies as a server `Script` in `ServerScriptService` at identity 2.

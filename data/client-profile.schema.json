@@ -33,9 +33,9 @@
 			"type": "object",
 			"additionalProperties": false,
 			"properties": {
-				"name": { "description": "Player.Name (--player, RUR_PLAYER). Unset: Player", "type": "string", "minLength": 1 },
-				"displayName": { "description": "Player.DisplayName (RUR_PLAYER_DISPLAY). Unset: the name", "type": "string" },
-				"userId": { "description": "Player.UserId (RUR_PLAYER_ID). Unset: 1", "$ref": "#/$defs/id" },
+				"name": { "description": "Player.Name (--player, R_INTERFACE_PLAYER). Unset: Player", "type": "string", "minLength": 1 },
+				"displayName": { "description": "Player.DisplayName (R_INTERFACE_PLAYER_DISPLAY). Unset: the name", "type": "string" },
+				"userId": { "description": "Player.UserId (R_INTERFACE_PLAYER_ID). Unset: 1", "$ref": "#/$defs/id" },
 				"accountAge": { "description": "Player.AccountAge in days. Unset: 0", "type": "integer", "minimum": 0 },
 				"membershipType": { "description": "Player.MembershipType: an Enum.MembershipType item's name (None, Premium). Unset: None", "type": "string" },
 				"hasVerifiedBadge": { "description": "Player.HasVerifiedBadge, and UserService's HasVerifiedBadge for the player. Unset: false", "type": "boolean" },
@@ -48,7 +48,7 @@
 			"type": "object",
 			"additionalProperties": false,
 			"properties": {
-				"kind": { "description": "--device, REE_DEVICE: the inputs' defaults, and a phone's work-clock prices. Unset: desktop", "enum": ["desktop", "touch", "gamepad", "phone"] },
+				"kind": { "description": "--device, R_ENGINE_DEVICE: the inputs' defaults, and a phone's work-clock prices. Unset: desktop", "enum": ["desktop", "touch", "gamepad", "phone"] },
 				"inputs": {
 					"description": "UserInputService's *Enabled inputs; each unset one follows the kind",
 					"type": "object",
@@ -67,7 +67,7 @@
 				"lastInputType": { "description": "UserInputService:GetLastInputType(): an Enum.UserInputType item's name. Unset: Touch, Gamepad1, Focus in edit mode, else MouseMovement", "type": "string" },
 				"tenFootInterface": { "description": "GuiService:IsTenFootInterface() (a console). Unset: false", "type": "boolean" },
 				"viewport": { "description": "The screen (--viewport). Unset: 1920 x 1080", "$ref": "#/$defs/size" },
-				"camera": { "description": "The start camera's ViewportSize when it differs from the screen (--camera, RUR_CAMERA). Unset: the viewport", "$ref": "#/$defs/size" },
+				"camera": { "description": "The start camera's ViewportSize when it differs from the screen (--camera, R_INTERFACE_CAMERA). Unset: the viewport", "$ref": "#/$defs/size" },
 				"topbarInset": { "description": "GuiService's topbar inset in pixels (GetGuiInset, TopbarInset, GetInsetArea, the camera's screen forms). Unset: 0", "type": "number", "minimum": 0 },
 				"networkPing": { "description": "Player:GetNetworkPing() in seconds. Unset: 0.05", "type": "number", "minimum": 0 }
 			}
@@ -162,7 +162,7 @@
 			"type": "object",
 			"additionalProperties": false,
 			"properties": {
-				"placeId": { "description": "game.PlaceId (--place-id, RUR_PLACE_ID). Unset: the project's, else 0", "$ref": "#/$defs/id" },
+				"placeId": { "description": "game.PlaceId (--place-id, R_INTERFACE_PLACE_ID). Unset: the project's, else 0", "$ref": "#/$defs/id" },
 				"gameId": { "description": "game.GameId. Unset: 0", "$ref": "#/$defs/id" },
 				"creatorId": { "description": "game.CreatorId. Unset: 0", "$ref": "#/$defs/id" },
 				"creatorType": { "description": "game.CreatorType: an Enum.CreatorType item's name. Unset: Group", "type": "string" },

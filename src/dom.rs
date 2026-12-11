@@ -2964,14 +2964,14 @@ fn cframe_bits_eq(a: &rbx_dom_weak::types::CFrame, b: &rbx_dom_weak::types::CFra
 /// A part's frame after its assembly turns by `turn` about its centre `c` and moves by `moved`. A part whose origin is
 /// the centre of mass lands on the integrated centre exactly, as in Studio (fuzz-reduce-c1/r1218-block); composing the
 /// affine about the world-space centre cancels two terms of size |c| and left pz 119 ulp off at f1, 16 studs up. Parts
-/// off the centre keep the affine composition (the turned offset left welded rows worse). Kill switch REE_TURN_ABOUT_OFFSET=0.
+/// off the centre keep the affine composition (the turned offset left welded rows worse). Kill switch R_ENGINE_TURN_ABOUT_OFFSET=0.
 fn turn_about(c: glam::Vec3, moved: glam::Vec3, turn: glam::Quat, cur: glam::Affine3A) -> glam::Affine3A {
     static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
     let mut target = glam::Affine3A::from_translation(c + moved)
         * glam::Affine3A::from_quat(turn)
         * glam::Affine3A::from_translation(-c)
         * cur;
-    if glam::Vec3::from(cur.translation) == c && crate::env_track::cached(crate::env_track::Key::REE_TURN_ABOUT_OFFSET, &ON, |value| value != Some("0")) {
+    if glam::Vec3::from(cur.translation) == c && crate::env_track::cached(crate::env_track::Key::R_ENGINE_TURN_ABOUT_OFFSET, &ON, |value| value != Some("0")) {
         target.translation = (c + moved).into();
     }
     target

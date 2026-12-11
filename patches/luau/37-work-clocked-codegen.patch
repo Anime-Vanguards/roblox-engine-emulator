@@ -10,7 +10,7 @@
 # or reciprocal folds, vector sums added in the interpreter's order, and no identity folds (a * 1, a - 0, a / 1) or
 # skipped float32 round trips, which would keep a subnormal the engine's float mode flushes.
 # Under SingleStep or ProfileCalls such a proto runs interpreted. Opt-in traces cost nothing when off
-# (REE_WORK_JIT_TRACE, REE_WORK_JIT_DUMP_IR, REE_WORK_JIT_MAX, REE_WORK_JIT_ONLY).
+# (R_ENGINE_WORK_JIT_TRACE, R_ENGINE_WORK_JIT_DUMP_IR, R_ENGINE_WORK_JIT_MAX, R_ENGINE_WORK_JIT_ONLY).
 # luau_codegen_is_native says whether a function runs native code (the tests' check that it compiled).
 #
 # Why upstream lacks it: upstream has no work clock, cold counters or loop-backedge entry into compiled code.
@@ -210,7 +210,7 @@ index 6cb31c5..833baed 100644
 -    return GateFn(codeGenContext->context.gateEntry)(L, proto, target, &codeGenContext->context);
 +    int res = GateFn(codeGenContext->context.gateEntry)(L, proto, target, &codeGenContext->context);
 +
-+    static const bool kWorkJitTrace = envFlagEnabled("REE_WORK_JIT_TRACE");
++    static const bool kWorkJitTrace = envFlagEnabled("R_ENGINE_WORK_JIT_TRACE");
 +    if (LUAU_UNLIKELY(kWorkJitTrace) && res == 1 && L->ci && L->ci->p && (L->ci->p->execflags & PEF_WORK_CLOCKED) != 0 &&
 +        L->ci->savedpc >= L->ci->p->code && L->ci->savedpc < L->ci->p->code + L->ci->p->sizecode)
 +    {
@@ -308,7 +308,7 @@ index 6cb31c5..833baed 100644
      AssemblyOptions assemblyOptions;
      assemblyOptions.compilationOptions = options;
  
-+    static const bool kWorkJitDumpIr = envFlagEnabled("REE_WORK_JIT_DUMP_IR");
++    static const bool kWorkJitDumpIr = envFlagEnabled("R_ENGINE_WORK_JIT_DUMP_IR");
 +    if (LUAU_UNLIKELY(kWorkJitDumpIr) && workClocked)
 +    {
 +        std::string irText = toString(ir.function, IncludeUseInfo::No);
@@ -423,9 +423,9 @@ index 6cb31c5..833baed 100644
 +#endif
 +    if (workClocked)
 +    {
-+        static const bool kWorkJitTrace = envFlagEnabled("REE_WORK_JIT_TRACE");
-+        static const int kWorkJitMax = envIntOrDefault("REE_WORK_JIT_MAX", -1);
-+        static const int kWorkJitOnly = envIntOrDefault("REE_WORK_JIT_ONLY", -1);
++        static const bool kWorkJitTrace = envFlagEnabled("R_ENGINE_WORK_JIT_TRACE");
++        static const int kWorkJitMax = envIntOrDefault("R_ENGINE_WORK_JIT_MAX", -1);
++        static const int kWorkJitOnly = envIntOrDefault("R_ENGINE_WORK_JIT_ONLY", -1);
 +        if (LUAU_UNLIKELY(kWorkJitTrace || kWorkJitMax >= 0 || kWorkJitOnly >= 0))
 +        {
 +            static int protoCounter = 0;
@@ -732,7 +732,7 @@ index 096b717..fdc20b7 100644
 +static bool workJitTraceEnabled()
 +{
 +    static const bool enabled = []() {
-+        const char* value = std::getenv("REE_WORK_JIT_TRACE");
++        const char* value = std::getenv("R_ENGINE_WORK_JIT_TRACE");
 +        return value != nullptr && value[0] != '\0' && (value[0] != '0' || value[1] != '\0');
 +    }();
 +    return enabled;

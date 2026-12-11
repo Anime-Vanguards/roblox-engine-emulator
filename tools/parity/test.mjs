@@ -1,7 +1,7 @@
 // Tests of the parity runner (run.mjs): its line diff against the table over every line that it replaced, and what it
 // reads from one `ree run --batch` against a `ree run` process for each probe.
 //
-//   REE_TEST_BINARY=<ree> node --test tools/parity/test.mjs     (tests/standalone.rs runs it with the build's ree)
+//   R_ENGINE_TEST_BINARY=<ree> node --test tools/parity/test.mjs     (tests/standalone.rs runs it with the build's ree)
 
 import assert from "node:assert/strict";
 import fs from "node:fs";
@@ -58,13 +58,13 @@ test("a run in a process of its own is given its own cap and half a minute, and 
 	assert.equal(aloneTimeoutMs(run(), {}), (600 + 20 * 300) * 1000 + 30_000, "the process's default cap");
 	assert.equal(aloneTimeoutMs({ seconds: 120, args: [] }, {}), (600 + 20 * 120) * 1000 + 30_000);
 	assert.equal(aloneTimeoutMs(run("--max-wall-seconds", "0.35"), {}), 350 + 30_000, "the run's own");
-	assert.equal(aloneTimeoutMs(run(), { REE_MAX_WALL_SECONDS: "40" }), 40_000 + 30_000, "the environment's");
-	assert.equal(aloneTimeoutMs(run("--max-wall-seconds", "7"), { REE_MAX_WALL_SECONDS: "40" }), 7_000 + 30_000, "the run's own first");
+	assert.equal(aloneTimeoutMs(run(), { R_ENGINE_MAX_WALL_SECONDS: "40" }), 40_000 + 30_000, "the environment's");
+	assert.equal(aloneTimeoutMs(run("--max-wall-seconds", "7"), { R_ENGINE_MAX_WALL_SECONDS: "40" }), 7_000 + 30_000, "the run's own first");
 	// (no cap of its own: this process still has one)
 	assert.equal(aloneTimeoutMs(run("--max-wall-seconds", "0"), {}), (600 + 20 * 300) * 1000 + 30_000);
-	assert.equal(aloneTimeoutMs(run(), { REE_MAX_WALL_SECONDS: "0" }), (600 + 20 * 300) * 1000 + 30_000);
-	assert.equal(aloneTimeoutMs(run(), { REE_RUN_TIMEOUT_MS: "150" }), 150, "an override");
-	assert.equal(aloneTimeoutMs(run(), { REE_RUN_TIMEOUT_MS: "0" }), (600 + 20 * 300) * 1000 + 30_000, "0 is no override");
+	assert.equal(aloneTimeoutMs(run(), { R_ENGINE_MAX_WALL_SECONDS: "0" }), (600 + 20 * 300) * 1000 + 30_000);
+	assert.equal(aloneTimeoutMs(run(), { R_ENGINE_RUN_TIMEOUT_MS: "150" }), 150, "an override");
+	assert.equal(aloneTimeoutMs(run(), { R_ENGINE_RUN_TIMEOUT_MS: "0" }), (600 + 20 * 300) * 1000 + 30_000, "0 is no override");
 	assert.equal(aloneTimeoutMs(run("--max-wall-seconds", "1e12"), {}), 2_147_483_647, "what a timer takes at most");
 });
 
@@ -76,7 +76,7 @@ test("a batch gets a worker for every twelve runs, twelve at most and no more th
 	assert.equal(batchWorkers(346, 10, workerCap(undefined)), 10);
 });
 
-test("REE_PARITY_WORKERS caps a batch's workers, and anything but a whole number from 1 up leaves the cap of twelve", () => {
+test("R_ENGINE_PARITY_WORKERS caps a batch's workers, and anything but a whole number from 1 up leaves the cap of twelve", () => {
 	assert.equal(batchWorkers(346, 16, workerCap("4")), 4);
 	assert.equal(batchWorkers(346, 32, workerCap(" 20 ")), 20);
 	assert.equal(batchWorkers(23, 16, workerCap("4")), 2);
@@ -107,15 +107,15 @@ test("the paired character tools and spawn probes stand on the captured floor", 
 	}
 });
 
-const ree = process.env.REE_TEST_BINARY;
+const ree = process.env.R_ENGINE_TEST_BINARY;
 
-test("probes read from one batch as from a process each, and the batch writes no file", { skip: ree ? false : "REE_TEST_BINARY names no ree" }, () => {
+test("probes read from one batch as from a process each, and the batch writes no file", { skip: ree ? false : "R_ENGINE_TEST_BINARY names no ree" }, () => {
 	const root = fs.mkdtempSync(path.join(os.tmpdir(), "ree-parity-test-"));
 	const [batchScratch, aloneScratch] = [path.join(root, "batch"), path.join(root, "alone")];
 	for (const folder of [batchScratch, aloneScratch]) fs.mkdirSync(folder);
 	// (the runs' state, kept out of the checkout the binary is in)
-	const state = process.env.RUR_STATE_DIR;
-	process.env.RUR_STATE_DIR = path.join(root, "state");
+	const state = process.env.R_INTERFACE_STATE_DIR;
+	process.env.R_INTERFACE_STATE_DIR = path.join(root, "state");
 	try {
 		// The first probe with each option that changes a run's arguments, and three with none. (Not the script timeout's:
 		// its probe spends 17 s in timeouts, and tests/parity.rs holds it, as a batch's job, to what a client printed.)
@@ -182,8 +182,8 @@ test("probes read from one batch as from a process each, and the batch writes no
 		assert.ok(wallRes[0].errors.length > 0, "hung probe reports failure after fallback");
 
 		// Supervisor wall-clock timeout on the batched `spawnSync` kills a slow batch process and falls back to runAlone.
-		const prevTimeout = process.env.REE_BATCH_TIMEOUT_MS;
-		process.env.REE_BATCH_TIMEOUT_MS = "150";
+		const prevTimeout = process.env.R_ENGINE_BATCH_TIMEOUT_MS;
+		process.env.R_ENGINE_BATCH_TIMEOUT_MS = "150";
 		try {
 			const slowBatch = {
 				harness: path.join(batchScratch, "slow.luau"),
@@ -196,14 +196,14 @@ test("probes read from one batch as from a process each, and the batch writes no
 			assert.ok(Date.now() - supStarted < 15_000, "supervisor timeout killed hung batch promptly");
 			assert.deepEqual(supRes[1].lines, ["recovered"], "non-hung probe succeeded via runAlone fallback");
 		} finally {
-			if (prevTimeout === undefined) delete process.env.REE_BATCH_TIMEOUT_MS;
-			else process.env.REE_BATCH_TIMEOUT_MS = prevTimeout;
+			if (prevTimeout === undefined) delete process.env.R_ENGINE_BATCH_TIMEOUT_MS;
+			else process.env.R_ENGINE_BATCH_TIMEOUT_MS = prevTimeout;
 		}
 
 		// A run in a process of its own that never ends (no cap of its own: `--max-wall-seconds 0`) is stopped by this
 		// process and reported as failed. Before, the one-shot fallback had no timeout and held its caller for ever.
-		const prevAlone = process.env.REE_RUN_TIMEOUT_MS;
-		process.env.REE_RUN_TIMEOUT_MS = "1500";
+		const prevAlone = process.env.R_ENGINE_RUN_TIMEOUT_MS;
+		process.env.R_ENGINE_RUN_TIMEOUT_MS = "1500";
 		try {
 			const endless = { ...hungRun, harness: path.join(batchScratch, "endless.luau"), args: ["--roots", empty, "--seconds", "5", "--script-timeout", "0", "--max-wall-seconds", "0"] };
 			const aloneStarted = Date.now();
@@ -212,12 +212,12 @@ test("probes read from one batch as from a process each, and the batch writes no
 			assert.deepEqual(stopped.lines, []);
 			assert.match(stopped.errors.join("\n"), /did not end within 1\.5 s on the clock and was stopped/);
 		} finally {
-			if (prevAlone === undefined) delete process.env.REE_RUN_TIMEOUT_MS;
-			else process.env.REE_RUN_TIMEOUT_MS = prevAlone;
+			if (prevAlone === undefined) delete process.env.R_ENGINE_RUN_TIMEOUT_MS;
+			else process.env.R_ENGINE_RUN_TIMEOUT_MS = prevAlone;
 		}
 	} finally {
-		if (state === undefined) delete process.env.RUR_STATE_DIR;
-		else process.env.RUR_STATE_DIR = state;
+		if (state === undefined) delete process.env.R_INTERFACE_STATE_DIR;
+		else process.env.R_INTERFACE_STATE_DIR = state;
 		fs.rmSync(root, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
 	}
 });

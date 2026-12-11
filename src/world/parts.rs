@@ -770,11 +770,11 @@ pub fn install(engine: &Rc<Engine>) {
     }
 }
 
-/// REE_ANIM_CONSTRAINT_READS=0: an AnimationConstraint's Part0 / Part1 / C0 / C1 read what is stored (nil and the identity), as
+/// R_ENGINE_ANIM_CONSTRAINT_READS=0: an AnimationConstraint's Part0 / Part1 / C0 / C1 read what is stored (nil and the identity), as
 /// before.
 fn animation_reads() -> bool {
     static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
-    crate::env_track::cached(crate::env_track::Key::REE_ANIM_CONSTRAINT_READS, &ON, |value| value != Some("0"))
+    crate::env_track::cached(crate::env_track::Key::R_ENGINE_ANIM_CONSTRAINT_READS, &ON, |value| value != Some("0"))
 }
 
 /// One end of an AnimationConstraint: the part its attachment (`end`) hangs in and the attachment's frame in that part's space, the
@@ -964,10 +964,10 @@ fn resize_part(engine: &Engine, id: InstanceId, normal: &str, delta: f32) -> boo
 /// touching part and one that cannot collide never refuse.
 const RESIZE_OVERLAP: f32 = 0.01;
 
-/// Whether Resize uses [`RESIZE_OVERLAP`] (`REE_RESIZE_OVERLAP=0`: any overlap or touch refuses, as before).
+/// Whether Resize uses [`RESIZE_OVERLAP`] (`R_ENGINE_RESIZE_OVERLAP=0`: any overlap or touch refuses, as before).
 fn resize_overlap() -> bool {
     static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
-    crate::env_track::cached(crate::env_track::Key::REE_RESIZE_OVERLAP, &ON, |value| value != Some("0"))
+    crate::env_track::cached(crate::env_track::Key::R_ENGINE_RESIZE_OVERLAP, &ON, |value| value != Some("0"))
 }
 
 /// Whether the box (`frame`, `size`) in `world` overlaps a part other than `id` that can collide by more than

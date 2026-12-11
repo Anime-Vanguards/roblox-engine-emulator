@@ -6344,7 +6344,7 @@ pub fn join_to_outsiders(engine: &Engine, workspace: InstanceId, listed: &[Insta
     join_touching(engine, workspace, listed, None)
 }
 
-/// BasePart:MakeJoints: [`join_touching`] with [`Surfaces`], the part alone listed (`REE_MAKE_JOINTS`, on unless `0`; off it
+/// BasePart:MakeJoints: [`join_touching`] with [`Surfaces`], the part alone listed (`R_ENGINE_MAKE_JOINTS`, on unless `0`; off it
 /// joins nothing, as before).
 pub fn make_joints(engine: &Engine, part: InstanceId) -> Result<(), crate::lua::Flow> {
     if !make_joints_on() {
@@ -6371,10 +6371,10 @@ pub fn make_model_joints(engine: &Engine, model: InstanceId) -> Result<(), crate
     Ok(())
 }
 
-/// Whether MakeJoints joins by surface (`REE_MAKE_JOINTS`, on unless `0`).
+/// Whether MakeJoints joins by surface (`R_ENGINE_MAKE_JOINTS`, on unless `0`).
 fn make_joints_on() -> bool {
     static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
-    crate::env_track::cached(crate::env_track::Key::REE_MAKE_JOINTS, &ON, |value| value != Some("0"))
+    crate::env_track::cached(crate::env_track::Key::R_ENGINE_MAKE_JOINTS, &ON, |value| value != Some("0"))
 }
 
 /// What MakeJoints reads of two touching faces, and the joint they make. Measured on Studio 0.747 (legacy solver) and 0.749 (Next

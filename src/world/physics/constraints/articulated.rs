@@ -15,10 +15,10 @@ pub(super) enum Kind {
     Cylinder,
     Universal,
     Distance(DistanceKind),
-    /// A non-kinematic AnimationConstraint (REE_ANIMCON_PHYS), registered apart from `CLASSES`: it has no coordinate
+    /// A non-kinematic AnimationConstraint (R_ENGINE_ANIMCON_PHYS), registered apart from `CLASSES`: it has no coordinate
     /// getters, debug-force methods or Active getter of its own here, and carries no Massless part's mass.
     Animation,
-    /// A Rotate (a legacy JointInstance; `REE_ROTATE_HINGE`), registered apart from `CLASSES`: a free hinge
+    /// A Rotate (a legacy JointInstance; `R_ENGINE_ROTATE_HINGE`), registered apart from `CLASSES`: a free hinge
     /// between Part0 * C0 and Part1 * C1 about their Z axis, its Active this registry's as a HingeConstraint's (Studio 0.747 and
     /// 0.749: false until physics has taken it, then true while it holds two assemblies; legacy-joints/rotate-hand-hung).
     Rotate,
@@ -247,7 +247,7 @@ impl Joint {
                     row.impulse = rows.warm.impulses[usize::from(row.block)];
                     // A spring held at exactly MinLength pulls through its stop (bounded both ways, spring.rs). That pull
                     // is no push to start the one-sided stop from once the length dips below the bound: such a row
-                    // starts cold, as with REE_SPRING_STOP_WARM=0.
+                    // starts cold, as with R_ENGINE_SPRING_STOP_WARM=0.
                     if spring && row.impulse < 0.0 { row.warm_start_normal = false; }
                     if row.warm_start_normal { row.impulse_dt = rows.warm.impulse_dt; }
                 }
@@ -422,7 +422,7 @@ impl Registry {
     /// Under the legacy solver one that would act (Enabled, both attachments on two parts of the Workspace's world, not a
     /// WorldModel's, settings read) holds nothing, so the run's `unemulated` report lists it, once for each constraint (ree
     /// public issue 102: a lone SpringConstraint let its part fall with no word of it). Kill switch
-    /// `REE_LEGACY_UNSIMULATED_REPORT=0`.
+    /// `R_ENGINE_LEGACY_UNSIMULATED_REPORT=0`.
     fn report_unsimulated(&mut self, state: &mut State, engine: &Engine, id: InstanceId, kind: Kind) {
         if state.physics.is_none() || self.unsimulated.contains(&id) || !legacy_unsimulated_report() { return; }
         // (a loopback client mounts no place, so it keeps the Default solver whatever its server runs, and the constraints it is
@@ -509,7 +509,7 @@ impl Registry {
             // holds its island at the widest stride aligned with the current tick, as a velocity write does: 60 Hz at world
             // phase 0, 120 Hz at phase 2 and 240 Hz at phases 1 and 3, until the coarse start at least 60 ticks later. The arms
             // its stop leaves alone (a27 and a28) fell at those rates for all fifteen frames after the stop was enabled.
-            // REE_NEXTGEN_CONNECT_HOLD=0 turns it off.
+            // R_ENGINE_NEXTGEN_CONNECT_HOLD=0 turns it off.
             if connect_hold() && let Some(scene) = &mut state.physics && scene.next_generation() {
                 for end in ends {
                     if let Some(body) = scene.bodies.endpoint_body(end.part)
@@ -550,7 +550,7 @@ impl Registry {
         self.pending = pending;
     }
 
-    /// Reads again each Rotate, RotateP and RotateV whose Part0 or Part1 is `part` (none unless `REE_ROTATE_HINGE` registered them).
+    /// Reads again each Rotate, RotateP and RotateV whose Part0 or Part1 is `part` (none unless `R_ENGINE_ROTATE_HINGE` registered them).
     /// It looks at every one of them, a property read each, for each part that enters or leaves the tree alone.
     fn update_rotates(&mut self, state: &mut State, engine: &Engine, part: InstanceId) {
         let mut pending = std::mem::take(&mut self.pending);
@@ -722,7 +722,7 @@ impl Source for Articulations {
             // -boundary and -brackets is born at FreeLength (k 0 to 4096, damping 0 to 144) and takes the ordinary birth,
             // while stepping-stiff-spring's Block1 (stretched 1.0) takes this one. vehicles/sprung-buggy (compressed 1.6
             // against 1.9) keeps the ordinary birth because its hinges and PrismaticConstraint share the spring's island
-            // (`rigid_ends`, REE_NEXTGEN_SPRING_JOINED_BIRTH). Stiffness 200 or less keeps the ordinary birth too (Block2,
+            // (`rigid_ends`, R_ENGINE_NEXTGEN_SPRING_JOINED_BIRTH). Stiffness 200 or less keeps the ordinary birth too (Block2,
             // stretched 1.0 at k 200); Studio's
             // split there fits k/mass > 2587 as well, but the step-rate choice has no mass at this point. A spring saturated at
             // birth keeps the ordinary birth as well: TRIAGE-O's fuzz-nextgen-cuts/spring-cap-soft-2037 (k 5000, stretched
@@ -754,7 +754,7 @@ impl Source for Articulations {
             // TorsionSpring or Spring with limits takes 240 Hz from the tick after its stop corrects a large overrun, as a hinge
             // or cone stop does. In torsion-stop-angle the arms 10 to 140 degrees past a 25-degree stop step at 240 Hz from f9
             // tick 1, when the stop is enabled, and the arms 0 to 3 degrees past keep 60 Hz. The stop corrects the overrun less
-            // its 1-degree slop, so the travel rule alone splits them (0.075 rad at zero travel). REE_NEXTGEN_DISTANCE_STOP_RATE=0
+            // its 1-degree slop, so the travel rule alone splits them (0.075 rad at zero travel). R_ENGINE_NEXTGEN_DISTANCE_STOP_RATE=0
             // turns it off.
             if step.next_generation && distance_stop_rate() {
                 match &joint.settings {
@@ -779,7 +779,7 @@ impl Source for Articulations {
                 // single tick's correction asks for a fine step (correction 0.633 of 0.754 moved on the birth tick), and
                 // takes 120 Hz from the first two-tick start after a tick that doesn't (0.219 of 0.463, then 0.081 of
                 // 0.417). That is 1,1,1,2 at r1, where the even-tick birth gave 1,2,2, and at r3; r2 keeps 1,1,2. A rope
-                // born at or inside its Length keeps the plain birth. REE_NEXTGEN_ROPE_PAST_BIRTH=0 turns it off.
+                // born at or inside its Length keeps the plain birth. R_ENGINE_NEXTGEN_ROPE_PAST_BIRTH=0 turns it off.
                 // With [`rope_late_promote`] that holds only for a rope with a mobile end in its first frame or one that has
                 // stepped in a mechanism before; a rope past its Length on bodies that have only flown free takes the
                 // correction promotion instead.
@@ -855,10 +855,10 @@ impl Source for Articulations {
     }
 }
 
-/// REE_MASSLESS_CARRIER=0: a Massless part stays massless while it carries a constraint's attachment, as before.
+/// R_ENGINE_MASSLESS_CARRIER=0: a Massless part stays massless while it carries a constraint's attachment, as before.
 fn massless_carriers() -> bool {
     static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
-    crate::env_track::cached(crate::env_track::Key::REE_MASSLESS_CARRIER, &ON, |v| v != Some("0"))
+    crate::env_track::cached(crate::env_track::Key::R_ENGINE_MASSLESS_CARRIER, &ON, |v| v != Some("0"))
 }
 
 /// Mark a part that starts or stops carrying a connection's attachment, and work its mass out again if that changed what it
@@ -959,39 +959,39 @@ pub(super) fn install(engine: &Rc<Engine>, keys: Rc<Keys>) {
 }
 
 /// Whether a legacy-solver run lists the constraints it leaves unsimulated as unemulated (`Registry::report_unsimulated`;
-/// `REE_LEGACY_UNSIMULATED_REPORT`, on unless `0`).
+/// `R_ENGINE_LEGACY_UNSIMULATED_REPORT`, on unless `0`).
 fn legacy_unsimulated_report() -> bool {
     static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
-    crate::env_track::cached(crate::env_track::Key::REE_LEGACY_UNSIMULATED_REPORT, &ON, |value| value != Some("0"))
+    crate::env_track::cached(crate::env_track::Key::R_ENGINE_LEGACY_UNSIMULATED_REPORT, &ON, |value| value != Some("0"))
 }
 
-/// Whether a Rotate holds its parts as a free hinge (`Kind::Rotate`; `REE_ROTATE_HINGE`, on unless `0`). Off, a Rotate holds
+/// Whether a Rotate holds its parts as a free hinge (`Kind::Rotate`; `R_ENGINE_ROTATE_HINGE`, on unless `0`). Off, a Rotate holds
 /// nothing, as before.
 pub(super) fn rotate_hinge() -> bool {
     static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
-    crate::env_track::cached(crate::env_track::Key::REE_ROTATE_HINGE, &ON, |value| value != Some("0"))
+    crate::env_track::cached(crate::env_track::Key::R_ENGINE_ROTATE_HINGE, &ON, |value| value != Some("0"))
 }
 
-/// L6's hold on a new constraint's moving ends (`REE_NEXTGEN_CONNECT_HOLD`, on unless `0`). The two L6 switches work as
-/// a pair: with this one off and `REE_NEXTGEN_DISTANCE_STOP_RATE` on, measure-constraints/torsion-stop-angle gets worse
+/// L6's hold on a new constraint's moving ends (`R_ENGINE_NEXTGEN_CONNECT_HOLD`, on unless `0`). The two L6 switches work as
+/// a pair: with this one off and `R_ENGINE_NEXTGEN_DISTANCE_STOP_RATE` on, measure-constraints/torsion-stop-angle gets worse
 /// than with both off (0.0375 -> 0.1045 stud; both on: 0). Turning this off means turning that off too.
 fn connect_hold() -> bool {
     static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
-    crate::env_track::cached_os(crate::env_track::Key::REE_NEXTGEN_CONNECT_HOLD, &ON, |v| v.is_none_or(|v| v != "0"))
+    crate::env_track::cached_os(crate::env_track::Key::R_ENGINE_NEXTGEN_CONNECT_HOLD, &ON, |v| v.is_none_or(|v| v != "0"))
 }
 
-/// L6's limited Spring and TorsionSpring stop rate (`REE_NEXTGEN_DISTANCE_STOP_RATE`, on unless `0`). Keep it paired
-/// with `REE_NEXTGEN_CONNECT_HOLD`: this one alone makes measure-constraints/torsion-stop-angle worse than both off
+/// L6's limited Spring and TorsionSpring stop rate (`R_ENGINE_NEXTGEN_DISTANCE_STOP_RATE`, on unless `0`). Keep it paired
+/// with `R_ENGINE_NEXTGEN_CONNECT_HOLD`: this one alone makes measure-constraints/torsion-stop-angle worse than both off
 /// (0.0375 -> 0.1045 stud; both on: 0). Turning the hold off means turning this off too.
 fn distance_stop_rate() -> bool {
     static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
-    crate::env_track::cached_os(crate::env_track::Key::REE_NEXTGEN_DISTANCE_STOP_RATE, &ON, |v| v.is_none_or(|v| v != "0"))
+    crate::env_track::cached_os(crate::env_track::Key::R_ENGINE_NEXTGEN_DISTANCE_STOP_RATE, &ON, |v| v.is_none_or(|v| v != "0"))
 }
 
-/// CORE-O's rope-past birth (`REE_NEXTGEN_ROPE_PAST_BIRTH`, on unless `0`).
+/// CORE-O's rope-past birth (`R_ENGINE_NEXTGEN_ROPE_PAST_BIRTH`, on unless `0`).
 fn rope_past_birth() -> bool {
     static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
-    crate::env_track::cached_os(crate::env_track::Key::REE_NEXTGEN_ROPE_PAST_BIRTH, &ON, |v| v.is_none_or(|v| v != "0"))
+    crate::env_track::cached_os(crate::env_track::Key::R_ENGINE_NEXTGEN_ROPE_PAST_BIRTH, &ON, |v| v.is_none_or(|v| v != "0"))
 }
 
 /// A rope that pulls on bodies past their first frame and outside any mechanism (enabled late, or reaching its Length
@@ -1004,8 +1004,8 @@ fn rope_past_birth() -> bool {
 /// rope-past birth gives: a mobile end that has stepped in a mechanism before (`mechanism_seen`) keeps that rule.
 /// The rule reads `born_mobile`, not `first`: an anchored part is never prepared, so it never clears `meta.first`, and
 /// that alone had given the frame-12 ropes (anchored at one end) the rope-past birth.
-/// `REE_NEXTGEN_ROPE_LATE_PROMOTE=0` gives every rope past its Length outside a mechanism the rope-past birth again.
+/// `R_ENGINE_NEXTGEN_ROPE_LATE_PROMOTE=0` gives every rope past its Length outside a mechanism the rope-past birth again.
 fn rope_late_promote() -> bool {
     static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
-    crate::env_track::cached_os(crate::env_track::Key::REE_NEXTGEN_ROPE_LATE_PROMOTE, &ON, |v| v.is_none_or(|v| v != "0"))
+    crate::env_track::cached_os(crate::env_track::Key::R_ENGINE_NEXTGEN_ROPE_LATE_PROMOTE, &ON, |v| v.is_none_or(|v| v != "0"))
 }

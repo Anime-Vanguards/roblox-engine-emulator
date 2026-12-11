@@ -83,7 +83,7 @@ pub(super) fn collide(a: &Shape, pa: &Pose, b: &Shape, pb: &Pose, margin: f32, o
     let (ap, bp) = (surface(a, n, ra, eps), surface(b, -n, rb, eps));
     if !matches!(ap, Patch::Point(..)) && !matches!(bp, Patch::Point(..)) {
         contacts::expand(ap, bp, n, pa.pos, margin, eps, out);
-    } else if crate::env_track::var(crate::env_track::Key::REE_COOKED_RESTING_CORNERS).as_deref() != Some("0") {
+    } else if crate::env_track::var(crate::env_track::Key::R_ENGINE_COOKED_RESTING_CORNERS).as_deref() != Some("0") {
         // (the other points of the cores' narrowphase already inside the other rounded surface, as the live narrowphase keeps them)
         for point in &found.points[..usize::from(found.len)] {
             let depth = f64::from(point.depth) + (ra + rb);

@@ -127,7 +127,7 @@ fn collect_names(table: &Table, names: &mut std::collections::BTreeSet<String>, 
 
 /// Installs the host globals native_builtins.luau used from Lune: Luau.compile / Luau.load /
 /// Luau.loadNative (mirroring load_native in tools/native-host/lune.patch), Serde.encode('json')
-/// and Process.env.RUR_REQUIRE_NATIVE.
+/// and Process.env.R_INTERFACE_REQUIRE_NATIVE.
 fn install_host(lua: &Lua) -> Result<()> {
     let luau = lua.create_table()?;
     luau.set(
@@ -207,8 +207,8 @@ fn install_host(lua: &Lua) -> Result<()> {
     lua.globals().set("Serde", serde)?;
 
     let env = lua.create_table()?;
-    if let Ok(value) = std::env::var("RUR_REQUIRE_NATIVE") {
-        env.set("RUR_REQUIRE_NATIVE", value)?;
+    if let Ok(value) = std::env::var("R_INTERFACE_REQUIRE_NATIVE") {
+        env.set("R_INTERFACE_REQUIRE_NATIVE", value)?;
     }
     let process = lua.create_table()?;
     process.set("env", env)?;

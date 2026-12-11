@@ -8,7 +8,7 @@ node tools/physics/fuzz/run.mjs minimize --out ../round-0 --ree ./target/release
 node tools/physics/fuzz/run.mjs promote --out ../round-0 --ree ./target/release/ree --limit 20
 ```
 
-`round.json` records the seeds, mechanism weights and source hashes. The Luau lives under `inputs/`. Each file in `fixtures/` contains the paired observations or identifies their full archive object by SHA-256. To move a round between machines, copy the referenced objects and set `REE_PHYSICS_ARCHIVE` to their archive root. Look up a seed in `ranked.json` for its status and measurements. The `scores/` directory retains reports by executable hash and harness version. Repeat a command with the same output directory to reuse completed work. Pass `--allow-legacy` to exercise a build that predates the solver.
+`round.json` records the seeds, mechanism weights and source hashes. The Luau lives under `inputs/`. Each file in `fixtures/` contains the paired observations or identifies their full archive object by SHA-256. To move a round between machines, copy the referenced objects and set `R_ENGINE_PHYSICS_ARCHIVE` to their archive root. Look up a seed in `ranked.json` for its status and measurements. The `scores/` directory retains reports by executable hash and harness version. Repeat a command with the same output directory to reuse completed work. Pass `--allow-legacy` to exercise a build that predates the solver.
 
 Each round covers the mechanism list in order, then repeats mechanisms according to the supplied weights. The seed determines shapes, material properties, poses, controls and interacting bodies. Truss dimensions follow the two-stud grid. The largest initial scenes contain 56 loose bodies plus a floor and optional ballast. The longest observation window is 54 frames.
 
@@ -34,7 +34,7 @@ If the fresh pair falls below a seed's signed cutoff, the checkpoint retains tha
 
 Run `audit` on a later executable with the original round directory and `--revision <source-commit>`. It scores the named cases using their checked-in fixtures. A passing case records a fixing commit when the immediate parent reproduced the same witness using the same fixture and harness. A first passing observation after a gap records the tested revision.
 
-When replaying a measured startup phase, the runner includes `REE_PHYSICS_BIRTH_TICKS` and `REE_PHYSICS_WORLD_PHASE` in the score cache key. The ranking records the supplied variables in `clockInputs`. Rankings, confirmed cases and audit histories for a selected clock are also kept under `<round>/clock/<settings hash>/`.
+When replaying a measured startup phase, the runner includes `R_ENGINE_PHYSICS_BIRTH_TICKS` and `R_ENGINE_PHYSICS_WORLD_PHASE` in the score cache key. The ranking records the supplied variables in `clockInputs`. Rankings, confirmed cases and audit histories for a selected clock are also kept under `<round>/clock/<settings hash>/`.
 
 Use a new seed range and the previous ranking for the next round.
 

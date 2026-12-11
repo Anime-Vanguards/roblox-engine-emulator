@@ -164,7 +164,7 @@ impl AeroBody {
         self.parts.push(part);
     }
 
-    /// Shield the boxes against each other once every part is added (REE_AERO_SHIELD=0 leaves them unshielded).
+    /// Shield the boxes against each other once every part is added (R_ENGINE_AERO_SHIELD=0 leaves them unshielded).
     /// Balls count in P but neither cast nor block rays (not measured yet).
     pub fn finish(&mut self) {
         if self.parts.len() < 2 || !shield_enabled() { return; }
@@ -345,28 +345,28 @@ pub struct Flight<'a> {
 
 pub fn enabled() -> bool {
     static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
-    crate::env_track::cached(crate::env_track::Key::REE_AERO, &ON, |value| value != Some("0"))
+    crate::env_track::cached(crate::env_track::Key::R_ENGINE_AERO, &ON, |value| value != Some("0"))
 }
 
 /// Stepped Studio takes the shielded part of the force at the step's starting state, not implicitly at its end
 /// (shield-stack-1 dropped from rest: the pair's drag ratio is 1.00 at frame 1 and reaches the ray model's 0.70 only as
-/// the speed grows; stack-fast: 0.72 from frame 2). REE_AERO_SHIELD_LAG=0 takes it implicitly with the rest.
+/// the speed grows; stack-fast: 0.72 from frame 2). R_ENGINE_AERO_SHIELD_LAG=0 takes it implicitly with the rest.
 pub fn shield_lag_enabled() -> bool {
     static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
-    crate::env_track::cached(crate::env_track::Key::REE_AERO_SHIELD_LAG, &ON, |value| value != Some("0"))
+    crate::env_track::cached(crate::env_track::Key::R_ENGINE_AERO_SHIELD_LAG, &ON, |value| value != Some("0"))
 }
 
-/// Boxes of one assembly shield each other (`AeroBody::finish`); REE_AERO_SHIELD=0 turns that off.
+/// Boxes of one assembly shield each other (`AeroBody::finish`); R_ENGINE_AERO_SHIELD=0 turns that off.
 pub fn shield_enabled() -> bool {
     static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
-    crate::env_track::cached(crate::env_track::Key::REE_AERO_SHIELD, &ON, |value| value != Some("0"))
+    crate::env_track::cached(crate::env_track::Key::R_ENGINE_AERO_SHIELD, &ON, |value| value != Some("0"))
 }
 
 /// A fluid-forced NextGen body with unequal inertia turns by the implicit trapezoid at its world momentum (gravity.rs);
-/// REE_AERO_TRAPEZOID=0 carries its angular velocity instead, as before.
+/// R_ENGINE_AERO_TRAPEZOID=0 carries its angular velocity instead, as before.
 pub fn trapezoid_enabled() -> bool {
     static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
-    crate::env_track::cached(crate::env_track::Key::REE_AERO_TRAPEZOID, &ON, |value| value != Some("0"))
+    crate::env_track::cached(crate::env_track::Key::R_ENGINE_AERO_TRAPEZOID, &ON, |value| value != Some("0"))
 }
 
 #[cfg(test)]

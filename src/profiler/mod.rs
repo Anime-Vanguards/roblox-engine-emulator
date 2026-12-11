@@ -210,13 +210,13 @@ impl Config {
         Ok(Some(config))
     }
 
-    /// `REE_PROFILE=<kinds>` (and `REE_PROFILE_OUT=<dir>`, `REE_PROFILE_COUNTERS=<a,b>`): a profile for a host whose
+    /// `R_ENGINE_PROFILE=<kinds>` (and `R_ENGINE_PROFILE_OUT=<dir>`, `R_ENGINE_PROFILE_COUNTERS=<a,b>`): a profile for a host whose
     /// command line cannot carry one
     pub fn from_env(default_out: impl FnOnce() -> PathBuf) -> Result<Option<Config>, String> {
-        let Some(text) = std::env::var("REE_PROFILE").ok().filter(|text| !text.trim().is_empty()) else { return Ok(None) };
-        let out = std::env::var_os("REE_PROFILE_OUT").filter(|out| !out.is_empty()).map(PathBuf::from).unwrap_or_else(default_out);
+        let Some(text) = std::env::var("R_ENGINE_PROFILE").ok().filter(|text| !text.trim().is_empty()) else { return Ok(None) };
+        let out = std::env::var_os("R_ENGINE_PROFILE_OUT").filter(|out| !out.is_empty()).map(PathBuf::from).unwrap_or_else(default_out);
         let mut config = Config::new(Kinds::parse(&text)?, out);
-        if let Some(counters) = std::env::var("REE_PROFILE_COUNTERS").ok().filter(|text| !text.trim().is_empty()) {
+        if let Some(counters) = std::env::var("R_ENGINE_PROFILE_COUNTERS").ok().filter(|text| !text.trim().is_empty()) {
             config.counters = hw::parse_counters(&counters)?;
         }
         Ok(Some(config))
@@ -256,8 +256,8 @@ pub fn cpu_pass(args: &[String], command: &str, folder: &std::path::Path) -> Res
     let exe = std::env::current_exe().map_err(|error| error.to_string())?;
     let status = std::process::Command::new(exe)
         .args(&child)
-        .env_remove("REE_PROFILE")
-        .env_remove("REE_PROFILE_OUT")
+        .env_remove("R_ENGINE_PROFILE")
+        .env_remove("R_ENGINE_PROFILE_OUT")
         .stdout(std::process::Stdio::null())
         .stderr(log)
         .status()
@@ -302,7 +302,7 @@ pub fn phases_requested(args: &[String]) -> bool {
 
 /// Whether a command runs in its own process for a profile (a service's job would profile the service)
 pub fn requested(args: &[String]) -> bool {
-    profile_value(args).is_some() || std::env::var("REE_PROFILE").is_ok_and(|text| !text.trim().is_empty())
+    profile_value(args).is_some() || std::env::var("R_ENGINE_PROFILE").is_ok_and(|text| !text.trim().is_empty())
 }
 
 /// A chunk's source, for the annotated listing

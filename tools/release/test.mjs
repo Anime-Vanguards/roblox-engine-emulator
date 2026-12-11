@@ -170,7 +170,7 @@ test("a new-service check cannot be satisfied by an existing process or client f
 test("the Unix asset-worker smoke runs only when the tested binary supports bundles", (t) => {
 	const temp = fs.mkdtempSync(path.join(os.tmpdir(), "ree-release-bundles-"));
 	t.after(() => fs.rmSync(temp, { recursive: true, force: true }));
-	const env = { REE_TEST_BINARY: "installed-ree" };
+	const env = { R_ENGINE_TEST_BINARY: "installed-ree" };
 	for (const capability of ["unavailable", "available"]) {
 		// a fake ree that prints what the capability probe would print, and a recorder in place of the node test run
 		const calls = [];
@@ -185,7 +185,7 @@ test("the Unix asset-worker smoke runs only when the tested binary supports bund
 		if (workerTestRuns) {
 			const [, nodeArguments, options] = calls[0];
 			assert(nodeArguments.includes(path.join(ROOT, "tests/asset_worker.mjs")));
-			assert.equal(options.env.REE_TEST_BINARY, env.REE_TEST_BINARY);
+			assert.equal(options.env.R_ENGINE_TEST_BINARY, env.R_ENGINE_TEST_BINARY);
 		}
 	}
 	// a probe that reports an error fails the smoke instead of skipping the worker tests

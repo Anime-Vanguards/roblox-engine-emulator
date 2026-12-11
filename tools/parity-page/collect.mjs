@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// ree's parity data for the parity page (README.md here), from what CI's parity tests wrote with REE_PARITY_RECORDS
+// ree's parity data for the parity page (README.md here), from what CI's parity tests wrote with R_ENGINE_PARITY_RECORDS
 // set: probes-client.json, probes-server.json and probes-loopback.json (tests/parity.rs) and the physics scoreboards
 // in physics/ (tests/physics.rs: tools/physics/run.mjs --ci --out). The probes' records make Script API and Networking.
 //
@@ -72,7 +72,7 @@ export function collect(records, { repo, commit, measured = new Date().toISOStri
 	const groups = [], files = [], scripts = {}, rows = {};
 	for (const [set, name] of sets) {
 		const file = join(records, `probes-${set}.json`);
-		if (!existsSync(file)) throw new Error(`collect: no ${file}: run tests/parity.rs with REE_PARITY_RECORDS set`);
+		if (!existsSync(file)) throw new Error(`collect: no ${file}: run tests/parity.rs with R_ENGINE_PARITY_RECORDS set`);
 		rows[set] = read(file);
 		const made = probeGroup(set, name, rows[set]);
 		groups.push(made.group);
@@ -209,7 +209,7 @@ export function physicsCategories(dir) {
 	const paired = ['legacy', 'nextgen'].filter((solver) => existsSync(board(solver)));
 	if (paired.length === 1) throw new Error(`collect: ${dir} has a ${paired[0]} scoreboard without the other solver's`);
 	if (paired.length === 2) return Object.keys(SOLVERS).map((solver) => physicsCategory(read(board(solver)), solver, solver === 'nextgen' ? coverageInputs() : undefined));
-	if (!existsSync(board())) throw new Error(`collect: no physics scoreboard in ${dir}: run tests/physics.rs with REE_PARITY_RECORDS set`);
+	if (!existsSync(board())) throw new Error(`collect: no physics scoreboard in ${dir}: run tests/physics.rs with R_ENGINE_PARITY_RECORDS set`);
 	return [physicsCategory(read(board()), 'legacy')];
 }
 

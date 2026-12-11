@@ -73,7 +73,7 @@ const ORDER: &[(&str, &[&str])] = &[
 ];
 
 /// The folder of the user's Roblox Studio install that holds its `content` and `ExtraContent` folders, found as rur finds
-/// Studio's fonts: the parent of the `content` folder `RUR_ROBLOX_CONTENT` names, else the newest
+/// Studio's fonts: the parent of the `content` folder `R_INTERFACE_ROBLOX_CONTENT` names, else the newest
 /// `%LOCALAPPDATA%/Roblox/Versions/*` holding Studio, else macOS's `RobloxStudio.app` (its `Contents/Resources`). Only a
 /// folder whose `ExtraContent/scripts/PlayerScripts` is there counts.
 pub fn install() -> Option<PathBuf> {
@@ -90,7 +90,7 @@ pub fn install() -> Option<PathBuf> {
 /// [`install`] with the environment `var` gives on `os`
 pub fn install_with(var: &dyn Fn(&str) -> Option<OsString>, os: &str) -> Option<PathBuf> {
     let holds = |root: &Path| root.join("ExtraContent").join("scripts").join("PlayerScripts").is_dir();
-    if let Some(content) = var("RUR_ROBLOX_CONTENT").map(PathBuf::from)
+    if let Some(content) = var("R_INTERFACE_ROBLOX_CONTENT").map(PathBuf::from)
         && let Some(root) = content.parent().filter(|root| holds(root))
     {
         return Some(root.to_path_buf());
@@ -286,7 +286,7 @@ fn found(engine: &Engine) -> Option<Arc<Defaults>> {
 }
 
 /// What a run that wants the defaults and finds no install says
-pub const MISSING: &str = "Roblox's default player scripts (PlayerModule, PlayerScriptsLoader, RbxCharacterSounds and a character's Animate) are missing: no Roblox Studio install was found to read them from (RUR_ROBLOX_CONTENT names its content folder)";
+pub const MISSING: &str = "Roblox's default player scripts (PlayerModule, PlayerScriptsLoader, RbxCharacterSounds and a character's Animate) are missing: no Roblox Studio install was found to read them from (R_INTERFACE_ROBLOX_CONTENT names its content folder)";
 const MISSING_READ: &str = "Roblox's default player scripts are missing: the Studio install's could not be read";
 
 /// A server whose run gets the defaults, before any of its scripts runs: the install's defaults read (or said once to be

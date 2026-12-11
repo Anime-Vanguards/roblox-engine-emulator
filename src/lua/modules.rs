@@ -1031,13 +1031,13 @@ pub fn interpret_all(lua: &Lua, engine: &Engine) {
 /// hot all the same, as [`interpret_modules`]' VMs do: the work-clocked code counts what the interpreter counts, so the
 /// work clock and every result stay the interpreter's (docs/engine.md "Which VM compiles to native code"). The engine's
 /// own Luau and every other chunk stay interpreted, and nothing compiles when the VM starts. Call after
-/// [`interpret_all`], before Engine.Start; `REE_DISABLE_WORK_JIT=1` leaves the VM as [`interpret_all`] alone has it.
+/// [`interpret_all`], before Engine.Start; `R_ENGINE_DISABLE_WORK_JIT=1` leaves the VM as [`interpret_all`] alone has it.
 pub fn jit_scripts(engine: &Engine) {
     engine.modules.borrow_mut().script_jit = true;
 }
 
 /// Whether this engine's script modules compile to work-clocked native code once hot: [`jit_scripts`], or a VM that
-/// interprets modules but not everything ([`interpret_modules`]), unless `REE_DISABLE_WORK_JIT=1`
+/// interprets modules but not everything ([`interpret_modules`]), unless `R_ENGINE_DISABLE_WORK_JIT=1`
 #[cfg(feature = "jit")]
 pub(crate) fn work_jit(engine: &Engine) -> bool {
     let modules = engine.modules.borrow();
@@ -1131,21 +1131,21 @@ pub(crate) fn set_tiered_threshold(lua: &Lua, engine: &Engine, threshold: u32) -
     unsafe { lua.exec_raw::<()>((), |state| luau_codegen_set_tiered(state, threshold)) }
 }
 
-/// The calls after which a [`work_jit`] VM's script function compiles: 16, or `REE_WORK_JIT_THRESHOLD` (1 compiles every
+/// The calls after which a [`work_jit`] VM's script function compiles: 16, or `R_ENGINE_WORK_JIT_THRESHOLD` (1 compiles every
 /// function at its first call: the proofs' way to run run-once code natively)
 #[cfg(feature = "jit")]
 pub(crate) fn work_jit_threshold() -> u32 {
     static THRESHOLD: std::sync::OnceLock<u32> = std::sync::OnceLock::new();
-    crate::env_track::cached(crate::env_track::Key::REE_WORK_JIT_THRESHOLD, &THRESHOLD, |v| {
+    crate::env_track::cached(crate::env_track::Key::R_ENGINE_WORK_JIT_THRESHOLD, &THRESHOLD, |v| {
         v.and_then(|v| v.trim().parse().ok()).filter(|&n| n > 0).unwrap_or(16)
     })
 }
 
-/// `REE_DISABLE_WORK_JIT=1`: script modules stay interpreted, as before the work-clocked code generator (the kill switch).
+/// `R_ENGINE_DISABLE_WORK_JIT=1`: script modules stay interpreted, as before the work-clocked code generator (the kill switch).
 #[cfg(feature = "jit")]
 pub(crate) fn work_jit_disabled() -> bool {
     static DISABLED: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
-    crate::env_track::cached_os(crate::env_track::Key::REE_DISABLE_WORK_JIT, &DISABLED, |v| {
+    crate::env_track::cached_os(crate::env_track::Key::R_ENGINE_DISABLE_WORK_JIT, &DISABLED, |v| {
         v.is_some_and(|v| !v.is_empty() && v != "0")
     })
 }
@@ -2398,10 +2398,10 @@ pub(crate) fn load_lazy(lua: &Lua, bytecode: &StoredBytes, chunk_name: &str, env
     loaded
 }
 
-/// What `REE_LAZY_LOAD` says of lazy loading for every engine of the process: `1` on wherever a VM can take it, `0` off
+/// What `R_ENGINE_LAZY_LOAD` says of lazy loading for every engine of the process: `1` on wherever a VM can take it, `0` off
 fn lazy_override() -> Option<bool> {
     static OVERRIDE: std::sync::OnceLock<Option<bool>> = std::sync::OnceLock::new();
-    crate::env_track::cached(crate::env_track::Key::REE_LAZY_LOAD, &OVERRIDE, |value| match value {
+    crate::env_track::cached(crate::env_track::Key::R_ENGINE_LAZY_LOAD, &OVERRIDE, |value| match value {
         Some("1") => Some(true),
         Some("0") => Some(false),
         _ => None,
@@ -2409,7 +2409,7 @@ fn lazy_override() -> Option<bool> {
 }
 
 /// Turns lazy loading of this engine's file-backed modules on or off ([`lazy_chunks`]), over the mode's own choice and
-/// `REE_LAZY_LOAD`. A VM that cannot take lazily built functions stays on whole loads either way.
+/// `R_ENGINE_LAZY_LOAD`. A VM that cannot take lazily built functions stays on whole loads either way.
 pub fn set_lazy_chunks(engine: &Engine, lazy: bool) {
     engine.modules.borrow_mut().lazy = Some(lazy);
 }
@@ -2424,7 +2424,7 @@ pub fn set_lazy_chunks(engine: &Engine, lazy: bool) {
 /// Among those, by default only a VM that does not count its scripts' Luau: `--native`. In the default mode the work
 /// clock counts every instruction a script runs, and a lazily built function runs one more at its first call (the
 /// stub's) and its first frame is not armed for cold misses, so a script's virtual time, and with it what a run prints,
-/// would move. There lazy loading is on only when asked for ([`set_lazy_chunks`], `REE_LAZY_LOAD=1`).
+/// would move. There lazy loading is on only when asked for ([`set_lazy_chunks`], `R_ENGINE_LAZY_LOAD=1`).
 pub fn lazy_chunks(engine: &Engine) -> bool {
     let modules = engine.modules.borrow();
     if !(modules.tiered_jit || modules.interpreted) || modules.deferred.is_some() && !modules.interpreted || profiled() {
@@ -4362,7 +4362,7 @@ return module
         assert!(second_store.get(&engine_store_key(SOURCE, &[0u8; 32])).is_none());
         assert!(second_store.get(&store::key_for(store::KIND_STD_BYTECODE, SOURCE.as_bytes())).is_none());
         assert!(second_store.get(&store::EntryKey { kind: store::KIND_STD_BYTECODE, ..key }).is_none());
-        // (with no store, a process compiles: REE_MODULE_CACHE=0)
+        // (with no store, a process compiles: R_ENGINE_MODULE_CACHE=0)
         forget_engine_bytecode(SOURCE);
         let (unstored, unstored_flag) = ensure_engine_bytecode_with(SOURCE, false, None, &compile).unwrap();
         assert_eq!(compiles.get(), 2);

@@ -123,7 +123,7 @@ pub fn harness_module(module: &str) -> bool {
 
 /// The environment variable a tool of ree's own sets for the runs it makes (`ree profile try`: its harness is ree's, not the
 /// user's): the harness's code is then ree's tool code too
-pub const TOOL_HARNESS_ENV: &str = "REE_PROFILE_TOOL_HARNESS";
+pub const TOOL_HARNESS_ENV: &str = "R_ENGINE_PROFILE_TOOL_HARNESS";
 
 #[cfg(test)]
 static TOOL_HARNESS_ENV_LOCK: std::sync::RwLock<()> = std::sync::RwLock::new(());
@@ -5111,7 +5111,7 @@ fn counters<'a>(input: &Input, hw: &'a hw::Report, names: &Names, summary: &mut 
     let _ = writeln!(
         summary,
         "hardware counters ({}; the run thread over {:.2} s; {} readings, {} of them around {} sampled Luau calls): {}",
-        if hw.source == "mock" { "REE_HW_COUNTERS=mock: made-up counts from the thread's cycle count" } else { "read by the counter service" },
+        if hw.source == "mock" { "R_ENGINE_HW_COUNTERS=mock: made-up counts from the thread's cycle count" } else { "read by the counter service" },
         hw.run_seconds,
         group_digits(hw.readings as u64),
         group_digits(2 * hw.calls as u64),

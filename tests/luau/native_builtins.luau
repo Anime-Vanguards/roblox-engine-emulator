@@ -5,7 +5,7 @@
 local Luau = Luau
 local Serde = Serde
 local Process = Process
-assert(Process.env.RUR_REQUIRE_NATIVE ~= '1' or type(Luau.loadNative) == 'function', 'native host capability missing')
+assert(Process.env.R_INTERFACE_REQUIRE_NATIVE ~= '1' or type(Luau.loadNative) == 'function', 'native host capability missing')
 local function Run(Native)
 	local Shared = { math = math, string = string, table = table, select = select, assert = assert,
 		pcall = pcall, error = error, getfenv = getfenv, setfenv = setfenv, setmetatable = setmetatable }

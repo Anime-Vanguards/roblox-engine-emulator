@@ -49,7 +49,7 @@ function localPath(file) {
 	return file;
 }
 export const sceneId = s => hash(render(s));
-const clockKeys = ["REE_PHYSICS_BIRTH_TICKS", "REE_PHYSICS_WORLD_PHASE"];
+const clockKeys = ["R_ENGINE_PHYSICS_BIRTH_TICKS", "R_ENGINE_PHYSICS_WORLD_PHASE"];
 const runnerModules = fs.readdirSync(here).filter(name => name.endsWith(".mjs") && name !== "test.mjs").sort();
 export const runnerVersion = hash([...runnerModules, "prelude.luau", "scene-cleanup.luau", "empty.rbxlx", "../parity/run.mjs", "fuzz/rank.mjs"]
 	.map(name => fs.readFileSync(path.join(here, name), "utf8").replace(/\r\n/g, "\n")).join("\0"));
@@ -77,7 +77,7 @@ export function withRunLock(out, capture, operation) {
 }
 
 function call(args, options, allowRows = false) {
-	const env = { ...process.env, REE_PHYSICS_QUEUE_WHO: "phys-fuzz", REE_PHYSICS_TRUTH_CACHE: options.raw,
+	const env = { ...process.env, R_ENGINE_PHYSICS_QUEUE_WHO: "phys-fuzz", R_ENGINE_PHYSICS_TRUTH_CACHE: options.raw,
 		TEMP: options.tmp, TMP: options.tmp, TMPDIR: options.tmp };
 	for (const key of clockKeys) delete env[key];
 	Object.assign(env, options.clockInputs);

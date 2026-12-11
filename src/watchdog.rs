@@ -7,7 +7,7 @@
 //!   harness) that runs [`DEFAULT_SCRIPT_TIMEOUT`] seconds without yielding errors with Roblox's [`TIMEOUT_MESSAGE`] at its
 //!   next safepoint in a script's own code, and again at every later one until it yields or ends, so a `pcall` cannot
 //!   swallow it. The seconds are the work clock's (what the VM's instructions, calls and allocations and the engine calls a
-//!   script makes cost Studio: cost.rs), not the virtual clock's, so the timeout fires with `REE_FROZEN_CLOCK=1` too and does
+//!   script makes cost Studio: cost.rs), not the virtual clock's, so the timeout fires with `R_ENGINE_FROZEN_CLOCK=1` too and does
 //!   not depend on how busy the machine is; the run thread's own CPU time past [`HOST_BACKSTOP`] times the limit also fires it
 //!   (work the clock does not count: natively compiled code, the engine's own Luau), and so does wall time past a run's
 //!   wall-clock cap. Roblox goes on after a timeout; a run stops after [`DEFAULT_STOP_AFTER`] of them
@@ -494,7 +494,7 @@ impl ScriptTimeout {
         let watch = &self.0;
         watch.stopped.load(Ordering::Relaxed).then(|| {
             format!(
-                "{} script timeouts: the run stops (each time a script ran {} s of the work clock without yielding; --max-script-timeouts or REE_MAX_SCRIPT_TIMEOUTS sets how many stop it, 0 never). The last: {}",
+                "{} script timeouts: the run stops (each time a script ran {} s of the work clock without yielding; --max-script-timeouts or R_ENGINE_MAX_SCRIPT_TIMEOUTS sets how many stop it, 0 never). The last: {}",
                 watch.timeouts.load(Ordering::Relaxed),
                 watch.limit,
                 watch.last.lock().unwrap_or_else(|poison| poison.into_inner())
@@ -1107,16 +1107,16 @@ fn caller_is_script(state: *mut lua_State) -> bool {
     }
 }
 
-/// The script timeout a run asked for: `--script-timeout <seconds>`, else `REE_SCRIPT_TIMEOUT`, else Studio's default (0
+/// The script timeout a run asked for: `--script-timeout <seconds>`, else `R_ENGINE_SCRIPT_TIMEOUT`, else Studio's default (0
 /// turns it off).
 pub fn script_timeout_seconds(flag: Option<f64>) -> f64 {
-    flag.or_else(|| crate::env_track::var(crate::env_track::Key::REE_SCRIPT_TIMEOUT).and_then(|text| text.trim().parse().ok())).unwrap_or(DEFAULT_SCRIPT_TIMEOUT)
+    flag.or_else(|| crate::env_track::var(crate::env_track::Key::R_ENGINE_SCRIPT_TIMEOUT).and_then(|text| text.trim().parse().ok())).unwrap_or(DEFAULT_SCRIPT_TIMEOUT)
 }
 
-/// How many script timeouts stop a run: `--max-script-timeouts <n>`, else `REE_MAX_SCRIPT_TIMEOUTS`, else
+/// How many script timeouts stop a run: `--max-script-timeouts <n>`, else `R_ENGINE_MAX_SCRIPT_TIMEOUTS`, else
 /// [`DEFAULT_STOP_AFTER`] (0: never).
 pub fn stop_after(flag: Option<u32>) -> u32 {
-    flag.or_else(|| crate::env_track::var(crate::env_track::Key::REE_MAX_SCRIPT_TIMEOUTS).and_then(|text| text.trim().parse().ok())).unwrap_or(DEFAULT_STOP_AFTER)
+    flag.or_else(|| crate::env_track::var(crate::env_track::Key::R_ENGINE_MAX_SCRIPT_TIMEOUTS).and_then(|text| text.trim().parse().ok())).unwrap_or(DEFAULT_STOP_AFTER)
 }
 
 /// The default wall-clock cap of a run of `seconds` virtual seconds: 10 minutes for the mount and the harness's setup plus
@@ -1125,10 +1125,10 @@ pub fn default_cap(seconds: f64) -> f64 {
     600.0 + 20.0 * seconds.max(0.0)
 }
 
-/// The wall-clock cap a run asked for: `--max-wall-seconds <n>`, else `REE_MAX_WALL_SECONDS`, else [`default_cap`] (0 turns
+/// The wall-clock cap a run asked for: `--max-wall-seconds <n>`, else `R_ENGINE_MAX_WALL_SECONDS`, else [`default_cap`] (0 turns
 /// it off). Unchecked: what ree's commands use is [`checked_cap_seconds`].
 pub fn cap_seconds(flag: Option<f64>, seconds: f64) -> f64 {
-    flag.or_else(|| crate::env_track::var(crate::env_track::Key::REE_MAX_WALL_SECONDS).and_then(|text| text.trim().parse().ok())).unwrap_or_else(|| default_cap(seconds))
+    flag.or_else(|| crate::env_track::var(crate::env_track::Key::R_ENGINE_MAX_WALL_SECONDS).and_then(|text| text.trim().parse().ok())).unwrap_or_else(|| default_cap(seconds))
 }
 
 /// [`cap_seconds`] checked as a cap ([`checked_cap`]): what is not one (a variable that is no text or no number, NaN, a negative or
@@ -1138,13 +1138,13 @@ pub fn checked_cap_seconds(flag: Option<f64>, seconds: f64) -> Result<f64, Strin
     if let Some(flag) = flag {
         return checked_cap(flag, "--max-wall-seconds");
     }
-    match crate::env_track::var_os(crate::env_track::Key::REE_MAX_WALL_SECONDS) {
+    match crate::env_track::var_os(crate::env_track::Key::R_ENGINE_MAX_WALL_SECONDS) {
         Some(value) => match value.into_string() {
             Ok(text) => match text.trim().parse::<f64>() {
-                Ok(cap) => checked_cap(cap, "REE_MAX_WALL_SECONDS"),
-                Err(_) => Err(format!("REE_MAX_WALL_SECONDS is {text:?}: not a number of seconds (0 for no cap)")),
+                Ok(cap) => checked_cap(cap, "R_ENGINE_MAX_WALL_SECONDS"),
+                Err(_) => Err(format!("R_ENGINE_MAX_WALL_SECONDS is {text:?}: not a number of seconds (0 for no cap)")),
             },
-            Err(_) => Err("REE_MAX_WALL_SECONDS is not text (its value does not decode): a number of seconds expected (0 for no cap)".into()),
+            Err(_) => Err("R_ENGINE_MAX_WALL_SECONDS is not text (its value does not decode): a number of seconds expected (0 for no cap)".into()),
         },
         None => checked_cap(default_cap(seconds), "the default wall-clock cap (600 s and 20 s a virtual second of --seconds)"),
     }
@@ -1205,7 +1205,7 @@ pub fn cap_run(command: &str, cap: f64, seconds: f64, started: Instant) {
         return;
     }
     let message = format!(
-        "ree {command}: wall-clock cap reached after {cap:.0} s (the run asked for {seconds} virtual seconds; --max-wall-seconds or REE_MAX_WALL_SECONDS sets the cap, 0 turns it off); the run did not finish"
+        "ree {command}: wall-clock cap reached after {cap:.0} s (the run asked for {seconds} virtual seconds; --max-wall-seconds or R_ENGINE_MAX_WALL_SECONDS sets the cap, 0 turns it off); the run did not finish"
     );
     let Some(deadline) = cap_deadline(started, cap) else { return };
     let _ = std::thread::Builder::new().name("ree-wall-cap".into()).spawn(move || {
@@ -1220,10 +1220,10 @@ pub fn cap_run(command: &str, cap: f64, seconds: f64, started: Instant) {
 }
 
 /// Ends the process with [`EXIT_ORPHANED`] when the process that started it exits (a thread waits on its handle), or at
-/// once when it is gone already (no process has its id, or a later one does). Nothing with `REE_PARENT_WATCH=0` (a launcher
+/// once when it is gone already (no process has its id, or a later one does). Nothing with `R_ENGINE_PARENT_WATCH=0` (a launcher
 /// that detaches on purpose), or when the parent may not be watched (access denied).
 pub fn watch_parent(command: &str) {
-    if std::env::var("REE_PARENT_WATCH").as_deref() == Ok("0") {
+    if std::env::var("R_ENGINE_PARENT_WATCH").as_deref() == Ok("0") {
         return;
     }
     platform::watch_parent(command);
@@ -1745,7 +1745,7 @@ mod tests {
 
     #[test]
     fn a_busy_wait_on_a_frozen_clock_ends_by_the_timeout() {
-        // REE_FROZEN_CLOCK=1: work moves no clock reading, so a loop waiting for os.clock, tick or os.time to pass a time
+        // R_ENGINE_FROZEN_CLOCK=1: work moves no clock reading, so a loop waiting for os.clock, tick or os.time to pass a time
         // only drifts: Roblox's timeout ends it
         let (lua, engine, timeout) = start(0.02, 0);
         engine.state.borrow_mut().sched.freeze_wall_clock();

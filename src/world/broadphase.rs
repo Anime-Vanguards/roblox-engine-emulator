@@ -1883,7 +1883,7 @@ fn finish_touch_edits(state: &mut State) {
 /// events/touch-inline-bulk-settle, two takes, the same welded block out and back with a property write of another part, a
 /// GetPartBoundsInBox or a read of its CFrame between the two calls, keeps its touch in each (PH5), where a lone block's ends
 /// and begins again. Legacy scenes keep the old path: the legacy solver stays as it was, though its 0.747 takes show the same.
-/// `REE_BULK_DEFERS_ASSEMBLIES=0` files every unit there; `REE_BULK_HOLDS_TOUCH_CELLS=0` lets a settle between the calls end it.
+/// `R_ENGINE_BULK_DEFERS_ASSEMBLIES=0` files every unit there; `R_ENGINE_BULK_HOLDS_TOUCH_CELLS=0` lets a settle between the calls end it.
 pub(super) fn finish_bulk_touch_placement(state: &mut State) {
     if !bulk_defers_assemblies() || !state.physics.as_deref().is_some_and(super::physics::events::has_next_generation_placements) {
         finish_touch_placement(state);
@@ -1918,16 +1918,16 @@ fn loose_assembly(spatial: &Spatial, world: u32, unit: u32, generation: u32) -> 
     })
 }
 
-/// [`finish_bulk_touch_placement`]: `REE_BULK_DEFERS_ASSEMBLIES=0` turns it off
+/// [`finish_bulk_touch_placement`]: `R_ENGINE_BULK_DEFERS_ASSEMBLIES=0` turns it off
 fn bulk_defers_assemblies() -> bool {
     static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
-    crate::env_track::cached_os(crate::env_track::Key::REE_BULK_DEFERS_ASSEMBLIES, &ON, |v| v.is_none_or(|v| v != "0"))
+    crate::env_track::cached_os(crate::env_track::Key::R_ENGINE_BULK_DEFERS_ASSEMBLIES, &ON, |v| v.is_none_or(|v| v != "0"))
 }
 
-/// [`Spatial::held_place`]: `REE_BULK_HOLDS_TOUCH_CELLS=0` turns it off
+/// [`Spatial::held_place`]: `R_ENGINE_BULK_HOLDS_TOUCH_CELLS=0` turns it off
 fn bulk_holds_touch_cells() -> bool {
     static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
-    crate::env_track::cached_os(crate::env_track::Key::REE_BULK_HOLDS_TOUCH_CELLS, &ON, |v| v.is_none_or(|v| v != "0"))
+    crate::env_track::cached_os(crate::env_track::Key::R_ENGINE_BULK_HOLDS_TOUCH_CELLS, &ON, |v| v.is_none_or(|v| v != "0"))
 }
 
 impl Spatial {

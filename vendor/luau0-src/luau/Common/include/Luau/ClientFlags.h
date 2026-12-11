@@ -11,7 +11,7 @@
 // The flag values a live Roblox client runs this release of Luau with (ClientFlagValues.h, which the engine's
 // tools/vendor.mjs writes from its data/luau-flags.json), set once before the first VM starts or the first chunk
 // compiles: lua_newstate and luau_compile call applyClientFlags. A flag the client does not serve keeps its default.
-// REE_LUAU_FLAGS changes them for an experiment: `off` keeps every default, and `Name=value,...` (Roblox's names:
+// R_ENGINE_LUAU_FLAGS changes them for an experiment: `off` keeps every default, and `Name=value,...` (Roblox's names:
 // FFlag, DFFlag, FInt or DFInt and the flag; true / false or a number) sets those on top of the client's.
 namespace Luau
 {
@@ -47,7 +47,7 @@ inline bool setClientFlag(const char* name, bool dynamic, bool isint, int value)
     return false;
 }
 
-// one REE_LUAU_FLAGS item, `DFFlagLuauX=true` or `FIntLuauY=3`: its kind is its prefix
+// one R_ENGINE_LUAU_FLAGS item, `DFFlagLuauX=true` or `FIntLuauY=3`: its kind is its prefix
 inline void setNamedClientFlag(const std::string& item)
 {
     struct Prefix
@@ -89,7 +89,7 @@ inline void applyClientFlags()
                 {nullptr, false, false, 0},
             };
 
-            const char* overrides = getenv("REE_LUAU_FLAGS");
+            const char* overrides = getenv("R_ENGINE_LUAU_FLAGS");
             bool off = overrides && strcmp(overrides, "off") == 0;
             if (!off)
                 for (const ClientFlagValue* v = values; v->name; ++v)

@@ -166,35 +166,35 @@ pub(super) fn support_force_pair_speed(acceleration: impl Fn(f32) -> f32, v: f32
     v + (((first + second) * 0.5 - gravity * mass) * (2.0 * h)) * (1.0 / mass)
 }
 
-/// `REE_HUMANOID_IDLE_PAIRS=0` leaves a NextGen rig whose state machine is off to its free assembly's rate (read once).
+/// `R_ENGINE_HUMANOID_IDLE_PAIRS=0` leaves a NextGen rig whose state machine is off to its free assembly's rate (read once).
 pub(super) fn idle_pairs_enabled() -> bool {
     static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
-    crate::env_track::cached(crate::env_track::Key::REE_HUMANOID_IDLE_PAIRS, &ON, |value| value != Some("0"))
+    crate::env_track::cached(crate::env_track::Key::R_ENGINE_HUMANOID_IDLE_PAIRS, &ON, |value| value != Some("0"))
 }
 
-/// `REE_HUMANOID_RETURN=0` keeps NextGen's above-target support return behind the paired-translation tracker (read once).
+/// `R_ENGINE_HUMANOID_RETURN=0` keeps NextGen's above-target support return behind the paired-translation tracker (read once).
 pub(super) fn return_rule_enabled() -> bool {
     static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
-    crate::env_track::cached(crate::env_track::Key::REE_HUMANOID_RETURN, &ON, |value| value != Some("0"))
+    crate::env_track::cached(crate::env_track::Key::R_ENGINE_HUMANOID_RETURN, &ON, |value| value != Some("0"))
 }
 
-/// `REE_HUMANOID_MOVER_ROOT=0` keeps a NextGen rig whose root a mover drives on pairs, its balance rows in the solve
+/// `R_ENGINE_HUMANOID_MOVER_ROOT=0` keeps a NextGen rig whose root a mover drives on pairs, its balance rows in the solve
 /// (read once).
 pub(super) fn mover_root_enabled() -> bool {
     static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
-    crate::env_track::cached(crate::env_track::Key::REE_HUMANOID_MOVER_ROOT, &ON, |value| value != Some("0"))
+    crate::env_track::cached(crate::env_track::Key::R_ENGINE_HUMANOID_MOVER_ROOT, &ON, |value| value != Some("0"))
 }
 
-/// `REE_HUMANOID_PAIRS=0` keeps every NextGen Humanoid rig at 240 Hz, as before L4-HUMANOID (read once).
+/// `R_ENGINE_HUMANOID_PAIRS=0` keeps every NextGen Humanoid rig at 240 Hz, as before L4-HUMANOID (read once).
 pub(super) fn pairs_enabled() -> bool {
     static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
-    crate::env_track::cached(crate::env_track::Key::REE_HUMANOID_PAIRS, &ON, |value| value != Some("0"))
+    crate::env_track::cached(crate::env_track::Key::R_ENGINE_HUMANOID_PAIRS, &ON, |value| value != Some("0"))
 }
 
-/// `REE_HUMANOID_SUPPORT_FORCE=0` keeps the NextGen support as a solved row with ree's `v + a·h` target (read once).
+/// `R_ENGINE_HUMANOID_SUPPORT_FORCE=0` keeps the NextGen support as a solved row with ree's `v + a·h` target (read once).
 pub(super) fn support_force_enabled() -> bool {
     static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
-    crate::env_track::cached(crate::env_track::Key::REE_HUMANOID_SUPPORT_FORCE, &ON, |value| value != Some("0"))
+    crate::env_track::cached(crate::env_track::Key::R_ENGINE_HUMANOID_SUPPORT_FORCE, &ON, |value| value != Some("0"))
 }
 
 /// jump-arc and jump-gravity: the default power launches at 53, and height mode
@@ -219,63 +219,63 @@ pub(super) fn launch_tick(target: f32, v: f32, mass: f32, gravity: f32, h: f32) 
     (speed, target - speed > 0.000001)
 }
 
-/// `REE_HUMANOID_O_STATES=0` turns off the NextGen state rules: no support in Freefall/GettingUp, limbs collide in
+/// `R_ENGINE_HUMANOID_O_STATES=0` turns off the NextGen state rules: no support in Freefall/GettingUp, limbs collide in
 /// FallingDown/Physics/Swimming (read once).
 pub(super) fn states_enabled() -> bool {
     static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
-    crate::env_track::cached(crate::env_track::Key::REE_HUMANOID_O_STATES, &ON, |value| value != Some("0"))
+    crate::env_track::cached(crate::env_track::Key::R_ENGINE_HUMANOID_O_STATES, &ON, |value| value != Some("0"))
 }
 
-/// `REE_HUMANOID_O_AIR=0` keeps the planar rows of the launch frame and the bounded air-brake row (read once).
+/// `R_ENGINE_HUMANOID_O_AIR=0` keeps the planar rows of the launch frame and the bounded air-brake row (read once).
 pub(super) fn air_rule_enabled() -> bool {
     static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
-    crate::env_track::cached(crate::env_track::Key::REE_HUMANOID_O_AIR, &ON, |value| value != Some("0"))
+    crate::env_track::cached(crate::env_track::Key::R_ENGINE_HUMANOID_O_AIR, &ON, |value| value != Some("0"))
 }
-/// `REE_HUMANOID_O_BELT=0` lets the controller read an anchored floor's velocity at physics time (read once).
+/// `R_ENGINE_HUMANOID_O_BELT=0` lets the controller read an anchored floor's velocity at physics time (read once).
 pub(super) fn belt_rule_enabled() -> bool {
     static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
-    crate::env_track::cached(crate::env_track::Key::REE_HUMANOID_O_BELT, &ON, |value| value != Some("0"))
+    crate::env_track::cached(crate::env_track::Key::R_ENGINE_HUMANOID_O_BELT, &ON, |value| value != Some("0"))
 }
-/// `REE_HUMANOID_O_WALK=0` keeps the bounded walking row on a floor with no other contact (read once).
+/// `R_ENGINE_HUMANOID_O_WALK=0` keeps the bounded walking row on a floor with no other contact (read once).
 pub(super) fn walk_rule_enabled() -> bool {
     static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
-    crate::env_track::cached(crate::env_track::Key::REE_HUMANOID_O_WALK, &ON, |value| value != Some("0"))
+    crate::env_track::cached(crate::env_track::Key::R_ENGINE_HUMANOID_O_WALK, &ON, |value| value != Some("0"))
 }
 
-/// `REE_HUMANOID_O_LAUNCH=0` keeps the one-tick launch that targets J exactly (read once).
+/// `R_ENGINE_HUMANOID_O_LAUNCH=0` keeps the one-tick launch that targets J exactly (read once).
 pub(super) fn launch_force_enabled() -> bool {
     static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
-    crate::env_track::cached(crate::env_track::Key::REE_HUMANOID_O_LAUNCH, &ON, |value| value != Some("0"))
+    crate::env_track::cached(crate::env_track::Key::R_ENGINE_HUMANOID_O_LAUNCH, &ON, |value| value != Some("0"))
 }
 
-/// `REE_HUMANOID_O_FREE_FLOOR=0` gives a free floor the NextGen Humanoid support's full reaction again (read once).
+/// `R_ENGINE_HUMANOID_O_FREE_FLOOR=0` gives a free floor the NextGen Humanoid support's full reaction again (read once).
 pub(super) fn free_floor_support_enabled() -> bool {
     static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
-    crate::env_track::cached(crate::env_track::Key::REE_HUMANOID_O_FREE_FLOOR, &ON, |value| value != Some("0"))
+    crate::env_track::cached(crate::env_track::Key::R_ENGINE_HUMANOID_O_FREE_FLOOR, &ON, |value| value != Some("0"))
 }
 
-/// `REE_HUMANOID_O_SENSE_FRAME=0` lets a limb freed in PreSimulation be a NextGen Humanoid's floor in that same frame (read once).
+/// `R_ENGINE_HUMANOID_O_SENSE_FRAME=0` lets a limb freed in PreSimulation be a NextGen Humanoid's floor in that same frame (read once).
 pub(super) fn sense_frame_enabled() -> bool {
     static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
-    crate::env_track::cached(crate::env_track::Key::REE_HUMANOID_O_SENSE_FRAME, &ON, |v| v != Some("0"))
+    crate::env_track::cached(crate::env_track::Key::R_ENGINE_HUMANOID_O_SENSE_FRAME, &ON, |v| v != Some("0"))
 }
 
-/// `REE_HUMANOID_O_CADENCE=0` lets every Humanoid step enter Climbing and keeps the sampler's upright gate (read once).
+/// `R_ENGINE_HUMANOID_O_CADENCE=0` lets every Humanoid step enter Climbing and keeps the sampler's upright gate (read once).
 pub(super) fn climb_cadence_enabled() -> bool {
     static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
-    crate::env_track::cached(crate::env_track::Key::REE_HUMANOID_O_CADENCE, &ON, |v| v != Some("0"))
+    crate::env_track::cached(crate::env_track::Key::R_ENGINE_HUMANOID_O_CADENCE, &ON, |v| v != Some("0"))
 }
 
-/// `REE_HUMANOID_O_CADENCE_RESET=0` counts the cadence from the controller taking the rig only (read once).
+/// `R_ENGINE_HUMANOID_O_CADENCE_RESET=0` counts the cadence from the controller taking the rig only (read once).
 pub(super) fn climb_cadence_reset_enabled() -> bool {
     static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
-    crate::env_track::cached(crate::env_track::Key::REE_HUMANOID_O_CADENCE_RESET, &ON, |v| v != Some("0"))
+    crate::env_track::cached(crate::env_track::Key::R_ENGINE_HUMANOID_O_CADENCE_RESET, &ON, |v| v != Some("0"))
 }
 
-/// `REE_HUMANOID_O_CADENCE_FIRST=0` makes a new rig wait for the cadence too (read once).
+/// `R_ENGINE_HUMANOID_O_CADENCE_FIRST=0` makes a new rig wait for the cadence too (read once).
 pub(super) fn climb_first_step_enabled() -> bool {
     static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
-    crate::env_track::cached(crate::env_track::Key::REE_HUMANOID_O_CADENCE_FIRST, &ON, |v| v != Some("0"))
+    crate::env_track::cached(crate::env_track::Key::R_ENGINE_HUMANOID_O_CADENCE_FIRST, &ON, |v| v != Some("0"))
 }
 
 #[cfg(test)]

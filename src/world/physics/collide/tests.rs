@@ -1163,7 +1163,7 @@ fn nextgen_both((ramp, pr, cube, pb): &(Shape, Pose, Shape, Pose)) -> [Option<Ma
     [one(ramp, pr, cube, pb), one(cube, pb, ramp, pr)]
 }
 
-/// The reading before `boxes::unit_race` (REE_NG_BOX_UNIT_SAT=0): `boxes_with` and `round_to_faces`.
+/// The reading before `boxes::unit_race` (R_ENGINE_NG_BOX_UNIT_SAT=0): `boxes_with` and `round_to_faces`.
 fn before_race((ramp, pr, cube, pb): &(Shape, Pose, Shape, Pose)) -> Option<Manifold> {
     let (Shape::Box { half: ha }, Shape::Box { half: hb }) = (ramp, cube) else { unreachable!() };
     let mut m = Manifold::default();

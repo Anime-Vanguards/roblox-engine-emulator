@@ -1,4 +1,4 @@
-//! The allocation profile (`RUR_LUAU_ALLOC_PROFILE`): bytes and counts by Luau stack, checked against
+//! The allocation profile (`R_INTERFACE_LUAU_ALLOC_PROFILE`): bytes and counts by Luau stack, checked against
 //! what the VM itself reports allocating (`collectgarbage("count")` with the collector stopped).
 
 use std::collections::HashMap;

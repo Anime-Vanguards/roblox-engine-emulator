@@ -377,7 +377,7 @@ pub(crate) struct Scratch {
     pub indices: Vec<Vec<usize>>,
 }
 
-/// `Layout.Stats` (RUR_LAYOUT_STATS=1 prints them after every UpdateAll that ran a pass).
+/// `Layout.Stats` (R_INTERFACE_LAYOUT_STATS=1 prints them after every UpdateAll that ran a pass).
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct Stats {
     pub time: f64,
@@ -541,7 +541,7 @@ pub struct Layout {
     /// Counters already flushed by `print_stats` so [`Self::total_stats`] stays monotonic
     cumulative: Stats,
     pub print_stats: bool,
-    /// A ScreenGui's own UIScale children scale its content (pass.rs `layout_root`); `RUR_SCREEN_UISCALE=0`: ignored, as before
+    /// A ScreenGui's own UIScale children scale its content (pass.rs `layout_root`); `R_INTERFACE_SCREEN_UISCALE=0`: ignored, as before
     pub screen_ui_scale: bool,
     /// The layout clock at the frame's layout point (`mark_frame_layout`): a tree whose last change is later has changed since a
     /// client laid it out, and the read that lays it out pays the pass (install.rs `ensure`)
@@ -645,8 +645,8 @@ impl Layout {
             scroll_seq: 0,
             frame_scroll_seq: 0,
             owed: FxHashMap::default(),
-            print_stats: crate::env_track::var(crate::env_track::Key::RUR_LAYOUT_STATS).as_deref() == Some("1"),
-            screen_ui_scale: crate::env_track::var(crate::env_track::Key::RUR_SCREEN_UISCALE).as_deref() != Some("0"),
+            print_stats: crate::env_track::var(crate::env_track::Key::R_INTERFACE_LAYOUT_STATS).as_deref() == Some("1"),
+            screen_ui_scale: crate::env_track::var(crate::env_track::Key::R_INTERFACE_SCREEN_UISCALE).as_deref() != Some("0"),
             pool: Vec::new(),
             scratch: Scratch::default(),
             list_scratch: Default::default(),
@@ -843,7 +843,7 @@ impl Layout {
         if self.styled.get() { real | self.pseudo_flags(state, id) } else { real }
     }
 
-    /// Monotonic lifetime layout pass counters (unaffected by `RUR_LAYOUT_STATS=1` resets)
+    /// Monotonic lifetime layout pass counters (unaffected by `R_INTERFACE_LAYOUT_STATS=1` resets)
     pub fn total_stats(&self) -> Stats {
         let mut total = self.cumulative;
         total.add(&self.stats);

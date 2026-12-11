@@ -83,7 +83,7 @@ pub fn build_id() -> String {
 }
 
 /// The environment variables a run can read, hashed: a job runs in a service started with the same.
-/// (The engine's RUR_* / REE_*, ror's ROR_* and LOCALAPPDATA.)
+/// (The engine's R_INTERFACE_* / R_ENGINE_*, ror's R_OBJECT_* and LOCALAPPDATA.)
 /// Only an unkeyed 64-bit hash of their values reaches disk (the service record's name), never the values.
 pub fn env_digest() -> String {
     use std::hash::{Hash, Hasher};
@@ -98,7 +98,7 @@ pub fn env_digest() -> String {
         .filter_map(|(name, value)| Some((name.into_string().ok()?, value.to_string_lossy().into_owned())))
         .filter(|(name, _)| {
             let upper = name.to_ascii_uppercase();
-            ["RUR_", "REE_", "ROR_"].iter().any(|prefix| upper.starts_with(prefix)) || upper == "LOCALAPPDATA"
+            ["R_INTERFACE_", "R_ENGINE_", "R_OBJECT_"].iter().any(|prefix| upper.starts_with(prefix)) || upper == "LOCALAPPDATA"
         })
         .map(|(name, value)| (name.to_ascii_uppercase(), value))
         // (the default client profile's files as the service reads them, from the client's folder: launch::path_variables)
@@ -122,7 +122,7 @@ fn default_state_dir(command: &str) -> Option<PathBuf> {
     }
 }
 
-/// How long a service waits for its next job before it exits unless told (`--idle`, else REE_SERVE_IDLE). What it keeps warm (compiled
+/// How long a service waits for its next job before it exits unless told (`--idle`, else R_ENGINE_SERVE_IDLE). What it keeps warm (compiled
 /// modules, the reflection, converted bundles) saves a sim ~0.2 s and ~0.4 core-s; held idle, it is
 /// ~400 MB: the jobs of a burst (a batch, @align passes, a tool's sims between their renders) come
 /// within this of each other, and a lone sim later starts a service again.
@@ -133,8 +133,8 @@ fn unix_now() -> u64 {
 }
 
 const USAGE: &str = "usage: ree serve [--idle <s>] [--workers <n>] [--state-dir <dir>]   run the service in the foreground (a client starts one detached when missing);
-                                                                     --idle: seconds without a job before it exits (default REE_SERVE_IDLE, else 20)
-                                                                     --workers: jobs at once (default REE_SERVE_WORKERS, else one per 4 hardware threads and 4 GB, 1-4)
+                                                                     --idle: seconds without a job before it exits (default R_ENGINE_SERVE_IDLE, else 20)
+                                                                     --workers: jobs at once (default R_ENGINE_SERVE_WORKERS, else one per 4 hardware threads and 4 GB, 1-4)
        ree serve --status | --stop                                    the state dir's services: their health, or ask them to exit
        ree serve --warm [record's engine options]                    start this build's service when missing and read in what a first recording of the
                                                                      project reads (compiled modules, the bundles recent recordings imported, the
@@ -200,7 +200,7 @@ pub fn cli(argv: &[String]) -> i32 {
         build: value("--build").unwrap_or_else(build_id),
         env,
         source: value("--source"),
-        idle: value("--idle").or_else(|| std::env::var("REE_SERVE_IDLE").ok()).and_then(|v| v.trim().parse().ok()).and_then(|seconds| Duration::try_from_secs_f64(seconds).ok()).unwrap_or(IDLE_EXIT),
+        idle: value("--idle").or_else(|| std::env::var("R_ENGINE_SERVE_IDLE").ok()).and_then(|v| v.trim().parse().ok()).and_then(|seconds| Duration::try_from_secs_f64(seconds).ok()).unwrap_or(IDLE_EXIT),
         workers: value("--workers").and_then(|v| v.parse().ok()).unwrap_or_else(default_workers).clamp(1, 8),
         state_dir,
     };
@@ -231,12 +231,12 @@ fn check(args: &[String]) -> Result<bool, String> {
     Ok(false)
 }
 
-/// How many jobs a service runs at once unless told (`--workers`): REE_SERVE_WORKERS, else one per 4
+/// How many jobs a service runs at once unless told (`--workers`): R_ENGINE_SERVE_WORKERS, else one per 4
 /// hardware threads and per 4 GB of memory, from 1 to 4. Callers share a service, and with one worker
 /// their recordings waited in its queue; jobs are independent (an engine and a VM each), so running
 /// them side by side changes no recording. A job's memory is bounded by [`wait_for_memory`].
 pub fn default_workers() -> usize {
-    if let Some(workers) = std::env::var("REE_SERVE_WORKERS").ok().and_then(|value| value.trim().parse::<usize>().ok()) {
+    if let Some(workers) = std::env::var("R_ENGINE_SERVE_WORKERS").ok().and_then(|value| value.trim().parse::<usize>().ok()) {
         return workers.clamp(1, 8);
     }
     let threads = std::thread::available_parallelism().map_or(1, |threads| threads.get());

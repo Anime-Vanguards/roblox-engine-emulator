@@ -201,10 +201,10 @@ impl Pivot {
 /// f22 motor-to-socket switch: with the cut and the update it peaks at 11.7 studs on this base and at NaN under the
 /// current-impulse friction disc; with no limit it goes NaN at f22 on this base (one cut there has work 3.2e6 against
 /// descent 7.6e4, so the limit is needed); with the cut and no update it stays under 10 studs throughout (peak 8.25).
-/// Kill switch: REE_PIVOT_DUAL_AFTER_CUT=1 restores the update.
+/// Kill switch: R_ENGINE_PIVOT_DUAL_AFTER_CUT=1 restores the update.
 pub(super) fn dual_after_cut() -> bool {
     static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
-    crate::env_track::cached(crate::env_track::Key::REE_PIVOT_DUAL_AFTER_CUT, &ON, dual_after_cut_requested)
+    crate::env_track::cached(crate::env_track::Key::R_ENGINE_PIVOT_DUAL_AFTER_CUT, &ON, dual_after_cut_requested)
 }
 
 fn dual_after_cut_requested(value: Option<&str>) -> bool { value == Some("1") }

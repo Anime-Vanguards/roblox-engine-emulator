@@ -25,7 +25,7 @@ thread_local! {
     static TALLY: RefCell<FxHashMap<String, (u64, f64)>> = RefCell::new(FxHashMap::default());
 }
 
-/// `RUR_CHARGE_TALLY=1` counts every engine charge of the run (how many times, how many seconds), by the amount
+/// `R_INTERFACE_CHARGE_TALLY=1` counts every engine charge of the run (how many times, how many seconds), by the amount
 /// charged and, for a property write, by class, property and whether it changed or was placed: `dump_tally` prints
 /// it to stderr when the process ends. Off, a charge pays one relaxed load.
 pub fn enable_tally() {
@@ -2952,7 +2952,7 @@ pub const TEXT_WRITE: f64 = 0.45e-6;
 /// DataModel's (no translator). So every client run pays it ([`text_localization_in`]); a place listed here pays its own figure.
 pub const LOCALIZED_PLACES: &[(f64, f64)] = &[];
 
-/// The lookup of a one-letter text in a client, in microseconds (above); `REE_LOCALIZED_PLACES <place id>=<us>` gives a place its own.
+/// The lookup of a one-letter text in a client, in microseconds (above); `R_ENGINE_LOCALIZED_PLACES <place id>=<us>` gives a place its own.
 pub const LOCALIZATION_LOOKUP: f64 = 32.8;
 
 /// The lookup a changed Text write adds in `place_id`: every client's (an edit DataModel and a server have no translator: None).
@@ -2974,14 +2974,14 @@ pub fn text_localization_in(prices: &PlacePrices, place_id: f64, characters: usi
 /// scaled with it (not measured apart).
 ///
 /// The parity bench measures the default prices in a match place's rendered client, and a headless client of that match place paid what
-/// one of an empty place paid (CFrame 0.93 us against 0.88): no place is listed by default; `REE_MATCH_PLACES` still scales one.
+/// one of an empty place paid (CFrame 0.93 us against 0.88): no place is listed by default; `R_ENGINE_MATCH_PLACES` still scales one.
 pub const MATCH_PLACES: &[f64] = &[];
 pub const MATCH_GEOMETRY_SCALE: f64 = 1.55;
 
 /// The places whose clients pay more than ree's default prices ([`crate::Options::place_prices`]): those with a localization
 /// table, whose Text writes pay the lookup ([`text_localization_in`]), and the match places, whose parts' geometry writes in the
 /// workspace pay [`MATCH_GEOMETRY_SCALE`] ([`place_write_scale`]). The default is [`LOCALIZED_PLACES`] and [`MATCH_PLACES`];
-/// a command line adds the places `REE_LOCALIZED_PLACES` and `REE_MATCH_PLACES` name ([`PlacePrices::with`]).
+/// a command line adds the places `R_ENGINE_LOCALIZED_PLACES` and `R_ENGINE_MATCH_PLACES` name ([`PlacePrices::with`]).
 #[derive(Clone, Debug, PartialEq)]
 pub struct PlacePrices {
     /// `(place id, us of the localization lookup for a one-letter text)`
@@ -2997,22 +2997,22 @@ impl Default for PlacePrices {
 }
 
 impl PlacePrices {
-    /// These prices with the places of a `REE_LOCALIZED_PLACES` value (`<place id>[=<us>],...`: the lookup of a one-letter
-    /// text in microseconds, [`LOCALIZATION_LOOKUP`] when it is left out) and of a `REE_MATCH_PLACES` value (`<place id>,...`).
+    /// These prices with the places of a `R_ENGINE_LOCALIZED_PLACES` value (`<place id>[=<us>],...`: the lookup of a one-letter
+    /// text in microseconds, [`LOCALIZATION_LOOKUP`] when it is left out) and of a `R_ENGINE_MATCH_PLACES` value (`<place id>,...`).
     /// A place listed already keeps its entry.
     pub fn with(mut self, localized: Option<&str>, matched: Option<&str>) -> Result<Self, String> {
         let number = |variable: &str, text: &str| text.trim().parse::<f64>().ok().filter(|n| n.is_finite()).ok_or_else(|| format!("{variable}: {text:?} is not a number"));
         for entry in localized.unwrap_or_default().split(',').filter(|entry| !entry.trim().is_empty()) {
             let (place, lookup) = match entry.split_once('=') {
-                Some((place, lookup)) => (number("REE_LOCALIZED_PLACES", place)?, number("REE_LOCALIZED_PLACES", lookup)?),
-                None => (number("REE_LOCALIZED_PLACES", entry)?, LOCALIZATION_LOOKUP),
+                Some((place, lookup)) => (number("R_ENGINE_LOCALIZED_PLACES", place)?, number("R_ENGINE_LOCALIZED_PLACES", lookup)?),
+                None => (number("R_ENGINE_LOCALIZED_PLACES", entry)?, LOCALIZATION_LOOKUP),
             };
             if !self.localized.iter().any(|(known, _)| *known == place) {
                 self.localized.push((place, lookup));
             }
         }
         for entry in matched.unwrap_or_default().split(',').filter(|entry| !entry.trim().is_empty()) {
-            let place = number("REE_MATCH_PLACES", entry)?;
+            let place = number("R_ENGINE_MATCH_PLACES", entry)?;
             if !self.matched.contains(&place) {
                 self.matched.push(place);
             }

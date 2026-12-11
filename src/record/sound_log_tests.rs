@@ -96,7 +96,7 @@ fn near(value: f64, wanted: f64, what: &str) {
     assert!((value - wanted).abs() < 1e-4, "{what}: {value}, not {wanted}");
 }
 
-/// tests/data/sound-log/events.json is what the recorder writes of harness.luau, byte for byte (`REE_WRITE_SOUND_FIXTURE=1`
+/// tests/data/sound-log/events.json is what the recorder writes of harness.luau, byte for byte (`R_ENGINE_WRITE_SOUND_FIXTURE=1`
 /// rewrites it), and it holds every row kind, a loop, both regions, a seek, a group and two voices on one path.
 #[test]
 fn the_shared_fixture_is_what_the_recorder_writes() {
@@ -104,11 +104,11 @@ fn the_shared_fixture_is_what_the_recorder_writes() {
     let source = std::fs::read_to_string(data.join("harness.luau")).unwrap();
     let (events, summary) = record_file("fixture", &source, 1.5, &[]);
     let fixture = data.join("events.json");
-    if std::env::var_os("REE_WRITE_SOUND_FIXTURE").is_some() {
+    if std::env::var_os("R_ENGINE_WRITE_SOUND_FIXTURE").is_some() {
         std::fs::write(&fixture, &events).unwrap();
     }
     let kept = std::fs::read_to_string(&fixture).unwrap_or_default().replace("\r\n", "\n");
-    assert_eq!(events, kept, "the recorder no longer writes tests/data/sound-log/events.json: rewrite it with REE_WRITE_SOUND_FIXTURE=1 once the change is meant");
+    assert_eq!(events, kept, "the recorder no longer writes tests/data/sound-log/events.json: rewrite it with R_ENGINE_WRITE_SOUND_FIXTURE=1 once the change is meant");
     let events: Json = serde_json::from_str(&events).unwrap();
     let rows = rows(&events);
     assert_eq!(
@@ -169,7 +169,7 @@ fn seamless(rows: &[Json], lengths: &[(&str, f64)]) -> usize {
 }
 
 /// tests/data/sound-log/spatial/events.json is what the recorder writes of spatial/harness.luau, byte for byte
-/// (`REE_WRITE_SOUND_FIXTURE=1` rewrites it): where each voice is heard from (#80 D), the rows that only place a voice anew, and the
+/// (`R_ENGINE_WRITE_SOUND_FIXTURE=1` rewrites it): where each voice is heard from (#80 D), the rows that only place a voice anew, and the
 /// listener (a renderer's mixer reads it)
 #[test]
 fn the_spatial_fixture_is_what_the_recorder_writes() {
@@ -177,11 +177,11 @@ fn the_spatial_fixture_is_what_the_recorder_writes() {
     let source = std::fs::read_to_string(data.join("harness.luau")).unwrap();
     let (events, _) = record_file("spatial", &source, 1.5, &[]);
     let fixture = data.join("events.json");
-    if std::env::var_os("REE_WRITE_SOUND_FIXTURE").is_some() {
+    if std::env::var_os("R_ENGINE_WRITE_SOUND_FIXTURE").is_some() {
         std::fs::write(&fixture, &events).unwrap();
     }
     let kept = std::fs::read_to_string(&fixture).unwrap_or_default().replace("\r\n", "\n");
-    assert_eq!(events, kept, "the recorder no longer writes tests/data/sound-log/spatial/events.json: rewrite it with REE_WRITE_SOUND_FIXTURE=1 once the change is meant");
+    assert_eq!(events, kept, "the recorder no longer writes tests/data/sound-log/spatial/events.json: rewrite it with R_ENGINE_WRITE_SOUND_FIXTURE=1 once the change is meant");
     let events: Json = serde_json::from_str(&events).unwrap();
     let rows = rows(&events);
     // the flat Sound's rows carry no place; every row of the others does

@@ -3,9 +3,9 @@
 // Each executable is staged once and every install is a hard link to it. A virus scanner reads every new copy of an
 // executable in full (Windows Defender: half a second to two seconds of CPU and of wall time for each copy of ree or node,
 // many at once when the checks run side by side), and a hard link to a file it has read is no new file to it.
-// tests/standalone.rs stages ree and node for all of its scripts and names the folder in REE_TEST_STAGE; a script run
+// tests/standalone.rs stages ree and node for all of its scripts and names the folder in R_ENGINE_TEST_STAGE; a script run
 // alone stages its own, a link where the source is on the temporary folder's volume, else one copy. The checks also set
-// REE_SERVICE_LINK=1, so the services they start run from a link in their state dir instead of a copy of their own.
+// R_ENGINE_SERVICE_LINK=1, so the services they start run from a link in their state dir instead of a copy of their own.
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
@@ -28,11 +28,11 @@ export function linkOrCopy(source, dest) {
 let stageDir = null;
 const staged = new Map();
 
-// The staged file `name` of `source`: the one in REE_TEST_STAGE, else this process's own
+// The staged file `name` of `source`: the one in R_ENGINE_TEST_STAGE, else this process's own
 function stagedFile(name, source) {
 	let file = staged.get(name);
 	if (file) return file;
-	file = process.env.REE_TEST_STAGE && path.join(process.env.REE_TEST_STAGE, name);
+	file = process.env.R_ENGINE_TEST_STAGE && path.join(process.env.R_ENGINE_TEST_STAGE, name);
 	if (!file || !fs.existsSync(file)) {
 		stageDir ??= realPath(fs.mkdtempSync(path.join(os.tmpdir(), "ree-test-stage-")));
 		file = path.join(stageDir, name);
@@ -43,9 +43,9 @@ function stagedFile(name, source) {
 	return file;
 }
 
-// The ree under test (REE_TEST_BINARY) installed at `dest`
+// The ree under test (R_ENGINE_TEST_BINARY) installed at `dest`
 export function installRee(dest) {
-	linkOrCopy(stagedFile(WINDOWS ? "ree.exe" : "ree", process.env.REE_TEST_BINARY), dest);
+	linkOrCopy(stagedFile(WINDOWS ? "ree.exe" : "ree", process.env.R_ENGINE_TEST_BINARY), dest);
 	if (!WINDOWS) fs.chmodSync(dest, 0o755);
 }
 

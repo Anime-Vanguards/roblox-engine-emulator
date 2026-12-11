@@ -708,7 +708,7 @@ fn nextgen_ball_point_keeps_its_impulse_across_a_feature_change() {
     let carried = |shapes: [&Shape; 2], next: &Manifold| carried_by(true, shapes, next);
     let (ball, block) = (Shape::Ball { r: 1.9 }, Shape::Box { half: Vec3::ONE });
     // Face to edge under the same normal: a new feature 0.4 stud away, past the anchor fallback. Warm with the rule,
-    // cold without it (REE_BALL_CONTACT_CARRY=0).
+    // cold without it (R_ENGINE_BALL_CONTACT_CARRY=0).
     assert_eq!(carried([&block, &ball], &one(2, 0.4, Vec3::Y)), (2, 500.0, 40.0, 2.0));
     assert_eq!(carried_by(false, [&block, &ball], &one(2, 0.4, Vec3::Y)), (2, 0.0, 0.0, 0.0), "the kill switch");
     // Within the anchor fallback the cache carries it either way.
@@ -1018,7 +1018,7 @@ fn nextgen_a_cold_contact_sizes_its_tangents_by_its_weight_alone() {
     super::NextGen::share_tangent_penalties(&mut eqs, &local, g, dt, true, true, true);
     assert!(weight(0.1) < 2.0);
     assert_eq!([eqs[1].rho, eqs[2].rho], [2.0; 2]);
-    // REE_COLD_CONTACT=0: the normal's ρ.
+    // R_ENGINE_COLD_CONTACT=0: the normal's ρ.
     let mut eqs = contact(2.0, 0.0);
     super::NextGen::share_tangent_penalties(&mut eqs, &local, g, dt, false, true, true);
     assert_eq!([eqs[1].rho, eqs[2].rho], [50.0; 2]);
@@ -1058,7 +1058,7 @@ fn nextgen_a_warm_contact_sizes_its_tangents_by_their_own_lagged_force() {
     let mut eqs = contact(0.1, [1.0, 0.0]);
     super::NextGen::share_tangent_penalties(&mut eqs, &local, g, dt, true, true, true);
     assert_eq!([eqs[1].rho, eqs[2].rho], [2.0; 2]);
-    // REE_WARM_TANGENT_RHO=0: the normal's ρ.
+    // R_ENGINE_WARM_TANGENT_RHO=0: the normal's ρ.
     let mut eqs = contact(2.0, [360.0, 480.0]);
     super::NextGen::share_tangent_penalties(&mut eqs, &local, g, dt, true, false, true);
     assert_eq!([eqs[1].rho, eqs[2].rho], [50.0; 2]);
@@ -1083,7 +1083,7 @@ fn nextgen_a_cold_contact_caps_its_tangent_penalty_at_penalty_max() {
         [eqs[1].rho, eqs[2].rho]
     };
     let cap = PENALTY_MAX / (FINE * FINE);
-    // Just above the cap (750·7000·196.2 = 1.03e9): PenaltyMax/240²; REE_COLD_TANGENT_CAP=0 leaves it uncapped.
+    // Just above the cap (750·7000·196.2 = 1.03e9): PenaltyMax/240²; R_ENGINE_COLD_TANGENT_CAP=0 leaves it uncapped.
     assert!(PENALTY * 7000.0 * g > PENALTY_MAX);
     assert_eq!(tangents(0.5, 7000.0, true), [cap; 2]);
     assert_eq!(tangents(0.5, 7000.0, false), [PENALTY * 7000.0 * g / (FINE * FINE); 2]);
@@ -1126,7 +1126,7 @@ fn nextgen_a_cold_contact_starts_from_its_closing_weight_or_its_impact() {
     assert_eq!(NextGen::start_force(&stacked, effective, 2400.0, g, Some(closing(&stacked))), effective * 2400.0);
     // A slow approach under a ceiling (v/dt < g) keeps the weight floor, never a negative force.
     assert_eq!(NextGen::start_force(&ceiling, effective, 120.0, g, Some(closing(&ceiling))), 2.0 * g);
-    // REE_COLD_CONTACT=0 (no closing gravity) keeps the older sum.
+    // R_ENGINE_COLD_CONTACT=0 (no closing gravity) keeps the older sum.
     assert_eq!(NextGen::start_force(&floor, effective, 2400.0, g, None), 2.0 * g + effective * 2400.0);
     // A warm contact keeps max(m·g, its lagged force) either way.
     let warm = contact(500.0, [1.0, 0.0, 0.0], None);

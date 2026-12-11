@@ -218,11 +218,11 @@ pub(crate) struct Physics {
     mass_parts: gravity::MassParts,
     /// Whether a legacy assembly also integrates with the welded mass a script reads as AssemblyMass (`joints::solver_mass`), as a
     /// NextGen one does. Studio 0.747 measure-humanoid/dead-passive-feet: a jointed rig held up by a VectorForce of
-    /// Gravity * AssemblyMass keeps a vertical velocity of exactly 0. Kill switch: REE_LEGACY_WELDED_MASS=0.
+    /// Gravity * AssemblyMass keeps a vertical velocity of exactly 0. Kill switch: R_ENGINE_LEGACY_WELDED_MASS=0.
     legacy_welded_mass: bool,
     cell_trim: cell_trim::CellTrim,
     timings: Option<Vec<StepTiming>>,
-    /// NextGen free flight holds a band promotion for 60 ticks (`REE_PHYSICS_BAND_HOLD=0` turns it off).
+    /// NextGen free flight holds a band promotion for 60 ticks (`R_ENGINE_PHYSICS_BAND_HOLD=0` turns it off).
     band_hold: bool,
 }
 
@@ -245,8 +245,8 @@ pub(super) fn install(engine: &Rc<Engine>) {
     let (Some(touch), Some(query)) = (r.name_id("CanTouch"), r.name_id("CanQuery")) else { return };
     let participation = Participation { anchored, collide: collidable, touch, query };
     let fixed = r.name_id("PhysicsSteppingMethod").zip(r.enum_item("PhysicsSteppingMethod", "Fixed"));
-    let requested = crate::env_track::var(crate::env_track::Key::REE_PHYSICS_BIRTH_TICKS).and_then(|v| birth_ticks(&v));
-    let phase = crate::env_track::var(crate::env_track::Key::REE_PHYSICS_WORLD_PHASE).and_then(|v| v.parse::<u8>().ok()).filter(|&p| p < 4);
+    let requested = crate::env_track::var(crate::env_track::Key::R_ENGINE_PHYSICS_BIRTH_TICKS).and_then(|v| birth_ticks(&v));
+    let phase = crate::env_track::var(crate::env_track::Key::R_ENGINE_PHYSICS_WORLD_PHASE).and_then(|v| v.parse::<u8>().ok()).filter(|&p| p < 4);
     let clock = rows::FineClock::new(phase, requested);
     if !engine.options.edit_mode() {
         engine.state.borrow_mut().sched.set_initial_game_time(f64::from(clock.origin) / 240.0);
@@ -263,9 +263,9 @@ pub(super) fn install(engine: &Rc<Engine>) {
         islands: Islands::default(), contacts: Contacts::default(), events: events::Events::new(r), solver: Solver::default(),
         nextgen: nextgen::NextGen::new(), nextgen_sleep: nextgen::SleepChecks::default(), solver_override: engine.options.physics_solver.map(|s| s == crate::PhysicsSolver::NextGeneration), place_solver: 0, mechanical_links: None, sources: rows::Sources::default(), foci: Vec::new(), spheres: Vec::new(),
         fallen: fallen::FallenParts::new(r),
-        mass_parts: Vec::new(), timings: crate::env_track::var_os(crate::env_track::Key::REE_PHYSICS_TIMING).filter(|v| v == "1").map(|_| Vec::with_capacity(1024)),
-        legacy_welded_mass: crate::env_track::var_os(crate::env_track::Key::REE_LEGACY_WELDED_MASS).is_none_or(|v| v != "0"),
-        band_hold: crate::env_track::var_os(crate::env_track::Key::REE_PHYSICS_BAND_HOLD).is_none_or(|v| v != "0"),
+        mass_parts: Vec::new(), timings: crate::env_track::var_os(crate::env_track::Key::R_ENGINE_PHYSICS_TIMING).filter(|v| v == "1").map(|_| Vec::with_capacity(1024)),
+        legacy_welded_mass: crate::env_track::var_os(crate::env_track::Key::R_ENGINE_LEGACY_WELDED_MASS).is_none_or(|v| v != "0"),
+        band_hold: crate::env_track::var_os(crate::env_track::Key::R_ENGINE_PHYSICS_BAND_HOLD).is_none_or(|v| v != "0"),
         cell_trim: Default::default(),
     }));
 
@@ -432,21 +432,21 @@ pub(super) fn install_count_without_physics(engine: &Rc<Engine>) {
 /// 0.0197 / 0.0247; 0.03: 0.0097 / 0.0147), and falls through otherwise; zz-probe/thin-plate-rest: a cube placed 0.02
 /// above a 0.001 plate rests there (0.0183 above the real top at frame 89, where ree let it drop 0.05), and a cube on a
 /// 0.001, 0.01 or 0.03 plate, or a 0.001 plate on a floor, starts in contact at once, as one overlapping does.
-/// `REE_NEXTGEN_THIN_FLOOR=0` collides the part's own size.
+/// `R_ENGINE_NEXTGEN_THIN_FLOOR=0` collides the part's own size.
 const COLLISION_MIN_HALF: f32 = 0.025;
 
 fn thin_floor() -> bool {
     static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
-    crate::env_track::cached_os(crate::env_track::Key::REE_NEXTGEN_THIN_FLOOR, &ON, |value| value.is_none_or(|v| v != "0"))
+    crate::env_track::cached_os(crate::env_track::Key::R_ENGINE_NEXTGEN_THIN_FLOOR, &ON, |value| value.is_none_or(|v| v != "0"))
 }
 
 /// Studio 0.749 fo-probe/wake-hard and wake-stack, residues 0-3: a striker that wakes a sleeping plate also wakes the box
 /// asleep on it and the box asleep on that box. All three are in the strike frame's first solve. A velocity write on the
 /// plate leaves its load asleep (fo-probe/hold-slide), and a 0.5 stud/s push wakes nothing (fo-probe/wake-gentle), so
-/// only an impact wake reaches the loads. `REE_IMPACT_WAKES_LOADS=0` wakes the struck body alone.
+/// only an impact wake reaches the loads. `R_ENGINE_IMPACT_WAKES_LOADS=0` wakes the struck body alone.
 fn impact_wakes_loads() -> bool {
     static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
-    crate::env_track::cached_os(crate::env_track::Key::REE_IMPACT_WAKES_LOADS, &ON, |v| v.is_none_or(|v| v != "0"))
+    crate::env_track::cached_os(crate::env_track::Key::R_ENGINE_IMPACT_WAKES_LOADS, &ON, |v| v.is_none_or(|v| v != "0"))
 }
 
 /// Studio 0.749 scratch/cellwake lane A, residues 0 and 3: an impact wake also wakes, in the same frame, every sleeper
@@ -456,10 +456,10 @@ fn impact_wakes_loads() -> bool {
 /// lane E needs: its plate strike wakes Qhi, which shares a cell with the upper boxes only. The sleepers a struck body
 /// rests on wake with it and bring their own cells (scratch/cellwake2 lane N: T on the plank Pk wakes Z, which shares a
 /// cell with Pk only). That goes one level down: no Studio take has shown the supports' own supports waking.
-/// `REE_IMPACT_WAKES_CELLS=0` turns both off.
+/// `R_ENGINE_IMPACT_WAKES_CELLS=0` turns both off.
 fn impact_wakes_cells() -> bool {
     static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
-    crate::env_track::cached_os(crate::env_track::Key::REE_IMPACT_WAKES_CELLS, &ON, |v| v.is_none_or(|v| v != "0"))
+    crate::env_track::cached_os(crate::env_track::Key::R_ENGINE_IMPACT_WAKES_CELLS, &ON, |v| v.is_none_or(|v| v != "0"))
 }
 
 /// A filter change (a NoCollisionConstraint edit, or a collision-group mask write through an open touch) wakes a body
@@ -469,11 +469,11 @@ fn impact_wakes_cells() -> bool {
 /// released while the count still holds them push out once a frame, the rest four (residue 1) or two (residue 2);
 /// events/filter-group-sleeper: long-asleep balls take the hold whatever the filter edit; events/filter-switch-causes,
 /// TogetherStill: a mask write and a constraint disable in the same slice, in the ball's lag frame, push it out once a
-/// frame at all four residues. `REE_FILTER_WAKE_LAG=0` restores the exemption for every constraint-edit wake and none for
+/// frame at all four residues. `R_ENGINE_FILTER_WAKE_LAG=0` restores the exemption for every constraint-edit wake and none for
 /// a mask write's.
 fn filter_wake_in_lag() -> bool {
     static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
-    crate::env_track::cached(crate::env_track::Key::REE_FILTER_WAKE_LAG, &ON, |value| value != Some("0"))
+    crate::env_track::cached(crate::env_track::Key::R_ENGINE_FILTER_WAKE_LAG, &ON, |value| value != Some("0"))
 }
 
 /// Marks the bodies a filter change woke (`awake[from..]`) as filter wakes: with [`filter_wake_in_lag`], those still
@@ -493,24 +493,24 @@ fn mark_filter_wakes(bodies: &mut body::Bodies, from: usize, edit: bool) {
 /// group bits or names its group (`update_masks`, which runs first when both come in one frame). Studio 0.749
 /// events/filter-sleep-property (balls let into their walls by their own group, released by writing CollisionGroup =
 /// "Default" on frames 25 to 48, residues 1 and 2): the release in the frame after the ball froze pushes out once a frame,
-/// later ones take the release hold, as in events/filter-sleep-frame. `REE_GROUP_FILTER_WAKE=0` gives both the hold.
+/// later ones take the release hold, as in events/filter-sleep-frame. `R_ENGINE_GROUP_FILTER_WAKE=0` gives both the hold.
 /// `update_masks` marks a wake only when the part's own CollisionGroup was also written in that frame
 /// ([`registry_wake_hold`]), so a property write behaves the same with or without a registry write beside it. Not
 /// measured: a registry write alone releasing a sleeper in its lag frame (events/filter-sleep-registry still diverges
 /// at frame 31 with or without this switch).
 fn group_filter_wake() -> bool {
     static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
-    crate::env_track::cached(crate::env_track::Key::REE_GROUP_FILTER_WAKE, &ON, |value| value != Some("0"))
+    crate::env_track::cached(crate::env_track::Key::R_ENGINE_GROUP_FILTER_WAKE, &ON, |value| value != Some("0"))
 }
 
 /// A registry write alone (no write to the part's own CollisionGroup in that frame) is not a filter wake, so a
 /// sleeper released that way in its lag frame takes the release hold like the later releases. Studio 0.749
 /// events/filter-sleep-registry (the filter-sleep-property balls released by `CollisionGroupSetCollidable` on their
 /// group and the wall's, frames 25 to 48, residues 1 and 2): the hold lowers its frame-31 peak from 0.199 to 0.082 stud,
-/// and [`registry_lag_wake`] moves that release to the next frame. `REE_REGISTRY_WAKE_HOLD=0` marks it as a filter wake.
+/// and [`registry_lag_wake`] moves that release to the next frame. `R_ENGINE_REGISTRY_WAKE_HOLD=0` marks it as a filter wake.
 fn registry_wake_hold() -> bool {
     static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
-    crate::env_track::cached(crate::env_track::Key::REE_REGISTRY_WAKE_HOLD, &ON, |value| value != Some("0"))
+    crate::env_track::cached(crate::env_track::Key::R_ENGINE_REGISTRY_WAKE_HOLD, &ON, |value| value != Some("0"))
 }
 
 /// A registry write alone (no write to the part's own CollisionGroup in that frame) doesn't wake a NextGen sleeper in its
@@ -520,10 +520,10 @@ fn registry_wake_hold() -> bool {
 /// in that frame and then matches the ball released one frame later (At32, At33) on every frame, and GetNumAwakeParts
 /// leaves it out the frame after the write (4 at residue 1 on frame 32, 5 at residue 2 on frame 33). A write to the
 /// part's own CollisionGroup in the lag frame still pushes out once a frame (events/filter-sleep-property).
-/// `REE_REGISTRY_LAG_WAKE=0` wakes it in the frame of the write.
+/// `R_ENGINE_REGISTRY_LAG_WAKE=0` wakes it in the frame of the write.
 fn registry_lag_wake() -> bool {
     static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
-    crate::env_track::cached(crate::env_track::Key::REE_REGISTRY_LAG_WAKE, &ON, |value| value != Some("0"))
+    crate::env_track::cached(crate::env_track::Key::R_ENGINE_REGISTRY_LAG_WAKE, &ON, |value| value != Some("0"))
 }
 
 /// Whether a registry write (`written`, the groups it named) leaves the wake of sleeper `id` to the next frame
@@ -540,11 +540,11 @@ fn defers_registry_wake(sleep: &Sleep, b: &Bodies, id: body::BodyId, written: u3
 /// frame-0 cube drops late but cubes born on later frames drop on their freeze frame: this rule decides the world's
 /// first freeze, [`awake_check_tick`] the later ones. A body without contact keeps the lag at every residue
 /// (events/awake-visual-members, events/filter-switch-causes TogetherStill).
-/// `REE_AWAKE_LAG_RESIDUE=0` keeps it at every residue.
+/// `R_ENGINE_AWAKE_LAG_RESIDUE=0` keeps it at every residue.
 fn awake_drop_on_freeze(origin: u8) -> bool {
     static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
     matches!(origin & 3, 0 | 3)
-        && crate::env_track::cached(crate::env_track::Key::REE_AWAKE_LAG_RESIDUE, &ON, |value| value != Some("0"))
+        && crate::env_track::cached(crate::env_track::Key::R_ENGINE_AWAKE_LAG_RESIDUE, &ON, |value| value != Some("0"))
 }
 
 /// After the world's first freeze, a NextGen body that freezes in contact leaves GetNumAwakeParts on the frame after the
@@ -557,18 +557,18 @@ fn awake_drop_on_freeze(origin: u8) -> bool {
 /// a fitted proxy, not a mechanism, resting on the frame-0 cubes (late at residue 2) and sleep-entry-release's first
 /// ball (f43), which still leaves a frame later than ree at residues 0 and 3 (one awake note off at f44). No tick grid
 /// separates that ball from ball 14. Lead: the awake counter's own update clock may start at the world's first freeze.
-/// `REE_AWAKE_CHECK_TICK=0` keeps the residue rule for every freeze.
+/// `R_ENGINE_AWAKE_CHECK_TICK=0` keeps the residue rule for every freeze.
 fn awake_check_tick() -> bool {
     static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
-    crate::env_track::cached(crate::env_track::Key::REE_AWAKE_CHECK_TICK, &ON, |value| value != Some("0"))
+    crate::env_track::cached(crate::env_track::Key::R_ENGINE_AWAKE_CHECK_TICK, &ON, |value| value != Some("0"))
 }
 
 /// [`broad::Broad::remember_moved_load`]: a sleeping load moved by a pose write takes one step on its old support contact,
-/// and a sleeping support under it keeps sleeping. NextGen only. `REE_MOVED_LOAD=0` drops the old contact and wakes the
+/// and a sleeping support under it keeps sleeping. NextGen only. `R_ENGINE_MOVED_LOAD=0` drops the old contact and wakes the
 /// support.
 fn moved_load_rule() -> bool {
     static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
-    crate::env_track::cached_os(crate::env_track::Key::REE_MOVED_LOAD, &ON, |v| v.is_none_or(|v| v != "0"))
+    crate::env_track::cached_os(crate::env_track::Key::R_ENGINE_MOVED_LOAD, &ON, |v| v.is_none_or(|v| v != "0"))
 }
 
 /// Studio 0.749 wake-triggers/struck-sleeper-sink, 48 lanes over residues 0-3: a sleeper an awake body strikes from
@@ -584,20 +584,20 @@ fn moved_load_rule() -> bool {
 /// keeps every row; 0.5 is unmeasured inside that range. The closing cutoff is the wake's 1 stud/s: the lanes allow
 /// 0-9.8, and stacking/heavy-on-light bounds it from above (a strike at 1.015 stud/s sinks there). Not separated by
 /// these lanes: a struck sleeper that is also a moved load may get its anchored support back through the retained
-/// contacts (`Broad::include_retained` runs after the drop). NextGen only. `REE_STRUCK_SINK=0` keeps every contact
+/// contacts (`Broad::include_retained` runs after the drop). NextGen only. `R_ENGINE_STRUCK_SINK=0` keeps every contact
 /// of a struck sleeper.
 pub(super) fn struck_sink() -> bool {
     static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
-    crate::env_track::cached_os(crate::env_track::Key::REE_STRUCK_SINK, &ON, |v| v.is_none_or(|v| v != "0"))
+    crate::env_track::cached_os(crate::env_track::Key::R_ENGINE_STRUCK_SINK, &ON, |v| v.is_none_or(|v| v != "0"))
 }
 
 /// A sleeper keeps its velocity reading, so a striker closes on it at their relative speed, spin at the contact point
 /// included. Studio 0.749 scratch/tower30-all, residues 1 and 2: layers reporting up to 2.39 stud/s settle onto sleeping
 /// layers reporting 0.20-0.32 stud/s less and don't wake them, while a 1.5 stud/s strike on a still sleeper does
-/// (scratch/cellwake). NextGen only. `REE_IMPACT_RELATIVE=0` closes at the striker's own speed.
+/// (scratch/cellwake). NextGen only. `R_ENGINE_IMPACT_RELATIVE=0` closes at the striker's own speed.
 fn impact_relative() -> bool {
     static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
-    crate::env_track::cached_os(crate::env_track::Key::REE_IMPACT_RELATIVE, &ON, |v| v.is_none_or(|v| v != "0"))
+    crate::env_track::cached_os(crate::env_track::Key::R_ENGINE_IMPACT_RELATIVE, &ON, |v| v.is_none_or(|v| v != "0"))
 }
 
 /// Emit each convex piece with its pose relative to the part and its own local bounds centre and half extents, with the
@@ -1738,7 +1738,7 @@ impl Physics {
         if self.next_generation() {
             // Studio 0.749 game-moves/dash-linearvelocity (solver trace): while a LinearVelocity drives a standing rig's
             // root, each frame is 4 solves at 1/240 holding only the mover's 3 linear rows. The Humanoid acts on the
-            // assembly outside the solve. Off with REE_HUMANOID_MOVER_ROOT=0.
+            // assembly outside the solve. Off with R_ENGINE_HUMANOID_MOVER_ROOT=0.
             // Measured per mover kind: LinearVelocity has Studio solver traces (dash-linearvelocity f30 and f45,
             // dash-peraxis-ground f20). AlignPosition has board rows only, no trace (measure-humanoid
             // reach-dimensions exact, vertical-reach, climbing-slit-probe-held55 and -held49). VectorForce is
@@ -1773,7 +1773,7 @@ impl Physics {
                 // root sat g·h² high at f1 (cluster V14, 23 rows). standing-onset settles in pairs from f48 once the HipHeight
                 // hold ends. A rig in the air (its connection is to itself) keeps single ticks: upright-response r6-air-pitch
                 // and freefall-contact are exact at 240 Hz and gained a tick of gravity at f0 with pairs. Off with
-                // REE_HUMANOID_PAIRS=0.
+                // R_ENGINE_HUMANOID_PAIRS=0.
                 let driven = mover_root && self.bodies.live(body) && self.bodies.meta[body].mover_driven;
                 let paired = body != partner && humanoid::pairs_enabled() && !driven;
                 // Studio 0.749 quasi-games/dash-peraxis-ground (solver trace f20): the creation frame's first solve is
@@ -2427,10 +2427,10 @@ impl Physics {
 /// either way. No row of the NextGen board moves with it: only the `scripted` touch reader has an effect Studio can
 /// show, and events/anchored-velocity-touch (a sensor wall's velocity written after its birth frame) is its pending
 /// test. Should Studio disagree, only that reader goes back to the old rule; the flag keeps this meaning for
-/// `split_halves` and the resting list. `REE_ANCHORED_FIRST_FRAME=0` keeps an anchored assembly `first` for good.
+/// `split_halves` and the resting list. `R_ENGINE_ANCHORED_FIRST_FRAME=0` keeps an anchored assembly `first` for good.
 fn anchored_first_frame() -> bool {
     static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
-    crate::env_track::cached(crate::env_track::Key::REE_ANCHORED_FIRST_FRAME, &ON, |value| value != Some("0"))
+    crate::env_track::cached(crate::env_track::Key::R_ENGINE_ANCHORED_FIRST_FRAME, &ON, |value| value != Some("0"))
 }
 
 fn angular_stride(m: &mut body::Assembly, spin2: f32, torsion: bool, first: usize) -> usize {

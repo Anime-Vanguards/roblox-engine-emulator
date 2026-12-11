@@ -307,10 +307,10 @@ pub fn mix(a: Color, b: Color, t: f64) -> Color {
     Color::Rgb(r, g, b & 0xfc)
 }
 
-/// Whether the terminal shows 24-bit colour: `REE_VIEW_COLOR=truecolor|256` decides, else COLORTERM, Windows
+/// Whether the terminal shows 24-bit colour: `R_ENGINE_VIEW_COLOR=truecolor|256` decides, else COLORTERM, Windows
 /// Terminal and the terminals known to (Windows' own console has since Windows 10)
 pub fn truecolor() -> bool {
-    match std::env::var("REE_VIEW_COLOR").map(|v| v.to_ascii_lowercase()) {
+    match std::env::var("R_ENGINE_VIEW_COLOR").map(|v| v.to_ascii_lowercase()) {
         Ok(v) if v == "256" => return false,
         Ok(v) if v == "truecolor" || v == "24bit" => return true,
         _ => {}

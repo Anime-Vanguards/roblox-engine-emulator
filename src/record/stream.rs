@@ -32,10 +32,10 @@ use super::{
     serialize_element, time_of,
 };
 
-/// `REE_TYPED_DELTA=0` disables the typed delta bridge and falls back to serialized takes.
+/// `R_ENGINE_TYPED_DELTA=0` disables the typed delta bridge and falls back to serialized takes.
 pub fn typed_delta_enabled() -> bool {
     static ENABLED: OnceLock<bool> = OnceLock::new();
-    crate::env_track::cached(crate::env_track::Key::REE_TYPED_DELTA, &ENABLED, |v| v.map(str::trim) != Some("0"))
+    crate::env_track::cached(crate::env_track::Key::R_ENGINE_TYPED_DELTA, &ENABLED, |v| v.map(str::trim) != Some("0"))
 }
 
 /// Options for [`Recorder::stream_with`].
@@ -286,7 +286,7 @@ pub(super) struct Cursor {
 
 /// How a streaming recorder stores handed-over actions for [`Recorder::write`]:
 /// compact [`ActionRef`]s serialized lazily by default, or eagerly serialized bytes
-/// matching `origin/main` when `REE_TYPED_DELTA=0`.
+/// matching `origin/main` when `R_ENGINE_TYPED_DELTA=0`.
 enum ActionLog {
     Lazy(Vec<ActionRef>),
     Eager(Vec<(f64, Box<[u8]>)>),
@@ -326,7 +326,7 @@ pub(super) struct Stream {
     /// ([`NONE`] for none), to find what is under a record that starts to move
     first_child: Vec<usize>,
     next_sibling: Vec<usize>,
-    /// Every action handed over, in order (lazy `ActionRef`s by default, eager bytes under `REE_TYPED_DELTA=0`)
+    /// Every action handed over, in order (lazy `ActionRef`s by default, eager bytes under `R_ENGINE_TYPED_DELTA=0`)
     action_log: ActionLog,
     /// The records the last take looked at ([`collect_grown`]): what a recorder that keeps no history cuts after it
     grown: Vec<usize>,
@@ -369,7 +369,7 @@ impl Recorder {
     }
 
     /// Streams the recording with explicit [`StreamOptions`] (call before the first sample).
-    /// When `REE_TYPED_DELTA=0`, `skip_screen_gui` is forced off and eager serialization is used.
+    /// When `R_ENGINE_TYPED_DELTA=0`, `skip_screen_gui` is forced off and eager serialization is used.
     pub fn stream_with(&self, options: StreamOptions) {
         let mut inner = self.inner.borrow_mut();
         let fast = inner.fast_paths;
@@ -400,7 +400,7 @@ impl Recorder {
 
     /// What the samples since the last take added as typed structs without `.rbxm` or JSON byte serialization
     /// (composite Roblox values remain structured `serde_json::Value` inside [`DeltaValue::Json`]).
-    /// Returns `None` when not streaming, nothing sampled, or `REE_TYPED_DELTA=0` (caller falls back to [`Recorder::take`]).
+    /// Returns `None` when not streaming, nothing sampled, or `R_ENGINE_TYPED_DELTA=0` (caller falls back to [`Recorder::take`]).
     /// Produces byte-identical [`Recorder::write`] output to [`Recorder::take`].
     pub fn take_typed(&self) -> Option<LiveDeltaFrame> {
         let mut inner = self.inner.borrow_mut();

@@ -15251,7 +15251,7 @@ fn nextgen_result_with_frame_step(on: bool, source: &str) -> String {
 
 #[test]
 fn the_stored_frame_step_leaves_a_jointed_link_bit_identical() {
-    // REE_NEARMISS_FRAME_STEP touches only a free single part's scalar turn: a hinged pair (solver bodies, settled
+    // R_ENGINE_NEARMISS_FRAME_STEP touches only a free single part's scalar turn: a hinged pair (solver bodies, settled
     // turn) keeps every frame to the bit, while a free cube's frame moves by its 1-ulp rounding.
     let source = r#"
         workspace.Gravity = 0

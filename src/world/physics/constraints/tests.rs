@@ -420,7 +420,7 @@ fn a_rotate_holds_its_parts_as_a_hinge_about_its_z_axis() {
 fn nextgen_a_fast_spinning_constraint_newborn_takes_the_half_grid_from_its_second_tick() {
     // Studio 0.749 fuzz-reduce-c1/r1121-noballast (r0): MaxForce 4 pulls the 0.044-mass cylinder along each axis at
     // 90.9 stud/s² flat. Its spin passes the 120 Hz band within two ticks, so frame 1 is 1/240, 1/240, 1/120: 11/10 of
-    // four 1/240 steps' travel (0.0157892) at the same 1.5158 stud/s. REE_NEXTGEN_CONSTRAINT_HALF_GRID=0 fails it.
+    // four 1/240 steps' travel (0.0157892) at the same 1.5158 stud/s. R_ENGINE_NEXTGEN_CONSTRAINT_HALF_GRID=0 fails it.
     check_solver(Some(crate::PhysicsSolver::NextGeneration), r#"
         local body = Instance.new("Part")
         body.Shape, body.CanCollide, body.Material = Enum.PartType.Cylinder, false, Enum.Material.SmoothPlastic

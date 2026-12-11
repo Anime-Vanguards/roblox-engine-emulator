@@ -699,12 +699,12 @@ end)
     }
 }
 
-/// Finding 3: `REE_TYPED_DELTA=0` disables `take_typed`, `skip_screen_gui`, and all new recorder fast paths.
+/// Finding 3: `R_ENGINE_TYPED_DELTA=0` disables `take_typed`, `skip_screen_gui`, and all new recorder fast paths.
 #[test]
 fn typed_delta_kill_switch_restores_legacy_path() {
     let exe = std::env::current_exe().expect("test executable");
     let output = std::process::Command::new(exe)
-        .env("REE_TYPED_DELTA", "0")
+        .env("R_ENGINE_TYPED_DELTA", "0")
         .arg("--exact")
         .arg("record::stream_tests::kill_switch_child_check")
         .arg("--nocapture")
@@ -712,7 +712,7 @@ fn typed_delta_kill_switch_restores_legacy_path() {
         .expect("spawn kill_switch_child_check");
     assert!(
         output.status.success(),
-        "REE_TYPED_DELTA=0 child check failed:\nstdout:\n{}\nstderr:\n{}",
+        "R_ENGINE_TYPED_DELTA=0 child check failed:\nstdout:\n{}\nstderr:\n{}",
         String::from_utf8_lossy(&output.stdout),
         String::from_utf8_lossy(&output.stderr)
     );
@@ -720,10 +720,10 @@ fn typed_delta_kill_switch_restores_legacy_path() {
 
 #[test]
 fn kill_switch_child_check() {
-    if std::env::var("REE_TYPED_DELTA").ok().as_deref().map(str::trim) != Some("0") {
+    if std::env::var("R_ENGINE_TYPED_DELTA").ok().as_deref().map(str::trim) != Some("0") {
         return;
     }
-    assert!(!super::typed_delta_enabled(), "typed_delta_enabled() must be false when REE_TYPED_DELTA=0");
+    assert!(!super::typed_delta_enabled(), "typed_delta_enabled() must be false when R_ENGINE_TYPED_DELTA=0");
 
     const SCRIPT_KS: &str = r#"
 local Players = game:GetService("Players")
@@ -755,10 +755,10 @@ end)
     let lua = Lua::new();
     engine_lua::start(&lua, &engine).expect("start");
     let recorder = Recorder::install(&engine, 60.0);
-    // Even if caller asks for skip_screen_gui: true, REE_TYPED_DELTA=0 forces legacy ScreenGui recording.
+    // Even if caller asks for skip_screen_gui: true, R_ENGINE_TYPED_DELTA=0 forces legacy ScreenGui recording.
     recorder.stream_with(StreamOptions { skip_screen_gui: true });
-    assert!(!recorder.inner.borrow().fast_paths, "fast_paths must be disabled under REE_TYPED_DELTA=0");
-    assert!(!recorder.inner.borrow().skip_screen_gui, "skip_screen_gui must be forced off under REE_TYPED_DELTA=0");
+    assert!(!recorder.inner.borrow().fast_paths, "fast_paths must be disabled under R_ENGINE_TYPED_DELTA=0");
+    assert!(!recorder.inner.borrow().skip_screen_gui, "skip_screen_gui must be forced off under R_ENGINE_TYPED_DELTA=0");
     let script = {
         let mut state = engine.state.borrow_mut();
         let class = engine.reflection.class_id("ModuleScript").unwrap();
@@ -771,8 +771,8 @@ end)
         panic!("harness failed: {message}");
     }
     recorder.sample(&engine, 0);
-    assert!(recorder.take_typed().is_none(), "take_typed() must return None when REE_TYPED_DELTA=0");
-    assert!(recorder.take().is_some(), "take() must still work when REE_TYPED_DELTA=0");
+    assert!(recorder.take_typed().is_none(), "take_typed() must return None when R_ENGINE_TYPED_DELTA=0");
+    assert!(recorder.take().is_some(), "take() must still work when R_ENGINE_TYPED_DELTA=0");
     for frame in 1..=3 {
         scheduler::step(&lua, &engine, Some(1.0 / 60.0)).expect("frame");
         recorder.sample(&engine, frame);
@@ -788,9 +788,9 @@ end)
     engine.teardown();
 
     let tree = shape(&scene);
-    assert!(tree.iter().any(|l| l.contains("ScreenGui KillSwitchHud")), "REE_TYPED_DELTA=0 must keep ScreenGui in scene.rbxm: {tree:?}");
+    assert!(tree.iter().any(|l| l.contains("ScreenGui KillSwitchHud")), "R_ENGINE_TYPED_DELTA=0 must keep ScreenGui in scene.rbxm: {tree:?}");
     let actions = playback["actions"].as_array().unwrap();
-    assert!(actions.iter().any(|a| a["target"].as_str() == Some("Workspace.Terrain.Clouds")), "REE_TYPED_DELTA=0 must record off-tree Clouds: {actions:?}");
+    assert!(actions.iter().any(|a| a["target"].as_str() == Some("Workspace.Terrain.Clouds")), "R_ENGINE_TYPED_DELTA=0 must record off-tree Clouds: {actions:?}");
 }
 
 /// Finding 4: `needs_walk` must not skip `walk_world` when `PlayerGui` is detached (even with only an adorned

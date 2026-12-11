@@ -68,10 +68,10 @@ pub fn collide_rounded(a: &Shape, pa: &Pose, b: &Shape, pb: &Pose, margin: f32, 
 /// `collide_rounded` for a pair that may hold contacts from the last step (`in_contact`): a held box pair is read by
 /// boxes.rs `boxes_held`, any other by `boxes_nextgen`.
 pub fn collide_rounded_with(a: &Shape, pa: &Pose, b: &Shape, pb: &Pose, margin: f32, in_contact: bool, out: &mut Manifold) -> bool {
-    // (REE_NEXTGEN_CYL_CORES=0 collides the sharp shapes instead, for scoring the change)
+    // (R_ENGINE_NEXTGEN_CYL_CORES=0 collides the sharp shapes instead, for scoring the change)
     // Any other pair, and every pair with the switch off, is collide_nextgen's.
     static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
-    let on = crate::env_track::cached(crate::env_track::Key::REE_NEXTGEN_CYL_CORES, &ON, |v| v != Some("0"));
+    let on = crate::env_track::cached(crate::env_track::Key::R_ENGINE_NEXTGEN_CYL_CORES, &ON, |v| v != Some("0"));
     let rounded = on && (matches!(a, Shape::Cylinder { .. }) || matches!(b, Shape::Cylinder { .. }));
     let cores = if rounded { core(a).zip(core(b)) } else { None };
     let Some(((ca, ia), (cb, ib))) = cores else { return collide_nextgen_with(a, pa, b, pb, margin, in_contact, out) };

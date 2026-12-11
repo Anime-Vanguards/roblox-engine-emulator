@@ -209,7 +209,7 @@ impl Rig {
     /// only from the next frame. drive-rebuild-probe limbscol: the rig on its freed, socketed legs rose +0.161 at
     /// f30, the frame of the rebuild, and +18.2 at f31. socket-ragdoll: no kick at all at f22, where PlatformStand,
     /// written with the rebuild, stops the support before the legs can carry it. Off with
-    /// REE_HUMANOID_O_SENSE_FRAME=0.
+    /// R_ENGINE_HUMANOID_O_SENSE_FRAME=0.
     fn hold_parts(&mut self, step: &Step<'_>, body: BodyId) {
         let frame = step.state.sched.frame;
         if self.parts_frame != Some(frame) {
@@ -249,7 +249,7 @@ impl Rig {
             // NextGen (HUMANOID-O): the stations hang from the floor, so a root an impact tipped or pressed a little low still
             // samples: climbing-slit-contact lane 300 entered Climbing at f58 tipped ~0.003 rad and 0.0018 stud low. A risen
             // root does not: climbing-slit-probe-facing's rigs left Climbing one or two frames after it lifted them.
-            // REE_HUMANOID_O_CADENCE=0 turns this off with the cadence.
+            // R_ENGINE_HUMANOID_O_CADENCE=0 turns this off with the cadence.
             let tipped_ok = step.next_generation && climb::wide_samples_enabled() && motion::climb_cadence_enabled();
             let sample_floor = observation.wall_floor.filter(|&y| {
                 let rise = pose.pos.y - y - drive.clearance;
@@ -315,7 +315,7 @@ impl Controllers {
         // window w25-k22..k27, held55 probe-400..415). Running-to-Climbing gaps after the last state change are multiples
         // of 3 in climbing-seams 110/110, truss-release 140/168 and climbing-gap-height 234/274; Freefall-to-Climbing
         // gaps are not (1, 4-7, 14-16 steps; client/upright-diagonal's releases reattach one step into Freefall).
-        // Off with REE_HUMANOID_O_CADENCE=0.
+        // Off with R_ENGINE_HUMANOID_O_CADENCE=0.
         r.feedback.ladder_due = !(r.next_generation && motion::climb_cadence_enabled()) || r.steps % 3 == 2
             || !r.stepped && motion::climb_first_step_enabled();
         r.steps += 1;
@@ -541,7 +541,7 @@ impl rows::Source for Motors {
         // NextGen (L4-HUMANOID, Studio 0.749): a rig whose Humanoid has EvaluateStateMachine off steps 2-tick pairs.
         // awake-state-machine (f31 write, both residues), state-transitions evaluate (f36) and freefall-corners *-off:
         // the released standing rig falls 12, 28 and 44 g·h² over its first three frames with vy -3.27 a frame, where
-        // its free assembly took 60 Hz (16, 32, 48). Off with REE_HUMANOID_IDLE_PAIRS=0.
+        // its free assembly took 60 Hz (16, 32, 48). Off with R_ENGINE_HUMANOID_IDLE_PAIRS=0.
         let evaluate = controls.names.evaluate;
         let dom = &step.state.dom;
         controls.unevaluated.retain(|&(h, root)| dom.get(h).is_some() && dom.get(root).is_some() && dom.boolean(h, evaluate) == Some(false));
@@ -606,7 +606,7 @@ impl rows::Source for Motors {
                 r.floor_velocity = linear + angular.cross(r.floor_offset);
                 // NextGen (HUMANOID-O, Studio 0.749): an anchored floor's velocity reaches the controller as the Humanoid
                 // step saw it. platforms/belt-24 writes the belt's velocity at PH40; Studio's rig stays at rest through f40
-                // and takes 14.4207020 in f41, where ree's took it in f40. Off with REE_HUMANOID_O_BELT=0.
+                // and takes 14.4207020 in f41, where ree's took it in f40. Off with R_ENGINE_HUMANOID_O_BELT=0.
                 r.floor_lag = Vec3::ZERO;
                 if step.next_generation && !mobile && motion::belt_rule_enabled()
                     && let Some((_, _, l, a)) = r.latched_floor.filter(|f| f.0 == step.state.sched.frame && f.1 == s.part) {
@@ -638,10 +638,10 @@ impl rows::Source for Motors {
             // back on this tick. The direct-write and lowered-floor controls
             // agree. Larger HipHeight changes keep their existing suspension.
             // NextGen (L4-HUMANOID): the rule holds without the paired-translation tracker (`isolated_floor` is only set when
-            // REE_HUMANOID_PAIRED_TRANSLATION=1): Humanoid rigs step 2-tick pairs of their own. measure-humanoid/pose-rate-*
+            // R_ENGINE_HUMANOID_PAIRED_TRANSLATION=1): Humanoid rigs step 2-tick pairs of their own. measure-humanoid/pose-rate-*
             // (Gravity 0, a Running R6 written 0.125 above its target at +2.8846159 stud/s, the tie of pulls_down): Studio pulls
             // it back and coasts down at -2.8849559 from f25; without the rule ree held +2.8846159 and rose (cluster S11).
-            // Off with REE_HUMANOID_RETURN=0.
+            // Off with R_ENGINE_HUMANOID_RETURN=0.
             let still_anchored_floor = floor.is_some_and(|s| step.inverse_mass(s.body) == 0.0 && step.velocities(s.body) == (Vec3::ZERO, Vec3::ZERO));
             // The tracker's own exclusions hold here too: no incoming impulse (external-forces kept an impulse's speed for two
             // ticks), no contact candidate (a loaded spring can still push up beside a contact: walking/other), and the
@@ -830,7 +830,7 @@ impl rows::Source for Motors {
                 // for a floor driven from outside. A floor in the rig's own model keeps the plain target, which approximates
                 // the self-supported case. drive-rebuild-probe limbscol: a rig on its own freed, socketed legs rose at
                 // root/leg vy +18.22/+18.03 at f31, and following the leg's own speed gained about 110 stud/s a frame. Known
-                // miss: a foreign body jointed under the rider counts as outside. Off with REE_HUMANOID_O_FREE_FLOOR=0.
+                // miss: a foreign body jointed under the rider counts as outside. Off with R_ENGINE_HUMANOID_O_FREE_FLOOR=0.
                 let free_floor = step.next_generation && motion::free_floor_support_enabled() && step.inverse_mass(s.body) != 0.0;
                 let carried = free_floor && !step.state.dom.is_descendant_of(s.part, r.holder);
                 let mut row = floor_row(step, body, s, Vec3::Y, if carried { target + 0.9 * r.floor_velocity.y } else { target }, limits);
@@ -1016,7 +1016,7 @@ fn floor_row(step: &Step<'_>, body: BodyId, floor: Surface, axis: Vec3, target: 
     Row::point([floor.body, body], [floor.point - step.centre(floor.body), Vec3::ZERO], axis, target, limits)
 }
 
-/// HUMANOID-O's state rules (limb collisions in FallingDown, Physics and Swimming) apply: NextGen with `REE_HUMANOID_O_STATES` on.
+/// HUMANOID-O's state rules (limb collisions in FallingDown, Physics and Swimming) apply: NextGen with `R_ENGINE_HUMANOID_O_STATES` on.
 pub(in crate::world) fn state_collisions(engine: &Engine) -> bool {
     motion::states_enabled() && engine.state.borrow().physics.as_ref().is_some_and(|scene| scene.next_generation())
 }
@@ -1137,11 +1137,11 @@ fn hold_on_release(state: &mut State, root: InstanceId, before: u8, after: u8) {
     }
 }
 
-/// NextGen (L4-HUMANOID): a supported rig steps 2-tick pairs (`REE_HUMANOID_PAIRS=0` keeps every rig at 240 Hz).
+/// NextGen (L4-HUMANOID): a supported rig steps 2-tick pairs (`R_ENGINE_HUMANOID_PAIRS=0` keeps every rig at 240 Hz).
 pub(in crate::world) fn pairs_enabled() -> bool { motion::pairs_enabled() }
 
 /// NextGen (Studio 0.749 dash-linearvelocity): a rig whose root a mover drives steps at 240 Hz and acts outside the solve
-/// (`REE_HUMANOID_MOVER_ROOT=0` keeps it on pairs with its balance rows in the solve).
+/// (`R_ENGINE_HUMANOID_MOVER_ROOT=0` keeps it on pairs with its balance rows in the solve).
 pub(in crate::world) fn mover_root_enabled() -> bool { motion::mover_root_enabled() }
 
 pub(in crate::world) enum SpeedReport { Change, EnterDrive, State(u8) }

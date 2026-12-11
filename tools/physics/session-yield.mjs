@@ -13,7 +13,7 @@
 // - under `node --test` (NODE_TEST_CONTEXT): a test's board is a few scenes, and a test can strip the train's
 //   variables to isolate its board (test.mjs's score-cache board did, and held a train batch 1.5 h behind an
 //   exclusive session that was waiting for that batch);
-// - when no session-queue.mjs is found (REE_PHYSICS_QUEUE, else .tools/*/tools/session-queue.mjs above this folder).
+// - when no session-queue.mjs is found (R_ENGINE_PHYSICS_QUEUE, else .tools/*/tools/session-queue.mjs above this folder).
 // A status that cannot be read counts as no exclusive session, so a broken queue never stops boards.
 import fs from "node:fs";
 import path from "node:path";
@@ -24,7 +24,7 @@ const here = path.dirname(fileURLToPath(import.meta.url));
 const REFRESH_MS = 10_000;
 
 export function sessionQueuePath(env = process.env) {
-	if (env.REE_PHYSICS_QUEUE) return env.REE_PHYSICS_QUEUE;
+	if (env.R_ENGINE_PHYSICS_QUEUE) return env.R_ENGINE_PHYSICS_QUEUE;
 	for (let dir = here; ; dir = path.dirname(dir)) {
 		const folder = path.join(dir, ".tools");
 		if (fs.existsSync(folder)) {

@@ -117,7 +117,7 @@ impl SleepChecks {
             // A ball in zero gravity stands in for whatever feature Studio keys on; it is not a claim that Studio reads the
             // shape. Every measured case is a zero-gravity ball, while material-pairs/sample-slide-a..d's boxes under gravity
             // need the every-frame check above. Zero gravity alone moves the same board rows; a capture with zero-gravity
-            // blocks and with balls resting under gravity will decide the scope. REE_NEXTGEN_SLEEP_GRID=0 turns it off.
+            // blocks and with balls resting under gravity will decide the scope. R_ENGINE_NEXTGEN_SLEEP_GRID=0 turns it off.
             let grid = sleep_grid() && gravity == 0.0 && matches!(m.flight_shape, super::super::FlightShape::Ball);
             let period = if last_stride >= 4 && !tied && !grid { last_stride } else { 2 * last_stride };
             let late_tick = grid && last_start > deadline;
@@ -156,10 +156,10 @@ impl SleepChecks {
     }
 }
 
-/// The every-other-frame check of a zero-gravity ball (`finish`). `REE_NEXTGEN_SLEEP_GRID=0` turns it off.
+/// The every-other-frame check of a zero-gravity ball (`finish`). `R_ENGINE_NEXTGEN_SLEEP_GRID=0` turns it off.
 fn sleep_grid() -> bool {
     static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
-    crate::env_track::cached_os(crate::env_track::Key::REE_NEXTGEN_SLEEP_GRID, &ON, |v| v.is_none_or(|v| v != "0"))
+    crate::env_track::cached_os(crate::env_track::Key::R_ENGINE_NEXTGEN_SLEEP_GRID, &ON, |v| v.is_none_or(|v| v != "0"))
 }
 
 #[cfg(test)]

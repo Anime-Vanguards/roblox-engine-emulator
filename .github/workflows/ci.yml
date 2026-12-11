@@ -96,10 +96,10 @@ jobs:
       # Cargo builds this part's test targets in one graph; the second part's includes the release binaries the
       # integration tests run. The runner skips planted's and standalone's tests; their jobs run them.
       # The entry is given by its absolute path, as cargo starts it in each package's folder.
-      # REE_PARITY_RECORDS: where tests/parity.rs and tests/physics.rs write what they found, for the parity page
+      # R_ENGINE_PARITY_RECORDS: where tests/parity.rs and tests/physics.rs write what they found, for the parity page
       - name: Build and test (this part, all but the planted and standalone tests)
         env:
-          REE_PARITY_RECORDS: ${{ runner.temp }}/parity-records
+          R_ENGINE_PARITY_RECORDS: ${{ runner.temp }}/parity-records
         run: |
           $entry = (Resolve-Path tools/ci/test-entry.mjs).Path.Replace('\', '/')
           cargo test --release --locked --no-fail-fast ${{ matrix.targets }} --config "target.x86_64-pc-windows-msvc.runner=['node','$entry','core']"

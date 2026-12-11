@@ -7308,7 +7308,7 @@ fn identical_runs_visit_object_keys_in_the_same_order() {
 /// tables keyed by light userdata (statics, and heap addresses, which differ between the processes anyway).
 #[test]
 fn light_userdata_keys_keep_their_order_wherever_the_program_is_loaded() {
-    const CHILD: &str = "REE_TEST_LIGHTUD_ORDER";
+    const CHILD: &str = "R_ENGINE_TEST_LIGHTUD_ORDER";
     static ANCHOR: u8 = 0;
     static KEYS: [u64; 32] = [0; 32];
     if std::env::var_os(CHILD).is_some() {
@@ -7395,7 +7395,7 @@ fn gui_service_reports_the_inset_area() {
     );
 }
 
-/// REE_FROZEN_CLOCK=1: work moves no clock reading, so two code versions that differ in speed read the same os.clock and a
+/// R_ENGINE_FROZEN_CLOCK=1: work moves no clock reading, so two code versions that differ in speed read the same os.clock and a
 /// script that writes from the time it reads (a spring, an animation phase) writes the same values.
 #[test]
 fn a_frozen_clock_ignores_the_work_between_reads() {
@@ -10019,7 +10019,7 @@ fn a_client_pays_the_autolocalize_lookup_on_a_lettered_text_write() {
     assert!(edit.iter().all(|us| (0.1..1.5).contains(us)), "an edit DataModel looks nothing up: {edit:?}");
 }
 
-/// `REE_LOCALIZED_PLACES` / `REE_MATCH_PLACES` (launch.rs) add places to the prices: `<id>[=<us>]` and `<id>`, a place
+/// `R_ENGINE_LOCALIZED_PLACES` / `R_ENGINE_MATCH_PLACES` (launch.rs) add places to the prices: `<id>[=<us>]` and `<id>`, a place
 /// listed already keeps its entry, nothing set changes nothing, and a value that is not a number is refused.
 #[test]
 fn place_prices_take_the_places_a_command_line_adds() {
@@ -10028,8 +10028,8 @@ fn place_prices_take_the_places_a_command_line_adds() {
     assert_eq!(added.localized, [(LOBBY, 56.1), (2.0, crate::cost::LOCALIZATION_LOOKUP), (3.0, 40.5)]);
     assert_eq!(added.matched, [3.0, 4.0]);
     assert_eq!(base.clone().with(None, Some("")).unwrap(), base);
-    assert!(base.clone().with(Some("lobby"), None).unwrap_err().contains("REE_LOCALIZED_PLACES"));
-    assert!(base.with(None, Some("2,x")).unwrap_err().contains("REE_MATCH_PLACES"));
+    assert!(base.clone().with(Some("lobby"), None).unwrap_err().contains("R_ENGINE_LOCALIZED_PLACES"));
+    assert!(base.with(None, Some("2,x")).unwrap_err().contains("R_ENGINE_MATCH_PLACES"));
 }
 
 /// What fires when a model arrives in a watched folder, in Studio's order (an arrival probe, 166 lines identical in ree, in an
@@ -12215,7 +12215,7 @@ fn place_write_prices(place_id: f64, parts: usize, prices: crate::cost::PlacePri
 }
 
 /// A listed place pays its own lookup (a place_size_writes probe, a match place's playtest client, five sessions: a one-letter text
-/// 56-59 us a write), and a listed match place scales a part's geometry write in the workspace (`REE_MATCH_PLACES`: Studio playtests
+/// 56-59 us a write), and a listed match place scales a part's geometry write in the workspace (`R_ENGINE_MATCH_PLACES`: Studio playtests
 /// read 1.69-1.83 us there against a lobby's 1.10; the parity bench's match-place client 1.43, ree's default price). A part count or a GUI
 /// tree size does not move any write price (same probe, 0 to 20,000 parts and 0 to 6,000 frames: CFrame 1.58-1.72 us, Size 0.31-0.37, flat).
 #[test]
@@ -13850,13 +13850,13 @@ fn standalone_caches_are_per_user() {
     assert_eq!(super::standalone_state_dir("linux", relative_xdg).unwrap(), path("home/.cache/ree"));
 
     // explicit overrides take priority over the per-user cache
-    for key in ["RUR_STATE_DIR", "RUR_CACHE_DIR"] {
+    for key in ["R_INTERFACE_STATE_DIR", "R_INTERFACE_CACHE_DIR"] {
         assert_eq!(super::standalone_state_dir("linux", with(key, "override")).unwrap(), path("override"));
     }
-    // RUR_STATE_DIR comes before RUR_CACHE_DIR
+    // R_INTERFACE_STATE_DIR comes before R_INTERFACE_CACHE_DIR
     let both = |name: &str| match name {
-        "RUR_STATE_DIR" => Some(path("first").into_os_string()),
-        "RUR_CACHE_DIR" => Some(path("second").into_os_string()),
+        "R_INTERFACE_STATE_DIR" => Some(path("first").into_os_string()),
+        "R_INTERFACE_CACHE_DIR" => Some(path("second").into_os_string()),
         _ => var(name),
     };
     assert_eq!(super::standalone_state_dir("linux", both).unwrap(), path("first"));

@@ -18,7 +18,7 @@
 //!   the project root and each packed layout/external root, plus anchor file stamps and content
 //!   digests (`.game-commit`, `rur.json`, data-roots manifest, studio places/name map, asset
 //!   manifest), are verified on open. Any mismatch rejects the pack and falls back to loose files.
-//! - Kill switch: `RUR_BOOT_PACK=0` disables loading any boot pack.
+//! - Kill switch: `R_INTERFACE_BOOT_PACK=0` disables loading any boot pack.
 
 use std::{
     path::{Path, PathBuf},
@@ -44,9 +44,9 @@ const TRAILER: &[u8; 8] = b"ENDBOOT1";
 const VERSION: u32 = 1;
 const HEADER_LEN: usize = 128;
 
-/// Whether `RUR_BOOT_PACK=0` disabled boot-pack loading.
+/// Whether `R_INTERFACE_BOOT_PACK=0` disabled boot-pack loading.
 pub fn disabled() -> bool {
-    crate::env_track::var(crate::env_track::Key::RUR_BOOT_PACK).as_deref() == Some("0")
+    crate::env_track::var(crate::env_track::Key::R_INTERFACE_BOOT_PACK).as_deref() == Some("0")
 }
 
 /// Options for [`cook`].
@@ -1035,11 +1035,11 @@ pub fn cook(options: &CookOptions) -> Result<CookStats, String> {
 }
 
 /// Opens, validates and activates `pack_path` for `project_root`. Returns an [`ActiveGuard`] that
-/// keeps the pack active until dropped. Fails cleanly (without activating) if `RUR_BOOT_PACK=0`,
+/// keeps the pack active until dropped. Fails cleanly (without activating) if `R_INTERFACE_BOOT_PACK=0`,
 /// the file is missing/corrupt, compiler ABI differs, or any directory id / anchor file changed.
 pub fn activate(pack_path: &Path, project_root: &Path) -> Result<(ActiveGuard, OpenStats), String> {
     if disabled() {
-        return Err("disabled by RUR_BOOT_PACK=0".to_string());
+        return Err("disabled by R_INTERFACE_BOOT_PACK=0".to_string());
     }
     let started = Instant::now();
     let (backing, mapped) = match Mapping::open(pack_path) {

@@ -15,7 +15,7 @@
 //! RenderStepped / PreRender, a full flush).
 //!
 //! A render is a pure function of its inputs and the hour: the wall clock starts at the current
-//! whole hour and math.random at a fixed seed. A recorded Studio clock (RUR_CLOCK, written by
+//! whole hour and math.random at a fixed seed. A recorded Studio clock (R_INTERFACE_CLOCK, written by
 //! `rur compare`) replaces the ideal frame clock with the Heartbeats and render steps of that
 //! Studio run, its os.clock / tick / DateTime / GetServerTimeNow values and its random seed, and
 //! ends the run where Studio captured (see [`Scheduler::use_recorded_clock`]).
@@ -536,7 +536,7 @@ pub struct Scheduler {
     beat: Option<f64>,
     /// Whether work is charged: from the first frame on
     charging: bool,
-    /// REE_FROZEN_CLOCK=1: os.clock and elapsedTime follow the frames only, as before the first frame. Work moves no clock reading,
+    /// R_ENGINE_FROZEN_CLOCK=1: os.clock and elapsedTime follow the frames only, as before the first frame. Work moves no clock reading,
     /// so a code change that is faster or slower leaves what a script writes from the time it reads as it was. Nor do the reads:
     /// they count against the allowance only in a row within one resumption, so only a busy loop moves the clock, and a frame's
     /// threads that each read it (copies timed on os.clock) all read the frame's time, as the bench's frame-locked clock gives
@@ -615,7 +615,7 @@ pub struct Scheduler {
     studio_build: f64,
     studio_instances: f64,
 
-    // Recorded clock (RUR_CLOCK)
+    // Recorded clock (R_INTERFACE_CLOCK)
     recorded: Option<Rc<Vec<RecordedEvent>>>,
     /// 0-based index of the next event to replay
     recorded_index: usize,
@@ -640,10 +640,10 @@ pub struct Scheduler {
     price_scale: f64,
 }
 
-/// The run's random seed: 1, or `REE_RANDOM_SEED` (another seed shows what a run draws at random:
+/// The run's random seed: 1, or `R_ENGINE_RANDOM_SEED` (another seed shows what a run draws at random:
 /// math.random and unseeded Random.new() both follow it).
 fn default_random_seed() -> f64 {
-    crate::env_track::var(crate::env_track::Key::REE_RANDOM_SEED).and_then(|text| text.trim().parse().ok()).unwrap_or(1.0)
+    crate::env_track::var(crate::env_track::Key::R_ENGINE_RANDOM_SEED).and_then(|text| text.trim().parse().ok()).unwrap_or(1.0)
 }
 
 /// The wall clock of a frozen-clock run: 2026-09-21 14:00 UTC (an hour boundary), in Unix milliseconds.
@@ -668,7 +668,7 @@ pub(crate) fn wall_hour_millis() -> f64 {
     ((seconds / 3600) * 3600 * 1000) as f64
 }
 
-/// While it lives, the engines this thread makes start their wall clocks at `hour` (Unix ms), unless RUR_EPOCH pins one or a frozen
+/// While it lives, the engines this thread makes start their wall clocks at `hour` (Unix ms), unless R_INTERFACE_EPOCH pins one or a frozen
 /// clock stops it: a `--batch`'s workers pin the hour the batch started in (record/run.rs batch_cli), so a job that starts later,
 /// after a slow one or a host's wait, reads the same hour. On this thread alone, and only until it drops: the process's later runs
 /// take their own hour.
@@ -724,7 +724,7 @@ pub enum ClockTape {
 }
 
 impl Scheduler {
-    /// Scheduler state plus Scheduler.Configure: the mode, RUR_EPOCH and RUR_CLOCK.
+    /// Scheduler state plus Scheduler.Configure: the mode, R_INTERFACE_EPOCH and R_INTERFACE_CLOCK.
     pub fn new(options: &Options) -> Self {
         let muted = Rc::new(std::cell::Cell::new(0));
         let mut scheduler = Scheduler {
@@ -774,7 +774,7 @@ impl Scheduler {
             late: [0.0; 3],
             beat: None,
             charging: false,
-            frozen_clock: crate::env_track::var(crate::env_track::Key::REE_FROZEN_CLOCK).as_deref() == Some("1"),
+            frozen_clock: crate::env_track::var(crate::env_track::Key::R_ENGINE_FROZEN_CLOCK).as_deref() == Some("1"),
             timeout: None,
             heartbeat_point: None,
             standard_offset: standard_offset_seconds(),
@@ -836,8 +836,8 @@ impl Scheduler {
             crate::ClockTapeStart::Record => ClockTape::Record(Vec::new()),
             crate::ClockTapeStart::Replay { client, server } => ClockTape::Replay(if options.server() { server } else { client }.iter().copied().collect()),
         };
-        // Scheduler.Configure: RUR_EPOCH=<Unix seconds or ms> pins the wall clock's start
-        if let Some(epoch) = crate::env_track::var(crate::env_track::Key::RUR_EPOCH).and_then(|v| v.trim().parse::<f64>().ok()) {
+        // Scheduler.Configure: R_INTERFACE_EPOCH=<Unix seconds or ms> pins the wall clock's start
+        if let Some(epoch) = crate::env_track::var(crate::env_track::Key::R_INTERFACE_EPOCH).and_then(|v| v.trim().parse::<f64>().ok()) {
             scheduler.epoch_millis = if epoch < 1e11 { epoch * 1000.0 } else { epoch };
             scheduler.epoch_pinned = true;
         }
@@ -847,8 +847,8 @@ impl Scheduler {
         if options.clock_probe.is_some() {
             scheduler.frozen_clock = false;
         }
-        // RUR_CLOCK=<file.json> replays a recorded Studio frame clock instead of the ideal one
-        if let Some(path) = crate::env_track::var(crate::env_track::Key::RUR_CLOCK)
+        // R_INTERFACE_CLOCK=<file.json> replays a recorded Studio frame clock instead of the ideal one
+        if let Some(path) = crate::env_track::var(crate::env_track::Key::R_INTERFACE_CLOCK)
             && !path.is_empty()
         {
             match std::fs::read_to_string(&path).map_err(|e| e.to_string()).and_then(|text| super::lune_json::decode(&text)) {
@@ -857,7 +857,7 @@ impl Scheduler {
                     scheduler.use_recorded_clock(Some(&clock));
                     scheduler.reseed_pending = false;
                 }
-                Err(error) => eprintln!("rur: RUR_CLOCK {path}: {error}"),
+                Err(error) => eprintln!("rur: R_INTERFACE_CLOCK {path}: {error}"),
             }
         }
         scheduler
@@ -1155,7 +1155,7 @@ impl Scheduler {
     }
 
     /// A frozen clock also stops the wall clock at the hour the run began (tick(), os.time(), DateTime.now(), GetServerTimeNow): two
-    /// runs an hour apart read the same time unless RUR_EPOCH pinned one (differential runs start whenever they are started).
+    /// runs an hour apart read the same time unless R_INTERFACE_EPOCH pinned one (differential runs start whenever they are started).
     pub fn freeze_wall_clock(&mut self) {
         self.frozen_clock = true;
         if !self.epoch_pinned {
@@ -1726,7 +1726,7 @@ impl Scheduler {
         vec![f32r(delta / count as f64); count]
     }
 
-    // Recorded clock (RUR_CLOCK): a Studio run's frame clock replaces the ideal one.
+    // Recorded clock (R_INTERFACE_CLOCK): a Studio run's frame clock replaces the ideal one.
     //
     // Version 2 (`rur compare`: cli/compare.mjs records it from the story mount to the capture):
     //   { version = 2, time, seed, mount = { start, end, instances }, unix, tick, server, elapsed, events }
@@ -2503,7 +2503,7 @@ fn job_args(
     Ok(values)
 }
 
-/// RunHandler's Profile.BeginCallback (only with RUR_PROFILE_CALLBACKS=1): the sample of a
+/// RunHandler's Profile.BeginCallback (only with R_INTERFACE_PROFILE_CALLBACKS=1): the sample of a
 /// connection handler about to run, named after its signal.
 pub(crate) fn sample_handler(engine: &Engine, signal: SignalId, callback: &LuaFunction) -> Option<profile::Sample> {
     if !profile::sample_callbacks() {

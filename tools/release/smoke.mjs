@@ -19,9 +19,9 @@ import { ROOT, PLATFORMS, args, command, isMain, main, realPath, version } from 
 import { checkArchive, crc32 } from "./package.mjs";
 
 // Environment variables with these prefixes steer ree and its helpers, so a run starts without them
-const STEERING_VARIABLES = /^(RUR_|REE_|ROR_)/i;
+const STEERING_VARIABLES = /^(R_INTERFACE_|R_ENGINE_|R_OBJECT_)/i;
 // The two ree keeps: no watching of a parent process, and a service that runs its jobs in worker processes
-const KEPT_VARIABLES = ["REE_PARENT_WATCH", "REE_SERVE_WORKERS"];
+const KEPT_VARIABLES = ["R_ENGINE_PARENT_WATCH", "R_ENGINE_SERVE_WORKERS"];
 
 // The SHA-256 of every file below `directory` (by relative path), without the folders in `ignored`
 function fileHashes(directory, ignored = []) {
@@ -92,7 +92,7 @@ function install(options, bin, platform) {
 // Files ree must not pick up: the working folder and the executable's folder supply no implicit inputs
 function plantDecoys(folders) {
 	for (const folder of folders) {
-		fs.writeFileSync(path.join(folder, ".env"), "REE_RELEASE_DECOY=must-not-be-read\n");
+		fs.writeFileSync(path.join(folder, ".env"), "R_ENGINE_RELEASE_DECOY=must-not-be-read\n");
 		fs.mkdirSync(path.join(folder, ".cache/snapshots/TESTING"), { recursive: true });
 		fs.writeFileSync(path.join(folder, ".cache/snapshots/TESTING/invalid.rbxm"), "not a snapshot");
 	}
@@ -156,11 +156,11 @@ export async function removeTestFolder(root) {
 // Starts `ree serve` by hand in `cwd`. `listening` resolves with its port once it says where it listens, and rejects if
 // it fails to start or exits first. `closed` resolves with the exit code once the process and its pipes are closed,
 // which `exit` does not wait for, and open pipes would still hold the state folder on Windows. It exits after the idle
-// time the check gives its services (REE_SERVE_IDLE), else after 30 s without a job.
+// time the check gives its services (R_ENGINE_SERVE_IDLE), else after 30 s without a job.
 export function startManualService(executable, cwd, env, args = []) {
-	// (--idle overrides REE_SERVE_IDLE: a check that keeps its services for the whole check keeps this one too, as a loaded
+	// (--idle overrides R_ENGINE_SERVE_IDLE: a check that keeps its services for the whole check keeps this one too, as a loaded
 	// host can spend 30 s between the service's start and the check's first job, and the service was gone)
-	const service = spawn(executable, ["serve", "--workers", "1", "--idle", env.REE_SERVE_IDLE ?? "30", ...args], { cwd, env, windowsHide: true, stdio: ["ignore", "pipe", "pipe"] });
+	const service = spawn(executable, ["serve", "--workers", "1", "--idle", env.R_ENGINE_SERVE_IDLE ?? "30", ...args], { cwd, env, windowsHide: true, stdio: ["ignore", "pipe", "pipe"] });
 	const closed = new Promise((resolve) => service.once("close", resolve));
 	const listening = new Promise((resolve, reject) => {
 		let log = "";
@@ -259,7 +259,7 @@ export async function servedRun(ree, argv, expectedPid, { newService = false, ru
 }
 
 // Asks the binary whether it was built with bundles. With no worker configured, a build with bundles asks for
-// REE_ASSET_WORKER and a build without them says it downloads no assets. Neither answer starts a worker or uses the
+// R_ENGINE_ASSET_WORKER and a build without them says it downloads no assets. Neither answer starts a worker or uses the
 // network.
 const BUNDLES_PROBE = `return function()
 local ok, message = pcall(function()
@@ -269,7 +269,7 @@ assert(not ok, "the capability probe has no worker")
 if string.find(tostring(message), "this build downloads no assets", 1, true) then
 	print("bundles capability: unavailable")
 else
-	assert(string.find(tostring(message), "set REE_ASSET_WORKER", 1, true), tostring(message))
+	assert(string.find(tostring(message), "set R_ENGINE_ASSET_WORKER", 1, true), tostring(message))
 	print("bundles capability: available")
 end
 end`;
@@ -316,10 +316,10 @@ async function smoke(options, root) {
 	const env = Object.fromEntries(Object.entries(process.env).filter(([name]) => KEPT_VARIABLES.includes(name) || !STEERING_VARIABLES.test(name)));
 	Object.assign(env, {
 		LOCALAPPDATA: localAppData, APPDATA: path.join(root, "roaming"), HOME: home, USERPROFILE: home, XDG_CACHE_HOME: xdgCache,
-		TMPDIR: temp, TMP: temp, TEMP: temp, REE_PARENT_WATCH: "0", REE_SERVE_WORKERS: "1",
+		TMPDIR: temp, TMP: temp, TEMP: temp, R_ENGINE_PARENT_WATCH: "0", R_ENGINE_SERVE_WORKERS: "1",
 		// (a service exits 20 s after its last job; a loaded host can space the check's jobs further apart than that: the check
 		// keeps its services for the whole check, and stops them at its end)
-		REE_SERVE_IDLE: "300",
+		R_ENGINE_SERVE_IDLE: "300",
 	});
 	let state = path.join(xdgCache, "ree");
 	if (process.platform === "win32") state = path.join(localAppData, "ree");
@@ -371,12 +371,12 @@ async function smoke(options, root) {
 		if (process.platform !== "win32") {
 			// Linux and macOS only: the worker lookup must skip a PATH entry without execute permission, as the OS does.
 			// checkAssetWorker runs that test only for a binary built with bundles.
-			checkAssetWorker(ree, { ...env, REE_TEST_BINARY: executable }, temp);
+			checkAssetWorker(ree, { ...env, R_ENGINE_TEST_BINARY: executable }, temp);
 		}
 		// A relative XDG_CACHE_HOME is ignored, so the cache falls back to HOME/.cache/ree. Check that on the release
 		// runner for direct jobs, automatically started services, a service started by hand, and warm-up.
 		command(process.execPath, ["--test", "--test-name-pattern", "relative XDG_CACHE_HOME", path.join(ROOT, "tests/service_cache.mjs")], {
-			env: { ...env, REE_TEST_BINARY: executable }, timeout: 120_000,
+			env: { ...env, R_ENGINE_TEST_BINARY: executable }, timeout: 120_000,
 		});
 	} catch (error) {
 		failure = error;

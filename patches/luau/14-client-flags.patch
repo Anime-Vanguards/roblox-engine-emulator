@@ -3,7 +3,7 @@
 # What it does: Luau/ClientFlags.h sets every flag listed in Luau/ClientFlagValues.h once, before the first VM starts
 # (lua_newstate) or the first chunk compiles (luau_compile). The engine's tools/vendor.mjs writes that list from
 # data/luau-flags.json, the values a live client serves (tools/luau-flags.mjs); a flag it does not serve keeps its
-# default. REE_LUAU_FLAGS=off keeps every default; REE_LUAU_FLAGS=FFlagName=value,... sets those on top.
+# default. R_ENGINE_LUAU_FLAGS=off keeps every default; R_ENGINE_LUAU_FLAGS=FFlagName=value,... sets those on top.
 #
 # Why upstream lacks it: Roblox ships Luau changes behind flags and sets them from its own client settings, which a VM
 # built from the sources never sees: with upstream's defaults it runs a different Luau than the client does.
@@ -35,7 +35,7 @@ index 0000000..7053700
 +// The flag values a live Roblox client runs this release of Luau with (ClientFlagValues.h, which the engine's
 +// tools/vendor.mjs writes from its data/luau-flags.json), set once before the first VM starts or the first chunk
 +// compiles: lua_newstate and luau_compile call applyClientFlags. A flag the client does not serve keeps its default.
-+// REE_LUAU_FLAGS changes them for an experiment: `off` keeps every default, and `Name=value,...` (Roblox's names:
++// R_ENGINE_LUAU_FLAGS changes them for an experiment: `off` keeps every default, and `Name=value,...` (Roblox's names:
 +// FFlag, DFFlag, FInt or DFInt and the flag; true / false or a number) sets those on top of the client's.
 +namespace Luau
 +{
@@ -71,7 +71,7 @@ index 0000000..7053700
 +    return false;
 +}
 +
-+// one REE_LUAU_FLAGS item, `DFFlagLuauX=true` or `FIntLuauY=3`: its kind is its prefix
++// one R_ENGINE_LUAU_FLAGS item, `DFFlagLuauX=true` or `FIntLuauY=3`: its kind is its prefix
 +inline void setNamedClientFlag(const std::string& item)
 +{
 +    struct Prefix
@@ -113,7 +113,7 @@ index 0000000..7053700
 +                {nullptr, false, false, 0},
 +            };
 +
-+            const char* overrides = getenv("REE_LUAU_FLAGS");
++            const char* overrides = getenv("R_ENGINE_LUAU_FLAGS");
 +            bool off = overrides && strcmp(overrides, "off") == 0;
 +            if (!off)
 +                for (const ClientFlagValue* v = values; v->name; ++v)

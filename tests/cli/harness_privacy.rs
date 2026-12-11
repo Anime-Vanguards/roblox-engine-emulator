@@ -79,7 +79,7 @@ fn run_for(root: &Path, identity: &str, seconds: &str) -> Vec<String> {
     let mut command = Command::new(env!("CARGO_BIN_EXE_ree"));
     command.args(["run", "--harness", &root.join("Guard.luau").to_string_lossy(), "--rojo", &root.join("default.project.json").to_string_lossy()]);
     command.args(["--run-context", "server", "--seconds", seconds, "--identity", identity]);
-    for name in ["REE_SCRIPT_TIMEOUT", "REE_MAX_WALL_SECONDS", "REE_MAX_SCRIPT_TIMEOUTS", "REE_PARENT_WATCH", "REE_HOST_CALL", "REE_HOST_TOKEN"] {
+    for name in ["R_ENGINE_SCRIPT_TIMEOUT", "R_ENGINE_MAX_WALL_SECONDS", "R_ENGINE_MAX_SCRIPT_TIMEOUTS", "R_ENGINE_PARENT_WATCH", "R_ENGINE_HOST_CALL", "R_ENGINE_HOST_TOKEN"] {
         command.env_remove(name);
     }
     let done = command.output().unwrap();
@@ -303,7 +303,7 @@ fn run_loopback(root: &Path, identity: &str) -> Vec<String> {
     let mut command = Command::new(env!("CARGO_BIN_EXE_ree"));
     command.args(["run", "--harness", &root.join("Guard.luau").to_string_lossy(), "--rojo", &root.join("default.project.json").to_string_lossy()]);
     command.args(["--run-context", "loopback", "--seconds", "0.5", "--identity", identity]);
-    for name in ["REE_SCRIPT_TIMEOUT", "REE_MAX_WALL_SECONDS", "REE_MAX_SCRIPT_TIMEOUTS", "REE_PARENT_WATCH", "REE_HOST_CALL", "REE_HOST_TOKEN"] {
+    for name in ["R_ENGINE_SCRIPT_TIMEOUT", "R_ENGINE_MAX_WALL_SECONDS", "R_ENGINE_MAX_SCRIPT_TIMEOUTS", "R_ENGINE_PARENT_WATCH", "R_ENGINE_HOST_CALL", "R_ENGINE_HOST_TOKEN"] {
         command.env_remove(name);
     }
     let done = command.output().unwrap();
@@ -428,7 +428,7 @@ fn summary_with(root: &Path, identity: &str, seconds: &str, extra: &[&str]) -> s
     command.args(["run", "--harness", &root.join("Guard.luau").to_string_lossy(), "--rojo", &root.join("default.project.json").to_string_lossy()]);
     command.args(["--run-context", "server", "--seconds", seconds, "--identity", identity]);
     command.args(extra);
-    for name in ["REE_SCRIPT_TIMEOUT", "REE_MAX_WALL_SECONDS", "REE_MAX_SCRIPT_TIMEOUTS", "REE_PARENT_WATCH", "REE_HOST_CALL", "REE_HOST_TOKEN"] {
+    for name in ["R_ENGINE_SCRIPT_TIMEOUT", "R_ENGINE_MAX_WALL_SECONDS", "R_ENGINE_MAX_SCRIPT_TIMEOUTS", "R_ENGINE_PARENT_WATCH", "R_ENGINE_HOST_CALL", "R_ENGINE_HOST_TOKEN"] {
         command.env_remove(name);
     }
     let done = command.output().unwrap();
@@ -981,7 +981,7 @@ print('{who} back', Own())"
 /// getfenv's and setfenv's argument errors, and a target the VM refuses (a C function), are the VM's own, the check of the
 /// harness's environments inside them (patches/luau/34-fenv-guard.patch) never reached: each case, 200 times, through `pcall(f, ...)`
 /// and through a script function that calls it (the message then positioned at its line), charges the work counters exactly what
-/// main charges, and raises main's message. The numbers are main's (1cee0eef), measured with REE_WORK_COUNTERS=1: re-measure them
+/// main charges, and raises main's message. The numbers are main's (1cee0eef), measured with R_ENGINE_WORK_COUNTERS=1: re-measure them
 /// on main if main changes how the VM's library functions are charged. Before, a wrapper raised the argument errors from an engine
 /// function's frame, whose work is not charged: `getfenv(-1)` 200 times charged no string or allocation bytes (main: 24,400 and 86).
 #[test]
@@ -1026,10 +1026,10 @@ end");
     let mut command = Command::new(env!("CARGO_BIN_EXE_ree"));
     command.args(["run", "--harness", &root.join("Guard.luau").to_string_lossy(), "--rojo", &root.join("default.project.json").to_string_lossy()]);
     command.args(["--run-context", "server", "--seconds", "0.2"]);
-    for name in ["REE_SCRIPT_TIMEOUT", "REE_MAX_WALL_SECONDS", "REE_MAX_SCRIPT_TIMEOUTS", "REE_PARENT_WATCH", "REE_HOST_CALL", "REE_HOST_TOKEN"] {
+    for name in ["R_ENGINE_SCRIPT_TIMEOUT", "R_ENGINE_MAX_WALL_SECONDS", "R_ENGINE_MAX_SCRIPT_TIMEOUTS", "R_ENGINE_PARENT_WATCH", "R_ENGINE_HOST_CALL", "R_ENGINE_HOST_TOKEN"] {
         command.env_remove(name);
     }
-    command.env("REE_WORK_COUNTERS", "1");
+    command.env("R_ENGINE_WORK_COUNTERS", "1");
     let done = command.output().unwrap();
     let summary: serde_json::Value = serde_json::from_slice(&done.stdout).unwrap_or_else(|_| panic!("{}", String::from_utf8_lossy(&done.stderr)));
     assert_eq!(done.status.code(), Some(0), "{summary}");

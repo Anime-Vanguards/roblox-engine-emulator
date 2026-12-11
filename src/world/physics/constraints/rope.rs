@@ -3,29 +3,29 @@ use super::distance::{idle_limit, upper_stop};
 
 /// The Next Generation rope rule of a chain under load (CONSTRAINTS-B-O, Studio 0.749): the position stage targets 0.7 of
 /// the excess at the rope's own PenaltyScaling 20 and, once the rope pulls, adds its curvature like a rod; the
-/// velocity-stage penalty carries no lagged force (`nextgen`). REE_ROPE_CHAIN=0 restores the earlier fit (the whole
+/// velocity-stage penalty carries no lagged force (`nextgen`). R_ENGINE_ROPE_CHAIN=0 restores the earlier fit (the whole
 /// excess at PenaltyScaling 2 with no curvature, penalty raised by the lagged force).
 /// Whether NextGen keeps a row for a slack rope, as it does for an inactive limit (`idle_limit`): a fixed zero impulse
 /// that moves nothing, one constraint with one linear row in the trace. Studio 0.749 nextgen-edge2/startup-slack-to-taut
 /// solves its slack rope's island from f1 (1 constraint, 1 linear row, 0 unilateral) where ree first solved it at f12, and
 /// nextgen-mech-games/bridge-hanger-loss counts all 46 ropes at solve 0 (70 constraints) where ree, with 16 ropes born at
-/// their Length a rounding short, counted 54. REE_IDLE_ROPE_ROWS=0 drops the row again.
+/// their Length a rounding short, counted 54. R_ENGINE_IDLE_ROPE_ROWS=0 drops the row again.
 pub fn idle_ropes_on() -> bool {
     static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
-    crate::env_track::cached(crate::env_track::Key::REE_IDLE_ROPE_ROWS, &ON, |value| value != Some("0"))
+    crate::env_track::cached(crate::env_track::Key::R_ENGINE_IDLE_ROPE_ROWS, &ON, |value| value != Some("0"))
 }
 
 pub fn chain_rule() -> bool {
     static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
-    crate::env_track::cached(crate::env_track::Key::REE_ROPE_CHAIN, &ON, |value| value != Some("0"))
+    crate::env_track::cached(crate::env_track::Key::R_ENGINE_ROPE_CHAIN, &ON, |value| value != Some("0"))
 }
 
 /// A passive rope that pulled nothing on the previous step solves its velocity row linear, without the second-order
-/// distance geometry a rod and a pulling rope take (`nextgen`). REE_ROPE_FRESH_LINEAR=0 gives it that geometry from its
+/// distance geometry a rod and a pulling rope take (`nextgen`). R_ENGINE_ROPE_FRESH_LINEAR=0 gives it that geometry from its
 /// first step again.
 pub fn fresh_linear() -> bool {
     static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
-    crate::env_track::cached(crate::env_track::Key::REE_ROPE_FRESH_LINEAR, &ON, |v| v != Some("0"))
+    crate::env_track::cached(crate::env_track::Key::R_ENGINE_ROPE_FRESH_LINEAR, &ON, |v| v != Some("0"))
 }
 
 #[derive(Clone, Copy, PartialEq)]

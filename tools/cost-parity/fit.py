@@ -5,7 +5,7 @@
     python -I tools/cost-parity/fit.py library ree.json engine.json [...]
     python -I tools/cost-parity/fit.py sizes ree.json engine.json [...] [--free key,key]
 
-`ree.json` is `parity.py ree` output: every row carries the VM's counts of one round (REE_WORK_COUNTERS=1). The Luau part of
+`ree.json` is `parity.py ree` output: every row carries the VM's counts of one round (R_ENGINE_WORK_COUNTERS=1). The Luau part of
 a row is those counts at src/cost.rs's Luau prices (mirrored below; keep them equal); the rest of the engine's time is what the
 engine calls of the row cost, so `residuals` prints, per row, the engine call's price that would make the row exact beside what
 ree charges now. `luau` fits the price of each kind of instruction (CLASSES) on the `lang` rows, interpreted, or the `native`

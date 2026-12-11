@@ -87,12 +87,12 @@ pub(super) enum DistanceJoint {
     Plane,
 }
 
-/// Whether NextGen keeps a row for an inactive limit ([`idle_limit`]). `REE_IDLE_LIMIT_ROWS=0` drops those rows again, as
+/// Whether NextGen keeps a row for an inactive limit ([`idle_limit`]). `R_ENGINE_IDLE_LIMIT_ROWS=0` drops those rows again, as
 /// ree did before: a rod cone or spring stop between its limits then has no row, and the trace counts rows as it did
 /// before this rule (no `Logged::AngularLimit` or `Logged::Linear` marks, an idle limit's rows one constraint per owner).
 pub(crate) fn idle_limits_on() -> bool {
     static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
-    crate::env_track::cached(crate::env_track::Key::REE_IDLE_LIMIT_ROWS, &ON, |value| value != Some("0"))
+    crate::env_track::cached(crate::env_track::Key::R_ENGINE_IDLE_LIMIT_ROWS, &ON, |value| value != Some("0"))
 }
 
 /// The row Studio 0.749's Next Generation solver keeps for a limit while it is inactive: ree solves it as a fixed zero

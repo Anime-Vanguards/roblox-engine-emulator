@@ -40,8 +40,8 @@
 //! code after it some of its caches and branch history, which a sampled call pays at its start and its caller after its
 //! return, so a short sampled function reads high and its callers low (docs/cli.md "Hardware counters" has the measure).
 //!
-//! `REE_HW_COUNTERS=mock` counts without the service (tests): each reading takes the thread's cycle count
-//! (QueryThreadCycleTime) and the other counters are fixed shares of it. `REE_HW_COUNTERS=console` reads from
+//! `R_ENGINE_HW_COUNTERS=mock` counts without the service (tests): each reading takes the thread's cycle count
+//! (QueryThreadCycleTime) and the other counters are fixed shares of it. `R_ENGINE_HW_COUNTERS=console` reads from
 //! `ree-hw-counters serve` run in a console.
 
 pub mod client;
@@ -291,7 +291,7 @@ pub struct Session {
 
 #[cfg(test)]
 thread_local! {
-    /// A test's `REE_HW_COUNTERS` for this thread (the variable is the process's: tests run side by side)
+    /// A test's `R_ENGINE_HW_COUNTERS` for this thread (the variable is the process's: tests run side by side)
     pub static TEST_MODE: std::cell::Cell<Option<&'static str>> = const { std::cell::Cell::new(None) };
     /// A test's call length in microseconds for this thread (`fixed_call_us`): what sampling sees in place of the measured one
     static TEST_CALL_US: std::cell::Cell<Option<f64>> = const { std::cell::Cell::new(None) };
@@ -311,13 +311,13 @@ pub fn fixed_call_us(us: f64) -> impl Drop {
     Restore(TEST_CALL_US.with(|fixed| fixed.replace(Some(us))))
 }
 
-/// `REE_HW_COUNTERS`: where the counts come from (the installed service unless it names `mock` or `console`)
+/// `R_ENGINE_HW_COUNTERS`: where the counts come from (the installed service unless it names `mock` or `console`)
 fn mode() -> String {
     #[cfg(test)]
     if let Some(mode) = TEST_MODE.with(std::cell::Cell::get) {
         return mode.into();
     }
-    std::env::var("REE_HW_COUNTERS").unwrap_or_default().trim().to_ascii_lowercase()
+    std::env::var("R_ENGINE_HW_COUNTERS").unwrap_or_default().trim().to_ascii_lowercase()
 }
 
 /// The counter a service error says the CPU does not offer ("the CPU offers no counter X (it offers A, B)": X), not the
@@ -393,8 +393,8 @@ impl Session {
             mode => {
                 let endpoint = if mode == "console" { client::Endpoint::Console } else { client::Endpoint::Service };
                 // (the run thread pinned to its CPU and the reader's helper with it, so a reading switches between them on
-                // one CPU and the run thread keeps its caches: client.rs pin_here; `REE_HW_PIN=0` leaves both free)
-                let pin = if std::env::var("REE_HW_PIN").is_ok_and(|value| value.trim() == "0") { None } else { client::pin_here() };
+                // one CPU and the run thread keeps its caches: client.rs pin_here; `R_ENGINE_HW_PIN=0` leaves both free)
+                let pin = if std::env::var("R_ENGINE_HW_PIN").is_ok_and(|value| value.trim() == "0") { None } else { client::pin_here() };
                 let helper = pin.as_ref().map(|(_, mask)| *mask);
                 session.pinned = pin.map(|(pinned, _)| pinned);
                 // (the reader's thread first: the service counts every thread the process has from its start on)

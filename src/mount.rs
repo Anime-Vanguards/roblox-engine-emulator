@@ -5,7 +5,7 @@
 //! [`mount_project`] does all of it. A host that adds its own setup between the player joining and
 //! the Studio hierarchy (roblox-ui-renderer loads its story host there and sets
 //! [`crate::project::ProjectState::client_gui_mount`]) calls [`begin_project`], does its part, then
-//! [`Mounting::finish`]. RUR_ENGINE_TIMINGS=1 prints phase timings; RUR_ENGINE_DUMP=<file> writes
+//! [`Mounting::finish`]. R_INTERFACE_ENGINE_TIMINGS=1 prints phase timings; R_INTERFACE_ENGINE_DUMP=<file> writes
 //! every instance after the mount.
 //!
 //! A host that mounts one project into many engines makes a [`DomTemplate`] of it and mounts that
@@ -76,7 +76,7 @@ pub struct Mounting {
 }
 
 impl Mounting {
-    /// Ends a timed phase (RUR_ENGINE_TIMINGS=1 prints it with the instances created so far).
+    /// Ends a timed phase (R_INTERFACE_ENGINE_TIMINGS=1 prints it with the instances created so far).
     pub fn phase(&mut self, engine: &Engine, name: &str) {
         if self.timings {
             let created = engine.state.borrow().dom.created();
@@ -104,7 +104,7 @@ impl Mounting {
             project::mount_http(engine, http, engine.options.http_enabled);
         }
         self.phase(engine, "studio hierarchy");
-        if let Ok(path) = std::env::var("RUR_ENGINE_DUMP") {
+        if let Ok(path) = std::env::var("R_INTERFACE_ENGINE_DUMP") {
             let state = engine.state.borrow();
             let mut lines = Vec::new();
             for index in 0..state.dom.slot_count() {
@@ -137,7 +137,7 @@ pub(crate) fn begin_project_with_prescan(
     started: Instant,
     prescan: Option<project::Prescan>,
 ) -> Result<Mounting, String> {
-    let mut mounting = Mounting { started, phase_start: started, timings: std::env::var("RUR_ENGINE_TIMINGS").as_deref() == Ok("1") };
+    let mut mounting = Mounting { started, phase_start: started, timings: std::env::var("R_INTERFACE_ENGINE_TIMINGS").as_deref() == Ok("1") };
     mounting.phase(engine, "engine (reflection)");
     let place_roots = spec.place_roots();
     // (the roots listed on other threads during Engine.Start)

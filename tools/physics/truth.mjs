@@ -38,7 +38,7 @@ export { atomic };
 export const referenceLocation = truth => locations.get(truth) ?? { storage: "repository", coverage: "full" };
 
 export function cacheDirectory() {
-	if (process.env.REE_PHYSICS_TRUTH_CACHE) return process.env.REE_PHYSICS_TRUTH_CACHE;
+	if (process.env.R_ENGINE_PHYSICS_TRUTH_CACHE) return process.env.R_ENGINE_PHYSICS_TRUTH_CACHE;
 	return null;
 }
 
@@ -1078,7 +1078,7 @@ export function matchingRecording(s, prior, candidates) {
 		measured = observations;
 		upgraded = Boolean(candidate.previous);
 	}
-	if (!matched) throw new Error(s.name + ": no raw take set matches the stored roles, frames, events and cadence. Set REE_PHYSICS_TRUTH_CACHE to the original recording cache.");
+	if (!matched) throw new Error(s.name + ": no raw take set matches the stored roles, frames, events and cadence. Set R_ENGINE_PHYSICS_TRUTH_CACHE to the original recording cache.");
 	return !upgraded && isDeepStrictEqual(measured, original) ? null : matched;
 }
 
@@ -1088,7 +1088,7 @@ export function matchingRecording(s, prior, candidates) {
 // The witness is the one the fixture pinned (rawSha256, clock and session ids); every decoded clock is checked before
 // the fixture is written. Returns the number of take roles whose clock was stored.
 export function storeMeasuredClocks(s, cache) {
-	if (!cache) throw new Error("Set REE_PHYSICS_TRUTH_CACHE to the raw recording cache.");
+	if (!cache) throw new Error("Set R_ENGINE_PHYSICS_TRUTH_CACHE to the raw recording cache.");
 	const truth = readTruth(s);
 	const columns = [...truth.columns], byColumn = new Map(columns.map((c, i) => [traceJson(c), i]));
 	const column = values => {
@@ -1132,7 +1132,7 @@ export function restoreStoredCapture(s, cache, count) {
 	catch (error) {
 		if (error.message !== "missing truth") throw error;
 		if (restoreCapture(s, count, cache)) return true;
-		throw new Error(s.name + ": no complete recording in REE_PHYSICS_TRUTH_CACHE for this source and Studio version");
+		throw new Error(s.name + ": no complete recording in R_ENGINE_PHYSICS_TRUTH_CACHE for this source and Studio version");
 	}
 	const legacy = prior.takes.some(t => Object.values(t).some(v => !v.stepClock?.horizontalFrames &&
 		(v.stepClock?.reasons?.["zero or changing gravity"] || (v.birth?.witness.ph0.g === 0 && v.birth?.horizontalBirthTicks == null))));

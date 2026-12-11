@@ -20,7 +20,7 @@ fn scratch(name: &str) -> PathBuf {
 fn ree(root: &Path) -> Command {
     let mut command = Command::new(env!("CARGO_BIN_EXE_ree"));
     command.current_dir(root);
-    for name in ["REE_PROFILE", "REE_PROFILE_OUT", "REE_PROFILE_COUNTERS", "REE_SCRIPT_TIMEOUT", "REE_MAX_WALL_SECONDS", "REE_MAX_SCRIPT_TIMEOUTS", "REE_PARENT_WATCH", "REE_HW_COUNTERS"] {
+    for name in ["R_ENGINE_PROFILE", "R_ENGINE_PROFILE_OUT", "R_ENGINE_PROFILE_COUNTERS", "R_ENGINE_SCRIPT_TIMEOUT", "R_ENGINE_MAX_WALL_SECONDS", "R_ENGINE_MAX_SCRIPT_TIMEOUTS", "R_ENGINE_PARENT_WATCH", "R_ENGINE_HW_COUNTERS"] {
         command.env_remove(name);
     }
     command
@@ -40,7 +40,7 @@ fn rigid_physics_loopback_reports_each_engines_own_frames() {
     "#).unwrap();
     let run = |timed: bool| {
         let out = ree(&root).args(["run", "--harness", "Timing.luau", "--run-context", "loopback", "--seconds", "0.2", "--offline", "--physics", "on"])
-            .env("REE_PHYSICS_TIMING", if timed { "1" } else { "0" }).output().unwrap();
+            .env("R_ENGINE_PHYSICS_TIMING", if timed { "1" } else { "0" }).output().unwrap();
         assert!(out.status.success(), "{}", String::from_utf8_lossy(&out.stderr));
         serde_json::from_slice::<Json>(&out.stdout).unwrap()
     };

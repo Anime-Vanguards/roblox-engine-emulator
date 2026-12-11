@@ -122,7 +122,7 @@ try {
 	failed = true;
 	console.error(error.message);
 } finally {
-	if (process.env.REE_TEST_KEEP) {
+	if (process.env.R_ENGINE_TEST_KEEP) {
 		console.log(`kept ${dir}`);
 	} else {
 		rmSync(dir, { recursive: true, force: true });

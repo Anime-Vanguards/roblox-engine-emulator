@@ -16,10 +16,10 @@ enum Goal {
 /// documents the property's range as 5 to 200; nothing above 200 has been measured, so only the floor applies.
 const RESPONSE_FLOOR: f32 = 5.0;
 
-/// REE_ALIGN_RESPONSE_FLOOR=0: a soft AlignPosition drives at its Responsiveness however low, as before.
+/// R_ENGINE_ALIGN_RESPONSE_FLOOR=0: a soft AlignPosition drives at its Responsiveness however low, as before.
 fn response_floor() -> bool {
     static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
-    crate::env_track::cached(crate::env_track::Key::REE_ALIGN_RESPONSE_FLOOR, &ON, |value| value != Some("0"))
+    crate::env_track::cached(crate::env_track::Key::R_ENGINE_ALIGN_RESPONSE_FLOOR, &ON, |value| value != Some("0"))
 }
 
 /// Studio 0.749 align-near-goal: the soft AlignPosition's position mode starts at this goal distance, in studs.

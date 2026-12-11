@@ -9,7 +9,7 @@
 //!
 //! Automatic ownership gives each player its character, and any other free assembly to the player whose character is
 //! nearest, within a radius that grows while the player stays ([`AUTO_RADIUS`]). A server script's write of such a body's
-//! motion takes it back for three seconds ([`SERVER_WRITE_HOLD`]). REE_AUTO_OWNER_DISTANCE=0 keeps every such body the
+//! motion takes it back for three seconds ([`SERVER_WRITE_HOLD`]). R_ENGINE_AUTO_OWNER_DISTANCE=0 keeps every such body the
 //! server's.
 //!
 //! A new owner goes on from its own view of the body, and a former one keeps its own last state until the new owner's
@@ -430,7 +430,7 @@ fn apply_pose(engine: &Engine, state: &mut State, player: InstanceId, root: Inst
 /// root is nearest, if it lies within that player's radius (`players`: each connected player's join frame).
 fn by_distance(engine: &Engine, state: &mut State, players: &FxHashMap<InstanceId, u64>, wanted: &mut FxHashMap<InstanceId, InstanceId>) {
     static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
-    if !crate::env_track::cached(crate::env_track::Key::REE_AUTO_OWNER_DISTANCE, &ON, |v| v != Some("0")) {
+    if !crate::env_track::cached(crate::env_track::Key::R_ENGINE_AUTO_OWNER_DISTANCE, &ON, |v| v != Some("0")) {
         return;
     }
     let now = state.sched.heartbeat_count;

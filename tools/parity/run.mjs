@@ -6,7 +6,7 @@
 //   node tools/parity/run.mjs [probe ...] [--ree <exe>] [--diff] [--json <file>] [--lines <file>] [--write-known]
 //   node tools/parity/run.mjs --no-batch [...]               # each probe in a `ree run` process of its own, instead of
 //                                                            # all of them as the jobs of one `ree run --batch`
-//   node tools/parity/run.mjs --capture [probe ...]          # run the probes in the real engine (REE_PARITY_CAPTURE)
+//   node tools/parity/run.mjs --capture [probe ...]          # run the probes in the real engine (R_ENGINE_PARITY_CAPTURE)
 //   node tools/parity/run.mjs ui_signals --rur <checkout>    # through rur, a host that adds a GUI layout
 //   node tools/parity/run.mjs --server [...]                 # the probes as a server's script: expected/server and
 //                                                            # known-server.json, ree with --run-context server
@@ -265,16 +265,16 @@ function emptyRoot(scratch) {
 }
 
 // How long a run in a process of its own may take on the clock before this process stops it, in milliseconds: the
-// process's own cap (its `--max-wall-seconds`, else REE_MAX_WALL_SECONDS, else watchdog.rs's ten minutes and 20 s for
+// process's own cap (its `--max-wall-seconds`, else R_ENGINE_MAX_WALL_SECONDS, else watchdog.rs's ten minutes and 20 s for
 // each of the run's seconds) and half a minute for its start and its end. A run without a cap of its own (0) is held to
 // the same default: a process that neither ends nor is stopped would hold this one, and whatever runs it, for ever.
-// REE_RUN_TIMEOUT_MS overrides it (tests, callers).
+// R_ENGINE_RUN_TIMEOUT_MS overrides it (tests, callers).
 export function aloneTimeoutMs(run, environment = process.env) {
-	const override = Number(environment.REE_RUN_TIMEOUT_MS?.trim() || NaN);
+	const override = Number(environment.R_ENGINE_RUN_TIMEOUT_MS?.trim() || NaN);
 	if (Number.isFinite(override) && override > 0) return Math.min(2_147_483_647, Math.ceil(override));
 	const at = run.args.indexOf("--max-wall-seconds");
 	const named = at >= 0 ? Number(run.args[at + 1]) : NaN;
-	const fromEnvironment = Number(environment.REE_MAX_WALL_SECONDS?.trim() || NaN);
+	const fromEnvironment = Number(environment.R_ENGINE_MAX_WALL_SECONDS?.trim() || NaN);
 	const fallback = 600 + 20 * run.seconds;
 	const own = Number.isFinite(named) ? named : Number.isFinite(fromEnvironment) ? fromEnvironment : fallback;
 	return Math.min(2_147_483_647, Math.ceil((own > 0 ? own : fallback) * 1000) + 30_000);
@@ -341,15 +341,15 @@ const SUMMARY_EXITS = [0, 1, 126];
 // each holds an engine's memory, and with few runs the process's own start is most of the time (measured on 4 processors,
 // 23 probes: 1 worker 0.69 s and 86 MB in the process, 2 workers 0.51 s and 93 MB, 4 workers 0.42 s and 107 MB; all 228
 // probes with 4 workers 29 s, 67 s as a process each; on 16 processors, all 346 client probes with 4 workers 55.5 s, with
-// 12 workers 20.7 s, and the same lines, byte for byte, in every probe of the three sets). REE_PARITY_WORKERS=<n> sets
+// 12 workers 20.7 s, and the same lines, byte for byte, in every probe of the three sets). R_ENGINE_PARITY_WORKERS=<n> sets
 // the cap instead (4 was the cap before).
 const BATCH_WORKERS = 12;
 const BATCH_WORKER_RUNS = 12;
-export function batchWorkers(runs, processors = os.availableParallelism(), cap = workerCap(process.env.REE_PARITY_WORKERS)) {
+export function batchWorkers(runs, processors = os.availableParallelism(), cap = workerCap(process.env.R_ENGINE_PARITY_WORKERS)) {
 	return Math.max(1, Math.min(cap, processors, Math.ceil(runs / BATCH_WORKER_RUNS)));
 }
 
-// REE_PARITY_WORKERS' cap on a batch's workers, a whole number from 1 up; BATCH_WORKERS without one
+// R_ENGINE_PARITY_WORKERS' cap on a batch's workers, a whole number from 1 up; BATCH_WORKERS without one
 export function workerCap(value) {
 	const cap = Number(value?.trim() || NaN);
 	return Number.isSafeInteger(cap) && cap >= 1 ? cap : BATCH_WORKERS;
@@ -393,8 +393,8 @@ export function runBatch(ree, runs) {
 		: Object.keys(runs).map(name => ({ id: name, run: runs[name] }));
 	const byId = Object.create(null);
 	if (items.length > 1) {
-		// (a process's own cap, watchdog.rs: REE_MAX_WALL_SECONDS, else ten minutes and 20 s for each of the run's seconds; 0 is none)
-		const fromEnvironment = Number(process.env.REE_MAX_WALL_SECONDS?.trim() || NaN);
+		// (a process's own cap, watchdog.rs: R_ENGINE_MAX_WALL_SECONDS, else ten minutes and 20 s for each of the run's seconds; 0 is none)
+		const fromEnvironment = Number(process.env.R_ENGINE_MAX_WALL_SECONDS?.trim() || NaN);
 		const workers = batchWorkers(items.length);
 		let maxCapSeconds = 0;
 		const jobs = items.map(({ id, run }) => {
@@ -411,9 +411,9 @@ export function runBatch(ree, runs) {
 				],
 			};
 		});
-		// Explicit supervisor timeout on the batched process: REE_BATCH_TIMEOUT_MS overrides for tests/callers, else
+		// Explicit supervisor timeout on the batched process: R_ENGINE_BATCH_TIMEOUT_MS overrides for tests/callers, else
 		// derived from the waves of jobs times the per-job cap plus startup/teardown headroom (minimum 30 s).
-		const envTimeoutMs = Number(process.env.REE_BATCH_TIMEOUT_MS?.trim() || NaN);
+		const envTimeoutMs = Number(process.env.R_ENGINE_BATCH_TIMEOUT_MS?.trim() || NaN);
 		const waves = Math.ceil(jobs.length / workers);
 		const perJobMs = maxCapSeconds > 0 ? maxCapSeconds * 1000 : 1200 * 1000;
 		const supervisorTimeoutMs = Number.isFinite(envTimeoutMs) && envTimeoutMs > 0
@@ -456,7 +456,7 @@ export function runBatch(ree, runs) {
 // One probe through rur (roblox-ui-renderer), which adds a GUI layout and a renderer to ree: `rur render` of the body as
 // a fixture, in play mode on the probe's device, on the capture client's screen (1920x1080 at scale 1 under a 58 px
 // top-bar inset, as a probe's coordinates line prints it), for 5 s of game time or the probe's "-- parity: rur-time=<s>".
-// RUR_NATIVE_ENGINE picks a rur-native build, as for rur itself.
+// R_INTERFACE_BIN picks a rur-native build, as for rur itself.
 export function runInRur(name, checkout, scratch) {
 	const fixture = path.join(scratch, `${name}.luau`);
 	fs.writeFileSync(fixture, `return function(Target)\n${HARNESS_PRINT}\n${body(name)}\n${HARNESS_FLUSH}\nend\n`);
@@ -541,9 +541,9 @@ function pad(text, width) {
 }
 
 function capture(names, server = false, loopback = false) {
-	const command = process.env.REE_PARITY_CAPTURE;
+	const command = process.env.R_ENGINE_PARITY_CAPTURE;
 	if (!command) {
-		console.error("parity: --capture runs the probes in the real engine through the command REE_PARITY_CAPTURE names; README.md says what it is given and must write");
+		console.error("parity: --capture runs the probes in the real engine through the command R_ENGINE_PARITY_CAPTURE names; README.md says what it is given and must write");
 		process.exit(2);
 	}
 	// (a top-bar probe needs the client's core scripts, which capture_sim.py does not run: README.md says how it was captured)

@@ -41,11 +41,11 @@ fn batch_jobs_keep_their_own_client_profiles() {
         .args(["run", "--batch"])
         .arg(&file)
         .current_dir(&root)
-        .env("RUR_STATE_DIR", root.join("state"))
-        .env_remove("REE_CLIENT_PROFILE")
-        .env_remove("RUR_PLAYER_ID")
-        .env_remove("RUR_PLACE_ID")
-        .env_remove("REE_DEVICE")
+        .env("R_INTERFACE_STATE_DIR", root.join("state"))
+        .env_remove("R_ENGINE_CLIENT_PROFILE")
+        .env_remove("R_INTERFACE_PLAYER_ID")
+        .env_remove("R_INTERFACE_PLACE_ID")
+        .env_remove("R_ENGINE_DEVICE")
         .output()
         .unwrap();
     assert!(output.status.success(), "{}", String::from_utf8_lossy(&output.stderr));
@@ -75,7 +75,7 @@ fn batch_jobs_keep_their_own_harness_identity() {
     ] });
     let file = root.join("jobs.json");
     std::fs::write(&file, spec.to_string()).unwrap();
-    let output = Command::new(env!("CARGO_BIN_EXE_ree")).args(["run", "--batch"]).arg(&file).current_dir(&root).env("RUR_STATE_DIR", root.join("state")).output().unwrap();
+    let output = Command::new(env!("CARGO_BIN_EXE_ree")).args(["run", "--batch"]).arg(&file).current_dir(&root).env("R_INTERFACE_STATE_DIR", root.join("state")).output().unwrap();
     assert!(output.status.success(), "{}", String::from_utf8_lossy(&output.stderr));
     let report: serde_json::Value = serde_json::from_slice(&output.stdout).unwrap();
     let line = |index: usize| report["results"][index]["summary"]["output"][0]["message"].as_str().unwrap_or_default().to_string();

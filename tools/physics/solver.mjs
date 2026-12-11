@@ -89,9 +89,9 @@ export function solverFlags(cacheText, overrides, family = solverFamily) {
 // The pinned flag file lives beside the truth, named by its SHA-256. The simulator reads it in full in place of
 // the shared cache, then applies the overrides. Returns the environment a session needs.
 export function pinnedFlagFile(profile, cache) {
-	const file = process.env.REE_PHYSICS_FLAG_FILE || (cache && path.join(cache, "flag-files", profile.flagFile + ".json"));
+	const file = process.env.R_ENGINE_PHYSICS_FLAG_FILE || (cache && path.join(cache, "flag-files", profile.flagFile + ".json"));
 	if (!file || !fs.existsSync(file))
-		throw new Error(`The ${profile.name} flag file ${profile.flagFile.slice(0, 12)} is missing. Set REE_PHYSICS_FLAG_FILE to the pinned StudioAppSettings.json snapshot.`);
+		throw new Error(`The ${profile.name} flag file ${profile.flagFile.slice(0, 12)} is missing. Set R_ENGINE_PHYSICS_FLAG_FILE to the pinned StudioAppSettings.json snapshot.`);
 	const bytes = fs.readFileSync(file);
 	const actual = sha256(bytes);
 	if (actual !== profile.flagFile)

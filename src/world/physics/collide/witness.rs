@@ -25,10 +25,10 @@
 //! The patch is given whichever way its normal points, so a block resting on a lying cylinder has it too
 //! (shapes/block-on-cylinder and truss-on-cylinder: Studio one point for the first 14 solves where the rounded contact
 //! gives two; ree's contact counts match Studio's from f1 to f12). Studio's points spreading along the whole axis from
-//! the second tick under some resting blocks (t23 ot1/ot2, 2049, 2109) are not modelled yet. `REE_NG_CYL_FIRST=0`
+//! the second tick under some resting blocks (t23 ot1/ot2, 2049, 2109) are not modelled yet. `R_ENGINE_NG_CYL_FIRST=0`
 //! gives the patch only where its normal points up, as before.
 //!
-//! The same patch holds a cylinder lying on a wedge or a corner wedge (REE_NG_GROW, on unless set to 0, which leaves the
+//! The same patch holds a cylinder lying on a wedge or a corner wedge (R_ENGINE_NG_GROW, on unless set to 0, which leaves the
 //! patch to blocks with three points). Studio's counts per solve (L2 v10, shapes/cylinder-on-wedge, both takes): a
 //! 2x2x2 cylinder set on a wedge's flat face has 1 point for 14 frames, where the rounded contact gives 2; one dropped
 //! on a wedge has 1, 2, 3 and 4 points as it settles, with drops between. A patch on a wedge grows to four points, as
@@ -62,16 +62,16 @@ const POINTS: usize = 4;
 /// passes this. Interim, not fitted to Studio (see above).
 const TURN: f32 = 1e-3;
 
-/// The patch for a block on any side of the cylinder, on unless `REE_NG_CYL_FIRST=0`.
+/// The patch for a block on any side of the cylinder, on unless `R_ENGINE_NG_CYL_FIRST=0`.
 fn any_side() -> bool {
     static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
-    crate::env_track::cached(crate::env_track::Key::REE_NG_CYL_FIRST, &ON, |v| v != Some("0"))
+    crate::env_track::cached(crate::env_track::Key::R_ENGINE_NG_CYL_FIRST, &ON, |v| v != Some("0"))
 }
 
-/// REE_NG_GROW=0 leaves the patch to cylinders on blocks, with three points.
+/// R_ENGINE_NG_GROW=0 leaves the patch to cylinders on blocks, with three points.
 fn grow() -> bool {
     static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
-    crate::env_track::cached(crate::env_track::Key::REE_NG_GROW, &ON, |v| v != Some("0"))
+    crate::env_track::cached(crate::env_track::Key::R_ENGINE_NG_GROW, &ON, |v| v != Some("0"))
 }
 
 /// A kept point: its coordinate along the axis, its offset across it along axis × n, and its depth at the last redraw.
@@ -361,9 +361,9 @@ impl WitnessPatch {
     /// Gives `out`, a pair's rounded contact, Studio's kept witness points when the pair is a cylinder lying against a
     /// block with its core clear of the block's core. Otherwise forgets its points and leaves `out` as it is.
     pub fn update(&mut self, a: &Shape, pa: &Pose, b: &Shape, pb: &Pose, margin: f32, out: &mut Manifold) {
-        // (REE_NEXTGEN_CYL_WITNESS=0 leaves every pair its rounded contact, for scoring the change)
+        // (R_ENGINE_NEXTGEN_CYL_WITNESS=0 leaves every pair its rounded contact, for scoring the change)
         static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
-        if !crate::env_track::cached(crate::env_track::Key::REE_NEXTGEN_CYL_WITNESS, &ON, |v| v != Some("0")) {
+        if !crate::env_track::cached(crate::env_track::Key::R_ENGINE_NEXTGEN_CYL_WITNESS, &ON, |v| v != Some("0")) {
             return;
         }
         if !self.keep(a, pa, b, pb, margin, out) {

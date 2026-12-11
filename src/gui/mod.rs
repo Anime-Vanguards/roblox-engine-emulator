@@ -83,9 +83,9 @@ impl Gui {
     }
 }
 
-/// Whether engines lay their GUI out: `REE_GUI_LAYOUT=0` leaves it out.
+/// Whether engines lay their GUI out: `R_ENGINE_GUI_LAYOUT=0` leaves it out.
 pub fn enabled() -> bool {
-    crate::env_track::var(crate::env_track::Key::REE_GUI_LAYOUT).as_deref() != Some("0")
+    crate::env_track::var(crate::env_track::Key::R_ENGINE_GUI_LAYOUT).as_deref() != Some("0")
 }
 
 /// Installs the GUI's layout in `engine` (Engine.Start, after the engine's own behaviours, before the host's layers): its

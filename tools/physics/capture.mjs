@@ -534,11 +534,11 @@ export function attestStudio(exe) {
 		return;
 	}
 	if (process.platform !== "win32") throw new Error(`Cannot read the Studio version resource in ${exe}. Select the simulator executable for ${studioBuild}.`);
-	const command = "[Diagnostics.FileVersionInfo]::GetVersionInfo($env:REE_PHYSICS_CHECK_STUDIO).FileVersion";
+	const command = "[Diagnostics.FileVersionInfo]::GetVersionInfo($env:R_ENGINE_PHYSICS_CHECK_STUDIO).FileVersion";
 	const failures = [];
 	for (const timeout of [20_000, 60_000]) {
 		const read = spawnSync("powershell.exe", ["-NoProfile", "-NonInteractive", "-Command", command], {
-			env: { ...process.env, REE_PHYSICS_CHECK_STUDIO: path.resolve(exe) }, windowsHide: true, encoding: "utf8", timeout,
+			env: { ...process.env, R_ENGINE_PHYSICS_CHECK_STUDIO: path.resolve(exe) }, windowsHide: true, encoding: "utf8", timeout,
 		});
 		const actual = (read.stdout || "").trim().split(/\s*[,\.]\s*/).join(".");
 		if (read.status === 0 && actual) {
@@ -585,7 +585,7 @@ export function attestedSession(scratch, selectedExe, report = path.join(scratch
 }
 
 function resolveCaptureBinaries() {
-	let exe = process.env.REE_PHYSICS_SIM, studioExe = process.env.REE_PHYSICS_STUDIO;
+	let exe = process.env.R_ENGINE_PHYSICS_SIM, studioExe = process.env.R_ENGINE_PHYSICS_STUDIO;
 	return { exe, studioExe };
 }
 
@@ -1002,12 +1002,12 @@ async function runConcurrentManifests([queue, who, primaryManifest, ...siblingMa
 
 export function throughQueue(manifest, timingSensitive) {
 	if (!timingSensitive && tryCaptureCache(manifest)) return;
-	const queue = process.env.REE_PHYSICS_QUEUE || ancestorFile(dir => {
+	const queue = process.env.R_ENGINE_PHYSICS_QUEUE || ancestorFile(dir => {
 		const folder = path.join(dir, ".tools");
 		return fs.existsSync(folder) ? fs.readdirSync(folder).map(name => path.join(folder, name, "tools", "session-queue.mjs")) : [];
 	});
-	if (!queue) throw new Error("Set REE_PHYSICS_QUEUE to session-queue.mjs");
-	const who = process.env.REE_PHYSICS_QUEUE_WHO || "phys-harness";
+	if (!queue) throw new Error("Set R_ENGINE_PHYSICS_QUEUE to session-queue.mjs");
+	const who = process.env.R_ENGINE_PHYSICS_QUEUE_WHO || "phys-harness";
 	if (!timingSensitive) {
 		const siblings = prepareSiblingManifests(manifest);
 		if (siblings.length) {
@@ -1044,7 +1044,7 @@ async function captureSession(manifest, items) {
 	const { takes, resumed = {}, scratch, ree: requestedRee, timing, calibration, birthWitness, creationResidue, trace } = manifest;
 	const { exe, studioExe } = resolveCaptureBinaries();
 	if (!exe) throw new Error("Simulator executable unavailable. Check the simulator installation and retry capture.");
-	if (!studioExe || !fs.existsSync(studioExe)) throw new Error("Set REE_PHYSICS_STUDIO to the simulator’s Studio " + studioBuild + " executable and retry capture");
+	if (!studioExe || !fs.existsSync(studioExe)) throw new Error("Set R_ENGINE_PHYSICS_STUDIO to the simulator’s Studio " + studioBuild + " executable and retry capture");
 	attestStudio(studioExe);
 	// Every role reads the pinned flag file in place of the shared cache, then these overrides.
 	const flags = solver.flagFile ? pinnedFlagFile(solver, cacheDirectory()) : null;
@@ -1057,7 +1057,7 @@ async function captureSession(manifest, items) {
 local roblox = require("@lune/roblox")
 local args = require("@lune/process").args
 fs.writeFile(args[2], roblox.serializePlace(roblox.deserializePlace(fs.readFile(args[1]))))`);
-	const ree = requestedRee || process.env.REE_BIN || path.join(here, "../../target/release", process.platform === "win32" ? "ree.exe" : "ree");
+	const ree = requestedRee || process.env.R_ENGINE_BIN || path.join(here, "../../target/release", process.platform === "win32" ? "ree.exe" : "ree");
 	const source = path.join(scratch, "empty.rbxlx");
 	fs.writeFileSync(source, solverPlace(fs.readFileSync(path.join(here, "empty.rbxlx"), "utf8"), solver));
 	const converted = spawnSync(ree, ["lune", converter, source, place], { encoding: "utf8", windowsHide: true });

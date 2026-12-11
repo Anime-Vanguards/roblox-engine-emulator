@@ -83,11 +83,11 @@ pub struct Config {
 }
 
 /// `--profile boundary [--profile-out <file>] [--profile-top <n>] [--profile-phase <name>]`, or the environment variable
-/// `RUR_BOUNDARY_PROFILE=<file>`. None when neither is given.
+/// `R_INTERFACE_BOUNDARY_PROFILE=<file>`. None when neither is given.
 pub fn parse(args: &[String]) -> Option<Config> {
     let value = |key: &str| args.iter().position(|arg| arg == key).and_then(|index| args.get(index + 1)).cloned();
     let flag = args.windows(2).any(|pair| pair[0] == "--profile" && pair[1] == "boundary");
-    let env = std::env::var_os("RUR_BOUNDARY_PROFILE").filter(|path| !path.is_empty());
+    let env = std::env::var_os("R_INTERFACE_BOUNDARY_PROFILE").filter(|path| !path.is_empty());
     if !flag && env.is_none() {
         return None;
     }

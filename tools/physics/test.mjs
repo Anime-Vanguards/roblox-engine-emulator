@@ -584,8 +584,8 @@ test("a configured scheduler reports both ends of a run and rejects a stale stat
 	let state = { mode: "active", interacting: true }, updated = Date.now();
 	t.mock.method(fs, "statSync", (f, ...args) => f === file ? { mtimeMs: updated } : stat(f, ...args));
 	t.mock.method(fs, "readFileSync", (f, ...args) => f === file ? JSON.stringify(state) : read(f, ...args));
-	const previous = process.env.REE_PHYSICS_HOST_STATUS;
-	process.env.REE_PHYSICS_HOST_STATUS = file;
+	const previous = process.env.R_ENGINE_PHYSICS_HOST_STATUS;
+	process.env.R_ENGINE_PHYSICS_HOST_STATUS = file;
 	try {
 		const { host } = measureRee(() => { state = { mode: "idle", interacting: false }; });
 		assert.deepEqual(host.schedulerStart, { mode: "active", interacting: true });
@@ -594,8 +594,8 @@ test("a configured scheduler reports both ends of a run and rejects a stale stat
 		updated -= 60_000;
 		assert.equal(measureRee(() => {}).host.schedulerStart.mode, "unknown");
 	} finally {
-		if (previous === undefined) delete process.env.REE_PHYSICS_HOST_STATUS;
-		else process.env.REE_PHYSICS_HOST_STATUS = previous;
+		if (previous === undefined) delete process.env.R_ENGINE_PHYSICS_HOST_STATUS;
+		else process.env.R_ENGINE_PHYSICS_HOST_STATUS = previous;
 	}
 });
 
@@ -935,7 +935,7 @@ local function check(events)
 end
 check({{0, 0}, {1/60, .0166667}, {1/60, 0}, {1/60, .0166667}, {2/60, .0166666}, {3/60, .0166667}})
 check({{1/60, .0166667}, {2/60, .0166666}, {2/60, 0}, {3/60, .0166667}})`;
-	const exe = process.env.REE_BIN || path.join(here, "../../target/release", process.platform === "win32" ? "ree.exe" : "ree");
+	const exe = process.env.R_ENGINE_BIN || path.join(here, "../../target/release", process.platform === "win32" ? "ree.exe" : "ree");
 	let run;
 	if (fs.existsSync(exe)) {
 		const dir = fs.mkdtempSync(path.join(os.tmpdir(), "ree-heartbeat-"));
@@ -949,7 +949,7 @@ check({{1/60, .0166667}, {2/60, .0166666}, {2/60, 0}, {3/60, .0166667}})`;
 		}
 	} else {
 		run = spawnSync("lune", ["run", "-"], { input: script, encoding: "utf8" });
-		if (run.error?.code === "ENOENT") return t.skip("set REE_BIN to a built ree or install Lune");
+		if (run.error?.code === "ENOENT") return t.skip("set R_ENGINE_BIN to a built ree or install Lune");
 	}
 	assert.ifError(run.error);
 	assert.equal(run.status, 0, run.stderr || run.stdout);
@@ -1115,9 +1115,9 @@ test("accepted takes resume across healthy sessions and native 623 without dupli
 		for (const attempt of [1,2,3])
 			assert.ok(fs.existsSync(path.join(repeated,"lost-sessions",String(attempt),"session","frames.csv")));
 
-		const previousArchive = process.env.REE_PHYSICS_ARCHIVE;
+		const previousArchive = process.env.R_ENGINE_PHYSICS_ARCHIVE;
 		try {
-			process.env.REE_PHYSICS_ARCHIVE = path.join(root, "physics-archive");
+			process.env.R_ENGINE_PHYSICS_ARCHIVE = path.join(root, "physics-archive");
 			const distinct = { ...raw, sides: { server: lines(cube(3)) } };
 			const expected = fixture(s, [raw, distinct]), text = serializeFixture(expected), manifest = descriptor(expected, text);
 			assert.throws(() => readArchived(manifest), ArchiveUnavailable);
@@ -1126,7 +1126,7 @@ test("accepted takes resume across healthy sessions and native 623 without dupli
 			assert.notDeepEqual(expandFixture(readArchived(manifest)), fixture(s, [raw, raw]));
 			assert.throws(() => readArchived({ ...manifest, count: 3 }), /identity/);
 			assert.throws(() => readArchived({ ...manifest, scenarioHash: "another" }), /identity/);
-			const file = path.join(process.env.REE_PHYSICS_ARCHIVE, "objects", manifest.sha256.slice(0,2), manifest.sha256 + ".json");
+			const file = path.join(process.env.R_ENGINE_PHYSICS_ARCHIVE, "objects", manifest.sha256.slice(0,2), manifest.sha256 + ".json");
 			atomic(file, text.slice(0,-1) + " ");
 			assert.throws(() => readArchived(manifest), /Corrupt/);
 			const unavailable = { name: s.name, status: "error", reference: { coverage: "unavailable" } };
@@ -1134,8 +1134,8 @@ test("accepted takes resume across healthy sessions and native 623 without dupli
 			assert.equal(regression(unavailable, { matched: [s.name], gaps: {} }, true), true);
 			assert.equal(regression({ ...unavailable, status: "exact" }, { matched: [s.name], gaps: {} }, true), true);
 		} finally {
-			if (previousArchive === undefined) delete process.env.REE_PHYSICS_ARCHIVE;
-			else process.env.REE_PHYSICS_ARCHIVE = previousArchive;
+			if (previousArchive === undefined) delete process.env.R_ENGINE_PHYSICS_ARCHIVE;
+			else process.env.R_ENGINE_PHYSICS_ARCHIVE = previousArchive;
 		}
 	} finally {
 		if (path.dirname(fs.realpathSync(root)) === fs.realpathSync(os.tmpdir())) fs.rmSync(root, { recursive: true, force: true });
@@ -1442,7 +1442,7 @@ test("a capture reads only the pinned flag file and every role must have applied
 	const { createHash } = await import("node:crypto");
 	const dir = fs.mkdtempSync(path.join(os.tmpdir(), "ree-flag-file-"));
 	const { HARNESS_ENV } = await import("./harness.mjs");
-	const keys = ["REE_PHYSICS_FLAG_FILE", `${HARNESS_ENV}_FLAG_FILE`, `${HARNESS_ENV}_FLAG_OVERRIDES`];
+	const keys = ["R_ENGINE_PHYSICS_FLAG_FILE", `${HARNESS_ENV}_FLAG_FILE`, `${HARNESS_ENV}_FLAG_OVERRIDES`];
 	const saved = Object.fromEntries(keys.map(k => [k, process.env[k]]));
 	try {
 		const text = JSON.stringify({ DFIntDebugSimPrimalPosStageMinComplianceE7: "1", DFFlagSimLevitationSkipInactiveBodyUpdates: "True" });
@@ -1691,13 +1691,13 @@ test("run.mjs options come from one sorted table: flags, values, handlers, range
 	// (one row per option, in name order, so changes adding options touch different lines)
 	assert.deepEqual(names, [...new Set(names)].sort());
 	assert.ok(optionTable.every(row => row.arity === 0 || row.arity === 1));
-	const opts = options(["--solver", "nextgen", "run", "seed/ball-drop", "--takes", "3", "--sweep-env", "REE_A=1", "--sweep-env", "REE_B=1", "--fg"]);
+	const opts = options(["--solver", "nextgen", "run", "seed/ball-drop", "--takes", "3", "--sweep-env", "R_ENGINE_A=1", "--sweep-env", "R_ENGINE_B=1", "--fg"]);
 	assert.equal(opts.solver, "nextgen");
 	assert.equal(opts.takes, 3);
 	assert.equal(opts.workers, 4);
 	assert.equal(opts.fg, true);
 	assert.deepEqual(opts.names, ["seed/ball-drop"]);
-	assert.deepEqual(opts.sweepEnv, ["REE_A=1", "REE_B=1"]);
+	assert.deepEqual(opts.sweepEnv, ["R_ENGINE_A=1", "R_ENGINE_B=1"]);
 	assert.throws(() => options(["run", "--takes", "1"]), /--takes must be 2 through 100/);
 	assert.throws(() => options(["run", "--json"]), /Invalid or incomplete option --json/);
 	assert.throws(() => options(["run", "--constructor"]), /Invalid or incomplete option --constructor/);
@@ -2040,7 +2040,7 @@ test("the score cache stays off where a run must score from scratch, and keys a 
 	assert.equal(scoreCacheOff({}, {}), null);
 	for (const [opts, env] of [[{}, { AV_SCORE_CACHE: "0" }], [{ ci: true }, {}], [{ capture: true }, {}], [{ perf: true }, {}],
 		[{}, { GATE_EXPLAINED: "why.txt" }], [{}, { AV_MERGE_TRAIN_CARGO_FREE: "1" }], [{}, { AV_MERGETRAIN: "1" }]]) assert.ok(scoreCacheOff(opts, env), JSON.stringify([opts, env]));
-	assert.deepEqual(reeEnvironment({ REE_B: "2", PATH: "x", REE_A: "1" }), [["REE_A", "1"], ["REE_B", "2"]]);
+	assert.deepEqual(reeEnvironment({ R_ENGINE_B: "2", PATH: "x", R_ENGINE_A: "1" }), [["R_ENGINE_A", "1"], ["R_ENGINE_B", "2"]]);
 
 	const scene = (name, text) => ({ name, context: "server", frames: 60, hash: "h-" + name, text });
 	const ref = (hash, archived) => ({ hash, ...(archived === undefined ? {} : { archivedFile: "object", archivedBuf: archived }) });
@@ -2070,8 +2070,8 @@ test("the score cache stays off where a run must score from scratch, and keys a 
 });
 
 test("a board scored from the score cache is byte-identical to one scored from scratch", (t) => {
-	const ree = process.env.REE_BIN || path.join(here, "../../target/release", process.platform === "win32" ? "ree.exe" : "ree");
-	if (!fs.existsSync(ree)) return t.skip("set REE_BIN to a built ree");
+	const ree = process.env.R_ENGINE_BIN || path.join(here, "../../target/release", process.platform === "win32" ? "ree.exe" : "ree");
+	if (!fs.existsSync(ree)) return t.skip("set R_ENGINE_BIN to a built ree");
 	const names = ["core-review/world-roots-client", "events/explosion-extent", "events/touch-mute", "filters/anchored-touch-tangency",
 		"nextgen-edge/density-minimum", "nextgen-edge2/recover-pose-nan", "measure-constraints/spring-rate-sweep", "shapes/cylinder-on-cylinder"];
 	const dir = fs.mkdtempSync(path.join(os.tmpdir(), "score-cache-board-"));
@@ -2476,7 +2476,7 @@ test("probe scenes keep a traced take's trace only when it matches a published t
 		assert.equal((await studioTake("measure-contact/a", path.join(cache, "solver-trace", studio), 0, "h1")).flog, "newer\n");
 		assert.equal((await studioTake("measure-contact/a", path.join(cache, "solver-trace", studio), "c1-0", "h1")).take.clockId, "c1");
 		await assert.rejects(studioTake("measure-contact/a", path.join(cache, "solver-trace", studio), 0, "h2"), /older version of the scene/);
-		assert.deepEqual(keepSolverTraces(items, scratch, 2, null, agree), ["Solver traces not kept: set REE_PHYSICS_TRUTH_CACHE to keep them."]);
+		assert.deepEqual(keepSolverTraces(items, scratch, 2, null, agree), ["Solver traces not kept: set R_ENGINE_PHYSICS_TRUTH_CACHE to keep them."]);
 	} finally {
 		fs.rmSync(root, { recursive: true, force: true });
 	}

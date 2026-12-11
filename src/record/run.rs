@@ -71,16 +71,16 @@ pub struct RecordArgs {
     /// seconds, increasing), e.g. a Studio take's, stepped as they are; past its last, `--fps`
     pub frame_times: Option<Vec<f64>>,
     /// `--script-timeout <seconds>`: Roblox's script execution timeout, in seconds of the work clock a resumption may run
-    /// without yielding (None: `REE_SCRIPT_TIMEOUT`, else Studio's 10; 0 turns it off; watchdog.rs)
+    /// without yielding (None: `R_ENGINE_SCRIPT_TIMEOUT`, else Studio's 10; 0 turns it off; watchdog.rs)
     pub script_timeout: Option<f64>,
-    /// `--max-script-timeouts <n>`: script timeouts after which the run exits with 126 (None: `REE_MAX_SCRIPT_TIMEOUTS`, else
+    /// `--max-script-timeouts <n>`: script timeouts after which the run exits with 126 (None: `R_ENGINE_MAX_SCRIPT_TIMEOUTS`, else
     /// 3; 0 never)
     pub script_timeouts: Option<u32>,
     /// `--max-wall-seconds <seconds>`: per-run wall-clock cap (used by `--batch` so a hung job fails alone with exit 124)
     pub max_wall_seconds: Option<f64>,
     /// `--max-output-bytes <bytes>`: per-run output byte cap (used by `--batch` to bound per-job memory/stdout to 256 MiB)
     pub max_output_bytes: Option<usize>,
-    /// `--timing-check` (or `REE_TIMING_CHECK=1`): record again with the in-frame clock moved and say whether the recording
+    /// `--timing-check` (or `R_ENGINE_TIMING_CHECK=1`): record again with the in-frame clock moved and say whether the recording
     /// changed ([`check_timing`])
     pub timing_check: bool,
     /// This run is one of its probes: the in-frame clock's multiple of the modelled work (Options::clock_probe)
@@ -213,7 +213,7 @@ fn run_cli(args: &[String], host: &Host, record: bool, options: CliOptions) -> i
     let suite = suite.map(|mut config| {
         // (a run with a host, Context.HostCall's, talks to it once: a pass that ran it again would talk to it twice)
         if options.cpu_pass && config.kinds.has(crate::profiler::Kinds::CPU) && config.kinds.slows_the_run() && crate::hostcall::configured() {
-            let why = "skipped: the run talks to its host (REE_HOST_CALL), and a pass would run it again; the CPU figures are this run's, which the other kinds slow";
+            let why = "skipped: the run talks to its host (R_ENGINE_HOST_CALL), and a pass would run it again; the CPU figures are this run's, which the other kinds slow";
             eprintln!("{} {command}: the cpu pass: {why}", host.name);
             cpu_pass_skipped = Some(why);
         } else if options.cpu_pass && config.kinds.has(crate::profiler::Kinds::CPU) && config.kinds.slows_the_run() {
@@ -448,10 +448,10 @@ pub fn batch_cli(args: &[String], host: &Host) -> i32 {
         }
     };
 
-    // (a host's jobs each have a wall-clock cap, REE_MAX_WALL_SECONDS's when no flag gives one: what is wrong with it is the batch's
+    // (a host's jobs each have a wall-clock cap, R_ENGINE_MAX_WALL_SECONDS's when no flag gives one: what is wrong with it is the batch's
     // configuration, which fails the whole batch, exit 2, before any job runs, an empty one too, whatever flags its jobs give)
     if crate::hostcall::configured()
-        && crate::env_track::var_os(crate::env_track::Key::REE_MAX_WALL_SECONDS).is_some()
+        && crate::env_track::var_os(crate::env_track::Key::R_ENGINE_MAX_WALL_SECONDS).is_some()
         && let Err(error) = crate::watchdog::checked_cap_seconds(None, 0.0)
     {
         eprintln!("{} run --batch: {error}", host.name);
@@ -483,7 +483,7 @@ pub fn batch_cli(args: &[String], host: &Host) -> i32 {
         spec.workers.unwrap_or_else(|| std::thread::available_parallelism().map_or(1, |count| count.get())).clamp(1, total)
     };
 
-    // (every job's wall clock starts at the hour the batch did, unless RUR_EPOCH or a frozen clock sets one: a job that starts
+    // (every job's wall clock starts at the hour the batch did, unless R_INTERFACE_EPOCH or a frozen clock sets one: a job that starts
     // later, after a host's wait say, reads the same hour. Pinned on the batch's own worker threads: scheduler.rs pin_hour)
     let batch_hour = crate::scheduler::wall_hour_millis();
     let ids: Vec<String> = spec.jobs.iter().map(|job| job.id.clone()).collect();
@@ -589,7 +589,7 @@ pub(crate) fn batch_job(args: &[String], harness_text: Option<String>, dependenc
         if parsed.max_output_bytes.is_none() {
             parsed.max_output_bytes = Some(256 * 1024 * 1024);
         }
-        // (a job with a host has the wall-clock cap a run has, `--max-wall-seconds`, else REE_MAX_WALL_SECONDS, else the
+        // (a job with a host has the wall-clock cap a run has, `--max-wall-seconds`, else R_ENGINE_MAX_WALL_SECONDS, else the
         // default, 0 none: a batch has no process cap, and a call waiting for a silent host ends there)
         if crate::hostcall::configured() && parsed.max_wall_seconds.is_none() {
             parsed.max_wall_seconds = Some(crate::watchdog::checked_cap_seconds(None, parsed.seconds)?);
@@ -630,8 +630,8 @@ fn default_profile_dir(args: &[String], record: bool) -> PathBuf {
 }
 
 /// The process's own guards for a run of `args` (watchdog.rs), counted from `started`: the wall-clock cap
-/// (`--max-wall-seconds <n>`, else `REE_MAX_WALL_SECONDS`, else 10 minutes plus 20 s per `--seconds`; 0 turns it off; exit
-/// 124) and the exit when the parent process is gone (exit 125; `--no-parent-watch` or `REE_PARENT_WATCH=0` keep running).
+/// (`--max-wall-seconds <n>`, else `R_ENGINE_MAX_WALL_SECONDS`, else 10 minutes plus 20 s per `--seconds`; 0 turns it off; exit
+/// 124) and the exit when the parent process is gone (exit 125; `--no-parent-watch` or `R_ENGINE_PARENT_WATCH=0` keep running).
 /// Once per process: a `--service` client that runs the command itself after all has them already.
 pub fn guard_process(command: &str, args: &[String], started: std::time::Instant) -> Result<(), String> {
     static GUARDED: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
@@ -641,7 +641,7 @@ pub fn guard_process(command: &str, args: &[String], started: std::time::Instant
     };
     let cap = number("--max-wall-seconds")?;
     let seconds = number("--seconds")?.unwrap_or(3.0);
-    // (the flag, else REE_MAX_WALL_SECONDS, else the default, checked once: what is no cap fails the command before it runs)
+    // (the flag, else R_ENGINE_MAX_WALL_SECONDS, else the default, checked once: what is no cap fails the command before it runs)
     let cap = crate::watchdog::checked_cap_seconds(cap, seconds)?;
     if GUARDED.swap(true, std::sync::atomic::Ordering::Relaxed) {
         return Ok(());
@@ -743,7 +743,7 @@ pub fn parse(args: &[String], record: bool) -> Result<RecordArgs, String> {
     let max_output_bytes = value("--max-output-bytes")
         .map(|text| text.parse::<usize>().ok().filter(|&n| n > 0).ok_or("--max-output-bytes: not a positive byte count"))
         .transpose()?;
-    let timing_check = record && (args.iter().any(|arg| arg == "--timing-check") || crate::env_track::var(crate::env_track::Key::REE_TIMING_CHECK).as_deref() == Some("1"));
+    let timing_check = record && (args.iter().any(|arg| arg == "--timing-check") || crate::env_track::var(crate::env_track::Key::R_ENGINE_TIMING_CHECK).as_deref() == Some("1"));
     Ok(RecordArgs { engine, harness, harness_text: None, out, seconds, fps, context, model_assets, animations, frame_times, script_timeout, script_timeouts, max_wall_seconds, max_output_bytes, timing_check, clock_probe: None, latency, record_server, record_client, receive_buffer })
 }
 
@@ -2325,7 +2325,7 @@ fn context_table(lua: &Lua, engine: &Rc<Engine>, checkpoint: &Rc<Checkpoint>, sp
         "Census",
         crate::lua::lua_fn(lua, move |lua, depth: Option<usize>| crate::census::install(lua, &e, depth.unwrap_or(2)))?,
     )?;
-    // Context.ProfilePhase(Name): names the phase of the Luau profiles (RUR_LUAU_PROFILE, RUR_LUAU_ALLOC_PROFILE)
+    // Context.ProfilePhase(Name): names the phase of the Luau profiles (R_INTERFACE_LUAU_PROFILE, R_INTERFACE_LUAU_ALLOC_PROFILE)
     // from here on, the first segment of each stack: `startup` before the first reply, `frames` after it
     context.set(
         "ProfilePhase",
@@ -2334,7 +2334,7 @@ fn context_table(lua: &Lua, engine: &Rc<Engine>, checkpoint: &Rc<Checkpoint>, sp
             Ok(())
         })?,
     )?;
-    // Context.SetRandomSeed(Seed): the run's random seed from here on, as REE_RANDOM_SEED sets it for the
+    // Context.SetRandomSeed(Seed): the run's random seed from here on, as R_ENGINE_RANDOM_SEED sets it for the
     // whole run: math.random is reseeded with it and the next unseeded Random.new() starts its sequence
     // from it. A harness varies its runs by seed this way without a service per seed (the variable keys
     // a service); its Run calls it before the code that draws (a Prepare's draws are every run's).
@@ -2473,7 +2473,7 @@ fn context_table(lua: &Lua, engine: &Rc<Engine>, checkpoint: &Rc<Checkpoint>, sp
     context.set("Secret", crate::lua::secret::make_function(lua)?)?;
     context.set("RevealSecret", crate::lua::secret::reveal_function(lua, engine)?)?;
     // Context.HostCall(Request): the request (a string, any bytes) sent to the program that started ree, its reply's bytes the
-    // string returned, when the launcher set REE_HOST_CALL and REE_HOST_TOKEN (hostcall.rs). The run's thread waits for it: no
+    // string returned, when the launcher set R_ENGINE_HOST_CALL and R_ENGINE_HOST_TOKEN (hostcall.rs). The run's thread waits for it: no
     // thread resumes, no frame steps and the virtual clock stands, and the wait is no script work (the watchdog is given it back).
     // A failure raises at the harness's call, the Rust answering what went wrong, as ReadSource does; one the run's wall-clock cap
     // ended stops the run as the cap does. The name is ree's: a `--context` field of it never reaches the harness (without a host
@@ -2763,12 +2763,12 @@ use crate::cost::{FIDELITY_BAND, PHONE_SCRIPTS_BAND};
 /// The in-frame clock factors a timing check probes, each against the modelled work (the run's own device scale already on
 /// it), with what client each stands for: the fastest and the slowest client of the run's device the fidelity band allows,
 /// and for a desktop run the slowest phone as well (a game played on phones runs its scripts 2-4x slower there).
-/// `REE_TIMING_PROBES=a,b` names factors instead.
+/// `R_ENGINE_TIMING_PROBES=a,b` names factors instead.
 pub(crate) fn timing_probes(device: &str) -> Vec<(f64, String)> {
-    if let Some(given) = crate::env_track::var(crate::env_track::Key::REE_TIMING_PROBES) {
+    if let Some(given) = crate::env_track::var(crate::env_track::Key::R_ENGINE_TIMING_PROBES) {
         let factors: Vec<f64> = given.split(',').filter_map(|word| word.trim().parse::<f64>().ok()).filter(|factor| factor.is_finite() && *factor > 0.0).collect();
         if !factors.is_empty() {
-            return factors.into_iter().map(|factor| (factor, "REE_TIMING_PROBES".to_string())).collect();
+            return factors.into_iter().map(|factor| (factor, "R_ENGINE_TIMING_PROBES".to_string())).collect();
         }
     }
     let (low, high) = FIDELITY_BAND;
@@ -2781,7 +2781,7 @@ pub(crate) fn timing_probes(device: &str) -> Vec<(f64, String)> {
 }
 
 /// Why a recording with a host has no timing check (record_done)
-const TIMING_SKIPPED: &str = "skipped: the recording talks to its host (REE_HOST_CALL), and each probe would record it again, talking to the host each time";
+const TIMING_SKIPPED: &str = "skipped: the recording talks to its host (R_ENGINE_HOST_CALL), and each probe would record it again, talking to the host each time";
 
 /// `ree record --timing-check`: records the harness again under each of [`timing_probes`] (the in-frame clock on that many
 /// times the modelled work, never frozen: Options::clock_probe), faster and slower clients across the work clock's fidelity

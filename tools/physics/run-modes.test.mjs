@@ -51,23 +51,23 @@ test("a run a node script starts stays in the foreground, so the script finds it
 });
 
 test("--sweep-env builds the base arm plus one arm per set; + joins switches, a bare name is 1, NAME= unsets", () => {
-	assert.deepEqual(sweepMatrix(["REE_A=1,REE_B=1,REE_C=1"]), [
+	assert.deepEqual(sweepMatrix(["R_ENGINE_A=1,R_ENGINE_B=1,R_ENGINE_C=1"]), [
 		{ label: "base", env: {} },
-		{ label: "REE_A=1", env: { REE_A: "1" } },
-		{ label: "REE_B=1", env: { REE_B: "1" } },
-		{ label: "REE_C=1", env: { REE_C: "1" } },
+		{ label: "R_ENGINE_A=1", env: { R_ENGINE_A: "1" } },
+		{ label: "R_ENGINE_B=1", env: { R_ENGINE_B: "1" } },
+		{ label: "R_ENGINE_C=1", env: { R_ENGINE_C: "1" } },
 	]);
-	assert.deepEqual(sweepMatrix(["REE_A+REE_B=2", "REE_C=", "REE_A=1+REE_B=2"]).map(a => [a.label, a.env]), [
+	assert.deepEqual(sweepMatrix(["R_ENGINE_A+R_ENGINE_B=2", "R_ENGINE_C=", "R_ENGINE_A=1+R_ENGINE_B=2"]).map(a => [a.label, a.env]), [
 		["base", {}],
-		["REE_A=1+REE_B=2", { REE_A: "1", REE_B: "2" }],
-		["REE_C=", { REE_C: "" }],
+		["R_ENGINE_A=1+R_ENGINE_B=2", { R_ENGINE_A: "1", R_ENGINE_B: "2" }],
+		["R_ENGINE_C=", { R_ENGINE_C: "" }],
 	]);
-	assert.deepEqual(options(["run", "--sweep-env", "REE_X=1", "--sweep-env", "REE_Y=0.5", "contact"]).sweep.map(a => a.label), ["base", "REE_X=1", "REE_Y=0.5"]);
-	assert.throws(() => sweepMatrix(["PATH=1"]), /REE_\* switches/);
-	assert.throws(() => sweepMatrix(["REE_PHYSICS_SOLVER=nextgen"]), /which the harness sets/);
-	assert.throws(() => options(["run", "--sweep-env", "REE_A=1", "--ci"]), /writes no scoreboard/);
-	assert.throws(() => options(["run", "--sweep-env", "REE_A=1", "--out", "d"]), /writes no scoreboard/);
-	assert.throws(() => options(["capture", "--sweep-env", "REE_A=1"]), /writes no scoreboard/);
+	assert.deepEqual(options(["run", "--sweep-env", "R_ENGINE_X=1", "--sweep-env", "R_ENGINE_Y=0.5", "contact"]).sweep.map(a => a.label), ["base", "R_ENGINE_X=1", "R_ENGINE_Y=0.5"]);
+	assert.throws(() => sweepMatrix(["PATH=1"]), /R_ENGINE_\* switches/);
+	assert.throws(() => sweepMatrix(["R_ENGINE_PHYSICS_SOLVER=nextgen"]), /which the harness sets/);
+	assert.throws(() => options(["run", "--sweep-env", "R_ENGINE_A=1", "--ci"]), /writes no scoreboard/);
+	assert.throws(() => options(["run", "--sweep-env", "R_ENGINE_A=1", "--out", "d"]), /writes no scoreboard/);
+	assert.throws(() => options(["capture", "--sweep-env", "R_ENGINE_A=1"]), /writes no scoreboard/);
 });
 
 test("the sweep table counts scenes that moved against the base arm", () => {
@@ -76,11 +76,11 @@ test("the sweep table counts scenes that moved against the base arm", () => {
 	const base = ["exact", "diverged", "diverged", "error"], arm = ["diverged", "exact", "within-spread", "error"];
 	const { lines, arms } = sweepTable([
 		{ label: "base", env: {}, build: "abc", seconds: 10, totals: totals(base), rows: rows(base) },
-		{ label: "REE_A=1", env: { REE_A: "1" }, build: "abc", seconds: 11, totals: totals(arm), rows: rows(arm) },
+		{ label: "R_ENGINE_A=1", env: { R_ENGINE_A: "1" }, build: "abc", seconds: 11, totals: totals(arm), rows: rows(arm) },
 	]);
 	assert.deepEqual(arms[1].better.map(m => m.name), ["g/s1", "g/s2"]);
 	assert.deepEqual(arms[1].worse.map(m => `${m.name} ${m.from}→${m.to}`), ["g/s0 exact→diverged"]);
-	assert.match(lines[3], /^REE_A=1\s+1\s+1\s+1\s+1\s+2\s+1\s+11 s$/);
+	assert.match(lines[3], /^R_ENGINE_A=1\s+1\s+1\s+1\s+1\s+2\s+1\s+11 s$/);
 });
 
 test("--canary picks about 60 scenes over every group, skips timing workloads and mixes matched scenes with gaps", () => {
@@ -231,15 +231,15 @@ test("topPerfRows prioritizes flagged rows then slowest ratios/ms, and sweepTabl
 	const base = Array(8).fill("diverged"), arm = Array(8).fill("exact");
 	const compactSweep = sweepTable([
 		{ label: "base", env: {}, build: "abc", seconds: 1, totals: { exact: 0, "within-spread": 0, diverged: 8, error: 0 }, rows: mkRows(base) },
-		{ label: "REE_X=1", env: { REE_X: "1" }, build: "abc", seconds: 1, totals: { exact: 8, "within-spread": 0, diverged: 0, error: 0 }, rows: mkRows(arm) },
+		{ label: "R_ENGINE_X=1", env: { R_ENGINE_X: "1" }, build: "abc", seconds: 1, totals: { exact: 8, "within-spread": 0, diverged: 0, error: 0 }, rows: mkRows(arm) },
 	], { maxMovers: 5 });
 	assert.match(compactSweep.lines.at(-1), /g\/s4 \(diverged→exact\), and 3 more$/);
 });
 
 test("compact board mode leaves scoreboard.json, scoreboard.index.json and scoreboard.md identical, writes board.txt, and stays compatible with clusters/land-check/regressions/both", (t) => {
 	const here = path.dirname(fileURLToPath(import.meta.url));
-	const ree = process.env.REE_BIN || path.join(here, "../../target/release", process.platform === "win32" ? "ree.exe" : "ree");
-	if (!fs.existsSync(ree)) return t.skip("set REE_BIN to a built ree");
+	const ree = process.env.R_ENGINE_BIN || path.join(here, "../../target/release", process.platform === "win32" ? "ree.exe" : "ree");
+	if (!fs.existsSync(ree)) return t.skip("set R_ENGINE_BIN to a built ree");
 	const names = ["drop/block-flat-low", "events/touch-mute", "shapes/cylinder-on-cylinder"];
 	const dir = fs.mkdtempSync(path.join(os.tmpdir(), "compact-board-e2e-"));
 	try {

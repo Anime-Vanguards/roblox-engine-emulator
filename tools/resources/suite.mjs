@@ -9,7 +9,7 @@
 // budgets. The recording runs a scene of its own (fixtures/Scene.luau), the parity probes what the repository
 // already has (tools/parity/probes: 23 of them in CI, chosen by name, all of them in the full suite).
 //
-// Options: --ree <exe> (default: target/release/ree beside this checkout, or REE_BIN).
+// Options: --ree <exe> (default: target/release/ree beside this checkout, or R_ENGINE_BIN).
 
 import fs from "node:fs";
 import path from "node:path";
@@ -24,7 +24,7 @@ export const SUITES = {
 const EXE = process.platform === "win32" ? "ree.exe" : "ree";
 
 function reeBinary(context) {
-	const given = context.args.ree || process.env.REE_BIN;
+	const given = context.args.ree || process.env.R_ENGINE_BIN;
 	const binary = path.resolve(given || path.join(context.repo, "target", "release", EXE));
 	if (!fs.existsSync(binary)) throw new Error(`tools/resources: no ree at ${binary} (cargo build --release, or pass --ree <exe>)`);
 	return binary;
@@ -143,7 +143,7 @@ function batchWorkload({ id, title, about, size, processes, workers, stateOf, fr
 			}
 			const plan = path.join(out, "plan.json");
 			fs.writeFileSync(plan, JSON.stringify({ steps: [{ parallel }] }));
-			return { argv: [context.node, context.fanout, plan], folders: folders(context, id, state), env: { RUR_STATE_DIR: state }, out, jobs: size.jobs, processes };
+			return { argv: [context.node, context.fanout, plan], folders: folders(context, id, state), env: { R_INTERFACE_STATE_DIR: state }, out, jobs: size.jobs, processes };
 		},
 		// every job ran and passed (a batch prints {"results": [...]} on stdout, into its log)
 		verify(prepared) {
@@ -185,7 +185,7 @@ function parityWorkload({ id, title, about, sample }) {
 			fs.mkdirSync(state, { recursive: true });
 			const probes = fs.readdirSync(path.join(context.repo, "tools", "parity", "probes")).filter(name => name.endsWith(".luau")).map(name => name.slice(0, -5)).sort();
 			const chosen = sample ? sampled(probes, sample) : [];
-			return { argv: [context.node, path.join(context.repo, "tools", "parity", "run.mjs"), ...chosen, "--ree", ree], cwd: context.repo, folders: folders(context, id, state), env: { RUR_STATE_DIR: state } };
+			return { argv: [context.node, path.join(context.repo, "tools", "parity", "run.mjs"), ...chosen, "--ree", ree], cwd: context.repo, folders: folders(context, id, state), env: { R_INTERFACE_STATE_DIR: state } };
 		},
 	};
 }
@@ -246,7 +246,7 @@ export function workloads() {
 				steps.push({ argv: [ree, "serve", "--stop"], log: path.join(out, "stop.log") });
 				const plan = path.join(out, "plan.json");
 				fs.writeFileSync(plan, JSON.stringify({ steps }));
-				return { argv: [context.node, context.fanout, plan], folders: folders(context, "serve-series", state), env: { RUR_STATE_DIR: state, REE_SERVE_WORKERS: "2" }, lingerMs: 10000 };
+				return { argv: [context.node, context.fanout, plan], folders: folders(context, "serve-series", state), env: { R_INTERFACE_STATE_DIR: state, R_ENGINE_SERVE_WORKERS: "2" }, lingerMs: 10000 };
 			},
 		},
 		{
@@ -262,7 +262,7 @@ export function workloads() {
 				fs.mkdirSync(empty, { recursive: true });
 				fs.mkdirSync(state, { recursive: true });
 				const harness = path.join(context.repo, "tools", "resources", "fixtures", "Scene.luau");
-				return { argv: [ree, "record", "--harness", harness, "--roots", empty, "--out", out, "--seconds", "3", "--fps", "60"], folders: folders(context, "record", state), env: { RUR_STATE_DIR: state } };
+				return { argv: [ree, "record", "--harness", harness, "--roots", empty, "--out", out, "--seconds", "3", "--fps", "60"], folders: folders(context, "record", state), env: { R_INTERFACE_STATE_DIR: state } };
 			},
 		},
 		parityWorkload({

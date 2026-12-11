@@ -5,7 +5,7 @@
 //   node tools/physics/replay.mjs <ree-trace.jsonl> [--solve n] [--frame f] [--island i] [--tol 1e-9] [--studio <take.flog>]
 //     [--studio-tol 1e-6] [--rule <module.mjs>] [--quiet] [--json | --json=<file>]
 //
-// The trace: REE_PHYSICS_SOLVER_TRACE=<file> with REE_PHYSICS_SOLVER_TRACE_ROWS=<n> (and REE_PHYSICS_SOLVER_TRACE_ROWS_FROM=
+// The trace: R_ENGINE_PHYSICS_SOLVER_TRACE=<file> with R_ENGINE_PHYSICS_SOLVER_TRACE_ROWS=<n> (and R_ENGINE_PHYSICS_SOLVER_TRACE_ROWS_FROM=
 // <frame>) lists every row of n island steps, and each such step carries `replay` (trace.rs `Step::replay`): the bodies'
 // masses and velocities, every row as the solve sees it after its penalties and pivot linearization, the pivots and
 // distance rows that relinearize every iterate, and the switches the stage reads. The replay starts there and runs the
@@ -948,7 +948,7 @@ export function solverName(rows, n) {
  * { covered: true, state, solver, its: [{ al, residual[], mu[], kkt, obj, error, newton, cut, fraction }], v, maxSpeed }.
  */
 export function replayStep(step, overrides = {}) {
-	if (!step?.replay) throw new Error("the step has no replay input (trace it with REE_PHYSICS_SOLVER_TRACE_ROWS)");
+	if (!step?.replay) throw new Error("the step has no replay input (trace it with R_ENGINE_PHYSICS_SOLVER_TRACE_ROWS)");
 	if (step.replay.float32) return { covered: false, reason: "float32 block-diagonal solve (float32.rs), not repeated" };
 	const state = parseReplay(step);
 	Object.assign(state.switches, overrides.switches ?? {});
@@ -1187,7 +1187,7 @@ function report(step, result, check, quiet, { studio = null, rule = false, studi
 
 if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
 	const usage = "usage: node tools/physics/replay.mjs <ree-trace.jsonl> [--solve n] [--frame f] [--island i] [--tol 1e-9] [--studio <take.flog[.zst]>] [--studio-tol 1e-6] [--rule <module.mjs>] [--quiet] [--json | --json=<file>]\n" +
-		"  The trace comes from REE_PHYSICS_SOLVER_TRACE=<file> with REE_PHYSICS_SOLVER_TRACE_ROWS=<n> [REE_PHYSICS_SOLVER_TRACE_ROWS_FROM=<frame>],\n" +
+		"  The trace comes from R_ENGINE_PHYSICS_SOLVER_TRACE=<file> with R_ENGINE_PHYSICS_SOLVER_TRACE_ROWS=<n> [R_ENGINE_PHYSICS_SOLVER_TRACE_ROWS_FROM=<frame>],\n" +
 		"  or from solve-diff.mjs <group/name> --ree <exe> --keep <file>, which traces ree on the Studio take's own frame schedule.\n" +
 		"  --studio compares each replayed solve with Studio's paired solve (solve-diff's pairing and stages, velocity stage only).\n" +
 		"  --rule loads overrides for replayStep (default export or `overrides`) to fit a rule offline; ree's log is then not a check.";
@@ -1198,7 +1198,7 @@ if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.me
 		if (opts.rest.length !== 1) throw new Error("give one ree trace");
 		text = fs.readFileSync(opts.rest[0], "utf8");
 		steps = replaySteps(text, opts);
-		if (!steps.length) throw new Error("no step with a replay input matches (trace with REE_PHYSICS_SOLVER_TRACE_ROWS, from a build with trace.rs Step::replay)");
+		if (!steps.length) throw new Error("no step with a replay input matches (trace with R_ENGINE_PHYSICS_SOLVER_TRACE_ROWS, from a build with trace.rs Step::replay)");
 		if (opts.studio) {
 			studioSolves = parseStudioTrace(readStudioTrace(opts.studio));
 			if (!studioSolves.length) throw new Error(`${opts.studio} logs no NextGen solve`);

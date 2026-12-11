@@ -1308,16 +1308,16 @@ pub(crate) fn per_user_ree_cache_dir() -> Option<PathBuf> {
 /// Read directories (searched in order, read-only) and optional write directory for an immutable
 /// content-addressed store (`kind`, e.g. `"studio"` or `"reflection"`).
 ///
-/// - Without `RUR_STATE_DIR` / `RUR_CACHE_DIR`: reads and writes share `<per_user_cache>/ree/shared/<kind>`
+/// - Without `R_INTERFACE_STATE_DIR` / `R_INTERFACE_CACHE_DIR`: reads and writes share `<per_user_cache>/ree/shared/<kind>`
 ///   across every checkout, worktree, host, and standalone binary on the machine.
-/// - With `RUR_STATE_DIR` / `RUR_CACHE_DIR`: reads check `<state_dir>/<kind>` first and then probe
+/// - With `R_INTERFACE_STATE_DIR` / `R_INTERFACE_CACHE_DIR`: reads check `<state_dir>/<kind>` first and then probe
 ///   `<per_user_cache>/ree/shared/<kind>` read-only (never creating dirs or writing outside the override);
 ///   writes go strictly to `<state_dir>/<kind>`.
-/// - Setting `REE_SHARED_CACHE=0` disables the per-user shared directory.
+/// - Setting `R_ENGINE_SHARED_CACHE=0` disables the per-user shared directory.
 pub(crate) fn shared_store_dirs(repo: &Path, kind: &str) -> (Vec<PathBuf>, Option<PathBuf>) {
-    let has_override = std::env::var_os("RUR_STATE_DIR").is_some_and(|v| !v.is_empty())
-        || std::env::var_os("RUR_CACHE_DIR").is_some_and(|v| !v.is_empty());
-    let allow_shared = std::env::var_os("REE_SHARED_CACHE").as_deref() != Some(std::ffi::OsStr::new("0"));
+    let has_override = std::env::var_os("R_INTERFACE_STATE_DIR").is_some_and(|v| !v.is_empty())
+        || std::env::var_os("R_INTERFACE_CACHE_DIR").is_some_and(|v| !v.is_empty());
+    let allow_shared = std::env::var_os("R_ENGINE_SHARED_CACHE").as_deref() != Some(std::ffi::OsStr::new("0"));
     let shared = allow_shared.then(|| per_user_ree_cache_dir().map(|d| d.join("shared").join(kind))).flatten();
 
     if has_override {
@@ -4938,7 +4938,7 @@ const SNAPSHOT_PLAN_MAGIC: &[u8; 8] = b"REESNAP1";
 const SNAPSHOT_ROOT_KEY: &[u8] = b"snap";
 
 fn snapshot_plan_cache_enabled() -> bool {
-    std::env::var("REE_SNAPSHOT_PLAN_CACHE").ok().as_deref() != Some("0")
+    std::env::var("R_ENGINE_SNAPSHOT_PLAN_CACHE").ok().as_deref() != Some("0")
 }
 
 fn snapshot_plan_norm(path: &Path) -> String {

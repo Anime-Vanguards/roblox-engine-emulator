@@ -27,7 +27,7 @@
 //! 198 studs), and a tumbling body keeps its momentum and publishes its angular velocity at the rewound pose. AERO-O's
 //! fluid-forces/plate-glide (a fluid plate beside a drag-free twin) is the same loss (1.54 -> 0.25 studs). Bodies whose
 //! flight prediction is published (not in contact, constrained or driven) take part, as trimmed and as mates; a contact
-//! body's starts are untested. REE_NEXTGEN_CELL_TRIM=0 turns it off.
+//! body's starts are untested. R_ENGINE_NEXTGEN_CELL_TRIM=0 turns it off.
 use std::{ops::Range, rc::Rc};
 use glam::{Mat3, Quat, Vec3};
 use crate::world::{aero, gravity};
@@ -36,7 +36,7 @@ use super::events::Exclusions;
 
 pub(super) fn enabled() -> bool {
     static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
-    crate::env_track::cached_os(crate::env_track::Key::REE_NEXTGEN_CELL_TRIM, &ON, |v| v.is_none_or(|v| v != "0"))
+    crate::env_track::cached_os(crate::env_track::Key::R_ENGINE_NEXTGEN_CELL_TRIM, &ON, |v| v.is_none_or(|v| v != "0"))
 }
 
 /// What `gravity::flight_steps` took for one body, to replay its flight when it is trimmed.

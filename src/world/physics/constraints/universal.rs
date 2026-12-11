@@ -7,11 +7,11 @@ pub(super) struct Universal {
     cone: Option<(f32, f32)>,
 }
 
-/// REE_UNIVERSAL_PERP=0: a NextGen universal reads its miss from perpendicular as atan2(sine, dot) − π/2 in float32,
+/// R_ENGINE_UNIVERSAL_PERP=0: a NextGen universal reads its miss from perpendicular as atan2(sine, dot) − π/2 in float32,
 /// which rounds float32's cos(90°) = −4.371139e-8 to 0, as before.
 fn rounded_perpendicular() -> bool {
     static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
-    crate::env_track::cached(crate::env_track::Key::REE_UNIVERSAL_PERP, &ON, |v| v == Some("0"))
+    crate::env_track::cached(crate::env_track::Key::R_ENGINE_UNIVERSAL_PERP, &ON, |v| v == Some("0"))
 }
 
 impl Universal {

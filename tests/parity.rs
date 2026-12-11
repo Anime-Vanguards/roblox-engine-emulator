@@ -24,12 +24,12 @@ struct Row {
     differ: Vec<(usize, Option<String>)>,
 }
 
-/// Writes what a set of probes printed to `$REE_PARITY_RECORDS/probes-<set>.json`, for the parity page
+/// Writes what a set of probes printed to `$R_ENGINE_PARITY_RECORDS/probes-<set>.json`, for the parity page
 /// (tools/parity-page): per probe `{name, total, missing, lines, differ}`, where `total` and `missing` count the
 /// expected lines and those ree did not print, `lines` are the expected lines and `differ` lists the missing ones as
 /// `[index, ree's line or null]`. Without the variable nothing is written.
 fn record(set: &str, rows: &[Row]) {
-    let Some(dir) = std::env::var_os("REE_PARITY_RECORDS") else { return };
+    let Some(dir) = std::env::var_os("R_ENGINE_PARITY_RECORDS") else { return };
     let rows: Vec<serde_json::Value> = rows
         .iter()
         .map(|row| {
@@ -128,8 +128,8 @@ fn run_batch_once(scratch: &Path, jobs: &[serde_json::Value], workers: Option<us
     let done = Command::new(env!("CARGO_BIN_EXE_ree"))
         .args(["run", "--batch"])
         .arg(&batch_file)
-        .env("RUR_STATE_DIR", scratch.join("state"))
-        .env_remove("REE_FROZEN_CLOCK")
+        .env("R_INTERFACE_STATE_DIR", scratch.join("state"))
+        .env_remove("R_ENGINE_FROZEN_CLOCK")
         .output()
         .unwrap();
     let stdout = String::from_utf8_lossy(&done.stdout);

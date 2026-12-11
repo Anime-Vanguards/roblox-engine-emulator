@@ -827,7 +827,7 @@ fn part_body<const SCALED_INERTIA: bool>(state: &State, setup: &Setup, part: Ins
     // 200-stud Wood one, 0.2x0.2x0.25 Concrete and 2.8x3.5x4.375 Metal, where ρ before the third misses one or two of
     // them (fit/rot/corner.mjs: this order alone fits all six cases); a wedge's centre is
     // (0, −y·f32(1/6), z·f32(1/6)): 33.3333359 on a 200-stud side
-    // (ree's exact centroid rounded once, 33.3333321). REE_MASS_ORDER=0 restores ree's order.
+    // (ree's exact centroid rounded once, 33.3333321). R_ENGINE_MASS_ORDER=0 restores ree's order.
     let studio_order = mass_order_on();
     let (volume, moments, dimensions, unit) = if shape.is_some() && shape == setup.ball {
         let r = size.min_element() * 0.5;
@@ -926,11 +926,11 @@ pub(super) fn solver_mass(state: &State, setup: &Setup, index: usize, part: Inst
     if index > 0 && massless(state, setup, part) { (0.0, Mat3::ZERO, Vec3::ZERO) } else { part_body::<true>(state, setup, part) }
 }
 
-/// Kill switch: `REE_NG_SCALED_INERTIA=0` gives a NextGen solver body mass × moments and glam's inverse, as before
+/// Kill switch: `R_ENGINE_NG_SCALED_INERTIA=0` gives a NextGen solver body mass × moments and glam's inverse, as before
 /// ([`solver_mass`], [`solver_inverse_inertia`]).
 pub(in crate::world) fn scaled_solver_inertia_on() -> bool {
     static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
-    crate::env_track::cached_os(crate::env_track::Key::REE_NG_SCALED_INERTIA, &ON, |v| v.is_none_or(|v| v != "0"))
+    crate::env_track::cached_os(crate::env_track::Key::R_ENGINE_NG_SCALED_INERTIA, &ON, |v| v.is_none_or(|v| v != "0"))
 }
 
 /// A NextGen solver body's inverse inertia: the cofactor form Studio's restart and steering read, glam's where the
@@ -1489,23 +1489,23 @@ impl FlightDrift {
     pub fn fine_ticks(&self) -> usize { (self.dt * 240.0).round() as usize }
 }
 
-/// `REE_NEARMISS_IMPULSE=0` restores dividing a pending impulse by the mass ahead of the step (read once).
+/// `R_ENGINE_NEARMISS_IMPULSE=0` restores dividing a pending impulse by the mass ahead of the step (read once).
 fn nearmiss_impulse() -> bool {
     static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
-    crate::env_track::cached_os(crate::env_track::Key::REE_NEARMISS_IMPULSE, &ON, |value| value.is_none_or(|v| v != "0"))
+    crate::env_track::cached_os(crate::env_track::Key::R_ENGINE_NEARMISS_IMPULSE, &ON, |value| value.is_none_or(|v| v != "0"))
 }
 
-/// `REE_NEARMISS_FLIGHT_TWIST=0` restores damping a free part's angular impulse with its momentum (read once).
+/// `R_ENGINE_NEARMISS_FLIGHT_TWIST=0` restores damping a free part's angular impulse with its momentum (read once).
 fn nearmiss_flight_twist() -> bool {
     static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
-    crate::env_track::cached_os(crate::env_track::Key::REE_NEARMISS_FLIGHT_TWIST, &ON, |value| value.is_none_or(|v| v != "0"))
+    crate::env_track::cached_os(crate::env_track::Key::R_ENGINE_NEARMISS_FLIGHT_TWIST, &ON, |value| value.is_none_or(|v| v != "0"))
 }
 
-/// Kill switch: `REE_ASSEMBLY_GRAVITY=0` gives a NextGen assembly g * dt again, in flight ([`flight_steps`]) and in the
+/// Kill switch: `R_ENGINE_ASSEMBLY_GRAVITY=0` gives a NextGen assembly g * dt again, in flight ([`flight_steps`]) and in the
 /// solve (body.rs `apply_gravity`), not gravity's force at its summed mass.
 pub(in crate::world) fn assembly_gravity_on() -> bool {
     static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
-    crate::env_track::cached(crate::env_track::Key::REE_ASSEMBLY_GRAVITY, &ON, |value| value != Some("0"))
+    crate::env_track::cached(crate::env_track::Key::R_ENGINE_ASSEMBLY_GRAVITY, &ON, |value| value != Some("0"))
 }
 
 #[inline]
@@ -1608,12 +1608,12 @@ pub(in crate::world) fn series_angle(angle: f64) -> Option<f64> {
 const SMALL_TURN: f64 = 0.01;
 const SERIES_TURN: f64 = 0.3;
 
-/// Kill switch: `REE_TURN_MAP=0` turns a NextGen free part as before the map: its explicit turn by the angle itself, its
+/// Kill switch: `R_ENGINE_TURN_MAP=0` turns a NextGen free part as before the map: its explicit turn by the angle itself, its
 /// trapezoid as a jointed link's (the first-order frame below 0.01 rad, the angle above, no |Δθ|²/8); and a solver body's
 /// raw step by the angle itself, without the series (body.rs `series_turn`).
 pub(in crate::world) fn turn_map_on() -> bool {
     static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
-    crate::env_track::cached(crate::env_track::Key::REE_TURN_MAP, &ON, |value| value != Some("0"))
+    crate::env_track::cached(crate::env_track::Key::R_ENGINE_TURN_MAP, &ON, |value| value != Some("0"))
 }
 
 /// The rotation of a free NextGen step with rotation vector `v`: exp(v) at the angle [`turn_map`] gives.
@@ -1745,34 +1745,34 @@ pub(in crate::world) fn settled_turn(frame: Mat3, local_inertia: Mat3, spin: Vec
     turn.is_finite().then_some(turn)
 }
 
-/// Kill switch: `REE_STILL_FRAME_STEP=0` leaves a NextGen free single part that does not turn on its spawn frame, without
+/// Kill switch: `R_ENGINE_STILL_FRAME_STEP=0` leaves a NextGen free single part that does not turn on its spawn frame, without
 /// the zero-turn frame step (FLOAT-O).
 pub(in crate::world) fn still_frame_step_on() -> bool {
     static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
-    crate::env_track::cached_os(crate::env_track::Key::REE_STILL_FRAME_STEP, &ON, |v| v.is_none_or(|v| v != "0"))
+    crate::env_track::cached_os(crate::env_track::Key::R_ENGINE_STILL_FRAME_STEP, &ON, |v| v.is_none_or(|v| v != "0"))
 }
 
-/// Kill switch: `REE_STILL_FRAME_PER_STEP=0` orthonormalises a still part's stored frame once per frame, not once per
+/// Kill switch: `R_ENGINE_STILL_FRAME_PER_STEP=0` orthonormalises a still part's stored frame once per frame, not once per
 /// physics step (FLOAT-O, float-probes/rotation-writes).
 pub(in crate::world) fn still_frame_per_step_on() -> bool {
     static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
-    crate::env_track::cached_os(crate::env_track::Key::REE_STILL_FRAME_PER_STEP, &ON, |v| v.is_none_or(|v| v != "0"))
+    crate::env_track::cached_os(crate::env_track::Key::R_ENGINE_STILL_FRAME_PER_STEP, &ON, |v| v.is_none_or(|v| v != "0"))
 }
 
-/// Kill switch: `REE_MASS_ORDER=0` keeps ree's own float32 order for a ball's and a corner wedge's mass and a wedge's
+/// Kill switch: `R_ENGINE_MASS_ORDER=0` keeps ree's own float32 order for a ball's and a corner wedge's mass and a wedge's
 /// centre (FLOAT-O, [`part_body`]).
 pub(in crate::world) fn mass_order_on() -> bool {
     static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
-    crate::env_track::cached_os(crate::env_track::Key::REE_MASS_ORDER, &ON, |v| v.is_none_or(|v| v != "0"))
+    crate::env_track::cached_os(crate::env_track::Key::R_ENGINE_MASS_ORDER, &ON, |v| v.is_none_or(|v| v != "0"))
 }
 
-/// Kill switch: `REE_NEARMISS_FRAME_STEP=0` stores a NextGen free single part's scalar turn as before: the frame's steps
+/// Kill switch: `R_ENGINE_NEARMISS_FRAME_STEP=0` stores a NextGen free single part's scalar turn as before: the frame's steps
 /// composed as one float32 quaternion and applied to the stored frame once per frame (read once).
 pub(in crate::world) fn frame_step_on() -> bool {
     #[cfg(test)]
     if let Some(on) = FRAME_STEP_TEST.with(std::cell::Cell::get) { return on; }
     static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
-    crate::env_track::cached_os(crate::env_track::Key::REE_NEARMISS_FRAME_STEP, &ON, |value| value.is_none_or(|v| v != "0"))
+    crate::env_track::cached_os(crate::env_track::Key::R_ENGINE_NEARMISS_FRAME_STEP, &ON, |value| value.is_none_or(|v| v != "0"))
 }
 
 #[cfg(test)]
@@ -1801,14 +1801,14 @@ pub(super) fn stored_frame_step(stored: Mat3, omega: Vec3, angle: f32) -> Mat3 {
     super::physics::orthonormal_step64(mm64(&exact_turn(omega, angle), &rotation64(stored)))
 }
 
-/// Kill switch: `REE_FREE_FRAME_RAW=0` steps a NextGen free single part's stored frame by [`stored_frame_step`] (the
+/// Kill switch: `R_ENGINE_FREE_FRAME_RAW=0` steps a NextGen free single part's stored frame by [`stored_frame_step`] (the
 /// exact turn at the mapped angle on the frame made orthonormal first), as before, in place of the solver bodies' pose
 /// step by the raw ω·dt ([`super::physics::raw_frame_step`]).
 pub(in crate::world) fn free_frame_raw_on() -> bool {
     #[cfg(test)]
     if let Some(on) = FREE_FRAME_RAW_TEST.with(std::cell::Cell::get) { return on; }
     static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
-    crate::env_track::cached_os(crate::env_track::Key::REE_FREE_FRAME_RAW, &ON, |v| v.is_none_or(|v| v != "0"))
+    crate::env_track::cached_os(crate::env_track::Key::R_ENGINE_FREE_FRAME_RAW, &ON, |v| v.is_none_or(|v| v != "0"))
 }
 
 #[cfg(test)]
@@ -1824,13 +1824,13 @@ fn exact_turn(omega: Vec3, angle: f32) -> M64 {
     exp64(w.map(|c| c / length * f64::from(angle)))
 }
 
-/// Kill switch: `REE_ASSEMBLY_WORLD_STEP=0` steps a NextGen assembly's flight from 0 and adds the sum once, as before
+/// Kill switch: `R_ENGINE_ASSEMBLY_WORLD_STEP=0` steps a NextGen assembly's flight from 0 and adds the sum once, as before
 /// ([`FlightRules::centre`]).
 pub(in crate::world) fn assembly_world_step_on() -> bool {
     #[cfg(test)]
     if let Some(on) = ASSEMBLY_WORLD_STEP_TEST.with(std::cell::Cell::get) { return on; }
     static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
-    crate::env_track::cached_os(crate::env_track::Key::REE_ASSEMBLY_WORLD_STEP, &ON, |v| v.is_none_or(|v| v != "0"))
+    crate::env_track::cached_os(crate::env_track::Key::R_ENGINE_ASSEMBLY_WORLD_STEP, &ON, |v| v.is_none_or(|v| v != "0"))
 }
 
 #[cfg(test)]
@@ -1839,13 +1839,13 @@ thread_local! {
     pub(in crate::world) static ASSEMBLY_WORLD_STEP_TEST: std::cell::Cell<Option<bool>> = const { std::cell::Cell::new(None) };
 }
 
-/// Kill switch: `REE_ASSEMBLY_ROOT_STEP=0` moves every part of a NextGen assembly in free flight by its centre's move over
+/// Kill switch: `R_ENGINE_ASSEMBLY_ROOT_STEP=0` moves every part of a NextGen assembly in free flight by its centre's move over
 /// the frame, as before ([`FlightRules::root`]).
 pub(in crate::world) fn assembly_root_step_on() -> bool {
     #[cfg(test)]
     if let Some(on) = ASSEMBLY_ROOT_STEP_TEST.with(std::cell::Cell::get) { return on; }
     static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
-    crate::env_track::cached_os(crate::env_track::Key::REE_ASSEMBLY_ROOT_STEP, &ON, |v| v.is_none_or(|v| v != "0"))
+    crate::env_track::cached_os(crate::env_track::Key::R_ENGINE_ASSEMBLY_ROOT_STEP, &ON, |v| v.is_none_or(|v| v != "0"))
 }
 
 #[cfg(test)]
@@ -1854,13 +1854,13 @@ thread_local! {
     pub(in crate::world) static ASSEMBLY_ROOT_STEP_TEST: std::cell::Cell<Option<bool>> = const { std::cell::Cell::new(None) };
 }
 
-/// Kill switch: `REE_SPIN_RESTART=0` keeps a NextGen restart's scalar spin as it was, without the round trip through
+/// Kill switch: `R_ENGINE_SPIN_RESTART=0` keeps a NextGen restart's scalar spin as it was, without the round trip through
 /// momentum ([`flight_steps`]).
 pub(in crate::world) fn spin_restart_on() -> bool {
     #[cfg(test)]
     if let Some(on) = SPIN_RESTART_TEST.with(std::cell::Cell::get) { return on; }
     static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
-    crate::env_track::cached_os(crate::env_track::Key::REE_SPIN_RESTART, &ON, |v| v.is_none_or(|v| v != "0"))
+    crate::env_track::cached_os(crate::env_track::Key::R_ENGINE_SPIN_RESTART, &ON, |v| v.is_none_or(|v| v != "0"))
 }
 
 #[cfg(test)]
@@ -1869,13 +1869,13 @@ thread_local! {
     pub(in crate::world) static SPIN_RESTART_TEST: std::cell::Cell<Option<bool>> = const { std::cell::Cell::new(None) };
 }
 
-/// Kill switch: `REE_FRAME_COMPOSE=0` keeps a NextGen free single part that spins past the series at 60 Hz on the
+/// Kill switch: `R_ENGINE_FRAME_COMPOSE=0` keeps a NextGen free single part that spins past the series at 60 Hz on the
 /// per-frame float32 quaternion turn, as before.
 pub(in crate::world) fn frame_compose_on() -> bool {
     #[cfg(test)]
     if let Some(on) = FRAME_COMPOSE_TEST.with(std::cell::Cell::get) { return on; }
     static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
-    crate::env_track::cached_os(crate::env_track::Key::REE_FRAME_COMPOSE, &ON, |v| v.is_none_or(|v| v != "0"))
+    crate::env_track::cached_os(crate::env_track::Key::R_ENGINE_FRAME_COMPOSE, &ON, |v| v.is_none_or(|v| v != "0"))
 }
 
 #[cfg(test)]
@@ -1956,7 +1956,7 @@ pub(super) fn flight_steps<const RIGID: bool>(input: Input, body: Option<Body>,
     // A NextGen free part's angular impulse enters after the step's spin damping, whatever its inertia (Studio 0.749
     // nextgen-edge/dimension-thin-plate f5: wz 2.99812603 = 12/4.0025, the undamped I^-1 (r x J), then one 1/60 damping
     // factor at f6; dimension-long-beam and gravity/impulse-position-offset the same at every creation residue).
-    // REE_NEARMISS_FLIGHT_TWIST=0 restores damping it with the momentum.
+    // R_ENGINE_NEARMISS_FLIGHT_TWIST=0 restores damping it with the momentum.
     let late_twist = next_generation && twist != Vec3::ZERO && nearmiss_flight_twist();
     let mut momentum = turning.map(|body| body.inertia * spin + if late_twist { Vec3::ZERO } else { twist }).unwrap_or(Vec3::ZERO);
     // Both 0.749 spin-shape-rod controls damp a free turn about a principal
@@ -2103,7 +2103,7 @@ pub(super) fn flight_steps<const RIGID: bool>(input: Input, body: Option<Body>,
         let g = gravity(turn, linear);
         linear = match pending_push.take() {
             // A body with a mass sums both impulses in momentum: a single part, and under the one gravity rule a NextGen
-            // assembly at its summed mass (no measurement with both on an assembly yet). With REE_ASSEMBLY_GRAVITY=0 an
+            // assembly at its summed mass (no measurement with both on an assembly yet). With R_ENGINE_ASSEMBLY_GRAVITY=0 an
             // assembly keeps its g h.
             Some((push, inverse)) => match mass {
                 Some((m, mass_inverse)) => unpushed + (push + (g * m) * h) * mass_inverse,
@@ -2853,7 +2853,7 @@ mod frame_step_tests {
             exact = mm64(&exact_turn(w, turn_map(f64::from(w.length() * h)).map_or(w.length() * h, |a| a as f32)), &exact);
         }
         assert_eq!(birth.rotation, Some((super::super::physics::orthonormal_step64(exact), true)));
-        // REE_FRAME_COMPOSE=0 keeps the per-frame quaternion turn whole.
+        // R_ENGINE_FRAME_COMPOSE=0 keeps the per-frame quaternion turn whole.
         assert_eq!(composed(spin, &[1.0 / 60.0], false).rotation, None);
         assert_eq!(composed(spin, &[1.0 / 240.0; 4], false).rotation, None);
         // A slower spin steps its frame, and a frame with one step past the series keeps the quaternion turn.

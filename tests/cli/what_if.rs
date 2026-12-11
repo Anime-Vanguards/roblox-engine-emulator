@@ -25,7 +25,7 @@ fn scratch(name: &str) -> PathBuf {
 fn ree(root: &Path) -> Command {
     let mut command = Command::new(env!("CARGO_BIN_EXE_ree"));
     command.current_dir(root);
-    for name in ["REE_PROFILE", "REE_PROFILE_OUT", "REE_PROFILE_COUNTERS", "REE_SCRIPT_TIMEOUT", "REE_MAX_WALL_SECONDS", "REE_MAX_SCRIPT_TIMEOUTS", "REE_PARENT_WATCH", "REE_HW_COUNTERS"] {
+    for name in ["R_ENGINE_PROFILE", "R_ENGINE_PROFILE_OUT", "R_ENGINE_PROFILE_COUNTERS", "R_ENGINE_SCRIPT_TIMEOUT", "R_ENGINE_MAX_WALL_SECONDS", "R_ENGINE_MAX_SCRIPT_TIMEOUTS", "R_ENGINE_PARENT_WATCH", "R_ENGINE_HW_COUNTERS"] {
         command.env_remove(name);
     }
     command
@@ -35,7 +35,7 @@ fn try_existing(root: &Path, path: &Path, out: &str, extra: &[&str], hw: bool) -
     let mut command = ree(root);
     command.args(["profile", "try", &path.to_string_lossy(), "--out", &root.join(out).to_string_lossy()]).args(extra);
     if hw {
-        command.env("REE_HW_COUNTERS", "mock");
+        command.env("R_ENGINE_HW_COUNTERS", "mock");
     }
     let done = command.output().unwrap();
     let compare = std::fs::read_to_string(root.join(out).join("compare.json")).map(|text| serde_json::from_str(&text).unwrap()).unwrap_or(Json::Null);
@@ -530,7 +530,7 @@ fn a_profile_of_every_kind_leaves_a_recording_as_it_was() {
     let harness = root.join("Growing.luau");
     std::fs::write(&harness, GROWING).unwrap();
     let pinned = |command: &mut Command| {
-        command.env("REE_FROZEN_CLOCK", "1").env("RUR_EPOCH", "1790460000");
+        command.env("R_ENGINE_FROZEN_CLOCK", "1").env("R_INTERFACE_EPOCH", "1790460000");
     };
     let record = |name: &str, profile: bool| -> PathBuf {
         let out = root.join(name);

@@ -9,7 +9,7 @@ export const heavyCpuPercent = 75;
 // A core's clock falls as the rest of the machine gets busier, and CPU-bound work takes that much longer. A lane reports
 // the clock its core held during the run (coreGhz.run). Times stay as measured; beside them goes the time at this one
 // clock, which narrows the spread of a CPU-bound scene and does nothing for a memory-bound one.
-export const referenceClockGhz = Number(process.env.REE_PHYSICS_CLOCK_GHZ) > 0 ? Number(process.env.REE_PHYSICS_CLOCK_GHZ) : 5;
+export const referenceClockGhz = Number(process.env.R_ENGINE_PHYSICS_CLOCK_GHZ) > 0 ? Number(process.env.R_ENGINE_PHYSICS_CLOCK_GHZ) : 5;
 
 // The median of the samples' times as they would read at the reference clock, or null when any sample has no clock
 // reading: a time used as measured among restated ones would stand several percent high.
@@ -20,11 +20,11 @@ export function atReferenceClock(samples, time) {
 }
 
 // A timing lane runs one command on a core that no other work is scheduled on and reports how quiet the core was:
-// `<launcher> lane --quiet --report <file> -- <command...>`. REE_PHYSICS_LANE names the launcher; "off" times without one.
+// `<launcher> lane --quiet --report <file> -- <command...>`. R_ENGINE_PHYSICS_LANE names the launcher; "off" times without one.
 let laneLauncher, laneSequence = 0;
 function timingLaneLauncher() {
 	if (laneLauncher !== undefined) return laneLauncher;
-	let launcher = process.env.REE_PHYSICS_LANE;
+	let launcher = process.env.R_ENGINE_PHYSICS_LANE;
 	laneLauncher = null;
 	// A launcher without the lane command exits non-zero here.
 	if (launcher && launcher !== "off" && spawnSync(launcher, ["lane"], { windowsHide: true, timeout: 10_000 }).status === 0) laneLauncher = launcher;
@@ -38,7 +38,7 @@ export function timingLaneNotice() {
 }
 
 function schedulerSnapshot() {
-	let statusFile = process.env.REE_PHYSICS_HOST_STATUS;
+	let statusFile = process.env.R_ENGINE_PHYSICS_HOST_STATUS;
 	if (!statusFile) return { mode: process.platform === "win32" ? "unknown" : "not applicable" };
 	const file = path.resolve(statusFile);
 	try {
@@ -73,8 +73,8 @@ export function measureRee(run) {
 			const lane = (command, args) => {
 				if (!launcher) return [command, args];
 				onLane = true;
-				// REE_PHYSICS_LANE_ARGS adds the launcher's own options, such as one that also clears the core's cache neighbours.
-				const extra = String(process.env.REE_PHYSICS_LANE_ARGS || "").split(/\s+/).filter(Boolean);
+				// R_ENGINE_PHYSICS_LANE_ARGS adds the launcher's own options, such as one that also clears the core's cache neighbours.
+				const extra = String(process.env.R_ENGINE_PHYSICS_LANE_ARGS || "").split(/\s+/).filter(Boolean);
 				return [launcher, ["lane", "--quiet", "--report", report, ...extra, "--", command, ...args]];
 			};
 			const schedulerStart = schedulerSnapshot(), start = cpuSnapshot(), startedAt = Date.now();

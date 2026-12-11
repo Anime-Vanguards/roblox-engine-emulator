@@ -2593,7 +2593,7 @@ fn install_base(behaviors: &mut Behaviors, reflection: &crate::Reflection) {
     })));
     behaviors.add_method(base, K::GetDebugId as NameId, method(|lua, engine, id, _| {
         let serial = engine.state.borrow().dom.at(id).serial;
-        Ok(values([LuaValue::String(lua.create_string(format!("RUR_{serial}"))?)]))
+        Ok(values([LuaValue::String(lua.create_string(format!("R_INTERFACE_{serial}"))?)]))
     }));
     // GetStyled(name): a styled property's own value where it differs from the class default, else the value the last style pass
     // resolved, else the default; any other property as a script reads it (styles/mod.rs get_styled). Measured in Roblox 0.747, a

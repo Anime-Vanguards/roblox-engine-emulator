@@ -6,7 +6,7 @@
 //
 // Without --studio the take comes from the truth cache, where probe-group captures keep their traces (studioTake).
 // Studio's side is a take traced by `run.mjs capture <scene> --solver nextgen --solver-trace <dir>` (<dir>/<scene>/<n>.flog,
-// with <n>.json beside it). ree's side is the JSON-lines trace ree writes with REE_PHYSICS_SOLVER_TRACE=<file>; with a
+// with <n>.json beside it). ree's side is the JSON-lines trace ree writes with R_ENGINE_PHYSICS_SOLVER_TRACE=<file>; with a
 // scene name and --ree, this tool replays the scene on the take's own frame schedule (takeReplay) to make it.
 //
 // Both traces log every island solve: dt, bodies, rows, the velocity stage's budgets, per AL (dual) iteration the
@@ -121,7 +121,7 @@ export function reeCounts(rowList) {
 	return { constraints, rows, prescribedRows };
 }
 
-// ree's REE_PHYSICS_SOLVER_TRACE lines -> the same shape. A step that lists its rows (REE_PHYSICS_SOLVER_TRACE_ROWS, which
+// ree's R_ENGINE_PHYSICS_SOLVER_TRACE lines -> the same shape. A step that lists its rows (R_ENGINE_PHYSICS_SOLVER_TRACE_ROWS, which
 // the replay sets) is counted by reeCounts; one that does not keeps ree's own counts, Prescribed rows included.
 export function parseReeTrace(text) {
 	const solves = [];
@@ -423,21 +423,21 @@ async function traceRee(scene, exe, take, keep) {
 	if (s.context !== "server") throw new Error("capture --solver-trace records server scenes only");
 	const { spec, worldPhase, observeSteps } = takeReplay(s, take);
 	const scratch = fs.mkdtempSync(path.join(os.tmpdir(), "solve-diff-"));
-	const saved = { trace: process.env.REE_PHYSICS_SOLVER_TRACE, rows: process.env.REE_PHYSICS_SOLVER_TRACE_ROWS, rowsFrom: process.env.REE_PHYSICS_SOLVER_TRACE_ROWS_FROM, physics: process.env.REE_PHYSICS };
+	const saved = { trace: process.env.R_ENGINE_PHYSICS_SOLVER_TRACE, rows: process.env.R_ENGINE_PHYSICS_SOLVER_TRACE_ROWS, rowsFrom: process.env.R_ENGINE_PHYSICS_SOLVER_TRACE_ROWS_FROM, physics: process.env.R_ENGINE_PHYSICS };
 	try {
 		fs.mkdirSync(path.join(scratch, "empty"), { recursive: true });
 		const trace = keep ?? path.join(scratch, "trace.jsonl");
 		fs.rmSync(trace, { force: true });
-		process.env.REE_PHYSICS_SOLVER_TRACE = trace;
+		process.env.R_ENGINE_PHYSICS_SOLVER_TRACE = trace;
 		// every step lists its rows, so parseReeTrace can leave out the Prescribed rows Studio does not count
-		process.env.REE_PHYSICS_SOLVER_TRACE_ROWS = "1000000000";
-		delete process.env.REE_PHYSICS_SOLVER_TRACE_ROWS_FROM; // from frame 0, whatever the shell set
-		process.env.REE_PHYSICS = "1";
+		process.env.R_ENGINE_PHYSICS_SOLVER_TRACE_ROWS = "1000000000";
+		delete process.env.R_ENGINE_PHYSICS_SOLVER_TRACE_ROWS_FROM; // from frame 0, whatever the shell set
+		process.env.R_ENGINE_PHYSICS = "1";
 		const [run] = await runPhysicsBatchAsync(exe, [spec], scratch, ["--physics", "on"], null, observeSteps, worldPhase);
 		if (run.errors.length) throw new Error(run.errors[0]);
 		return fs.readFileSync(trace, "utf8");
 	} finally {
-		for (const [k, name] of [["trace", "REE_PHYSICS_SOLVER_TRACE"], ["rows", "REE_PHYSICS_SOLVER_TRACE_ROWS"], ["rowsFrom", "REE_PHYSICS_SOLVER_TRACE_ROWS_FROM"], ["physics", "REE_PHYSICS"]]) if (saved[k] == null) delete process.env[name]; else process.env[name] = saved[k];
+		for (const [k, name] of [["trace", "R_ENGINE_PHYSICS_SOLVER_TRACE"], ["rows", "R_ENGINE_PHYSICS_SOLVER_TRACE_ROWS"], ["rowsFrom", "R_ENGINE_PHYSICS_SOLVER_TRACE_ROWS_FROM"], ["physics", "R_ENGINE_PHYSICS"]]) if (saved[k] == null) delete process.env[name]; else process.env[name] = saved[k];
 		fs.rmSync(scratch, { recursive: true, force: true });
 	}
 }

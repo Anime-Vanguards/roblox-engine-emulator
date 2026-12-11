@@ -8,7 +8,7 @@ use std::sync::{Arc, Mutex, Weak};
 /// ree, and on Windows node, which the asset worker checks put where a worker is looked up. A virus scanner reads every
 /// new copy of an executable in full (Windows Defender: half a second to two seconds of CPU for each copy of ree or node,
 /// many at once when the scripts run side by side), and a hard link to a staged copy is not a new file to it, so the
-/// scripts link their installs from here (`REE_TEST_STAGE`, tests/install.mjs). The folder goes when the last test holding
+/// scripts link their installs from here (`R_ENGINE_TEST_STAGE`, tests/install.mjs). The folder goes when the last test holding
 /// it ends.
 struct Stage(PathBuf);
 
@@ -53,14 +53,14 @@ fn stage() -> Arc<Stage> {
 }
 
 /// Runs `node <script> <args>` with the temporary folder moved to `temp`, so a test can see what the script leaves there.
-/// The scripts that copy and run ree take the binary under test from `REE_TEST_BINARY`, and link it from `stage`.
+/// The scripts that copy and run ree take the binary under test from `R_ENGINE_TEST_BINARY`, and link it from `stage`.
 fn node(script: &str, args: &[&str], temp: &Path, stage: &Stage) -> Output {
     Command::new("node")
         .arg(Path::new(env!("CARGO_MANIFEST_DIR")).join(script))
         .args(args)
         .env("TMPDIR", temp).env("TMP", temp).env("TEMP", temp)
-        .env("REE_TEST_BINARY", env!("CARGO_BIN_EXE_ree"))
-        .env("REE_TEST_STAGE", &stage.0)
+        .env("R_ENGINE_TEST_BINARY", env!("CARGO_BIN_EXE_ree"))
+        .env("R_ENGINE_TEST_STAGE", &stage.0)
         .output()
         .expect("Node.js runs the script")
 }
@@ -134,8 +134,8 @@ fn asset_workers_keep_the_clients_paths_through_the_service() {
     let script = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/asset_worker.mjs");
     let stage = stage();
     let result = Command::new("node").arg("--test").arg(script)
-        .env("REE_TEST_BINARY", env!("CARGO_BIN_EXE_ree"))
-        .env("REE_TEST_STAGE", &stage.0)
+        .env("R_ENGINE_TEST_BINARY", env!("CARGO_BIN_EXE_ree"))
+        .env("R_ENGINE_TEST_STAGE", &stage.0)
         .output().expect("Node.js runs the asset worker tests");
     assert!(result.status.success(), "{}", describe(&result));
     report_deferred_cleanup(&result);
@@ -146,8 +146,8 @@ fn installed_jobs_keep_standalone_state_with_an_input_repo() {
     let script = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/service_cache.mjs");
     let stage = stage();
     let result = Command::new("node").arg("--test").arg(script)
-        .env("REE_TEST_BINARY", env!("CARGO_BIN_EXE_ree"))
-        .env("REE_TEST_STAGE", &stage.0)
+        .env("R_ENGINE_TEST_BINARY", env!("CARGO_BIN_EXE_ree"))
+        .env("R_ENGINE_TEST_STAGE", &stage.0)
         .output().expect("Node.js runs the service cache tests");
     assert!(result.status.success(), "{}", describe(&result));
     report_deferred_cleanup(&result);
@@ -292,7 +292,7 @@ end
     let output = Command::new(env!("CARGO_BIN_EXE_ree"))
         .args(["run", "--batch"])
         .arg(&batch_file)
-        .env("RUR_STATE_DIR", &state)
+        .env("R_INTERFACE_STATE_DIR", &state)
         .output()
         .expect("ree run --batch executes");
     assert!(output.status.success(), "{}", describe(&output));
@@ -349,7 +349,7 @@ fn a_batch_reads_its_jobs_from_standard_input_and_a_jobs_harness_from_the_job() 
     });
     let mut batch = Command::new(env!("CARGO_BIN_EXE_ree"))
         .args(["run", "--batch", "-"])
-        .env("RUR_STATE_DIR", &state)
+        .env("R_INTERFACE_STATE_DIR", &state)
         .stdin(std::process::Stdio::piped())
         .stdout(std::process::Stdio::piped())
         .stderr(std::process::Stdio::piped())
@@ -367,7 +367,7 @@ fn a_batch_reads_its_jobs_from_standard_input_and_a_jobs_harness_from_the_job() 
     // The same texts as files at those paths, each in a `ree run` of its own
     for (index, (name, text)) in [("Named.luau", prints), ("Failing.luau", fails)].into_iter().enumerate() {
         std::fs::write(root.join(name), text).unwrap();
-        let alone = Command::new(env!("CARGO_BIN_EXE_ree")).arg("run").args(job_args(name)).env("RUR_STATE_DIR", &state).output().expect("ree run executes");
+        let alone = Command::new(env!("CARGO_BIN_EXE_ree")).arg("run").args(job_args(name)).env("R_INTERFACE_STATE_DIR", &state).output().expect("ree run executes");
         let summary: serde_json::Value = serde_json::from_slice(String::from_utf8_lossy(&alone.stdout).trim().lines().last().unwrap_or_default().as_bytes()).unwrap_or_else(|_| panic!("{}", describe(&alone)));
         let job = &results[index];
         assert_eq!(job["code"].as_i64(), alone.status.code().map(i64::from), "{name}");
@@ -387,6 +387,6 @@ fn a_batch_reads_its_jobs_from_standard_input_and_a_jobs_harness_from_the_job() 
 #[test]
 fn the_parity_runner_reads_one_batch_as_it_reads_a_process_for_each_probe() {
     let script = Path::new(env!("CARGO_MANIFEST_DIR")).join("tools/parity/test.mjs");
-    let result = Command::new("node").arg("--test").arg(script).env("REE_TEST_BINARY", env!("CARGO_BIN_EXE_ree")).output().expect("Node.js runs the parity runner's tests");
+    let result = Command::new("node").arg("--test").arg(script).env("R_ENGINE_TEST_BINARY", env!("CARGO_BIN_EXE_ree")).output().expect("Node.js runs the parity runner's tests");
     assert!(result.status.success(), "{}", describe(&result));
 }

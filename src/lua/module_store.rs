@@ -790,7 +790,7 @@ static PRIMARY_STORE: OnceLock<(PathBuf, Arc<Store>)> = OnceLock::new();
 
 fn enabled() -> bool {
     static ON: OnceLock<bool> = OnceLock::new();
-    crate::env_track::cached(crate::env_track::Key::REE_MODULE_CACHE, &ON, |value| value != Some("0"))
+    crate::env_track::cached(crate::env_track::Key::R_ENGINE_MODULE_CACHE, &ON, |value| value != Some("0"))
 }
 
 /// Build-time digest of the pinned Luau compiler sources, patches, and bytecode loader (`build.rs`).
@@ -1804,8 +1804,8 @@ mod tests {
     fn processes_filling_an_empty_store_at_once_read_back_what_was_stored() {
         const ENTRIES: usize = 600;
         const ROUNDS: usize = 24;
-        if let Some(dir) = std::env::var_os("REE_MODSTORE_STRESS_DIR") {
-            let worker: usize = std::env::var("REE_MODSTORE_STRESS_WORKER").unwrap().parse().unwrap();
+        if let Some(dir) = std::env::var_os("R_ENGINE_MODSTORE_STRESS_DIR") {
+            let worker: usize = std::env::var("R_ENGINE_MODSTORE_STRESS_WORKER").unwrap().parse().unwrap();
             let bad = stress_worker(Path::new(&dir), worker, ENTRIES, ROUNDS);
             for line in &bad {
                 println!("BAD {line}");
@@ -1813,8 +1813,8 @@ mod tests {
             assert!(bad.is_empty(), "{} bad reads", bad.len());
             return;
         }
-        let workers: usize = std::env::var("REE_MODSTORE_STRESS_WORKERS").ok().and_then(|v| v.parse().ok()).unwrap_or(8);
-        let tries: usize = std::env::var("REE_MODSTORE_STRESS_TRIES").ok().and_then(|v| v.parse().ok()).unwrap_or(2);
+        let workers: usize = std::env::var("R_ENGINE_MODSTORE_STRESS_WORKERS").ok().and_then(|v| v.parse().ok()).unwrap_or(8);
+        let tries: usize = std::env::var("R_ENGINE_MODSTORE_STRESS_TRIES").ok().and_then(|v| v.parse().ok()).unwrap_or(2);
         let exe = std::env::current_exe().unwrap();
         let mut failures = Vec::new();
         for attempt in 0..tries {
@@ -1823,8 +1823,8 @@ mod tests {
                 .map(|worker| {
                     std::process::Command::new(&exe)
                         .args(["lua::modules::store::tests::processes_filling_an_empty_store_at_once_read_back_what_was_stored", "--exact", "--nocapture", "--test-threads=1"])
-                        .env("REE_MODSTORE_STRESS_DIR", &dir)
-                        .env("REE_MODSTORE_STRESS_WORKER", worker.to_string())
+                        .env("R_ENGINE_MODSTORE_STRESS_DIR", &dir)
+                        .env("R_ENGINE_MODSTORE_STRESS_WORKER", worker.to_string())
                         .stdout(std::process::Stdio::piped())
                         .stderr(std::process::Stdio::piped())
                         .spawn()
@@ -1991,10 +1991,10 @@ mod tests {
 
     #[test]
     fn killed_process_holding_flush_lock_releases_lock_for_next_flush() {
-        if let Some(lock_path) = std::env::var_os("REE_MODSTORE_HOLD_LOCK") {
+        if let Some(lock_path) = std::env::var_os("R_ENGINE_MODSTORE_HOLD_LOCK") {
             let file = std::fs::OpenOptions::new().create(true).truncate(false).write(true).open(&lock_path).unwrap();
             file.lock().unwrap();
-            if let Some(ready_path) = std::env::var_os("REE_MODSTORE_HOLD_READY") {
+            if let Some(ready_path) = std::env::var_os("R_ENGINE_MODSTORE_HOLD_READY") {
                 let _ = std::fs::write(&ready_path, b"locked");
             }
             std::thread::sleep(Duration::from_secs(60));
@@ -2009,8 +2009,8 @@ mod tests {
         let exe = std::env::current_exe().unwrap();
         let mut child = std::process::Command::new(&exe)
             .args(["lua::modules::store::tests::killed_process_holding_flush_lock_releases_lock_for_next_flush", "--exact", "--nocapture", "--test-threads=1"])
-            .env("REE_MODSTORE_HOLD_LOCK", &lock_path)
-            .env("REE_MODSTORE_HOLD_READY", &ready_path)
+            .env("R_ENGINE_MODSTORE_HOLD_LOCK", &lock_path)
+            .env("R_ENGINE_MODSTORE_HOLD_READY", &ready_path)
             .stdout(std::process::Stdio::null())
             .stderr(std::process::Stdio::null())
             .spawn()
@@ -2045,7 +2045,7 @@ mod tests {
     /// a long-lived worker (deferred) and of an in-process batch, whose last flush takes what a held lock left pending.
     #[test]
     fn a_jobs_end_publishes_in_every_mode_and_only_a_final_flush_waits() {
-        if let Some(dir) = std::env::var_os("REE_MODSTORE_FROZEN_CHILD") {
+        if let Some(dir) = std::env::var_os("R_ENGINE_MODSTORE_FROZEN_CHILD") {
             let dir = PathBuf::from(dir);
             let store = for_state_dir(&dir).unwrap();
             let fill = |from: usize| {
@@ -2084,7 +2084,7 @@ mod tests {
         let exe = std::env::current_exe().unwrap();
         let output = std::process::Command::new(&exe)
             .args(["lua::modules::store::tests::a_jobs_end_publishes_in_every_mode_and_only_a_final_flush_waits", "--exact", "--nocapture", "--test-threads=1"])
-            .env("REE_MODSTORE_FROZEN_CHILD", &dir)
+            .env("R_ENGINE_MODSTORE_FROZEN_CHILD", &dir)
             .output()
             .unwrap();
         let _ = std::fs::remove_dir_all(&dir);

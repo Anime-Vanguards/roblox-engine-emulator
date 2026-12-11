@@ -7,7 +7,7 @@
 //! the layout time accumulated meanwhile (layout is reported on its own). [`count`] adds to named
 //! counters. The stack is 32 deep; deeper enters are counted and their leaves ignored.
 //!
-//! With `RUR_PROFILE_CALLBACKS=1`, every 7th signal handler (at most 16 per profile) is sampled:
+//! With `R_INTERFACE_PROFILE_CALLBACKS=1`, every 7th signal handler (at most 16 per profile) is sampled:
 //! its source, line, event name and duration excluding layout ([`begin_callback`] /
 //! [`end_callback`], called by the signal dispatch in scheduler.rs / lua/instance.rs).
 //!
@@ -36,10 +36,10 @@ pub fn clock() -> f64 {
     EPOCH.get_or_init(Instant::now).elapsed().as_secs_f64()
 }
 
-/// Profile.SampleCallbacks: RUR_PROFILE_CALLBACKS=1 (read once).
+/// Profile.SampleCallbacks: R_INTERFACE_PROFILE_CALLBACKS=1 (read once).
 pub fn sample_callbacks() -> bool {
     static ENABLED: OnceLock<bool> = OnceLock::new();
-    *ENABLED.get_or_init(|| std::env::var("RUR_PROFILE_CALLBACKS").as_deref() == Ok("1"))
+    *ENABLED.get_or_init(|| std::env::var("R_INTERFACE_PROFILE_CALLBACKS").as_deref() == Ok("1"))
 }
 
 /// One sampled handler run.

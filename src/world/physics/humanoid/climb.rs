@@ -24,10 +24,10 @@ pub(super) struct Ladder {
 // - Besides an opening between covered stations, a single block with open stations below and above it climbs: walls
 //   starting 1.0, 1.5, 2.0 and 2.5 above the floor climbed at every top inside those limits; walls starting at the floor
 //   or 0.5 above it, whose first covered station is the lowest, never did.
-// Off with REE_HUMANOID_O_CLIMB=0 (read once).
+// Off with R_ENGINE_HUMANOID_O_CLIMB=0 (read once).
 pub(super) fn wide_samples_enabled() -> bool {
     static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
-    crate::env_track::cached(crate::env_track::Key::REE_HUMANOID_O_CLIMB, &ON, |value| value != Some("0"))
+    crate::env_track::cached(crate::env_track::Key::R_ENGINE_HUMANOID_O_CLIMB, &ON, |value| value != Some("0"))
 }
 
 struct WallSamples {

@@ -59,7 +59,7 @@ impl super::Physics {
         }
     }
 
-    /// A new joint's moving end takes the velocity write's `aligned_hold` (`REE_NEXTGEN_CONNECT_HOLD`), but it is not a
+    /// A new joint's moving end takes the velocity write's `aligned_hold` (`R_ENGINE_NEXTGEN_CONNECT_HOLD`), but it is not a
     /// write: it leaves `written_frame_end` alone, which the written-stop cut and the cut-frame split (`split_halves`)
     /// read as a velocity or pose write. A birth hold still running keeps its tick and stride (`RateChange::hold`).
     pub(super) fn note_connect_hold(&mut self, id: super::body::BodyId) {
@@ -204,7 +204,7 @@ impl super::Physics {
         // Measured: creation residue 0 only, and the PrismaticConstraint (pressure-platform: a spring and a
         // PrismaticConstraint; sprung-buggy: those and a HingeConstraint). Residues 1 to 3 and the ball, cylinder and
         // universal joints follow by extension, so a miss there is a lead, not a regression.
-        // REE_NEXTGEN_SPRING_JOINED_BIRTH=0 turns it off.
+        // R_ENGINE_NEXTGEN_SPRING_JOINED_BIRTH=0 turns it off.
         let mut joined = Vec::new();
         if spring_joined_birth() {
             for &[a, c] in &self.sources.correction_rates.inputs.rigid_ends {
@@ -305,11 +305,11 @@ pub(super) fn birth_bands(bodies: &mut super::Bodies, islands: &mut super::Islan
 /// where its contact comes inside the fine frame, and not at r3, where it comes on a coarse step. A newborn on an
 /// anchored floor alone takes its coarse rate on the boundary (unanchor-write-clock Launch). Only free bodies in contact
 /// hold: a ragdoll's limbs split off by destroyed motors are newborns joined to the mature root by socket rows, and
-/// quasi-games/knockback-ragdoll-chain stays exact only without the hold. REE_NEXTGEN_NEWBORN_HOLD=0 turns it off.
+/// quasi-games/knockback-ragdoll-chain stays exact only without the hold. R_ENGINE_NEXTGEN_NEWBORN_HOLD=0 turns it off.
 fn newborn_hold(bodies: &mut super::Bodies, islands: &mut super::Islands, members: &[super::body::BodyId], next: usize)
     -> bool {
     static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
-    if !crate::env_track::cached_os(crate::env_track::Key::REE_NEXTGEN_NEWBORN_HOLD, &ON, |value| value.is_none_or(|v| v != "0")) { return false; }
+    if !crate::env_track::cached_os(crate::env_track::Key::R_ENGINE_NEXTGEN_NEWBORN_HOLD, &ON, |value| value.is_none_or(|v| v != "0")) { return false; }
     let boundary = |m: &super::body::Assembly| matches!(m.rate_change, Some(c) if c.tick == next && c.before == 1);
     let mut roots: Vec<super::body::BodyId> = Vec::new();
     for &id in members {
@@ -380,7 +380,7 @@ impl CorrectionRates {
         // `rows::FINE_CORRECTION_FLOOR` keeps its island fine from the frame start, and `release` frees it as it does an
         // initially fine one. The travel does not weigh in: Studio holds after last-tick corrections of 0.054 stud or more
         // (21 boundaries, r1337 f2 to f14 and r1350 f2 to f9; at r1337 f3 against 0.037 stud of travel) and goes coarse
-        // after 0.017 (r1350 f10), 0.002 (r1337 f15) and 3e-7 (r1373 f2). REE_NEXTGEN_FINE_CORRECTION_HOLD=0 turns it off.
+        // after 0.017 (r1350 f10), 0.002 (r1337 f15) and 3e-7 (r1373 f2). R_ENGINE_NEXTGEN_FINE_CORRECTION_HOLD=0 turns it off.
         if fine_correction_hold() {
             const FLOOR: f32 = super::rows::FINE_CORRECTION_FLOOR;
             for &[a, b] in &self.inputs.linear {
@@ -522,7 +522,7 @@ const WRITTEN_STOP_CORRECTION: f32 = 0.015;
 /// script cut with no write (joint-breaks/weld-break-overlap, 0.032 -> 0.129) and of death joint breaks
 /// (measure-humanoid/death-collision, characters/loose-limbs-stairs) on the full board.
 /// Phase 3 is not fitted: Studio's Part0 carries 3|2 ticks, ree 5|4 with the split and 4|4 without it, and the split
-/// moves its position further from Studio there (0.67 against 0.58 stud). REE_CUT_BIRTH_CLOCK=0 joins them again.
+/// moves its position further from Studio there (0.67 against 0.58 stud). R_ENGINE_CUT_BIRTH_CLOCK=0 joins them again.
 fn split_halves(bodies: &super::Bodies, resting: &[super::body::BodyId], [a, b]: [super::body::BodyId; 2],
     first: usize) -> bool {
     let split = |piece: super::body::BodyId, kept: super::body::BodyId| {
@@ -533,10 +533,10 @@ fn split_halves(bodies: &super::Bodies, resting: &[super::body::BodyId], [a, b]:
     a != b && (split(a, b) || split(b, a))
 }
 
-/// Kill switch for [`split_halves`]: `REE_CUT_BIRTH_CLOCK=0` (read once).
+/// Kill switch for [`split_halves`]: `R_ENGINE_CUT_BIRTH_CLOCK=0` (read once).
 pub(super) fn cut_birth_clock() -> bool {
     static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
-    crate::env_track::cached_os(crate::env_track::Key::REE_CUT_BIRTH_CLOCK, &ON, |v| v.is_none_or(|v| v != "0"))
+    crate::env_track::cached_os(crate::env_track::Key::R_ENGINE_CUT_BIRTH_CLOCK, &ON, |v| v.is_none_or(|v| v != "0"))
 }
 
 fn rate_edge(bodies: &mut super::Bodies, islands: &mut super::Islands, members: &mut Vec<super::body::BodyId>,
@@ -606,11 +606,11 @@ pub(super) fn nextgen_linear_stride(bodies: &super::Bodies, id: super::body::Bod
 /// `centre` returns to 240 on the next tick by its speed; at r1 all three small balls keep 240. ree stepped all five at
 /// 60 Hz there, and a ball saturated at MaxForce 64 on 0.0038 mass ran away. The flight and contact bands have their own
 /// rules; this one is for newborns on the single-tick birth hold that a constraint links (`RateLink::Source`).
-/// REE_NEXTGEN_CONSTRAINT_BIRTH_BAND=0 turns it off.
+/// R_ENGINE_NEXTGEN_CONSTRAINT_BIRTH_BAND=0 turns it off.
 pub(super) fn constraint_birth_bands(bodies: &mut super::Bodies, islands: &mut super::Islands,
     members: &[super::body::BodyId], next: usize) -> bool {
     static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
-    if !crate::env_track::cached_os(crate::env_track::Key::REE_NEXTGEN_CONSTRAINT_BIRTH_BAND, &ON, |v| v.is_none_or(|v| v != "0")) { return false; }
+    if !crate::env_track::cached_os(crate::env_track::Key::R_ENGINE_NEXTGEN_CONSTRAINT_BIRTH_BAND, &ON, |v| v.is_none_or(|v| v != "0")) { return false; }
     let half_grid = constraint_half_grid_enabled();
     let due = |m: &super::body::Assembly| m.first && m.rate_link == RateLink::Source
         && matches!(m.rate_change, Some(change) if change.tick == next && (change.before == 1
@@ -639,22 +639,22 @@ pub(super) fn constraint_birth_bands(bodies: &mut super::Bodies, islands: &mut s
     changed
 }
 
-/// Kill switch for the fine correction hold in `CorrectionRates::begin`: `REE_NEXTGEN_FINE_CORRECTION_HOLD=0` (read once).
+/// Kill switch for the fine correction hold in `CorrectionRates::begin`: `R_ENGINE_NEXTGEN_FINE_CORRECTION_HOLD=0` (read once).
 fn fine_correction_hold() -> bool {
     static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
-    crate::env_track::cached_os(crate::env_track::Key::REE_NEXTGEN_FINE_CORRECTION_HOLD, &ON, |v| v.is_none_or(|v| v != "0"))
+    crate::env_track::cached_os(crate::env_track::Key::R_ENGINE_NEXTGEN_FINE_CORRECTION_HOLD, &ON, |v| v.is_none_or(|v| v != "0"))
 }
 
-/// Kill switch for the plain birth of a stiff spring's island that another joint holds: `REE_NEXTGEN_SPRING_JOINED_BIRTH=0`
+/// Kill switch for the plain birth of a stiff spring's island that another joint holds: `R_ENGINE_NEXTGEN_SPRING_JOINED_BIRTH=0`
 /// (read once).
 fn spring_joined_birth() -> bool {
     static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
-    crate::env_track::cached_os(crate::env_track::Key::REE_NEXTGEN_SPRING_JOINED_BIRTH, &ON, |v| v.is_none_or(|v| v != "0"))
+    crate::env_track::cached_os(crate::env_track::Key::R_ENGINE_NEXTGEN_SPRING_JOINED_BIRTH, &ON, |v| v.is_none_or(|v| v != "0"))
 }
 
 fn constraint_half_grid_enabled() -> bool {
     static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
-    crate::env_track::cached_os(crate::env_track::Key::REE_NEXTGEN_CONSTRAINT_HALF_GRID, &ON, |v| v.is_none_or(|v| v != "0"))
+    crate::env_track::cached_os(crate::env_track::Key::R_ENGINE_NEXTGEN_CONSTRAINT_HALF_GRID, &ON, |v| v.is_none_or(|v| v != "0"))
 }
 
 /// Studio 0.749 fuzz-reduce-c1/r1121-noballast, -upright and -block (r0): a thin cylinder born at rest, pulled by a
@@ -668,7 +668,7 @@ fn constraint_half_grid_enabled() -> bool {
 /// an island only slack ropes hold keeps them too (solver-probes/rope-mixed-starts). On the boundary the island picks
 /// its band again in `constraint_birth_bands`. `birth_bands` reads the same rate and Rejoin markers later in the tick as
 /// its own half grid and leaves these islands alone only because its `alone` gate needs `RateLink::Contact`.
-/// REE_NEXTGEN_CONSTRAINT_HALF_GRID=0 turns it off.
+/// R_ENGINE_NEXTGEN_CONSTRAINT_HALF_GRID=0 turns it off.
 pub(super) fn constraint_half_grid(bodies: &mut super::Bodies, islands: &mut super::Islands,
     members: &[super::body::BodyId], next: usize, row_ends: &[[super::body::BodyId; 2]]) -> bool {
     if !constraint_half_grid_enabled() { return false; }
@@ -701,7 +701,7 @@ pub(super) fn constraint_half_grid(bodies: &mut super::Bodies, islands: &mut sup
     changed
 }
 
-/// A constraint island's rate after one of its steps: its speed band and, with `REE_NEXTGEN_ISLAND_SPIN` not `0`, the turn
+/// A constraint island's rate after one of its steps: its speed band and, with `R_ENGINE_NEXTGEN_ISLAND_SPIN` not `0`, the turn
 /// its spin makes per step. Studio 0.749 measure-constraints/small-sphere-spring f2: the 0.2-stud `weak` ball, pulled at
 /// an offset by a spring saturated at MaxForce 1, starts the frame at 120 Hz on its spin (58 rad/s) while moving at
 /// 6 stud/s. After that step its spin has swung by hundreds of rad/s, and it takes 240 Hz from the next tick beside the
@@ -715,7 +715,7 @@ pub(super) fn nextgen_island_stride(bodies: &super::Bodies, id: super::body::Bod
 
 fn island_spin_enabled() -> bool {
     static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
-    crate::env_track::cached_os(crate::env_track::Key::REE_NEXTGEN_ISLAND_SPIN, &ON, |v| v.is_none_or(|v| v != "0"))
+    crate::env_track::cached_os(crate::env_track::Key::R_ENGINE_NEXTGEN_ISLAND_SPIN, &ON, |v| v.is_none_or(|v| v != "0"))
 }
 
 fn nextgen_angular_stride(spin: glam::Vec3) -> usize {

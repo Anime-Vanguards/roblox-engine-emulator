@@ -34,7 +34,7 @@
 //! - **A host that never answers.** The call waits: a slow host is no error, however slow, because a timeout of its own would
 //!   make a run's result depend on the host's speed. What bounds it is the run's own wall-clock cap, from the call's start to its
 //!   end (its turn, the dial, each read and write: [`Link::call`]): the process's cap (watchdog.rs `cap_run`: `--max-wall-seconds`,
-//!   `REE_MAX_WALL_SECONDS`, by default 10 minutes plus 20 s a virtual second) ends a blocked process with exit 124, and a run's
+//!   `R_ENGINE_MAX_WALL_SECONDS`, by default 10 minutes plus 20 s a virtual second) ends a blocked process with exit 124, and a run's
 //!   own deadline (each `--batch` job has one, by the same rule) ends the call with an error and the run with 124; and the parent
 //!   watch.
 //! - **Determinism.** The call blocks the thread the run steps on: no thread resumes, no frame steps (neither does the other
@@ -59,10 +59,10 @@ use std::{
 };
 
 /// The variable that names the host: the numeric loopback `ip:port` it listens on
-pub(crate) const ADDRESS_VAR: &str = "REE_HOST_CALL";
+pub(crate) const ADDRESS_VAR: &str = "R_ENGINE_HOST_CALL";
 
 /// The variable that holds the token ree sends first on the connection
-pub(crate) const TOKEN_VAR: &str = "REE_HOST_TOKEN";
+pub(crate) const TOKEN_VAR: &str = "R_ENGINE_HOST_TOKEN";
 
 /// The longest request or reply, in bytes (64 MiB): far past a file, a stream's chunk or a JSON message a harness passes, and
 /// small enough that a reply this long is a harness's choice, not a length prefix gone wrong
@@ -725,7 +725,7 @@ mod tests {
             ("[::1%0]:5000", "write [::1]:5000"),
         ] {
             let error = parse_address(bad).unwrap_err();
-            assert!(error.starts_with("REE_HOST_CALL ") && error.contains(says), "{bad}: {error}");
+            assert!(error.starts_with("R_ENGINE_HOST_CALL ") && error.contains(says), "{bad}: {error}");
         }
         // (a scope other than 0: refused, however the parser reads it)
         assert!(parse_address("[::1%3]:5000").is_err());
@@ -741,8 +741,8 @@ mod tests {
         let os = |text: &str| Some(OsString::from(text));
         assert_eq!(setting(None, None), Ok(None));
         assert_eq!(setting(os(""), os("")), Ok(None), "an empty variable is unset");
-        assert!(setting(os("127.0.0.1:5000"), None).unwrap_err().contains("REE_HOST_CALL is set without REE_HOST_TOKEN"));
-        assert!(setting(None, os("secret")).unwrap_err().contains("REE_HOST_TOKEN is set without REE_HOST_CALL"));
+        assert!(setting(os("127.0.0.1:5000"), None).unwrap_err().contains("R_ENGINE_HOST_CALL is set without R_ENGINE_HOST_TOKEN"));
+        assert!(setting(None, os("secret")).unwrap_err().contains("R_ENGINE_HOST_TOKEN is set without R_ENGINE_HOST_CALL"));
         let (address, token) = setting(os("127.0.0.1:5000"), os("secret")).unwrap().unwrap();
         assert_eq!((address.to_string().as_str(), token.as_slice()), ("127.0.0.1:5000", &b"secret"[..]));
         let error = setting(os("secret-value"), os("secret-value")).unwrap_err();
@@ -803,7 +803,7 @@ mod tests {
         let address = refusing.address;
         let link = Link::new(address, b"tok".to_vec());
         let failure = link.call(b"x", None).result.unwrap_err();
-        assert!(failure.message.starts_with(&format!("cannot connect to the host at {address} (REE_HOST_CALL): ")), "{}", failure.message);
+        assert!(failure.message.starts_with(&format!("cannot connect to the host at {address} (R_ENGINE_HOST_CALL): ")), "{}", failure.message);
         assert!(!failure.capped);
         drop(refusing);
         let listener = TcpListener::bind(address).unwrap();
@@ -873,7 +873,7 @@ mod tests {
         assert_eq!(itself.peer_addr().unwrap(), itself.local_addr().unwrap(), "joined to itself");
         let link = Link::new(itself.peer_addr().unwrap(), b"tok".to_vec());
         let Err(Dialled::Failed(failure)) = link.connected(itself) else { panic!("a connection to ree itself was taken for the host") };
-        assert_eq!(failure, Failure::new(format!("cannot connect to the host at 127.0.0.1:{port} (REE_HOST_CALL): nothing listens there (the dial reached ree itself)")));
+        assert_eq!(failure, Failure::new(format!("cannot connect to the host at 127.0.0.1:{port} (R_ENGINE_HOST_CALL): nothing listens there (the dial reached ree itself)")));
         assert!(self::link(&host).connected(TcpStream::connect(host.address).unwrap()).is_ok(), "a connection to the host is taken");
     }
 

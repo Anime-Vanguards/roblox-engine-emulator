@@ -395,7 +395,7 @@ impl Ran {
 }
 
 /// The runs' own environment: a profile asked for by the environment would profile every run alike
-const UNSET: [&str; 5] = ["REE_PROFILE", "REE_PROFILE_OUT", "REE_PROFILE_COUNTERS", "RUR_LUAU_PROFILE", "RUR_LUAU_ALLOC_PROFILE"];
+const UNSET: [&str; 5] = ["R_ENGINE_PROFILE", "R_ENGINE_PROFILE_OUT", "R_ENGINE_PROFILE_COUNTERS", "R_INTERFACE_LUAU_PROFILE", "R_INTERFACE_LUAU_ALLOC_PROFILE"];
 
 fn ree_run(options: &Options, args: &[String], timed: bool) -> Ran {
     let mut command = Command::new(&options.exe);

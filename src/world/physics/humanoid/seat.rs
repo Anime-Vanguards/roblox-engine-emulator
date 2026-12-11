@@ -104,10 +104,10 @@ pub(in crate::world) fn advance(engine: &Engine) { release(engine, false); }
 /// A seat disabled while occupied frees its rider in the same frame on NextGen: Studio 0.749 drops the rig in the frame of
 /// a PreSimulation `Disabled = true` (seats disable-after f67: four single ticks of fall, py 35.9659348, vy -3.27 at every
 /// residue; HUMANOID-O), where the Humanoid step's release would wait for the next frame. Runs before the physics step and
-/// releases only the mounts whose Occupant was cleared (the Disabled hook). `REE_HUMANOID_O_SEAT=0` turns it off.
+/// releases only the mounts whose Occupant was cleared (the Disabled hook). `R_ENGINE_HUMANOID_O_SEAT=0` turns it off.
 pub(in crate::world::physics) fn release_vacated(engine: &Engine) {
     static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
-    if !crate::env_track::cached(crate::env_track::Key::REE_HUMANOID_O_SEAT, &ON, |value| value != Some("0")) || !engine.options.server() { return; }
+    if !crate::env_track::cached(crate::env_track::Key::R_ENGINE_HUMANOID_O_SEAT, &ON, |value| value != Some("0")) || !engine.options.server() { return; }
     let state = engine.state.borrow();
     if !state.physics.as_ref().is_some_and(|scene| scene.next_generation())
         || state.humanoids.seats.as_ref().is_none_or(|seats| seats.mounted.is_empty()) { return; }

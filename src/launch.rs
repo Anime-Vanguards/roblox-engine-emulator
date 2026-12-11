@@ -23,10 +23,10 @@
 //! (`output/x.mesh`) is read from the project's folder: `--project`, else the folder holding the `--rojo`
 //! file, else the folder holding the first root, else the current directory ([`Options::project`]).
 //! Everything about the emulated client and player is the client profile ([`client_profile`]): `--client-profile`
-//! layers over REE_CLIENT_PROFILE's, and `--player`, `--device`, `--viewport`, `--camera`, `--place-id` and `--streaming`
-//! write fields of it. Environment: RUR_CAMERA / RUR_PLACE_ID / RUR_PLAYER / RUR_PLAYER_ID / RUR_PLAYER_DISPLAY /
-//! REE_DEVICE write fields of the profile below the command line's; RUR_ROTATION_CLIPPING / RUR_VERBOSE stand in for the
-//! flags, and REE_LOCALIZED_PLACES / REE_MATCH_PLACES add places to the work clock's place prices
+//! layers over R_ENGINE_CLIENT_PROFILE's, and `--player`, `--device`, `--viewport`, `--camera`, `--place-id` and `--streaming`
+//! write fields of it. Environment: R_INTERFACE_CAMERA / R_INTERFACE_PLACE_ID / R_INTERFACE_PLAYER / R_INTERFACE_PLAYER_ID / R_INTERFACE_PLAYER_DISPLAY /
+//! R_ENGINE_DEVICE write fields of the profile below the command line's; R_INTERFACE_ROTATION_CLIPPING / R_INTERFACE_VERBOSE stand in for the
+//! flags, and R_ENGINE_LOCALIZED_PLACES / R_ENGINE_MATCH_PLACES add places to the work clock's place prices
 //! ([`crate::cost::PlacePrices::with`]).
 
 use std::{
@@ -37,10 +37,10 @@ use std::{
 
 use super::{Engine, Options, RunContext, project};
 
-/// RUR_STATE_DIR / RUR_CACHE_DIR when relative, made absolute (from the current directory): a service
+/// R_INTERFACE_STATE_DIR / R_INTERFACE_CACHE_DIR when relative, made absolute (from the current directory): a service
 /// runs in its state dir, where a relative one would name another directory.
 fn relative_state_variables() -> Vec<(&'static str, PathBuf)> {
-    ["RUR_STATE_DIR", "RUR_CACHE_DIR"]
+    ["R_INTERFACE_STATE_DIR", "R_INTERFACE_CACHE_DIR"]
         .into_iter()
         .filter_map(|name| {
             let value = std::env::var_os(name).filter(|value| !value.is_empty() && Path::new(value).is_relative())?;
@@ -52,7 +52,7 @@ fn relative_state_variables() -> Vec<(&'static str, PathBuf)> {
 /// Environment variables naming a file or folder the client chose: the recorded clock, the engine dump and the profile
 /// outputs. A service runs in its state dir, where a relative value would name another file than the client meant.
 const CLIENT_PATH_VARIABLES: [&str; 6] =
-    ["RUR_ENGINE_DUMP", "RUR_CLOCK", "RUR_BOUNDARY_PROFILE", "RUR_LUAU_PROFILE", "RUR_LUAU_ALLOC_PROFILE", "REE_PROFILE_OUT"];
+    ["R_INTERFACE_ENGINE_DUMP", "R_INTERFACE_CLOCK", "R_INTERFACE_BOUNDARY_PROFILE", "R_INTERFACE_LUAU_PROFILE", "R_INTERFACE_LUAU_ALLOC_PROFILE", "R_ENGINE_PROFILE_OUT"];
 
 /// The per-user cache roots and temporary folders. The OS, Rust's temp-folder lookup and child processes read them, so
 /// the service must see the client's folders, and two clients in different folders must not share a service key.
@@ -128,12 +128,12 @@ fn environment_name(name: OsString) -> OsString {
     if cfg!(windows) { name.to_ascii_uppercase() } else { name }
 }
 
-/// `REE_UNEMULATED`, a run's `--unemulated` where the flag is not passed: unset or empty is report. Any other value than
+/// `R_ENGINE_UNEMULATED`, a run's `--unemulated` where the flag is not passed: unset or empty is report. Any other value than
 /// the two is refused, so that a misspelt `error` does not run as report.
 fn unemulated_variable(value: Option<&str>) -> Result<crate::UnemulatedMode, String> {
     match value.filter(|value| !value.trim().is_empty()) {
         None => Ok(crate::UnemulatedMode::Report),
-        Some(value) => crate::UnemulatedMode::parse(value).ok_or_else(|| format!("REE_UNEMULATED must be report or error, not {value:?}")),
+        Some(value) => crate::UnemulatedMode::parse(value).ok_or_else(|| format!("R_ENGINE_UNEMULATED must be report or error, not {value:?}")),
     }
 }
 
@@ -152,7 +152,7 @@ pub(crate) fn worker_environment() -> Vec<(OsString, OsString)> {
     // A flag-only service has its state from `--state-dir`, not from the environment: name it for the worker so the
     // service and a client that sets the same variable agree.
     let state = crate::state_dir(&crate::default_repo());
-    variables.insert("RUR_STATE_DIR".into(), state.into_os_string());
+    variables.insert("R_INTERFACE_STATE_DIR".into(), state.into_os_string());
     let mut list: Vec<(OsString, OsString)> = variables.into_iter().collect();
     crate::sort::by(&mut list, |(a, _), (b, _)| a.cmp(b));
     list
@@ -354,14 +354,14 @@ pub fn prepare(args: &Args, default_repo: &Path) -> Result<Prepared, String> {
     let rotation_clipping = args
         .rotation_clipping
         .clone()
-        .or_else(|| crate::env_track::var(crate::env_track::Key::RUR_ROTATION_CLIPPING))
+        .or_else(|| crate::env_track::var(crate::env_track::Key::R_INTERFACE_ROTATION_CLIPPING))
         .unwrap_or_else(|| "enabled".into());
     if rotation_clipping != "enabled" && rotation_clipping != "disabled" {
         return Err("rotation-clipping must be enabled or disabled".into());
     }
     let mode = args.mode.clone().unwrap_or_else(|| "edit".into());
     let run_context = args.run_context.as_deref().map(RunContext::parse).transpose()?.unwrap_or_default();
-    let place_prices = crate::cost::PlacePrices::default().with(crate::env_track::var(crate::env_track::Key::REE_LOCALIZED_PLACES).as_deref(), crate::env_track::var(crate::env_track::Key::REE_MATCH_PLACES).as_deref())?;
+    let place_prices = crate::cost::PlacePrices::default().with(crate::env_track::var(crate::env_track::Key::R_ENGINE_LOCALIZED_PLACES).as_deref(), crate::env_track::var(crate::env_track::Key::R_ENGINE_MATCH_PLACES).as_deref())?;
     // A Studio Play-mode server: no local player, and no edit-mode server (Studio's edit DataModel is
     // both sides at once)
     if run_context == RunContext::Edit && mode != "edit" {
@@ -409,14 +409,14 @@ pub fn prepare(args: &Args, default_repo: &Path) -> Result<Prepared, String> {
         physics_solver: args.physics_solver.or(defaults.physics_solver),
         unemulated: match args.unemulated {
             Some(mode) => mode,
-            None => unemulated_variable(crate::env_track::var(crate::env_track::Key::REE_UNEMULATED).as_deref())?,
+            None => unemulated_variable(crate::env_track::var(crate::env_track::Key::R_ENGINE_UNEMULATED).as_deref())?,
         },
         identity: args.identity.unwrap_or(2),
         explicit_identity: args.identity.is_some(),
         load_module: args.load_module,
         load_string: args.load_string,
         native: args.native,
-        verbose: args.verbose || crate::env_track::var(crate::env_track::Key::RUR_VERBOSE).as_deref() == Some("1"),
+        verbose: args.verbose || crate::env_track::var(crate::env_track::Key::R_INTERFACE_VERBOSE).as_deref() == Some("1"),
         local_player,
         profile,
         roster: roster.unwrap_or_default(),
@@ -451,12 +451,12 @@ pub const PROFILE_FLAGS: [(&str, &str); 6] = [
 
 /// The environment variables that write a field of the client profile, and the field (below every command-line layer).
 pub const PROFILE_VARIABLES: [(&str, &str); 6] = [
-    ("RUR_PLAYER", "identity.name"),
-    ("RUR_PLAYER_ID", "identity.userId"),
-    ("RUR_PLAYER_DISPLAY", "identity.displayName"),
-    ("RUR_PLACE_ID", "game.placeId"),
-    ("RUR_CAMERA", "device.camera"),
-    ("REE_DEVICE", "device.kind"),
+    ("R_INTERFACE_PLAYER", "identity.name"),
+    ("R_INTERFACE_PLAYER_ID", "identity.userId"),
+    ("R_INTERFACE_PLAYER_DISPLAY", "identity.displayName"),
+    ("R_INTERFACE_PLACE_ID", "game.placeId"),
+    ("R_INTERFACE_CAMERA", "device.camera"),
+    ("R_ENGINE_DEVICE", "device.kind"),
 ];
 
 /// `value` at the dotted `path` of a new JSON object
@@ -467,9 +467,9 @@ fn at_path(path: &str, value: serde_json::Value) -> serde_json::Value {
 /// The run's client profile ([`crate::client_profile`]) from `args` and the environment, and whether the command line
 /// names the player (`--player`, or identity.name in a `--client-profile`). Its layers, each over the ones before it:
 ///
-/// 1. `REE_CLIENT_PROFILE`'s layers;
-/// 2. the environment's shorthands ([`PROFILE_VARIABLES`]: RUR_PLAYER, RUR_PLAYER_ID, RUR_PLAYER_DISPLAY, RUR_PLACE_ID,
-///    RUR_CAMERA, REE_DEVICE);
+/// 1. `R_ENGINE_CLIENT_PROFILE`'s layers;
+/// 2. the environment's shorthands ([`PROFILE_VARIABLES`]: R_INTERFACE_PLAYER, R_INTERFACE_PLAYER_ID, R_INTERFACE_PLAYER_DISPLAY, R_INTERFACE_PLACE_ID,
+///    R_INTERFACE_CAMERA, R_ENGINE_DEVICE);
 /// 3. the command line's `--client-profile` layers, in their order;
 /// 4. the command line's flags ([`PROFILE_FLAGS`]: --player, --device, --viewport, --camera, --place-id, --streaming).
 ///
@@ -505,12 +505,12 @@ pub fn client_profiles(args: &Args, place_roots: &[String]) -> Result<(crate::cl
     for (name, path) in PROFILE_VARIABLES {
         let Some(value) = variable(name) else { continue };
         let value = match name {
-            "RUR_PLAYER" | "RUR_PLAYER_DISPLAY" => json!(value),
-            "RUR_PLAYER_ID" | "RUR_PLACE_ID" => match value.trim().parse::<f64>() {
+            "R_INTERFACE_PLAYER" | "R_INTERFACE_PLAYER_DISPLAY" => json!(value),
+            "R_INTERFACE_PLAYER_ID" | "R_INTERFACE_PLACE_ID" => match value.trim().parse::<f64>() {
                 Ok(number) => json!(number),
                 Err(_) => continue,
             },
-            "RUR_CAMERA" => match size(name, &value) {
+            "R_INTERFACE_CAMERA" => match size(name, &value) {
                 Ok((w, h)) => json!([w, h]),
                 Err(_) => continue,
             },
@@ -522,7 +522,7 @@ pub fn client_profiles(args: &Args, place_roots: &[String]) -> Result<(crate::cl
     if !named.is_empty() {
         layers.add(shorthands, &named.join(", "))?;
     }
-    sources.extend(named.contains(&"REE_DEVICE").then(|| "REE_DEVICE".to_string()));
+    sources.extend(named.contains(&"R_ENGINE_DEVICE").then(|| "R_ENGINE_DEVICE".to_string()));
     // (the command line's layers on their own too, for the player it names, and its files and inline JSON, which a flag may
     // not disagree with: a preset is a default the flags go over)
     let mut command_line = Layers::default();
@@ -659,7 +659,7 @@ mod tests {
         assert_eq!(unemulated_variable(None), Ok(crate::UnemulatedMode::Report));
         assert_eq!(unemulated_variable(Some("")), Ok(crate::UnemulatedMode::Report));
         assert_eq!(unemulated_variable(Some("error")), Ok(crate::UnemulatedMode::Error));
-        assert!(unemulated_variable(Some("eror")).unwrap_err().contains("REE_UNEMULATED must be report or error"));
+        assert!(unemulated_variable(Some("eror")).unwrap_err().contains("R_ENGINE_UNEMULATED must be report or error"));
         assert_eq!(prepared.options.profile.device.viewport(), (800.0, 600.0));
         assert!(prepared.roots.is_empty(), "mounts without roots: no implicit project");
         assert!(matches!(&prepared.mounts[0].target, project::MountTarget::Path(path) if Path::new(path).is_absolute()));
@@ -741,7 +741,7 @@ mod tests {
             assert_eq!(prepared.mounts.len(), 1, "the command line's mounts, after the tree");
             assert_eq!(prepared.options.project.as_deref(), Some(game.as_path()), "the project file's folder");
             assert_eq!(prepared.place_roots(), [tree.folder()]);
-            if std::env::var_os("RUR_PLACE_ID").is_none() {
+            if std::env::var_os("R_INTERFACE_PLACE_ID").is_none() {
                 assert_eq!(prepared.options.profile.game.place_id(), 42.0, "the place's root is the project file's folder");
             }
         }
@@ -765,15 +765,15 @@ mod tests {
         assert_eq!(args.mounts[0].segments, ["ReplicatedStorage", "Lib"]);
     }
 
-    /// REE_CLIENT_PROFILE reaches a service and its key with its files absolute from the client's folder (a service runs in
+    /// R_ENGINE_CLIENT_PROFILE reaches a service and its key with its files absolute from the client's folder (a service runs in
     /// its state dir), its presets and inline JSON as they are; two clients whose relative file names name other files get
     /// other services
     #[test]
     fn the_default_client_profile_reaches_a_service_with_its_files_absolute() {
-        if std::env::var_os("REE_LAUNCH_PROFILE_CHILD").is_none() {
+        if std::env::var_os("R_ENGINE_LAUNCH_PROFILE_CHILD").is_none() {
             let mut child = std::process::Command::new(std::env::current_exe().unwrap());
             child.args(["--exact", "launch::tests::the_default_client_profile_reaches_a_service_with_its_files_absolute", "--nocapture"]);
-            child.env("REE_LAUNCH_PROFILE_CHILD", "1").env(crate::client_profile::ENV, "phone;mine.json");
+            child.env("R_ENGINE_LAUNCH_PROFILE_CHILD", "1").env(crate::client_profile::ENV, "phone;mine.json");
             let output = child.output().unwrap();
             assert!(output.status.success(), "{}\n{}", String::from_utf8_lossy(&output.stdout), String::from_utf8_lossy(&output.stderr));
             return;
@@ -798,7 +798,7 @@ mod tests {
         assert_eq!(json["device"]["viewport"], serde_json::json!([100.0, 50.0]));
         assert_eq!(json["device"]["camera"], serde_json::json!([10.0, 20.0]));
         assert_eq!(json["identity"]["userId"], 4);
-        assert!(!names || std::env::var_os("RUR_PLAYER").is_some());
+        assert!(!names || std::env::var_os("R_INTERFACE_PLAYER").is_some());
         assert!(profile(&["--client-profile", r#"{"identity":{"name":"A"}}"#]).unwrap().1, "a profile with a name names the player");
         assert_eq!(
             profile(&["--client-profile", r#"{"game":{"placeId":5}}"#, "--place-id", "6"]).unwrap_err(),
@@ -817,7 +817,7 @@ mod tests {
     fn an_empty_host_repo_keeps_checkout_defaults() {
         // Either override wins over the host default checked below, so a caller that sets one would fail this test.
         // Rerun it in a child without them rather than removing them here, which would change the other tests' environment.
-        let overrides = ["RUR_STATE_DIR", "RUR_CACHE_DIR"];
+        let overrides = ["R_INTERFACE_STATE_DIR", "R_INTERFACE_CACHE_DIR"];
         if overrides.iter().any(|name| std::env::var_os(name).is_some()) {
             let mut child = std::process::Command::new(std::env::current_exe().unwrap());
             child.args(["--exact", "launch::tests::an_empty_host_repo_keeps_checkout_defaults", "--nocapture"]);

@@ -40,7 +40,7 @@ function spawnAsync(executable, args, { cwd, env, timeout = 120_000 }) {
 }
 
 // Environment variables with these prefixes steer ree and its helpers, so the check starts without them
-const STEERING_VARIABLES = /^(REE_|RUR_|ROR_)/i;
+const STEERING_VARIABLES = /^(R_ENGINE_|R_INTERFACE_|R_OBJECT_)/i;
 
 const HARNESS = `return function()
 local assets = game:GetService("AssetService")
@@ -80,7 +80,7 @@ function checkFolder() {
 		TMP: path.join(root, "temp"), TEMP: path.join(root, "temp"), TMPDIR: path.join(root, "temp"),
 		// (a service exits 20 s after its last job; a loaded host spaced a check's jobs further apart than that, and a service the check
 		// counted later was gone: each keeps its services for the check, which stops them at its end)
-		REE_PARENT_WATCH: "0", REE_SERVE_WORKERS: "1", REE_SERVE_IDLE: "300", REE_SERVICE_LINK: "1",
+		R_ENGINE_PARENT_WATCH: "0", R_ENGINE_SERVE_WORKERS: "1", R_ENGINE_SERVE_IDLE: "300", R_ENGINE_SERVICE_LINK: "1",
 	});
 	return { root, executable, inputs, project, env };
 }
@@ -107,7 +107,7 @@ function check(name, body) {
 			// Bootstrap failures have no usable state folder and cannot have started a service. A failure to stop one keeps
 			// the folder, and fails the check only if its own body had passed.
 			try {
-				if (env.LOCALAPPDATA || env.HOME || env.RUR_STATE_DIR || env.RUR_CACHE_DIR) await stopServices(ree);
+				if (env.LOCALAPPDATA || env.HOME || env.R_INTERFACE_STATE_DIR || env.R_INTERFACE_CACHE_DIR) await stopServices(ree);
 			} catch (error) {
 				console.error(`service cleanup failed; files kept at ${root}: ${error.message}`);
 				if (passed) throw error;
@@ -141,7 +141,7 @@ async function runningServices(ree, cwd) {
 }
 
 const VARIANTS ='return { sizes = {1}, variants = {{name = "one", run = function(n) return n end}} }';
-const MISSING_CACHE_ERROR = "cannot find a per-user cache folder; set RUR_STATE_DIR to a writable folder";
+const MISSING_CACHE_ERROR = "cannot find a per-user cache folder; set R_INTERFACE_STATE_DIR to a writable folder";
 
 // Where the per-user cache of ree is on this platform, given the redirected user folders in `env`
 function perUserCache(env) {
@@ -244,24 +244,24 @@ check("a failed job exits 1 through the service with its summary", async ({ proj
 
 for (const kind of ["work,cpu", "boundary", "environment"]) {
 	check(`unnamed ${kind} profiles stay in standalone state`, async ({ root, inputs, env, run }) => {
-		env.RUR_STATE_DIR = path.join(root, "state");
-		const before = contentsOf(root, [env.RUR_STATE_DIR]);
+		env.R_INTERFACE_STATE_DIR = path.join(root, "state");
+		const before = contentsOf(root, [env.R_INTERFACE_STATE_DIR]);
 		const args = ["run", "--repo", inputs, "--harness", "Harness.luau", "--seconds", "0.05", "--offline"];
-		if (kind === "environment") env.REE_PROFILE = "work";
+		if (kind === "environment") env.R_ENGINE_PROFILE = "work";
 		else args.push("--profile", kind);
 		const result = await run(args);
 		assert.equal(result.status, 0, result.stderr);
 		// the user never named this folder, so the run says where the profile went
 		const profile = kind === "boundary" ? "ree-boundary.json" : "ree-profile/profile.json";
-		const output = path.join(env.RUR_STATE_DIR, profile);
+		const output = path.join(env.R_INTERFACE_STATE_DIR, profile);
 		assert(fs.existsSync(output), `missing profile ${output}\n${result.stderr}`);
 		assert(result.stderr.includes(path.dirname(output)), result.stderr);
-		assert.deepEqual(contentsOf(root, [env.RUR_STATE_DIR]), before);
+		assert.deepEqual(contentsOf(root, [env.R_INTERFACE_STATE_DIR]), before);
 	});
 }
 
 for (const fileInput of [false, true]) check(`profile diff and report keep unnamed outputs in state, fileInput=${fileInput}`, async ({ root, project, env, run }) => {
-	env.RUR_STATE_DIR = path.join(root, "state");
+	env.R_INTERFACE_STATE_DIR = path.join(root, "state");
 	for (const name of ["before", "after"]) {
 		fs.mkdirSync(path.join(project, name));
 		fs.writeFileSync(path.join(project, name, "profile.json"), '{"summary":"saved profile"}');
@@ -269,8 +269,8 @@ for (const fileInput of [false, true]) check(`profile diff and report keep unnam
 	const beforeInput = fileInput ? "before/profile.json" : "before";
 	const afterInput = fileInput ? "after/profile.json" : "after";
 	const namedOut = path.join(project, "comparison");
-	const stateOut = path.join(env.RUR_STATE_DIR, "ree-profile");
-	const unchanged = contentsOf(root, [env.RUR_STATE_DIR, namedOut]);
+	const stateOut = path.join(env.R_INTERFACE_STATE_DIR, "ree-profile");
+	const unchanged = contentsOf(root, [env.R_INTERFACE_STATE_DIR, namedOut]);
 
 	// a diff goes to the folder `--out` names, else to state, and the command says where
 	for (const out of [null, namedOut]) {
@@ -289,7 +289,7 @@ for (const fileInput of [false, true]) check(`profile diff and report keep unnam
 	assert(report.stdout.includes(page), report.stdout);
 
 	// nothing else was written, in the inputs' folders above all
-	assert.deepEqual(contentsOf(root, [env.RUR_STATE_DIR, namedOut]), unchanged);
+	assert.deepEqual(contentsOf(root, [env.R_INTERFACE_STATE_DIR, namedOut]), unchanged);
 });
 
 check("checkout profile diff and report keep their host defaults", async ({ root, project, run }) => {
@@ -313,9 +313,9 @@ check("checkout profile diff and report keep their host defaults", async ({ root
 check("relative dump and clock paths keep their client meaning through a warm service", async ({ root, project, env, ree }) => {
 	// The paths point one folder above the project. The service runs in the state dir, two folders below the root,
 	// where the same relative names would reach cache/dump.txt and nothing for the clock.
-	env.RUR_STATE_DIR = path.join(root, "cache/state");
-	env.RUR_ENGINE_DUMP = "../dump.txt";
-	env.RUR_CLOCK = "../clock.json";
+	env.R_INTERFACE_STATE_DIR = path.join(root, "cache/state");
+	env.R_INTERFACE_ENGINE_DUMP = "../dump.txt";
+	env.R_INTERFACE_CLOCK = "../clock.json";
 	const dumpFile = path.join(root, "dump.txt");
 	fs.writeFileSync(path.join(root, "clock.json"), JSON.stringify({ version: 2, mount: { start: 500, end: 500 }, unix: 1790000000000, events: [] }));
 	fs.writeFileSync(path.join(project, "Harness.luau"), 'return function() assert(os.clock() >= 500 and os.clock() < 501, "the recorded clock was loaded") print("client clock ok") end');
@@ -333,8 +333,8 @@ check("relative dump and clock paths keep their client meaning through a warm se
 	for (const absolute of [false, true]) {
 		if (absolute) {
 			// the same files spelled absolutely, with a `..` so the spelling differs from the relative form too
-			env.RUR_ENGINE_DUMP = `${project}${path.sep}..${path.sep}dump.txt`;
-			env.RUR_CLOCK = `${project}${path.sep}..${path.sep}clock.json`;
+			env.R_INTERFACE_ENGINE_DUMP = `${project}${path.sep}..${path.sep}dump.txt`;
+			env.R_INTERFACE_CLOCK = `${project}${path.sep}..${path.sep}clock.json`;
 		}
 		fs.unlinkSync(dumpFile);
 		const served = JSON.parse(await servedRun(ree, ["run", "--service", ...args], service.pid));
@@ -350,9 +350,9 @@ check("relative dump and clock paths keep their client meaning through a warm se
 });
 
 check("relative environment outputs distinguish services by client folder", async ({ root, project, env, ree }) => {
-	env.RUR_STATE_DIR = path.join(root, "state");
-	env.RUR_ENGINE_DUMP = "dump.txt";
-	env.RUR_BOUNDARY_PROFILE = "boundary.json";
+	env.R_INTERFACE_STATE_DIR = path.join(root, "state");
+	env.R_INTERFACE_ENGINE_DUMP = "dump.txt";
+	env.R_INTERFACE_BOUNDARY_PROFILE = "boundary.json";
 	// a second client folder with the same project files
 	const second = path.join(root, "second");
 	fs.mkdirSync(second);
@@ -378,14 +378,14 @@ check("relative environment outputs distinguish services by client folder", asyn
 	const services = await runningServices(ree);
 	assert.equal(services.length, 2, "the same relative names refer to different files in each client folder");
 	assert(services.every((info) => info.health.jobs.done === 2), JSON.stringify(services));
-	assert(!fs.existsSync(path.join(env.RUR_STATE_DIR, "dump.txt")));
+	assert(!fs.existsSync(path.join(env.R_INTERFACE_STATE_DIR, "dump.txt")));
 });
 
 check("profile try defaults to standalone state and honors an explicit output", async ({ root, inputs, project, env, run }) => {
-	env.RUR_STATE_DIR = path.join(root, "state");
+	env.R_INTERFACE_STATE_DIR = path.join(root, "state");
 	fs.writeFileSync(path.join(project, "Variants.luau"), VARIANTS);
 	const explicit = path.join(project, "comparison");
-	const before = contentsOf(root, [env.RUR_STATE_DIR, explicit]);
+	const before = contentsOf(root, [env.R_INTERFACE_STATE_DIR, explicit]);
 	const results = await Promise.all([null, explicit].map((out) => {
 		const args = ["profile", "try", "Variants.luau", "--repo", inputs, "--frames", "1", "--no-time", "--no-hw", "--no-check", "--offline"];
 		if (out) args.push("--out", out);
@@ -393,18 +393,18 @@ check("profile try defaults to standalone state and honors an explicit output", 
 	}));
 	for (const { out, result } of results) {
 		assert.equal(result.status, 0, result.stderr || result.stdout);
-		const comparison = out ?? path.join(env.RUR_STATE_DIR, "what-if/Variants");
+		const comparison = out ?? path.join(env.R_INTERFACE_STATE_DIR, "what-if/Variants");
 		assert(fs.existsSync(path.join(comparison, "compare.json")), result.stdout);
 		assert(result.stdout.includes(comparison), result.stdout);
 	}
-	assert.deepEqual(contentsOf(root, [env.RUR_STATE_DIR, explicit]), before);
+	assert.deepEqual(contentsOf(root, [env.R_INTERFACE_STATE_DIR, explicit]), before);
 });
 
 check("explicit profiles and recording output aliases keep their paths", async ({ root, inputs, project, env, run }) => {
-	env.RUR_STATE_DIR = path.join(root, "state");
+	env.R_INTERFACE_STATE_DIR = path.join(root, "state");
 	const named = path.join(project, "named");
 	fs.mkdirSync(named);
-	const before = contentsOf(root, [env.RUR_STATE_DIR, named]);
+	const before = contentsOf(root, [env.R_INTERFACE_STATE_DIR, named]);
 	const args = ["--repo", inputs, "--harness", "Harness.luau", "--seconds", "0.05", "--offline"];
 	// --profile-out is a folder for the work profile and a file for the boundary report; a recording's profile goes in its
 	// own output folder, whichever flag names that folder
@@ -426,7 +426,7 @@ check("explicit profiles and recording output aliases keep their paths", async (
 		assert(fs.existsSync(path.join(recording, "scene.rbxm")));
 		assert(fs.existsSync(path.join(recording, "profile/profile.json")));
 	}
-	assert.deepEqual(contentsOf(root, [env.RUR_STATE_DIR, named]), before);
+	assert.deepEqual(contentsOf(root, [env.R_INTERFACE_STATE_DIR, named]), before);
 });
 
 check("a warm standalone service reads relative frame times from the client", async ({ inputs, project, ree }) => {
@@ -495,11 +495,11 @@ check("an input repo never substitutes for a missing per-user cache", async ({ r
 		});
 	}
 	// profiling that an environment variable switches on must not write before the error either
-	for (const variable of ["REE_PROFILE", "RUR_BOUNDARY_PROFILE", "RUR_LUAU_PROFILE", "RUR_LUAU_ALLOC_PROFILE"]) {
+	for (const variable of ["R_ENGINE_PROFILE", "R_INTERFACE_BOUNDARY_PROFILE", "R_INTERFACE_LUAU_PROFILE", "R_INTERFACE_LUAU_ALLOC_PROFILE"]) {
 		cases.push({
 			wrote: () => `writes before the missing-cache error with ${variable}`,
 			command: (folder) => ["run", "--service", ...jobArgs(folder.inputs)],
-			env: (folder) => ({ ...folder.env, [variable]: variable === "REE_PROFILE" ? "work" : "profile-from-env" }),
+			env: (folder) => ({ ...folder.env, [variable]: variable === "R_ENGINE_PROFILE" ? "work" : "profile-from-env" }),
 			error: (stderr) => assert.match(stderr, new RegExp(`^ree(?: run)?: ${MISSING_CACHE_ERROR}\\r?\\n$`)),
 		});
 	}
@@ -528,13 +528,13 @@ check("an input repo never substitutes for a missing per-user cache", async ({ r
 	}));
 	assert(!fs.existsSync(path.join(inputs, ".cache", "editable-images")));
 	// An explicit cache also works without any per-user folder, including service startup and warm-up.
-	env.RUR_STATE_DIR = path.join(project, "state");
+	env.R_INTERFACE_STATE_DIR = path.join(project, "state");
 	assert.equal(JSON.parse(await ree(["run", ...args])).errors, 0);
 	assert.equal(JSON.parse(await servedRun(ree, ["serve", "--warm", ...args])).warm, true);
 	assert.equal(JSON.parse(await servedRun(ree, ["run", "--service", ...args])).errors, 0);
 });
 
-for (const override of [null, "RUR_CACHE_DIR", "RUR_STATE_DIR"]) check(`--repo keeps standalone state, override=${override}`, async ({ root, inputs, project, env, ree }) => {
+for (const override of [null, "R_INTERFACE_CACHE_DIR", "R_INTERFACE_STATE_DIR"]) check(`--repo keeps standalone state, override=${override}`, async ({ root, inputs, project, env, ree }) => {
 	const userCache = WINDOWS ? path.join(env.LOCALAPPDATA, "ree")
 		: process.platform === "darwin" ? path.join(env.HOME, "Library/Caches/ree") : path.join(env.XDG_CACHE_HOME, "ree");
 	if (override) env[override] = path.join(root, "override");

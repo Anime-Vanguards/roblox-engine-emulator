@@ -2072,7 +2072,7 @@ fn luau(text: &str) -> &str {
 }
 
 /// A work profile of `source` (chunk `=name`) run once, then `frames` frames of the scheduler in phase steady: the summary and
-/// profile.json. `options` set the engine (a device); `frozen` freezes the clock (REE_FROZEN_CLOCK).
+/// profile.json. `options` set the engine (a device); `frozen` freezes the clock (R_ENGINE_FROZEN_CLOCK).
 #[inline(never)]
 fn stepped_profile(name: &str, source: &str, frames: u32, options: Options, frozen: bool) -> (String, serde_json::Value) {
     stepped_profile_kinds(name, source, frames, options, frozen, Kinds::WORK)

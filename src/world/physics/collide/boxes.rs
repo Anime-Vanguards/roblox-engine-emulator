@@ -40,16 +40,16 @@ fn minimum_face(depths: Vec3, centers: Vec3, half: Vec3) -> usize {
     first
 }
 
-/// Kill switch: REE_BOX_OFFCENTRE_TIE=0 gives a tie between off-centre axes to the lowest one, as before.
+/// Kill switch: R_ENGINE_BOX_OFFCENTRE_TIE=0 gives a tie between off-centre axes to the lowest one, as before.
 fn offcentre_tie() -> bool {
     static V: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
-    crate::env_track::cached(crate::env_track::Key::REE_BOX_OFFCENTRE_TIE, &V, |v| v != Some("0"))
+    crate::env_track::cached(crate::env_track::Key::R_ENGINE_BOX_OFFCENTRE_TIE, &V, |v| v != Some("0"))
 }
 
-/// Kill switch: REE_NG_BOX_FACE_SNAP=0 lets a NextGen edge axis win by eps alone, as before `snapped_face`.
+/// Kill switch: R_ENGINE_NG_BOX_FACE_SNAP=0 lets a NextGen edge axis win by eps alone, as before `snapped_face`.
 fn face_snap() -> bool {
     static V: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
-    crate::env_track::cached(crate::env_track::Key::REE_NG_BOX_FACE_SNAP, &V, |v| v != Some("0"))
+    crate::env_track::cached(crate::env_track::Key::R_ENGINE_NG_BOX_FACE_SNAP, &V, |v| v != Some("0"))
 }
 
 // NextGen: a winning edge axis that beats the face chosen before the edges by no more than 1e-4 * scale (the largest half
@@ -224,11 +224,11 @@ fn edge_lanes(j: usize, (a1, a2): (Vec3A, Vec3A), (t1, t2): (Vec3A, Vec3A), (c1,
     (raw, length2)
 }
 
-/// Kill switch: REE_NG_BOX_UNIT_SAT=0 leaves a turned NextGen box pair at zero gap to its own reading (common frame for
+/// Kill switch: R_ENGINE_NG_BOX_UNIT_SAT=0 leaves a turned NextGen box pair at zero gap to its own reading (common frame for
 /// equal turns, eps hysteresis, `round_to_faces`), as before `unit_race`.
 fn unit_sat() -> bool {
     static V: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
-    crate::env_track::cached(crate::env_track::Key::REE_NG_BOX_UNIT_SAT, &V, |v| v != Some("0"))
+    crate::env_track::cached(crate::env_track::Key::R_ENGINE_NG_BOX_UNIT_SAT, &V, |v| v != Some("0"))
 }
 
 /// The pose with each rotation column divided by its float32 length.

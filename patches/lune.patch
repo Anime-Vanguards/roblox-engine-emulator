@@ -6853,7 +6853,7 @@ index 08f1a7e..ccb7f8d 100644
      let bytes = match config.format {
          EncodeDecodeFormat::Json | EncodeDecodeFormat::JsonC => {
 +            static FAST: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
-+            let enabled = *FAST.get_or_init(|| std::env::var("RUR_NATIVE_JSON").as_deref() != Ok("0"));
++            let enabled = *FAST.get_or_init(|| std::env::var("R_INTERFACE_NATIVE_JSON").as_deref() != Ok("0"));
 +            if !config.pretty && enabled {
 +                if let Some(bytes) = crate::fast_json::try_encode(lua, value.clone())? {
 +                    return lua.create_string(bytes);

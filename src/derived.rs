@@ -253,12 +253,12 @@ impl VariantNames {
     }
 }
 
-/// Kill switch for [`material_variant_properties`]: REE_MATERIAL_VARIANT_PHYSICS=0 (a part then ignores its MaterialVariant, and a
+/// Kill switch for [`material_variant_properties`]: R_ENGINE_MATERIAL_VARIANT_PHYSICS=0 (a part then ignores its MaterialVariant, and a
 /// write to it does not mark the part for a mass or physics refresh, as before).
 /// (A MaterialVariant write fires no CurrentPhysicalProperties Changed: Studio not measured yet.)
 pub(crate) fn material_variant_physics() -> bool {
     static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
-    crate::env_track::cached(crate::env_track::Key::REE_MATERIAL_VARIANT_PHYSICS, &ON, |value| value != Some("0"))
+    crate::env_track::cached(crate::env_track::Key::R_ENGINE_MATERIAL_VARIANT_PHYSICS, &ON, |value| value != Some("0"))
 }
 
 /// The CustomPhysicalProperties a part takes from its MaterialVariant: the variant is the one GetMaterialVariant finds (of the

@@ -972,7 +972,7 @@ fn cframe_operations_keep_their_values_bit_for_bit() {
     assert_eq!(lines.len(), expected.len());
 }
 
-/// The work-clock profile (`RUR_LUAU_PROFILE_CLOCK=work`) weighs stacks by what the work clock charged, not by
+/// The work-clock profile (`R_INTERFACE_LUAU_PROFILE_CLOCK=work`) weighs stacks by what the work clock charged, not by
 /// the host's time: a CFrame member read costs the 15 ns host call the model fitted to Studio, plus its
 /// instructions, however long the emulator's Rust takes, and the weights add up to the charge. (The host-time
 /// profile put a CFrame operation at 350-1,400 ns before CFrame was native.)

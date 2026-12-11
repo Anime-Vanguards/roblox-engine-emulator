@@ -327,11 +327,11 @@ pub(super) fn series_turn(v: Vec3) -> Quat {
 }
 
 /// NextGen moves a pose by its position correction and then by its velocity, in two float32 adds
-/// ([`Bodies::integrate_pose_from`]). `REE_POSE_SPLIT=0` restores the single add of (v + c)·dt, and with it the slide
+/// ([`Bodies::integrate_pose_from`]). `R_ENGINE_POSE_SPLIT=0` restores the single add of (v + c)·dt, and with it the slide
 /// allowance floor that was fitted to it (`nextgen::slide_allowance_floor`).
 pub(crate) fn split_pose_on() -> bool {
     static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
-    crate::env_track::cached(crate::env_track::Key::REE_POSE_SPLIT, &ON, |value| value != Some("0"))
+    crate::env_track::cached(crate::env_track::Key::R_ENGINE_POSE_SPLIT, &ON, |value| value != Some("0"))
 }
 
 fn cross_matrix(v: Vec3) -> Mat3 {
@@ -406,11 +406,11 @@ fn small_turn(turn: Quat) -> Quat {
     }
 }
 
-/// Kill switch: `REE_NG_POSE_MATRIX=0` turns a NextGen single-part solver body as before: an f32 quaternion step, its
+/// Kill switch: `R_ENGINE_NG_POSE_MATRIX=0` turns a NextGen single-part solver body as before: an f32 quaternion step, its
 /// part frame published as that quaternion's delta applied to the stored frame ([`Bodies::step_stored_frame`]).
 pub(crate) fn pose_matrix_on() -> bool {
     static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
-    crate::env_track::cached(crate::env_track::Key::REE_NG_POSE_MATRIX, &ON, |value| value != Some("0"))
+    crate::env_track::cached(crate::env_track::Key::R_ENGINE_NG_POSE_MATRIX, &ON, |value| value != Some("0"))
 }
 
 /// What a pose step turns a stored frame by: the raw rotation vector ω·dt (float32 ω times float32 dt, not rounded), or
@@ -897,7 +897,7 @@ impl Bodies {
                 }
             }
             if self.next_generation && !settled_turn { turn = small_turn(turn); }
-            // With Studio's scaled moments and cofactor inverse (REE_NG_SCALED_INERTIA), I·J misses 1 by an ulp (0.99999988 on
+            // With Studio's scaled moments and cofactor inverse (R_ENGINE_NG_SCALED_INERTIA), I·J misses 1 by an ulp (0.99999988 on
             // a density-0.7 2-stud box), so carrying the spin through the momentum shrank it every substep. Studio keeps the
             // spin of an isotropic body, or of one turning only about a principal axis, and takes it through I and J once per
             // restart, never per substep (FLOAT-O); mover-props/vectorforce-relative-attachment1 kept Studio's f1 only so.
@@ -1160,7 +1160,7 @@ mod tests {
     fn nextgen_stored_frame_free_tumble_keeps_its_frame_orthonormal_and_the_body_on_it() {
         // A free 1 x 2 x 4 brick spun off its axes, 10 s at 240 Hz, its part turned in the body: the stored frame stays
         // orthonormal, the body's frame times the part's stays on the published frame, and |L| keeps as well as the
-        // quaternion step (REE_NG_POSE_MATRIX=0) does.
+        // quaternion step (R_ENGINE_NG_POSE_MATRIX=0) does.
         let world = InstanceId { index: 0, generation: 1 };
         let part = InstanceId { index: 1, generation: 1 };
         let tilt = Mat3::from_quat(Quat::from_euler(glam::EulerRot::XYZ, 0.4, 0.9, -0.2));
@@ -1210,11 +1210,11 @@ mod tests {
 
     #[test]
     fn nextgen_free_tumbler_holds_its_world_momentum_under_scaled_inertia() {
-        // REE_NG_SCALED_INERTIA's I·J misses 1 by an ulp, and a tumbler (spin × L ≠ 0) still carries its spin through the
+        // R_ENGINE_NG_SCALED_INERTIA's I·J misses 1 by an ulp, and a tumbler (spin × L ≠ 0) still carries its spin through the
         // momentum every substep. A free 1x2x4 density-0.7 brick at gravity 0, spun off its axes for 10 s at 240 Hz, must
         // drift in world |L| no more than twice as far as with the switch off, or stay within 1e-5 of it.
         let drift = |on: bool| {
-            let job = crate::env_track::Job::new([("REE_NG_SCALED_INERTIA", Some(if on { "1" } else { "0" }))]).unwrap();
+            let job = crate::env_track::Job::new([("R_ENGINE_NG_SCALED_INERTIA", Some(if on { "1" } else { "0" }))]).unwrap();
             let _entered = crate::env_track::enter(Some(job));
             let (size, density) = (Vec3::new(1.0, 2.0, 4.0), 0.7);
             let mass = size.x * size.y * size.z * density;

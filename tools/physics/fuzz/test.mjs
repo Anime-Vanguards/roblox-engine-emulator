@@ -51,9 +51,9 @@ test("scores and audit histories are specific to the replay clock", t => {
 			else process.env[key] = previous;
 		}
 	};
-	const five = make("REE_PHYSICS_BIRTH_TICKS", "5"), seven = make("REE_PHYSICS_BIRTH_TICKS", "7");
-	const zero = make("REE_PHYSICS_WORLD_PHASE", "0");
-	assert.equal(zero.clockInputs.REE_PHYSICS_WORLD_PHASE, "0");
+	const five = make("R_ENGINE_PHYSICS_BIRTH_TICKS", "5"), seven = make("R_ENGINE_PHYSICS_BIRTH_TICKS", "7");
+	const zero = make("R_ENGINE_PHYSICS_WORLD_PHASE", "0");
+	assert.equal(zero.clockInputs.R_ENGINE_PHYSICS_WORLD_PHASE, "0");
 	assert.notEqual(five.dir, seven.dir);
 	assert.notEqual(five.campaign, seven.campaign);
 	assert.notEqual(five.cacheKey, zero.cacheKey);

@@ -16,9 +16,9 @@
 //! - **Workers:** `--workers <n>` jobs at once and `--threads <n>` physics threads for all of them (both the logical CPU count,
 //!   `--threads` as many as `--workers` when only that is given). A job that panics fails alone: its worker's thread, whose state
 //!   was the job's, ends, and a new one takes the next job.
-//! - **Kill switches:** `REE_BATCH_STREAM=0` runs each job as a `--batch` of its own in a child process, its overrides set in
+//! - **Kill switches:** `R_ENGINE_BATCH_STREAM=0` runs each job as a `--batch` of its own in a child process, its overrides set in
 //!   the child's environment: the old path's results, with `envReads` empty and `envReadsComplete` false.
-//!   `REE_BYTECODE_CACHE=0` keeps the jobs from sharing their compiled Luau: each compiles its own, as a lone run does.
+//!   `R_ENGINE_BYTECODE_CACHE=0` keeps the jobs from sharing their compiled Luau: each compiles its own, as a lone run does.
 //! - **No host:** jobs that call a launcher (Context.HostCall) run one at a time in their order, which `--batch` does; the stream
 //!   refuses them.
 
@@ -172,7 +172,7 @@ pub fn cli(args: &[String], host: &Host) -> i32 {
     if !args.iter().any(|arg| arg == "--no-parent-watch") {
         crate::watchdog::watch_parent("run --batch-stream");
     }
-    let old_path = std::env::var_os("REE_BATCH_STREAM").is_some_and(|value| value == "0");
+    let old_path = std::env::var_os("R_ENGINE_BATCH_STREAM").is_some_and(|value| value == "0");
     // (the jobs share compiled modules, parsed JSON and listings, as a batch's do: its files are frozen while it runs)
     struct StoreFlush(bool);
     impl Drop for StoreFlush {
@@ -185,8 +185,8 @@ pub fn cli(args: &[String], host: &Host) -> i32 {
         }
     }
     if !old_path {
-        // (REE_BYTECODE_CACHE=0: every job compiles its Luau, as a lone run does)
-        if std::env::var_os("REE_BYTECODE_CACHE").is_none_or(|value| value != "0") {
+        // (R_ENGINE_BYTECODE_CACHE=0: every job compiles its Luau, as a lone run does)
+        if std::env::var_os("R_ENGINE_BYTECODE_CACHE").is_none_or(|value| value != "0") {
             modules::reuse_compiled_modules();
         }
         modules::set_batch_frozen(true);
@@ -199,7 +199,7 @@ pub fn cli(args: &[String], host: &Host) -> i32 {
 
 /// The stream of the jobs `input` gives, their lines written to `out` by `workers` workers (the module's doc); its exit code
 fn serve<I: BufRead>(input: impl FnOnce() -> I + Send + 'static, out: Box<dyn Write + Send>, workers: usize, host: &Host, old_path: bool) -> i32 {
-    // (every job's wall clock starts at the hour the stream did, unless RUR_EPOCH or a frozen clock sets one: scheduler.rs pin_hour)
+    // (every job's wall clock starts at the hour the stream did, unless R_INTERFACE_EPOCH or a frozen clock sets one: scheduler.rs pin_hour)
     let hour = crate::scheduler::wall_hour_millis();
     let shared = Arc::new(Shared { queue: Mutex::new(Queue { jobs: VecDeque::new(), closed: false }), ready: Condvar::new(), out: Mutex::new(out) });
 
@@ -375,7 +375,7 @@ fn run_job(mut job: Job, host: &Host) -> (String, bool) {
     (text, panicked)
 }
 
-/// `REE_BATCH_STREAM=0`: a job run as a `--batch` of its own, in a child process whose environment holds its overrides
+/// `R_ENGINE_BATCH_STREAM=0`: a job run as a `--batch` of its own, in a child process whose environment holds its overrides
 fn run_as_batch(job: &Job) -> String {
     #[derive(serde::Deserialize)]
     struct Batch {

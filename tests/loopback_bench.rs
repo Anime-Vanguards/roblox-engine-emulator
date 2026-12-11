@@ -219,7 +219,7 @@ fn loopback_bench() {
 
     // a session of several clients (a roster): what each client past the first adds to an idle frame, to a replicated write end
     // to end and to a replicated creation (the server's frame read once, each client applying its own copy)
-    let session_rows = std::env::var("REE_BENCH_SESSIONS").map_or(true, |value| value != "0");
+    let session_rows = std::env::var("R_ENGINE_BENCH_SESSIONS").map_or(true, |value| value != "0");
     if session_rows {
         drop(session(4));
         for clients in [2usize, 4] {

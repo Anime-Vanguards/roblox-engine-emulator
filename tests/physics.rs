@@ -15,14 +15,14 @@ fn describe(args: &[&str], output: &Output) -> String {
 /// The harness's own tests (tools/physics/test.mjs) and the scoring of the scenarios CI guards (run.mjs --ci), at the
 /// same time: neither reads what the other writes (the scoring works in a temporary folder of its own; the tests in
 /// theirs), and the scoring is the longer of the two by far, so the tests no longer wait for it or it for them. With
-/// REE_PHYSICS_CI_RECEIPT=<file>, the scoring shares a receipt with the merge train's gates, which score the same way
+/// R_ENGINE_PHYSICS_CI_RECEIPT=<file>, the scoring shares a receipt with the merge train's gates, which score the same way
 /// ([`Receipt`]): a receipt there of a passing scoring of this ree, tools/physics and arguments stands for the scoring,
 /// and a passing scoring of this test's writes one.
 #[test]
 fn physics_traces_and_parity() {
-    // (with REE_PARITY_RECORDS set, the scoreboards also go to physics/ there, one per solver scored, for the parity
+    // (with R_ENGINE_PARITY_RECORDS set, the scoreboards also go to physics/ there, one per solver scored, for the parity
     // page: tools/parity-page)
-    let records = std::env::var_os("REE_PARITY_RECORDS").map(|dir| std::path::PathBuf::from(dir).join("physics").to_string_lossy().into_owned());
+    let records = std::env::var_os("R_ENGINE_PARITY_RECORDS").map(|dir| std::path::PathBuf::from(dir).join("physics").to_string_lossy().into_owned());
     let exe = env!("CARGO_BIN_EXE_ree");
     let mut scores = vec!["tools/physics/run.mjs", "--ci", "--ree", exe];
     if let Some(dir) = &records {
@@ -54,7 +54,7 @@ fn physics_traces_and_parity() {
 }
 
 /// The receipt of a passing `run.mjs --ci` that this test and the merge train's gates share through
-/// REE_PHYSICS_CI_RECEIPT=<file>, whichever scores first writing it and the other reading it: one JSON object holding the
+/// R_ENGINE_PHYSICS_CI_RECEIPT=<file>, whichever scores first writing it and the other reading it: one JSON object holding the
 /// SHA-256 of the ree scored (`exeSha256`), `code` 0, the git tree id of tools/physics (`toolsPhysicsSha`), run.mjs's
 /// arguments less `--ree <exe>` (`args`), the end of what it printed (`stdoutTail`), when (`at`, ISO) and who wrote it
 /// (`by`). AV_DEDUP_PHYSICS_CI=0 neither reads nor writes it.
@@ -65,20 +65,20 @@ struct Receipt {
 }
 
 impl Receipt {
-    /// The receipt asked for, for this ree and this tools/physics: none without REE_PHYSICS_CI_RECEIPT, with
+    /// The receipt asked for, for this ree and this tools/physics: none without R_ENGINE_PHYSICS_CI_RECEIPT, with
     /// AV_DEDUP_PHYSICS_CI=0, or with no tree id for tools/physics. The id is the one git gives the files here
-    /// ([`git_tree`]), so a build's copy of the tree without git has it too. REE_PHYSICS_TOOLS_SHA, the id a caller read
+    /// ([`git_tree`]), so a build's copy of the tree without git has it too. R_ENGINE_PHYSICS_TOOLS_SHA, the id a caller read
     /// in its checkout, must be the same when it is set: else this copy is not of that checkout, and no receipt is read
     /// or written.
     fn asked(exe: &str) -> Option<Receipt> {
         use sha2::Digest;
-        let file = std::env::var_os("REE_PHYSICS_CI_RECEIPT")?;
+        let file = std::env::var_os("R_ENGINE_PHYSICS_CI_RECEIPT")?;
         if std::env::var("AV_DEDUP_PHYSICS_CI").as_deref() == Ok("0") {
             return None;
         }
         let tools = hex(&git_tree(&Path::new(env!("CARGO_MANIFEST_DIR")).join("tools/physics")).ok().flatten()?);
-        if let Some(given) = std::env::var("REE_PHYSICS_TOOLS_SHA").ok().filter(|given| *given != tools) {
-            println!("REE_PHYSICS_TOOLS_SHA is {given}, but this tools/physics is {tools}: no receipt is read or written");
+        if let Some(given) = std::env::var("R_ENGINE_PHYSICS_TOOLS_SHA").ok().filter(|given| *given != tools) {
+            println!("R_ENGINE_PHYSICS_TOOLS_SHA is {given}, but this tools/physics is {tools}: no receipt is read or written");
             return None;
         }
         let exe_sha = hex(&sha2::Sha256::digest(std::fs::read(exe).expect("read the ree to score")));

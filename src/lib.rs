@@ -154,13 +154,13 @@ pub struct Options {
     pub clips_descendants_supports_rotation: bool,
     /// "edit" (UI Labs previews) or a running game
     pub mode: String,
-    /// Simulate rigid-body contacts during play. A host may override the REE_PHYSICS default.
+    /// Simulate rigid-body contacts during play. A host may override the R_ENGINE_PHYSICS default.
     pub physics: bool,
     /// Force a physics solver whatever the place's `Workspace.NextGenerationPhysicsSolver` says (`--physics-solver`,
-    /// default from `REE_PHYSICS_SOLVER=legacy|nextgen`); `None` follows the place
+    /// default from `R_ENGINE_PHYSICS_SOLVER=legacy|nextgen`); `None` follows the place
     pub physics_solver: Option<PhysicsSolver>,
     /// What a script's use of a member the engine does not emulate does (`--unemulated`, default from
-    /// `REE_UNEMULATED=report|error`)
+    /// `R_ENGINE_UNEMULATED=report|error`)
     pub unemulated: UnemulatedMode,
     /// Whose side scripts run on: a playing client (the default, with its local player) or a Studio
     /// Play-mode server (`--run-context server`: no local player, the server-only services)
@@ -215,7 +215,7 @@ pub struct Options {
     /// else the current directory. None: the current directory.
     pub project: Option<PathBuf>,
     /// The places whose clients pay more than ree's default prices (a Text write's localization lookup, a match place's
-    /// geometry writes): cost.rs's list, plus `REE_LOCALIZED_PLACES` / `REE_MATCH_PLACES` on a command line (launch.rs)
+    /// geometry writes): cost.rs's list, plus `R_ENGINE_LOCALIZED_PLACES` / `R_ENGINE_MATCH_PLACES` on a command line (launch.rs)
     pub place_prices: cost::PlacePrices,
     /// A sub-frame timing check's probe (`ree record --timing-check`, record/run.rs): the in-frame clock runs on this many
     /// times the modelled work (a faster client below 1, a slower one above) and is never frozen (a frozen run's wall clock
@@ -241,9 +241,9 @@ impl Default for Options {
             pixel_scale: 1.0,
             clips_descendants_supports_rotation: true,
             mode: "edit".into(),
-            physics: crate::env_track::var_os(crate::env_track::Key::REE_PHYSICS).is_some_and(|value| value == "1"),
-            physics_solver: crate::env_track::var(crate::env_track::Key::REE_PHYSICS_SOLVER).and_then(|value| PhysicsSolver::parse(&value)),
-            unemulated: crate::env_track::var(crate::env_track::Key::REE_UNEMULATED).and_then(|value| UnemulatedMode::parse(&value)).unwrap_or_default(),
+            physics: crate::env_track::var_os(crate::env_track::Key::R_ENGINE_PHYSICS).is_some_and(|value| value == "1"),
+            physics_solver: crate::env_track::var(crate::env_track::Key::R_ENGINE_PHYSICS_SOLVER).and_then(|value| PhysicsSolver::parse(&value)),
+            unemulated: crate::env_track::var(crate::env_track::Key::R_ENGINE_UNEMULATED).and_then(|value| UnemulatedMode::parse(&value)).unwrap_or_default(),
             run_context: RunContext::Client,
             studio: true,
             http_enabled: None,
@@ -843,7 +843,7 @@ struct Standalone {
 /// shares it, even after the service changes its environment and working directory. `--help` needs no cache at all.
 static STANDALONE_STATE: std::sync::OnceLock<Standalone> = std::sync::OnceLock::new();
 
-/// The state dir: RUR_STATE_DIR, else RUR_CACHE_DIR, else `<repo>/.cache` for a host's checkout,
+/// The state dir: R_INTERFACE_STATE_DIR, else R_INTERFACE_CACHE_DIR, else `<repo>/.cache` for a host's checkout,
 /// or, for every job of a standalone ree ([`init_binary`]), the per-user `ree` cache. Caches
 /// live here, so a checkout can be used without writing into it. (The variables keep the names they
 /// have in roblox-ui-renderer, which shares this engine's caches.)
@@ -901,9 +901,9 @@ fn env_path(var: &impl Fn(&str) -> Option<std::ffi::OsString>, name: &str) -> Op
 }
 
 /// The environment variables that name the state dir, the first one set winning.
-const STATE_VARIABLES: [&str; 2] = ["RUR_STATE_DIR", "RUR_CACHE_DIR"];
+const STATE_VARIABLES: [&str; 2] = ["R_INTERFACE_STATE_DIR", "R_INTERFACE_CACHE_DIR"];
 
-/// The cache folder the user chose: RUR_STATE_DIR, else RUR_CACHE_DIR.
+/// The cache folder the user chose: R_INTERFACE_STATE_DIR, else R_INTERFACE_CACHE_DIR.
 fn state_override(var: impl Fn(&str) -> Option<std::ffi::OsString>) -> Option<PathBuf> {
     STATE_VARIABLES.iter().find_map(|name| env_path(&var, name))
 }
@@ -916,7 +916,7 @@ fn standalone_state_dir(os: &str, var: impl Fn(&str) -> Option<std::ffi::OsStrin
     }
     per_user_cache_dir(os, |name| env_path(&var, name))
         .map(|dir| dir.join("ree"))
-        .ok_or_else(|| "cannot find a per-user cache folder; set RUR_STATE_DIR to a writable folder".into())
+        .ok_or_else(|| "cannot find a per-user cache folder; set R_INTERFACE_STATE_DIR to a writable folder".into())
 }
 
 /// The folder the platform keeps a user's caches in: `%LOCALAPPDATA%` on Windows, `~/Library/Caches` on
@@ -1423,7 +1423,7 @@ impl Engine {
         self.world.get().expect("engine not started")
     }
 
-    /// The GUI layout's state (gui::layout): None before Engine.Start installs it, or with `REE_GUI_LAYOUT=0`
+    /// The GUI layout's state (gui::layout): None before Engine.Start installs it, or with `R_ENGINE_GUI_LAYOUT=0`
     #[inline]
     pub fn layout(&self) -> &RefCell<Option<gui::layout::Layout>> {
         &self.gui.layout

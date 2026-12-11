@@ -27,7 +27,7 @@ fn harness(root: &Path, source: &str) -> String {
 fn ree(root: &Path, harness: &str, extra: &[&str]) -> Command {
     let mut command = Command::new(env!("CARGO_BIN_EXE_ree"));
     command.args(["run", "--harness", harness, "--roots", &root.join("empty").to_string_lossy()]).args(extra);
-    for name in ["REE_SCRIPT_TIMEOUT", "REE_MAX_WALL_SECONDS", "REE_MAX_SCRIPT_TIMEOUTS", "REE_PARENT_WATCH"] {
+    for name in ["R_ENGINE_SCRIPT_TIMEOUT", "R_ENGINE_MAX_WALL_SECONDS", "R_ENGINE_MAX_SCRIPT_TIMEOUTS", "R_ENGINE_PARENT_WATCH"] {
         command.env_remove(name);
     }
     command
@@ -143,7 +143,7 @@ fn a_run_whose_harness_fails_exits_1_with_its_whole_summary() {
     let out = root.join("out");
     let mut record = Command::new(env!("CARGO_BIN_EXE_ree"));
     record.args(["record", "--harness", &fails, "--roots", &root.join("empty").to_string_lossy(), "--out", &out.to_string_lossy(), "--seconds", "0.5"]);
-    for name in ["REE_SCRIPT_TIMEOUT", "REE_MAX_WALL_SECONDS", "REE_MAX_SCRIPT_TIMEOUTS", "REE_PARENT_WATCH"] {
+    for name in ["R_ENGINE_SCRIPT_TIMEOUT", "R_ENGINE_MAX_WALL_SECONDS", "R_ENGINE_MAX_SCRIPT_TIMEOUTS", "R_ENGINE_PARENT_WATCH"] {
         record.env_remove(name);
     }
     let recorded = record.output().unwrap();
@@ -275,7 +275,7 @@ fn a_profile_kind_ree_does_not_know_stops_a_recording_before_it_starts() {
     let out = root.join("out");
     let mut record = Command::new(env!("CARGO_BIN_EXE_ree"));
     record.args(["record", "--harness", &said, "--roots", &root.join("empty").to_string_lossy(), "--out", &out.to_string_lossy(), "--profile", "memroy"]).current_dir(&root);
-    for name in ["REE_PROFILE", "REE_PROFILE_OUT", "REE_SCRIPT_TIMEOUT", "REE_MAX_WALL_SECONDS", "REE_MAX_SCRIPT_TIMEOUTS", "REE_PARENT_WATCH"] {
+    for name in ["R_ENGINE_PROFILE", "R_ENGINE_PROFILE_OUT", "R_ENGINE_SCRIPT_TIMEOUT", "R_ENGINE_MAX_WALL_SECONDS", "R_ENGINE_MAX_SCRIPT_TIMEOUTS", "R_ENGINE_PARENT_WATCH"] {
         record.env_remove(name);
     }
     let done = record.output().unwrap();
@@ -287,7 +287,7 @@ fn a_profile_kind_ree_does_not_know_stops_a_recording_before_it_starts() {
     let _ = std::fs::remove_dir_all(&root);
 }
 
-/// The hardware counters change nothing a recording holds: with the mock counter source (REE_HW_COUNTERS=mock: the
+/// The hardware counters change nothing a recording holds: with the mock counter source (R_ENGINE_HW_COUNTERS=mock: the
 /// readings at every frame, phase mark, engine step and safepoint sample are taken, the thread's cycle count standing in
 /// for the CPU's counters), a frozen-clock recording is byte for byte the unprofiled one, and the profile has its counts
 #[test]
@@ -298,10 +298,10 @@ fn hardware_counters_leave_a_recording_as_it_was() {
         let out = root.join(name);
         let mut command = Command::new(env!("CARGO_BIN_EXE_ree"));
         command.args(["record", "--harness", &busy, "--roots", &root.join("empty").to_string_lossy(), "--out", &out.to_string_lossy(), "--seconds", "1"]).current_dir(&root);
-        for name in ["REE_PROFILE", "REE_PROFILE_OUT", "REE_PROFILE_COUNTERS", "REE_SCRIPT_TIMEOUT", "REE_MAX_WALL_SECONDS", "REE_MAX_SCRIPT_TIMEOUTS", "REE_PARENT_WATCH"] {
+        for name in ["R_ENGINE_PROFILE", "R_ENGINE_PROFILE_OUT", "R_ENGINE_PROFILE_COUNTERS", "R_ENGINE_SCRIPT_TIMEOUT", "R_ENGINE_MAX_WALL_SECONDS", "R_ENGINE_MAX_SCRIPT_TIMEOUTS", "R_ENGINE_PARENT_WATCH"] {
             command.env_remove(name);
         }
-        command.env("REE_FROZEN_CLOCK", "1").env("RUR_EPOCH", "1790460000").env("REE_HW_COUNTERS", "mock");
+        command.env("R_ENGINE_FROZEN_CLOCK", "1").env("R_INTERFACE_EPOCH", "1790460000").env("R_ENGINE_HW_COUNTERS", "mock");
         if let Some(profile) = profile {
             command.args(["--profile", "hw,timeline", "--profile-out", &profile.to_string_lossy()]);
         }

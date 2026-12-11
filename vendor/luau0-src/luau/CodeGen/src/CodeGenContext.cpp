@@ -507,7 +507,7 @@ static int onEnter(lua_State* L, Proto* proto)
     // Returns 1 to finish the function in the VM
     int res = GateFn(codeGenContext->context.gateEntry)(L, proto, target, &codeGenContext->context);
 
-    static const bool kWorkJitTrace = envFlagEnabled("REE_WORK_JIT_TRACE");
+    static const bool kWorkJitTrace = envFlagEnabled("R_ENGINE_WORK_JIT_TRACE");
     if (LUAU_UNLIKELY(kWorkJitTrace) && res == 1 && L->ci && L->ci->p && (L->ci->p->execflags & PEF_WORK_CLOCKED) != 0 &&
         L->ci->savedpc >= L->ci->p->code && L->ci->savedpc < L->ci->p->code + L->ci->p->sizecode)
     {
@@ -1314,7 +1314,7 @@ template<typename AssemblyBuilder>
     AssemblyOptions assemblyOptions;
     assemblyOptions.compilationOptions = options;
 
-    static const bool kWorkJitDumpIr = envFlagEnabled("REE_WORK_JIT_DUMP_IR");
+    static const bool kWorkJitDumpIr = envFlagEnabled("R_ENGINE_WORK_JIT_DUMP_IR");
     if (LUAU_UNLIKELY(kWorkJitDumpIr) && workClocked)
     {
         std::string irText = toString(ir.function, IncludeUseInfo::No);
@@ -1623,9 +1623,9 @@ static void compileSingleProto(lua_State* L, Proto* proto)
 #endif
     if (workClocked)
     {
-        static const bool kWorkJitTrace = envFlagEnabled("REE_WORK_JIT_TRACE");
-        static const int kWorkJitMax = envIntOrDefault("REE_WORK_JIT_MAX", -1);
-        static const int kWorkJitOnly = envIntOrDefault("REE_WORK_JIT_ONLY", -1);
+        static const bool kWorkJitTrace = envFlagEnabled("R_ENGINE_WORK_JIT_TRACE");
+        static const int kWorkJitMax = envIntOrDefault("R_ENGINE_WORK_JIT_MAX", -1);
+        static const int kWorkJitOnly = envIntOrDefault("R_ENGINE_WORK_JIT_ONLY", -1);
         if (LUAU_UNLIKELY(kWorkJitTrace || kWorkJitMax >= 0 || kWorkJitOnly >= 0))
         {
             static int protoCounter = 0;

@@ -1030,7 +1030,7 @@ struct Inner {
     skip_screen_gui: bool,
     /// A streaming recorder that keeps nothing a take handed over ([`Recorder::keep_no_history`])
     keep_none: bool,
-    /// Enabled unless `REE_TYPED_DELTA=0`: gates typed delta streaming, dirty skip, `needs_walk`, `drawn_cframe_cached`, and lazy `ActionRef`s
+    /// Enabled unless `R_ENGINE_TYPED_DELTA=0`: gates typed delta streaming, dirty skip, `needs_walk`, `drawn_cframe_cached`, and lazy `ActionRef`s
     fast_paths: bool,
     /// Shape epoch of the last completed `walk_world`
     walked_epoch: Option<u32>,
@@ -2707,11 +2707,11 @@ fn is_a(engine: &Engine, class: ClassId, name: &str) -> bool {
     engine.reflection.is_a(class, name)
 }
 
-/// `REE_RECORD_GUI_PROPS=listed`: a GUI class records only the properties [`VISUAL`] lists, as before every other property
+/// `R_ENGINE_RECORD_GUI_PROPS=listed`: a GUI class records only the properties [`VISUAL`] lists, as before every other property
 /// it saves was recorded too ([`gui_properties`]).
 fn every_gui_property() -> bool {
     static EVERY: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
-    crate::env_track::cached(crate::env_track::Key::REE_RECORD_GUI_PROPS, &EVERY, |v| v.map(str::trim) != Some("listed"))
+    crate::env_track::cached(crate::env_track::Key::R_ENGINE_RECORD_GUI_PROPS, &EVERY, |v| v.map(str::trim) != Some("listed"))
 }
 
 /// Every other property a GUI class (a GuiBase2d or a UIComponent) saves, appended to `list` (its [`VISUAL`] tracks): a
@@ -2980,7 +2980,7 @@ fn differs(a: &Affine3A, b: &Affine3A) -> bool {
     (a.translation - b.translation).abs().max_element() > 1e-4 || (a.matrix3 - b.matrix3).to_cols_array().iter().any(|v| v.abs() > 1e-5)
 }
 
-/// World CFrame of an attachment or bone without memoization (`REE_TYPED_DELTA=0` fallback, exact `origin/main` path).
+/// World CFrame of an attachment or bone without memoization (`R_ENGINE_TYPED_DELTA=0` fallback, exact `origin/main` path).
 fn drawn_cframe(state: &State, engine: &Engine, id: InstanceId) -> Affine3A {
     if is_a(engine, state.dom.at(id).class, "Bone") { world::transformed_world_cframe(state, engine, id) } else { world::world_cframe(state, engine, id) }
 }

@@ -86,8 +86,8 @@ fn each_job_gets_its_line_and_the_stream_ends_with_its_input() {
         job(&dir, "a", PRINTS, 0.05, serde_json::json!({})),
         "{\"id\": \"broken\", \"args\": 3}".to_string(),
         job(&dir, "test-panic-1", PRINTS, 0.05, serde_json::json!({})),
-        job(&dir, "b", PRINTS, 0.05, serde_json::json!({ "envOverrides": { "REE_NOT_A_SWITCH": "1" } })),
-        job(&dir, "c", PRINTS, 0.05, serde_json::json!({ "envOverrides": { "REE_FROZEN_CLOCK": "1", "RUR_EPOCH": null } })),
+        job(&dir, "b", PRINTS, 0.05, serde_json::json!({ "envOverrides": { "R_ENGINE_NOT_A_SWITCH": "1" } })),
+        job(&dir, "c", PRINTS, 0.05, serde_json::json!({ "envOverrides": { "R_ENGINE_FROZEN_CLOCK": "1", "R_INTERFACE_EPOCH": null } })),
         "not json".to_string(),
         job(&dir, "d", PRINTS, 0.05, serde_json::json!({ "maxThreads": 4 })),
     ];
@@ -102,18 +102,18 @@ fn each_job_gets_its_line_and_the_stream_ends_with_its_input() {
         assert_eq!(value["traceSha256"].as_str(), Some(trace_by_value(summary).as_str()), "{line}");
         assert_eq!(value["traceSha256"].as_str().map(str::len), Some(64));
         assert!(value["wallMs"].as_f64().unwrap() > 0.0 && value["wallSeconds"].as_f64().unwrap() > 0.0);
-        assert!(value["envReads"].as_array().unwrap().iter().any(|name| name == "REE_PHYSICS_WORLD_PHASE"), "{line}");
+        assert!(value["envReads"].as_array().unwrap().iter().any(|name| name == "R_ENGINE_PHYSICS_WORLD_PHASE"), "{line}");
         assert!(value["envReads"].as_array().unwrap().windows(2).all(|pair| pair[0].as_str() < pair[1].as_str()));
     }
     // (the frozen clock job read the switches it set)
-    assert!(results["c"].0["envReads"].as_array().unwrap().iter().any(|name| name == "REE_FROZEN_CLOCK"));
+    assert!(results["c"].0["envReads"].as_array().unwrap().iter().any(|name| name == "R_ENGINE_FROZEN_CLOCK"));
     let (panicked, _) = &results["test-panic-1"];
     assert_eq!(panicked["code"], 1);
     assert!(panicked["error"].as_str().unwrap().contains("panicked"), "{panicked}");
     assert_eq!(results["broken"].0["code"], 2);
     assert_eq!(results["(none)"].0["code"], 2);
     assert_eq!(results["b"].0["code"], 2);
-    assert!(results["b"].0["error"].as_str().unwrap().contains("REE_NOT_A_SWITCH"));
+    assert!(results["b"].0["error"].as_str().unwrap().contains("R_ENGINE_NOT_A_SWITCH"));
     let _ = std::fs::remove_dir_all(&dir);
 }
 
@@ -166,9 +166,9 @@ fn a_result_is_written_before_the_input_ends() {
 fn a_job_runs_with_its_own_switches() {
     let dir = scratch("switches");
     let lines = vec![
-        job(&dir, "phase2", PRINTS, 0.05, serde_json::json!({ "envOverrides": { "REE_PHYSICS_WORLD_PHASE": "2" } })),
-        job(&dir, "phase1", PRINTS, 0.05, serde_json::json!({ "envOverrides": { "REE_PHYSICS_WORLD_PHASE": "1" } })),
-        job(&dir, "unset", PRINTS, 0.05, serde_json::json!({ "envOverrides": { "REE_PHYSICS_WORLD_PHASE": null } })),
+        job(&dir, "phase2", PRINTS, 0.05, serde_json::json!({ "envOverrides": { "R_ENGINE_PHYSICS_WORLD_PHASE": "2" } })),
+        job(&dir, "phase1", PRINTS, 0.05, serde_json::json!({ "envOverrides": { "R_ENGINE_PHYSICS_WORLD_PHASE": "1" } })),
+        job(&dir, "unset", PRINTS, 0.05, serde_json::json!({ "envOverrides": { "R_ENGINE_PHYSICS_WORLD_PHASE": null } })),
     ];
     let (code, results, _) = stream(&lines, 3);
     assert_eq!(code, 0);
@@ -176,7 +176,7 @@ fn a_job_runs_with_its_own_switches() {
     assert_eq!(results["phase1"].0["summary"]["physicsClock"]["worldPhase"], 1, "{}", results["phase1"].1);
     assert_eq!(results["unset"].0["summary"]["physicsClock"]["worldPhase"], 0, "{}", results["unset"].1);
     for id in ["phase2", "phase1", "unset"] {
-        assert!(results[id].0["envReads"].as_array().unwrap().iter().any(|name| name == "REE_PHYSICS_WORLD_PHASE"));
+        assert!(results[id].0["envReads"].as_array().unwrap().iter().any(|name| name == "R_ENGINE_PHYSICS_WORLD_PHASE"));
     }
     let _ = std::fs::remove_dir_all(&dir);
 }
@@ -307,19 +307,19 @@ fn env_read_cost() {
         black_box(count);
         started.elapsed().as_secs_f64() * 1e9 / f64::from(ROUNDS)
     };
-    let read = || env_track::cached(Key::REE_TURN_MAP, &CELL, |value| value != Some("0"));
-    let plain = time(&|| *CELL.get_or_init(|| std::env::var("REE_TURN_MAP").as_deref() != Ok("0")));
+    let read = || env_track::cached(Key::R_ENGINE_TURN_MAP, &CELL, |value| value != Some("0"));
+    let plain = time(&|| *CELL.get_or_init(|| std::env::var("R_ENGINE_TURN_MAP").as_deref() != Ok("0")));
     let outside = time(&read);
     let inside = {
         let _env = env_track::enter(Some(env_track::Job::new([]).unwrap()));
         time(&read)
     };
     let other_set = {
-        let _env = env_track::enter(Some(env_track::Job::new([("REE_AERO", Some("0"))]).unwrap()));
+        let _env = env_track::enter(Some(env_track::Job::new([("R_ENGINE_AERO", Some("0"))]).unwrap()));
         time(&read)
     };
     let own = {
-        let _env = env_track::enter(Some(env_track::Job::new([("REE_TURN_MAP", Some("0"))]).unwrap()));
+        let _env = env_track::enter(Some(env_track::Job::new([("R_ENGINE_TURN_MAP", Some("0"))]).unwrap()));
         time(&read)
     };
     eprintln!("a read: plain OnceLock {plain:.2} ns; env_track outside a job {outside:.2} ns, in a job {inside:.2} ns, in a job setting another switch {other_set:.2} ns, in a job setting this one {own:.2} ns");

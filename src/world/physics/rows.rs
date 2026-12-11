@@ -62,7 +62,7 @@ pub struct CorrectionRateInputs {
     /// schedule (`spring_birth`).
     pub springs: Vec<[BodyId; 2]>,
     /// Ends of every hinge, ball, slider, cylinder and universal joint: a stiff spring's island that one of these also
-    /// holds keeps the plain constraint birth (REE_NEXTGEN_SPRING_JOINED_BIRTH in rate.rs).
+    /// holds keeps the plain constraint birth (R_ENGINE_NEXTGEN_SPRING_JOINED_BIRTH in rate.rs).
     pub rigid_ends: Vec<[BodyId; 2]>,
     /// Ends of every joint that pushes a row, a rope only while taut or stretched.
     pub row_ends: Vec<[BodyId; 2]>,
@@ -211,8 +211,8 @@ impl RateChange {
     /// Studio 0.749 keeps a promotion of a mature body to a finer rate until the first coarse start at least 60 ticks
     /// later, on the body's grid. Triggers: mechanism edits (`hold_fine`), velocity writes (`aligned_hold`), a free
     /// body's speed band narrowing below the width it was stepping at, in a frame that ends without contact
-    /// (`REE_PHYSICS_BAND_HOLD`), and a newborn's contact on its fine birth ticks pulling a mature free body into its
-    /// island (`rate::newborn_hold`, `REE_NEXTGEN_NEWBORN_HOLD`). An active hold at least as fine keeps its deadline.
+    /// (`R_ENGINE_PHYSICS_BAND_HOLD`), and a newborn's contact on its fine birth ticks pulling a mature free body into its
+    /// island (`rate::newborn_hold`, `R_ENGINE_NEXTGEN_NEWBORN_HOLD`). An active hold at least as fine keeps its deadline.
     /// Untested: a fast mature body landing on a resting mature free box (neither trigger covers it).
     pub fn hold(first: usize, previous: Option<Self>, stride: usize) -> Self {
         if let Some(change) = previous && change.before <= stride && first < change.tick {

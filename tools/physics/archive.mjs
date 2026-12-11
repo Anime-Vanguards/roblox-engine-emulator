@@ -12,8 +12,8 @@ export const nextgenRepositoryTarget = 68_000_000;
 const sha256 = bytes => createHash("sha256").update(bytes).digest("hex");
 
 export function archiveDirectory() {
-	if (process.env.REE_PHYSICS_ARCHIVE) return path.resolve(process.env.REE_PHYSICS_ARCHIVE);
-	return path.resolve(process.env.REE_PHYSICS_TRUTH_CACHE || path.join(here, "../../.cache/physics-truth"));
+	if (process.env.R_ENGINE_PHYSICS_ARCHIVE) return path.resolve(process.env.R_ENGINE_PHYSICS_ARCHIVE);
+	return path.resolve(process.env.R_ENGINE_PHYSICS_TRUTH_CACHE || path.join(here, "../../.cache/physics-truth"));
 }
 
 export function atomic(file, data) {
@@ -30,7 +30,7 @@ export function objectPath(key) {
 
 export class ArchiveUnavailable extends Error {
 	constructor(archive) {
-		super("Full reference unavailable. Restore object " + archive.sha256 + " in the physics archive or select it with REE_PHYSICS_ARCHIVE.");
+		super("Full reference unavailable. Restore object " + archive.sha256 + " in the physics archive or select it with R_ENGINE_PHYSICS_ARCHIVE.");
 		this.reference = { storage: "local archive", coverage: "unavailable", sha256: archive.sha256, takes: archive.count };
 	}
 }

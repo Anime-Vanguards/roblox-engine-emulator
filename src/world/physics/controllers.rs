@@ -4,7 +4,7 @@
 //! a GroundController is one constraint of 3 linear rows (stand along the floor normal, 2 move rows in its plane) and
 //! 3 angular rows (turn about the up axis, 2 balance rows); an AirController has 2 move rows and up to 4 angular rows. A
 //! ClimbController holds the root at a TrussPart its ClimbSensor sees; a SwimController (no water yet) takes the 3D command.
-//! Rows are emitted on Next Generation worlds only. Kill switch: `REE_CONTROLLERS=0`.
+//! Rows are emitted on Next Generation worlds only. Kill switch: `R_ENGINE_CONTROLLERS=0`.
 use std::{cell::RefCell, rc::Rc, sync::Arc};
 use glam::Vec3;
 use rustc_hash::FxHashMap;
@@ -105,38 +105,38 @@ struct Switches {
     on: bool,
     /// Activation threshold above the stand target: 0.0025·GroundOffset (0), or a constant 0.005 stud (1).
     threshold: u8,
-    /// The 0.95 footprint and the step-edge HitNormal (`REE_CONTROLLER_EDGE=0` turns both off).
+    /// The 0.95 footprint and the step-edge HitNormal (`R_ENGINE_CONTROLLER_EDGE=0` turns both off).
     edge: bool,
-    /// The ClimbSensor's ray below the centre (`REE_CONTROLLER_LADDER=0` casts from the centre).
+    /// The ClimbSensor's ray below the centre (`R_ENGINE_CONTROLLER_LADDER=0` casts from the centre).
     ladder: bool,
-    /// The stand's pose lift counts as a correction for the root's step rate (`REE_CONTROLLER_RATE=0` turns it off).
+    /// The stand's pose lift counts as a correction for the root's step rate (`R_ENGINE_CONTROLLER_RATE=0` turns it off).
     rate: bool,
     /// A floor velocity written at creation is not yet seen by a root born off the world step's grid
-    /// (`REE_CONTROLLER_CONVEYOR=0` sees it).
+    /// (`R_ENGINE_CONTROLLER_CONVEYOR=0` sees it).
     conveyor: bool,
     /// The slope rules: the centre's hit unless the footprint rises more than 0.2 above it, the longer reach ahead, the
-    /// hit's 0.01 skin, the stand target along the hit's leg and the walk's normal load (`REE_CONTROLLER_SLOPE=0` turns
+    /// hit's 0.01 skin, the stand target along the hit's leg and the walk's normal load (`R_ENGINE_CONTROLLER_SLOPE=0` turns
     /// them off).
     slope: bool,
     /// A GroundController's walk is a friction disc around its stand row (`Row::disc`): the planar rows' combined force is
     /// at most the stand row's times the steady walk coefficient, and there is no walk without a stand row
-    /// (`REE_CONTROLLER_DISC=0` bounds each planar row by the steady force whenever a floor is sensed).
+    /// (`R_ENGINE_CONTROLLER_DISC=0` bounds each planar row by the steady force whenever a floor is sensed).
     disc: bool,
     /// A new stand row (after a frame without one, or along another normal) acts only in the position stage while the root
-    /// separates from the floor (`REE_CONTROLLER_FRESH_STAND=0` solves its velocity too).
+    /// separates from the floor (`R_ENGINE_CONTROLLER_FRESH_STAND=0` solves its velocity too).
     fresh: bool,
-    /// A box face's edge hit lies along the edge where Studio's sensor puts it ([`edge_along`]; `REE_CONTROLLER_EDGE_ALONG=0`
+    /// A box face's edge hit lies along the edge where Studio's sensor puts it ([`edge_along`]; `R_ENGINE_CONTROLLER_EDGE_ALONG=0`
     /// keeps the centre's column).
     along: bool,
     /// A box face's edge HitNormal leans by the footprint's sample ahead when it reaches further back over the face than the
-    /// corners ([`edge_reach`]; `REE_CONTROLLER_LEAN_AHEAD=0` keeps the corners' reach).
+    /// corners ([`edge_reach`]; `R_ENGINE_CONTROLLER_LEAN_AHEAD=0` keeps the corners' reach).
     lean_ahead: bool,
     /// The AccelerationTime/DecelerationTime ramp steps by BaseMoveSpeed·MoveSpeedFactor/time times one float32 ulp under
     /// the cadence dt: Studio's ground-walk-accel and c07walkacc move vx by k·0.533333302 = k·32·0.0166666657 for f5-f17 at
-    /// 60 Hz, other rates unmeasured (`REE_CONTROLLER_RAMP_DT=0` steps by the cadence dt).
+    /// 60 Hz, other rates unmeasured (`R_ENGINE_CONTROLLER_RAMP_DT=0` steps by the cadence dt).
     ramp_dt: bool,
     /// Every row but a GroundController's linear ones (its stand row and walk) carries the joint compliance
-    /// (`REE_CONTROLLER_COMPLIANT=0` keeps them all rigid).
+    /// (`R_ENGINE_CONTROLLER_COMPLIANT=0` keeps them all rigid).
     compliant: bool,
 }
 
@@ -144,16 +144,16 @@ impl Switches {
     fn read() -> Self {
         use crate::env_track::{Key, var};
         let flag = |key: Key| var(key).and_then(|v| v.trim().parse::<u8>().ok());
-        Self { on: flag(Key::REE_CONTROLLERS) != Some(0), threshold: flag(Key::REE_CONTROLLER_THRESHOLD).unwrap_or(0),
-            edge: flag(Key::REE_CONTROLLER_EDGE) != Some(0), rate: flag(Key::REE_CONTROLLER_RATE) != Some(0),
-            ladder: flag(Key::REE_CONTROLLER_LADDER) != Some(0), conveyor: flag(Key::REE_CONTROLLER_CONVEYOR) != Some(0),
-            slope: flag(Key::REE_CONTROLLER_SLOPE) != Some(0),
-            disc: flag(Key::REE_CONTROLLER_DISC) != Some(0),
-            fresh: flag(Key::REE_CONTROLLER_FRESH_STAND) != Some(0),
-            along: flag(Key::REE_CONTROLLER_EDGE_ALONG) != Some(0),
-            lean_ahead: flag(Key::REE_CONTROLLER_LEAN_AHEAD) != Some(0),
-            ramp_dt: flag(Key::REE_CONTROLLER_RAMP_DT) != Some(0),
-            compliant: flag(Key::REE_CONTROLLER_COMPLIANT) != Some(0),
+        Self { on: flag(Key::R_ENGINE_CONTROLLERS) != Some(0), threshold: flag(Key::R_ENGINE_CONTROLLER_THRESHOLD).unwrap_or(0),
+            edge: flag(Key::R_ENGINE_CONTROLLER_EDGE) != Some(0), rate: flag(Key::R_ENGINE_CONTROLLER_RATE) != Some(0),
+            ladder: flag(Key::R_ENGINE_CONTROLLER_LADDER) != Some(0), conveyor: flag(Key::R_ENGINE_CONTROLLER_CONVEYOR) != Some(0),
+            slope: flag(Key::R_ENGINE_CONTROLLER_SLOPE) != Some(0),
+            disc: flag(Key::R_ENGINE_CONTROLLER_DISC) != Some(0),
+            fresh: flag(Key::R_ENGINE_CONTROLLER_FRESH_STAND) != Some(0),
+            along: flag(Key::R_ENGINE_CONTROLLER_EDGE_ALONG) != Some(0),
+            lean_ahead: flag(Key::R_ENGINE_CONTROLLER_LEAN_AHEAD) != Some(0),
+            ramp_dt: flag(Key::R_ENGINE_CONTROLLER_RAMP_DT) != Some(0),
+            compliant: flag(Key::R_ENGINE_CONTROLLER_COMPLIANT) != Some(0),
         }
     }
 }

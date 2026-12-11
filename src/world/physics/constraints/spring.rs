@@ -2,18 +2,18 @@ use super::{Pair, Rows};
 use super::distance::{Gains, idle_limit, idle_limits_on, upper_stop};
 use super::super::rows::{Logged, Row};
 
-/// REE_SPRING_STOP_WARM=0: a spring's length stop starts every solve from zero force, as before.
+/// R_ENGINE_SPRING_STOP_WARM=0: a spring's length stop starts every solve from zero force, as before.
 fn warm_stops() -> bool {
     static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
-    crate::env_track::cached(crate::env_track::Key::REE_SPRING_STOP_WARM, &ON, |value| value != Some("0"))
+    crate::env_track::cached(crate::env_track::Key::R_ENGINE_SPRING_STOP_WARM, &ON, |value| value != Some("0"))
 }
 
 /// Whether NextGen keeps a row for a spring with no gains (Stiffness and Damping 0, or MaxForce 0), as it does for a torsion
 /// spring at zero gains: a fixed zero impulse that moves nothing, one constraint with one linear row in the trace.
-/// REE_IDLE_SPRING_ROWS=0 drops the row again.
+/// R_ENGINE_IDLE_SPRING_ROWS=0 drops the row again.
 fn idle_springs_on() -> bool {
     static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
-    crate::env_track::cached(crate::env_track::Key::REE_IDLE_SPRING_ROWS, &ON, |value| value != Some("0"))
+    crate::env_track::cached(crate::env_track::Key::R_ENGINE_IDLE_SPRING_ROWS, &ON, |value| value != Some("0"))
 }
 
 pub(super) fn emit(pair: &Pair, rows: &mut Rows<'_>, rest: f32, gains: Gains, travel: Option<[f32; 2]>) {

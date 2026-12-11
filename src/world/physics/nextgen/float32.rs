@@ -22,14 +22,14 @@ use glam::{Mat3, Vec3};
 use super::{Eq, Kind, CONTACT_COMPLIANCE, CONTACT_POSITION_COMPLIANCE, DUAL_ITERATIONS, FINE, FIXED, PENALTY, PENALTY_FLOOR, PENALTY_MAX,
     POSITION_ANGULAR, POSITION_EXPONENT};
 
-/// Which islands take the float32 order: `REE_NG_FLOAT32=0` none (kill switch), `=single` one-body islands only (the
+/// Which islands take the float32 order: `R_ENGINE_NG_FLOAT32=0` none (kill switch), `=single` one-body islands only (the
 /// first form), otherwise every island with no body-body row whose bodies all qualify.
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub(super) enum Scope { Off, Single, Islands }
 
 pub(super) fn scope() -> Scope {
     static SCOPE: std::sync::OnceLock<Scope> = std::sync::OnceLock::new();
-    crate::env_track::cached(crate::env_track::Key::REE_NG_FLOAT32, &SCOPE, |v| match v {
+    crate::env_track::cached(crate::env_track::Key::R_ENGINE_NG_FLOAT32, &SCOPE, |v| match v {
         Some("0" | "off") => Scope::Off,
         Some("single") => Scope::Single,
         _ => Scope::Islands,
@@ -73,12 +73,12 @@ pub(super) struct Body32 {
     pub v0: [f32; 6],
     /// Gravity's magnitude, for a new contact's weight floor m·g.
     pub g: f32,
-    /// FRICTION-O's cold-contact law is on (not `REE_COLD_CONTACT=0`): a new contact's tangents take the weight's penalty.
+    /// FRICTION-O's cold-contact law is on (not `R_ENGINE_COLD_CONTACT=0`): a new contact's tangents take the weight's penalty.
     pub cold: bool,
-    /// FRICTION-O's warm tangent penalty is on (not `REE_WARM_TANGENT_RHO=0`): a warm contact's tangents take a penalty
+    /// FRICTION-O's warm tangent penalty is on (not `R_ENGINE_WARM_TANGENT_RHO=0`): a warm contact's tangents take a penalty
     /// sized by the friction force they carried, floored at the weight.
     pub warm: bool,
-    /// FRICTION-O's cold tangent cap is on (not `REE_COLD_TANGENT_CAP=0`): a new contact's weight penalty is capped at
+    /// FRICTION-O's cold tangent cap is on (not `R_ENGINE_COLD_TANGENT_CAP=0`): a new contact's weight penalty is capped at
     /// PenaltyMax.
     pub cold_cap: bool,
 }
@@ -103,7 +103,7 @@ impl Row32 {
     }
 }
 
-/// Whether a new contact's normal row takes Studio's impact order (kill switch `REE_NG_NEW_CONTACT_ORDER=0` restores the
+/// Whether a new contact's normal row takes Studio's impact order (kill switch `R_ENGINE_NG_NEW_CONTACT_ORDER=0` restores the
 /// carried order for it). Studio forms the bounce t = f32(e·|v_n|) once, as the row's target, with
 /// F = (μ·(t − Jṽ))·rate from ṽ after gravity, and ρ = P·rate² rather than P/h²: the bounce/custom-elastic and
 /// weights-body-dominant impact logs' first iterate is bit-exact with both. A carried contact keeps ρ = P/h²: with
@@ -114,13 +114,13 @@ impl Row32 {
 /// (its world-phase-3 impact, f23 vy 7.7e-6) and late-entry-bell g2 60 → 41.
 fn new_contact_order() -> bool {
     static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
-    crate::env_track::cached(crate::env_track::Key::REE_NG_NEW_CONTACT_ORDER, &ON, |v| !matches!(v, Some("0" | "off")))
+    crate::env_track::cached(crate::env_track::Key::R_ENGINE_NG_NEW_CONTACT_ORDER, &ON, |v| !matches!(v, Some("0" | "off")))
 }
 
 /// A contact tangent's (ρ, ρh) under FRICTION-O's tangent penalty (`share_tangent_penalties`), for a normal of
 /// reference mass `mass` that carried the friction force `carried` last step (None: a new contact). P =
 /// min(Penalty·max(m·g, |F_t|), PenaltyMax)·f32(1/240²); a new contact's is Penalty·m·g, capped when `cold_cap`
-/// (REE_COLD_TANGENT_CAP), in the cold law's own rounding. Floored at the row's effective mass `mu`; `h` is the step
+/// (R_ENGINE_COLD_TANGENT_CAP), in the cold law's own rounding. Floored at the row's effective mass `mu`; `h` is the step
 /// and `rate` the exact step rate 240/stride, as in `solve`.
 fn tangent_rho(mass: f64, g: f32, carried: Option<f32>, cold_cap: bool, mu: f32, h: f32, rate: f32) -> (f32, f32) {
     let p = match carried {
@@ -271,10 +271,10 @@ fn project(t: &mut [Row32], v: &[f32; 6], update: bool) {
     }
 }
 
-/// Whether a float32 island's position stage takes Studio's float32 order (kill switch `REE_NG_FLOAT32_POSITION=0`).
+/// Whether a float32 island's position stage takes Studio's float32 order (kill switch `R_ENGINE_NG_FLOAT32_POSITION=0`).
 pub(super) fn position_on() -> bool {
     static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
-    crate::env_track::cached(crate::env_track::Key::REE_NG_FLOAT32_POSITION, &ON, |v| !matches!(v, Some("0" | "off")))
+    crate::env_track::cached(crate::env_track::Key::R_ENGINE_NG_FLOAT32_POSITION, &ON, |v| !matches!(v, Some("0" | "off")))
 }
 
 /// A body of a float32 island, for its position stage: the solver mass, the principal inertia and frame, and the world
@@ -454,7 +454,7 @@ mod tests {
         let unit = 1.0 / (FINE * FINE) as f32;
         let weight = |mass: f64| PENALTY as f32 * (mass * f64::from(g)) as f32;
         let rho = |p: f32| (p / (h * h), p * rate);
-        // Just above the cap: PenaltyMax; REE_COLD_TANGENT_CAP=0 leaves the weight uncapped.
+        // Just above the cap: PenaltyMax; R_ENGINE_COLD_TANGENT_CAP=0 leaves the weight uncapped.
         assert!(weight(7000.0) > PENALTY_MAX as f32);
         assert_eq!(tangent_rho(7000.0, g, None, true, 1.0, h, rate), rho(PENALTY_MAX as f32 * unit));
         assert_eq!(tangent_rho(7000.0, g, None, false, 1.0, h, rate), rho(weight(7000.0) * unit));

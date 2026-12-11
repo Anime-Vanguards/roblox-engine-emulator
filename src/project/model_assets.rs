@@ -1540,7 +1540,7 @@ impl Decoding {
 /// `{"command":"asset","uri":"rbxassetid://<id>?version=<v>","out":<file>}`: the asset downloaded into
 /// `out`, its path as `file`; a reply with `error` is a failure), and handles any authentication the
 /// downloads need itself. ree passes it nothing but the requests and `--offline`.
-/// Its executable is `REE_ASSET_WORKER`.
+/// Its executable is `R_ENGINE_ASSET_WORKER`.
 /// A bundle file is
 /// the asset version the manifest pins, as uploaded (the worker's `asset` command:
 /// [`BundleShape::Uploaded`]; its `bundle` command writes only the children of the bundle's
@@ -1678,7 +1678,7 @@ fn windows_directory(get_directory: unsafe extern "system" fn(*mut u16, u32) -> 
 pub(crate) fn worker_variables() -> Vec<(&'static str, OsString)> {
     // each worker variable with the one that carries its lookup failure
     let workers = [
-        ("REE_ASSET_WORKER", "REE_ASSET_WORKER_ERROR"),
+        ("R_ENGINE_ASSET_WORKER", "R_ENGINE_ASSET_WORKER_ERROR"),
     ];
     let mut variables = Vec::new();
     for (name, error_name) in workers {
@@ -1691,7 +1691,7 @@ pub(crate) fn worker_variables() -> Vec<(&'static str, OsString)> {
             variables.push((error_name, error));
             continue;
         }
-        // REE_ASSET_WORKER is the only worker, and standalone_worker is its lookup
+        // R_ENGINE_ASSET_WORKER is the only worker, and standalone_worker is its lookup
         match standalone_worker() {
             Ok(executable) => variables.push((name, executable.into_os_string())),
             Err(error) => variables.push((error_name, error.into())),
@@ -1717,14 +1717,14 @@ fn format_worker_not_named(standalone_sources: Option<&[PathBuf]>) -> String {
                 format!("no roblox-engine-emulator Cargo.toml + Cargo.lock ancestor above {checked}")
             };
             format!(
-                "manifest bundles need an asset worker: running in standalone mode ({why}); set REE_ASSET_WORKER to the worker executable (and REE_ASSET_WORKER_ARGS for any arguments, using absolute paths because standalone workers run in the state dir), or run a build inside a roblox-engine-emulator checkout (docs/engine.md, \"Asset bundles\")"
+                "manifest bundles need an asset worker: running in standalone mode ({why}); set R_ENGINE_ASSET_WORKER to the worker executable (and R_ENGINE_ASSET_WORKER_ARGS for any arguments, using absolute paths because standalone workers run in the state dir), or run a build inside a roblox-engine-emulator checkout (docs/engine.md, \"Asset bundles\")"
             )
         }
-        None => "manifest bundles need an asset worker: set REE_ASSET_WORKER to the worker executable (and REE_ASSET_WORKER_ARGS for any arguments) (docs/engine.md, \"Asset bundles\")".to_string(),
+        None => "manifest bundles need an asset worker: set R_ENGINE_ASSET_WORKER to the worker executable (and R_ENGINE_ASSET_WORKER_ARGS for any arguments) (docs/engine.md, \"Asset bundles\")".to_string(),
     }
 }
 
-/// Splits `REE_ASSET_WORKER_ARGS` into argv tokens: whitespace-separated, with `'...'` verbatim single
+/// Splits `R_ENGINE_ASSET_WORKER_ARGS` into argv tokens: whitespace-separated, with `'...'` verbatim single
 /// quotes and `"..."` double quotes following Windows command-line backslash rules (backslashes are
 /// literal except runs immediately preceding `"`, where `2n` backslashes emit `n` backslashes and close
 /// the quote while `2n+1` emit `n` backslashes and a literal `"`).
@@ -1747,7 +1747,7 @@ fn parse_worker_args(raw: &str) -> Result<Vec<String>, String> {
                 match chars.next() {
                     Some('\'') => break,
                     Some(c) => current.push(c),
-                    None => return Err("REE_ASSET_WORKER_ARGS: unclosed ' quote".to_string()),
+                    None => return Err("R_ENGINE_ASSET_WORKER_ARGS: unclosed ' quote".to_string()),
                 }
             },
             '"' => loop {
@@ -1778,7 +1778,7 @@ fn parse_worker_args(raw: &str) -> Result<Vec<String>, String> {
                     Some(c) => current.push(c),
                     None => {
                         return Err(
-                            "REE_ASSET_WORKER_ARGS: unclosed \" quote (use single quotes '...' for paths with a trailing backslash, or double the trailing backslash before \")"
+                            "R_ENGINE_ASSET_WORKER_ARGS: unclosed \" quote (use single quotes '...' for paths with a trailing backslash, or double the trailing backslash before \")"
                                 .to_string(),
                         );
                     }
@@ -1812,7 +1812,7 @@ fn standalone_worker() -> Result<PathBuf, String> {
 }
 
 fn resolve_named_worker() -> Result<PathBuf, String> {
-    let named = named_worker("REE_ASSET_WORKER").unwrap_or_else(|| Err(worker_not_named()));
+    let named = named_worker("R_ENGINE_ASSET_WORKER").unwrap_or_else(|| Err(worker_not_named()));
     named.and_then(|executable| resolve_executable(&executable))
 }
 
@@ -1836,7 +1836,7 @@ impl AssetWorker {
             return standalone_worker();
         }
         // host mode keeps the lookup it had before standalone binaries
-        std::env::var_os("REE_ASSET_WORKER")
+        std::env::var_os("R_ENGINE_ASSET_WORKER")
             .filter(|v| !v.is_empty())
             .map(PathBuf::from)
             .ok_or_else(worker_not_named)
@@ -1844,8 +1844,8 @@ impl AssetWorker {
 
     fn worker_args(executable: &Path, standalone: bool) -> Result<Vec<String>, String> {
         let _ = standalone;
-        if let Some(raw) = std::env::var_os("REE_ASSET_WORKER_ARGS").filter(|v| !v.is_empty()) {
-            let text = raw.into_string().map_err(|_| "REE_ASSET_WORKER_ARGS is not valid UTF-8".to_string())?;
+        if let Some(raw) = std::env::var_os("R_ENGINE_ASSET_WORKER_ARGS").filter(|v| !v.is_empty()) {
+            let text = raw.into_string().map_err(|_| "R_ENGINE_ASSET_WORKER_ARGS is not valid UTF-8".to_string())?;
             let args = parse_worker_args(&text)?;
             if !args.is_empty() {
                 return Ok(args);
@@ -1869,9 +1869,9 @@ impl AssetWorker {
             std::fs::create_dir_all(&state).map_err(|error| error.to_string())?;
             // the same environment a service is keyed and started with, so a direct and a served worker see one
             command.env_clear().envs(crate::launch::worker_environment());
-            command.current_dir(&state).env("RUR_STATE_DIR", &state);
+            command.current_dir(&state).env("R_INTERFACE_STATE_DIR", &state);
             // a relative spelling of the worker would lead elsewhere from the state dir
-            command.env("REE_ASSET_WORKER", &executable);
+            command.env("R_ENGINE_ASSET_WORKER", &executable);
             working_directory = Some(state);
         }
         if self.offline {
@@ -3177,7 +3177,7 @@ mod tests {
         let _ = std::fs::remove_dir_all(&directory);
     }
 
-    /// `REE_CONVERSION_DIGEST` included from `OUT_DIR/conversion_digest.rs` matches `build.rs`'s
+    /// `R_ENGINE_CONVERSION_DIGEST` included from `OUT_DIR/conversion_digest.rs` matches `build.rs`'s
     /// FNV-1a digest over `INPUTS` and keys `<bundle>.plan` identically.
     #[test]
     fn conversion_digest_matches_build_script_and_keys_plans() {
@@ -3261,14 +3261,14 @@ mod tests {
         assert!(standalone_msg.contains("standalone mode"), "{standalone_msg}");
         assert!(standalone_msg.contains("Cargo.toml + Cargo.lock"), "{standalone_msg}");
         assert!(standalone_msg.contains(r"C:\tools\ree.exe"), "{standalone_msg}");
-        assert!(standalone_msg.contains("set REE_ASSET_WORKER"), "{standalone_msg}");
-        assert!(standalone_msg.contains("REE_ASSET_WORKER_ARGS"), "{standalone_msg}");
+        assert!(standalone_msg.contains("set R_ENGINE_ASSET_WORKER"), "{standalone_msg}");
+        assert!(standalone_msg.contains("R_ENGINE_ASSET_WORKER_ARGS"), "{standalone_msg}");
         assert!(standalone_msg.contains("state dir"), "{standalone_msg}");
         assert!(standalone_msg.contains("checkout"), "{standalone_msg}");
 
         let plain_msg = format_worker_not_named(None);
-        assert!(plain_msg.contains("set REE_ASSET_WORKER"), "{plain_msg}");
-        assert!(plain_msg.contains("REE_ASSET_WORKER_ARGS"), "{plain_msg}");
+        assert!(plain_msg.contains("set R_ENGINE_ASSET_WORKER"), "{plain_msg}");
+        assert!(plain_msg.contains("R_ENGINE_ASSET_WORKER_ARGS"), "{plain_msg}");
         assert!(!plain_msg.contains("standalone mode"), "{plain_msg}");
     }
 

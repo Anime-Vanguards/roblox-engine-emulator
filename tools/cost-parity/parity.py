@@ -104,9 +104,9 @@ def run_ree(args):
         empty = Path(folder) / "roots"
         empty.mkdir()
         env = dict(os.environ)
-        env["REE_WORK_COUNTERS"] = "1"  # each row also gets the VM's counts of one round (fit.py)
+        env["R_ENGINE_WORK_COUNTERS"] = "1"  # each row also gets the VM's counts of one round (fit.py)
         if args.device:
-            env["REE_DEVICE"] = args.device
+            env["R_ENGINE_DEVICE"] = args.device
         # (the job writes its ModuleScripts' Source, which a game script is refused: identity 4, as the engine side's job runs)
         command = [str(ree), "run", "--harness", str(harness), "--roots", str(empty), "--seconds", "3600", "--identity", "4"]
         started = time.time()

@@ -654,7 +654,7 @@ pub fn screen(app: &mut ree_profile_view::app::App, keys: &str, cols: u16, rows:
     ree_profile_view::export::text(&ree_profile_view::cli::screen(app, cols, rows))
 }
 
-/// Compares a screen with its snapshot in tests/snapshots (REE_VIEW_BLESS=1 writes them); the folders of the
+/// Compares a screen with its snapshot in tests/snapshots (R_ENGINE_VIEW_BLESS=1 writes them); the folders of the
 /// fixture's temporary files are replaced by `<tmp>`
 pub fn snapshot(name: &str, text: &str, temp: &Path) {
     let temp_text = temp.to_string_lossy().to_string();
@@ -664,14 +664,14 @@ pub fn snapshot(name: &str, text: &str, temp: &Path) {
         text = text.replace(&alt, "<tmp>");
     }
     let file = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests").join("snapshots").join(format!("{name}.txt"));
-    // (REE_VIEW_BLESS=1 writes beside the tests; a folder writes there instead, for a build in another tree)
-    if let Some(bless) = std::env::var_os("REE_VIEW_BLESS") {
+    // (R_ENGINE_VIEW_BLESS=1 writes beside the tests; a folder writes there instead, for a build in another tree)
+    if let Some(bless) = std::env::var_os("R_ENGINE_VIEW_BLESS") {
         let file = if bless == "1" { file } else { PathBuf::from(bless).join(format!("{name}.txt")) };
         std::fs::create_dir_all(file.parent().unwrap()).unwrap();
         std::fs::write(&file, &text).unwrap();
         return;
     }
-    let expected = std::fs::read_to_string(&file).unwrap_or_else(|_| panic!("no snapshot {}: run the tests with REE_VIEW_BLESS=1 and read it", file.display()));
+    let expected = std::fs::read_to_string(&file).unwrap_or_else(|_| panic!("no snapshot {}: run the tests with R_ENGINE_VIEW_BLESS=1 and read it", file.display()));
     let expected = expected.replace("\r\n", "\n");
     if expected != text {
         let mut report = String::new();
@@ -683,6 +683,6 @@ pub fn snapshot(name: &str, text: &str, temp: &Path) {
         if expected.lines().count() != text.lines().count() {
             report.push_str(&format!("lines: want {}, got {}\n", expected.lines().count(), text.lines().count()));
         }
-        panic!("snapshot {name} differs (REE_VIEW_BLESS=1 rewrites it):\n{report}\n--- got ---\n{text}");
+        panic!("snapshot {name} differs (R_ENGINE_VIEW_BLESS=1 rewrites it):\n{report}\n--- got ---\n{text}");
     }
 }

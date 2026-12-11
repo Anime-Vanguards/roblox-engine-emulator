@@ -562,10 +562,10 @@ pub fn set_job_tokens(total: usize) {
     let _ = TOKENS.set(Tokens { total: total.max(1), used: AtomicUsize::new(0), pools: Mutex::new(Vec::new()) });
 }
 
-/// `REE_JOB_PARALLEL_TOKENS=0` keeps every stream job on its own thread
+/// `R_ENGINE_JOB_PARALLEL_TOKENS=0` keeps every stream job on its own thread
 fn tokens_on() -> bool {
     static ON: OnceLock<bool> = OnceLock::new();
-    *ON.get_or_init(|| std::env::var_os("REE_JOB_PARALLEL_TOKENS").is_none_or(|value| value != "0"))
+    *ON.get_or_init(|| std::env::var_os("R_ENGINE_JOB_PARALLEL_TOKENS").is_none_or(|value| value != "0"))
 }
 
 struct JobTls {
@@ -589,7 +589,7 @@ pub struct JobThreads {
 /// Runs this thread's physics as a stream job's until the returned guard drops: on its own thread, with up to
 /// `max_threads - 1` helpers of a pool of its own while the process's tokens ([`set_job_tokens`]) have them free. A job
 /// takes free tokens as a step starts and gives back, at its next step, what jobs that started since lack.
-/// `REE_JOB_PARALLEL_TOKENS=0` keeps it on its own thread. Its result bits are the same at any count (the module's doc).
+/// `R_ENGINE_JOB_PARALLEL_TOKENS=0` keeps it on its own thread. Its result bits are the same at any count (the module's doc).
 pub fn enter_job(max_threads: usize) -> JobThreads {
     let max = if tokens_on() { max_threads.clamp(1, MAX_WORKERS) } else { 1 };
     let tokens = TOKENS.get_or_init(|| {
@@ -1462,7 +1462,7 @@ mod tests {
         for max in [1usize, 2, 4, 8] {
             let reference = reference.clone();
             std::thread::spawn(move || {
-                let job = env_track::Job::new([("REE_TURN_MAP", Some("0"))]).unwrap();
+                let job = env_track::Job::new([("R_ENGINE_TURN_MAP", Some("0"))]).unwrap();
                 let _env = env_track::enter(Some(job.clone()));
                 let threads = enter_job(max);
                 let _step = begin_step();
@@ -1473,7 +1473,7 @@ mod tests {
                     for _ in 0..2000 {
                         std::hint::spin_loop();
                     }
-                    let seen = env_track::var(Key::REE_TURN_MAP);
+                    let seen = env_track::var(Key::R_ENGINE_TURN_MAP);
                     *slot = ((index as u64).wrapping_mul(2_654_435_761) ^ 7, seen.as_deref() == Some("0"), std::thread::current().id());
                 });
                 assert!(values.iter().all(|(_, own, _)| *own), "a task did not see the job's value");
@@ -1484,7 +1484,7 @@ mod tests {
                 drop(threads);
                 // (its tokens and pool given back with the job)
                 assert_eq!(JOB_TLS.with(|job| (job.max.get(), job.held.get(), job.pool.get().is_some())), (0, 0, false));
-                assert!(job.reads().names.contains(&"REE_TURN_MAP"));
+                assert!(job.reads().names.contains(&"R_ENGINE_TURN_MAP"));
             })
             .join()
             .unwrap();

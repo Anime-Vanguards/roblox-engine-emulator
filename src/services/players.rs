@@ -711,7 +711,7 @@ pub(crate) fn join(lua: &Lua, engine: &Rc<Engine>, mut profile: Rc<crate::client
         if !own && clients.contains(&(user_id, true)) {
             // (a run given a client profile, --client-profile or its environment variable: a source besides the device shorthands
             // launch.rs client_profiles records)
-            let profiled = engine.profile().sources.iter().any(|source| source != "REE_DEVICE" && source != "--device");
+            let profiled = engine.profile().sources.iter().any(|source| source != "R_ENGINE_DEVICE" && source != "--device");
             let whose = if profiled { "a client of the run (--client-profile)" } else { "the run's loopback client" };
             return Err(format!("user {user_id} is {whose}: give the player an identity.userId of its own"));
         }

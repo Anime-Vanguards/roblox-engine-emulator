@@ -156,7 +156,7 @@ pub(super) fn step_fraction(distances: &[ActiveDistance], eqs: &[Eq], rhs: &[f64
 }
 
 /// A distance row's tension Hessian as it reaches the island's Hessian: one
-/// transverse row at a time (REE_DISTANCE_PROJECTOR=0), or the rope's rows
+/// transverse row at a time (R_ENGINE_DISTANCE_PROJECTOR=0), or the rope's rows
 /// already summed into one 6x6 block per pair of ends, [side][side].
 pub(super) enum Tension<'a> { Row(f64), Blocks(&'a [[[f64; 36]; 2]; 2]) }
 
@@ -177,7 +177,7 @@ fn tension_sums(transverse: &[[[f64; 6]; 2]], weight: f64) -> [[[f64; 36]; 2]; 2
 /// By default these are the projected unit axes, e_i - a_i a, so an axis with
 /// no component along a world axis couples nothing into it: a pendulum swinging
 /// in the xy plane keeps z exactly 0, as Studio 0.749 does (L3-CONSTRAINTS §6,
-/// cradle-tangent-start). REE_DISTANCE_PROJECTOR=0 restores the two
+/// cradle-tangent-start). R_ENGINE_DISTANCE_PROJECTOR=0 restores the two
 /// any_orthonormal_vector tangents, whose cross terms cancel only to rounding.
 fn transverse_basis(axis: DVec3) -> ([DVec3; 3], usize) {
     if projector_rows() {
@@ -191,7 +191,7 @@ fn transverse_basis(axis: DVec3) -> ([DVec3; 3], usize) {
 
 pub(super) fn projector_rows() -> bool {
     static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
-    crate::env_track::cached(crate::env_track::Key::REE_DISTANCE_PROJECTOR, &ON, |value| value != Some("0"))
+    crate::env_track::cached(crate::env_track::Key::R_ENGINE_DISTANCE_PROJECTOR, &ON, |value| value != Some("0"))
 }
 
 fn radial_motion(axis: DVec3, inverse_radius: f64, velocity: DVec3, dt: f64) -> (DVec3, f64) {

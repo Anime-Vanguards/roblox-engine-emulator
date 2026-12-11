@@ -6,18 +6,18 @@ use super::{Manifold, Pose, Shape};
 /// A face counts as the contact's face when its normal is this close to the contact normal.
 const ALIGNED: f64 = 1.0 - 1e-6;
 
-/// Whether FLOAT-O's box–box rule is on: the framed reading here and nextgen/mod.rs `box_admission`. `REE_NEXTGEN_C7=0`
+/// Whether FLOAT-O's box–box rule is on: the framed reading here and nextgen/mod.rs `box_admission`. `R_ENGINE_NEXTGEN_C7=0`
 /// restores the 1e-4 box-box first-contact tolerance and the world reading, for scoring the change.
 pub fn c7_on() -> bool {
     static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
-    crate::env_track::cached(crate::env_track::Key::REE_NEXTGEN_C7, &ON, |value| value != Some("0"))
+    crate::env_track::cached(crate::env_track::Key::R_ENGINE_NEXTGEN_C7, &ON, |value| value != Some("0"))
 }
 
 /// Whether a wedge's or corner wedge's own face keeps an overlap under half a float32 step from a box
-/// (`round_to_faces`). `REE_NG_WEDGE_UNROUNDED=0` rounds it away again, as every faced solid did before.
+/// (`round_to_faces`). `R_ENGINE_NG_WEDGE_UNROUNDED=0` rounds it away again, as every faced solid did before.
 pub fn wedge_unrounded() -> bool {
     static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
-    crate::env_track::cached(crate::env_track::Key::REE_NG_WEDGE_UNROUNDED, &ON, |value| value != Some("0"))
+    crate::env_track::cached(crate::env_track::Key::R_ENGINE_NG_WEDGE_UNROUNDED, &ON, |value| value != Some("0"))
 }
 
 /// Clears the overlaps that a float32 coordinate in a face's own frame cannot hold. Studio measures a point against a
