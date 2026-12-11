@@ -3882,8 +3882,13 @@ impl<'a> Pass<'a> {
                 full_h: None,
             });
             let parent = Record { scale: 1.0, visible: true, generation: self.l.generation, ..Record::default() };
-            // (a root held by nothing sits at (0, 0) whatever its Position: `unheld`)
-            let at = self.loose.then_some((0.0, 0.0));
+            // A GuiObject root sits at (0, 0) whatever its Position and AnchorPoint, held by nothing (`unheld`) as in the DataModel
+            // with no LayerCollector above it. Measured in Roblox 0.747, a playing client and a server (tools/parity/probes/
+            // gui_roots.luau): a 5 x 1 frame at (1, 2) in a Folder of the Workspace, in the Workspace, a Model, a part,
+            // ReplicatedStorage or StarterGui reads 5 x 1 at (0, 0), one anchored at 0.5 too, and its descendants are laid out from
+            // there. (A host's GUI held by nothing, `Layout::unheld_on_screen`, is placed by its Position.)
+            let on_screen = self.l.unheld_on_screen && self.state.dom.get(root).is_some_and(|instance| instance.parent.is_none());
+            let at = (!on_screen).then_some((0.0, 0.0));
             let mut record = self.place_child(root, &parent, sized.w, sized.h, at, false, Some((sized.base_w, sized.base_h)));
             if let Some(start) = sized.start_y {
                 start_at(&mut record, start);

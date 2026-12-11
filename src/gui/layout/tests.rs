@@ -1572,3 +1572,37 @@ fn a_grid_item_takes_its_constraints_in_its_cell() {
         assert!(lines.contains(&format!("print: {line}")), "{line}: {lines:#?}");
     }
 }
+
+fn client_options() -> Options {
+    Options { mode: "play".into(), ..Options::default() }
+}
+
+/// A GuiObject in the DataModel with no LayerCollector above it sits at (0, 0) whatever its Position and AnchorPoint, as one
+/// held by nothing does, on a client and a server; its descendants are laid out from it. Measured in Roblox 0.747
+/// (tools/parity/probes/gui_roots.luau).
+#[test]
+fn a_gui_object_with_no_layer_collector_above_it_sits_at_the_origin() {
+    let source = r#"
+        local function V(Value) return `{Value.X},{Value.Y}` end
+        local Folder = Instance.new("Folder")
+        Folder.Parent = workspace
+        local F = Instance.new("Frame")
+        F.Size = UDim2.fromOffset(5, 1)
+        F.Position = UDim2.fromOffset(1, 2)
+        F.Parent = Folder
+        local A = Instance.new("Frame")
+        A.Size = UDim2.fromOffset(10, 10)
+        A.Position = UDim2.fromOffset(1, 2)
+        A.AnchorPoint = Vector2.new(0.5, 0.5)
+        A.Parent = game:GetService("ReplicatedStorage")
+        local Child = Instance.new("Frame")
+        Child.Position = UDim2.fromOffset(3, 4)
+        Child.Parent = A
+        task.wait()
+        print("roots", V(F.AbsoluteSize), V(F.AbsolutePosition), V(A.AbsolutePosition), V(Child.AbsolutePosition))
+    "#;
+    for options in [client_options(), server_options()] {
+        let (lines, _) = run_plain(options, source, 0.1);
+        assert!(lines.contains(&"print: roots 5,1 0,0 0,0 3,4".to_string()), "{lines:#?}");
+    }
+}
