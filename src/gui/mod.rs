@@ -6,8 +6,9 @@
 //! AbsoluteWindowSize, AbsoluteContentSize, AbsoluteCellSize and AbsoluteCellCount, TextBounds and TextFits, CanvasPosition
 //! clamped, UIPageLayout navigation, with their Changed signals after each frame's layout.
 //!
-//! Every client and edit engine has it ([`install`], at Engine.Start before the host's layers); a server lays nothing out,
-//! and `REE_GUI_LAYOUT=0` leaves it out (those members then keep their static values). A host that draws the GUI reads the layout's records (`Engine::layout`), lays
+//! Every engine has it ([`install`], at Engine.Start before the host's layers): a client and an edit engine lay their GUI out
+//! as a client does, a server only for its scripts' reads, with no text measured (layout/install.rs `install_server`), and
+//! `REE_GUI_LAYOUT=0` leaves it out (those members then keep their static values). A host that draws the GUI reads the layout's records (`Engine::layout`), lays
 //! text out with its fonts ([`set_text_layouter`]) and hears of a script's reads of an object's rectangle
 //! ([`set_laid_out`]).
 
@@ -23,7 +24,7 @@ pub mod world;
 use std::{
     any::Any,
     cell::{Cell, RefCell},
-    rc::Rc,
+    rc::{Rc, Weak},
     sync::OnceLock,
 };
 
@@ -43,6 +44,10 @@ pub struct Gui {
     text: RefCell<Rc<dyn text::TextLayouter>>,
     /// A host's handler of a script's read of an object's AbsolutePosition, AbsoluteSize or AbsoluteRotation
     laid_out: LaidOutHandler,
+    /// A server's layout before its scripts' first read: the engine it starts in then ([`wake`])
+    asleep: RefCell<Option<Weak<Engine>>>,
+    /// Whether `asleep` holds an engine (one load on every read)
+    sleeping: Cell<bool>,
 }
 
 impl Default for Gui {
@@ -53,6 +58,8 @@ impl Default for Gui {
             path_frames: RefCell::default(),
             text: RefCell::new(Rc::new(text::StudioText)),
             laid_out: Cell::new(None),
+            asleep: RefCell::new(None),
+            sleeping: Cell::new(false),
         }
     }
 }
@@ -66,6 +73,8 @@ impl Gui {
         let ree: Rc<dyn text::TextLayouter> = Rc::new(text::StudioText);
         drop(std::mem::replace(&mut *self.text.borrow_mut(), ree));
         self.laid_out.set(None);
+        self.sleeping.set(false);
+        drop(self.asleep.borrow_mut().take());
     }
 
     /// Who lays text out for the layout now
@@ -81,14 +90,43 @@ pub fn enabled() -> bool {
 
 /// Installs the GUI's layout in `engine` (Engine.Start, after the engine's own behaviours, before the host's layers): its
 /// state, invalidation hooks, getters, setters, methods and per-frame pass, and the LayerCollectors' order. Once: a later
-/// call does nothing (a host's layer installs it in an engine started with `REE_GUI_LAYOUT=0`).
+/// call does nothing (a host's layer installs it in an engine started with `REE_GUI_LAYOUT=0`). A server's layout has its
+/// getters, setters and methods only, and the rest from its scripts' first read ([`wake`]; layout/install.rs `install_server`).
 pub fn install(engine: &Rc<Engine>) {
-    if engine.gui.layout.borrow().is_some() {
+    if engine.gui.layout.borrow().is_some() || engine.gui.sleeping.get() {
+        return;
+    }
+    if engine.options.server() {
+        layout::install_server(engine);
+        *engine.gui.asleep.borrow_mut() = Some(Rc::downgrade(engine));
+        engine.gui.sleeping.set(true);
         return;
     }
     layout::install(engine);
     path2d_layout::install(engine);
     layers::install(engine);
+}
+
+/// A script reads or writes what a server lays out: its layout starts (state and invalidation hooks; once, and nothing on a
+/// client, whose layout started with the engine). Until then a server run pays nothing for a GUI it never reads.
+#[inline]
+pub(crate) fn wake(engine: &Engine) {
+    if engine.gui.sleeping.get() {
+        wake_server(engine);
+    }
+}
+
+#[cold]
+fn wake_server(engine: &Engine) {
+    // (the hooks are taken while a hook runs: the next read starts it)
+    if engine.hooks.try_borrow_mut().is_err() {
+        return;
+    }
+    engine.gui.sleeping.set(false);
+    let owner = engine.gui.asleep.borrow_mut().take();
+    if let Some(engine) = owner.and_then(|owner| owner.upgrade()) {
+        layout::start(&engine);
+    }
 }
 
 /// A host lays the layout's text out with `layouter` from now on (its fonts; [`text::TextMeasure::drawn`] carries what it

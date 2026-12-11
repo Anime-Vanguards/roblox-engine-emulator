@@ -1411,3 +1411,122 @@ fn a_tree_held_by_nothing_is_sized_but_not_placed_and_reports_no_text_bounds() {
     assert!(lines.contains(&"print: loose 120,40 0,0 60,20 0,0 800,600 50,30".to_string()), "{lines:#?}");
     assert!(lines.contains(&"print: parented 120,40 60,20 10,10".to_string()), "{lines:#?}");
 }
+
+/// Runs `source` as a script's chunk in an engine started with `options`, runs virtual time to `until`, and returns the
+/// output lines and the engine.
+fn run_plain(options: Options, source: &str, until: f64) -> (Vec<String>, Rc<Engine>) {
+    let engine = Engine::new(options).expect("engine");
+    let lua = Lua::new();
+    engine_lua::start(&lua, &engine).expect("start");
+    let script = {
+        let mut state = engine.state.borrow_mut();
+        let class = engine.reflection.class_id("ModuleScript").unwrap();
+        crate::instance::create_named(&mut state, &engine.reflection, class, "Test")
+    };
+    let env = engine_lua::modules::environment(&lua, &engine, script).expect("environment");
+    let function = lua.load(source).set_name("=Test").set_environment(env).into_function().expect("compile");
+    let call = engine_lua::globals::call(&lua, &engine, function, LuaMultiValue::new()).expect("call");
+    if let CallOutcome::Failed(message, _) = call.outcome().unwrap() {
+        panic!("test script failed: {message}");
+    }
+    scheduler::run_until(&lua, &engine, until).expect("frames");
+    let lines = engine.state.borrow().output.entries.iter().map(|e| format!("{}: {}", e.kind, e.message)).collect();
+    (lines, engine)
+}
+
+fn server_options() -> Options {
+    Options { mode: "play".into(), run_context: crate::RunContext::Server, local_player: false, ..Options::default() }
+}
+
+/// A server lays out what its scripts read, as a client does, on an 800 x 600 screen with no inset, and measures no text; a
+/// BillboardGui is 0 x 0 there. Measured in Roblox 0.747, a server of a play session (tools/parity/probes/gui_server.luau).
+#[test]
+fn a_server_lays_out_what_its_scripts_read() {
+    let (lines, _) = run_plain(
+        server_options(),
+        r#"
+        local function V(Value) return `{Value.X},{Value.Y}` end
+        local Gui = Instance.new("ScreenGui")
+        local F = Instance.new("Frame")
+        F.Size = UDim2.fromOffset(100, 50)
+        F.Position = UDim2.fromOffset(10, 20)
+        local L = Instance.new("TextLabel")
+        L.Size = UDim2.fromScale(0.5, 0.5)
+        L.Text = "Hello"
+        L.Parent = F
+        local S = Instance.new("Frame")
+        S.Size = UDim2.fromScale(0.5, 0.25)
+        S.Position = UDim2.fromScale(0.5, 0.5)
+        S.Parent = Gui
+        F.Parent = Gui
+        Gui.Parent = game:GetService("StarterGui")
+        print("read", V(F.AbsoluteSize), V(F.AbsolutePosition), V(L.AbsoluteSize), V(L.AbsolutePosition), V(S.AbsoluteSize), V(S.AbsolutePosition), V(Gui.AbsoluteSize))
+        print("text", V(L.TextBounds), L.TextFits)
+        local Part = Instance.new("Part")
+        Part.Parent = workspace
+        local Billboard = Instance.new("BillboardGui")
+        Billboard.Size = UDim2.fromOffset(200, 50)
+        local BF = Instance.new("Frame")
+        BF.Size = UDim2.fromOffset(30, 30)
+        BF.Position = UDim2.new(0.5, 3, 0, 4)
+        BF.Parent = Billboard
+        Billboard.Parent = Part
+        print("billboard", V(Billboard.AbsoluteSize), V(BF.AbsoluteSize), V(BF.AbsolutePosition))
+        "#,
+        0.1,
+    );
+    assert!(lines.contains(&"print: read 100,50 10,20 50,25 10,20 400,150 400,300 800,600".to_string()), "{lines:#?}");
+    assert!(lines.contains(&"print: text 0,0 false".to_string()), "{lines:#?}");
+    assert!(lines.contains(&"print: billboard 0,0 30,30 3,4".to_string()), "{lines:#?}");
+}
+
+/// A server run that reads no layout does no layout work: the layout's state and hooks start at the first read. After it, a
+/// ScreenGui a read laid out is laid out at every frame while it stays in the DataModel, and one never read is not (its
+/// Changed does not fire).
+#[test]
+fn a_server_lays_out_nothing_until_a_script_reads_it() {
+    let (lines, engine) = run_plain(
+        server_options(),
+        r#"
+        local Gui = Instance.new("ScreenGui")
+        local F = Instance.new("Frame")
+        F.Size = UDim2.fromOffset(100, 50)
+        F.Parent = Gui
+        Gui.Parent = game:GetService("StarterGui")
+        F.Position = UDim2.fromOffset(5, 5)
+        "#,
+        0.2,
+    );
+    assert!(lines.iter().all(|line| !line.starts_with("error")), "{lines:#?}");
+    assert!(engine.layout().borrow().is_none(), "a server run that reads no layout starts none");
+
+    let (lines, engine) = run_plain(
+        server_options(),
+        r#"
+        local function Watch(Gui)
+            local F = Instance.new("Frame")
+            F.Position = UDim2.fromOffset(30, 40)
+            local Count = 0
+            F:GetPropertyChangedSignal("AbsolutePosition"):Connect(function() Count += 1 end)
+            F.Parent = Gui
+            for _ = 1, 3 do task.wait() end
+            return Count
+        end
+        local Read = Instance.new("ScreenGui")
+        Read.Parent = game:GetService("StarterGui")
+        print("read", Read.AbsoluteSize)
+        local Never = Instance.new("ScreenGui")
+        Never.Parent = game:GetService("StarterGui")
+        print("never read", Watch(Never), "read once", Watch(Read))
+        Read.Parent = nil
+        task.wait()
+        Read.Parent = game:GetService("StarterGui")
+        print("out and back", Watch(Read))
+        "#,
+        0.5,
+    );
+    assert!(engine.layout().borrow().is_some());
+    assert!(lines.contains(&"print: read 800, 600".to_string()), "{lines:#?}");
+    assert!(lines.contains(&"print: never read 0 read once 1".to_string()), "{lines:#?}");
+    assert!(lines.contains(&"print: out and back 0".to_string()), "{lines:#?}");
+}

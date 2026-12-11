@@ -669,38 +669,6 @@
 			"why": "a server's BreakJoints leaves WeldConstraints in place from about a second into the session (backlog BREAKJOINTS-WC-SERVER); ree takes them out"
 		}
 	],
-	"style_pseudo": [
-		{
-			"line": "size constraint 50, 40 | children 2 descendants 2 added 0 | find nil nil | query ok 0",
-			"why": "a pseudo-instance takes effect in layout (a ::UISizeConstraint limits AbsoluteSize, a ::UIListLayout places the children): AbsoluteSize and AbsolutePosition need a GUI layout (run.mjs --rur; UI styling package ST4)"
-		},
-		{
-			"line": "with a real constraint 30, 200",
-			"why": "a pseudo-instance takes effect in layout (a ::UISizeConstraint limits AbsoluteSize, a ::UIListLayout places the children): AbsoluteSize and AbsolutePosition need a GUI layout (run.mjs --rur; UI styling package ST4)"
-		},
-		{
-			"line": "list layout 200, 200 | B 0, 0 | L1 0, 105",
-			"why": "a pseudo-instance takes effect in layout (a ::UISizeConstraint limits AbsoluteSize, a ::UIListLayout places the children): AbsoluteSize and AbsolutePosition need a GUI layout (run.mjs --rur; UI styling package ST4)"
-		},
-		{
-			"line": "no rule makes it 200, 200 | B 0, 0 | L1 0, 0 | getstyled error GetStyled: Selector segment 'UIListLayout' not found (pseudo-instance does not exist)",
-			"why": "a pseudo-instance takes effect in layout (a ::UISizeConstraint limits AbsoluteSize, a ::UIListLayout places the children): AbsoluteSize and AbsolutePosition need a GUI layout (run.mjs --rur; UI styling package ST4)"
-		}
-	],
-	"style_queries": [
-		{
-			"line": "  F under UIScale 2 200, 100",
-			"why": "a server lays its GUI out once a script reads a size (F.AbsoluteSize, Gui.AbsoluteSize), and its queries compare those sizes from then on: plain ree lays nothing out (a GUI layout (run.mjs --rur; UI styling package ST4))"
-		},
-		{
-			"line": "min half the gui, F scale 0.5 | active true | F L at the pass 0 0 | a frame later 0.75 0 active true",
-			"why": "a server lays its GUI out once a script reads a size (F.AbsoluteSize, Gui.AbsoluteSize), and its queries compare those sizes from then on: plain ree lays nothing out (a GUI layout (run.mjs --rur; UI styling package ST4))"
-		},
-		{
-			"line": "Frame@Wide > TextLabel, @Wide:Idle | active true | F L at the pass 0.375 0.125 | a frame later 0.375 0.125 active true",
-			"why": "a server lays its GUI out once a script reads a size (F.AbsoluteSize, Gui.AbsoluteSize), and its queries compare those sizes from then on: plain ree lays nothing out (a GUI layout (run.mjs --rur; UI styling package ST4))"
-		}
-	],
 	"table_breadth": [
 		{
 			"line": "json fan 10000x1000: ok 20020001",

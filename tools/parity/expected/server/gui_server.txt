@@ -1,0 +1,55 @@
+# engine: Roblox Studio 0.747.0.7471481, the server of a headless play session (a Script in ServerScriptService, script identity 2; Workspace.SignalBehavior Deferred)
+# captured: 2026-12-11
+StarterGui at once frame 100 50 @ 10 20 label 50 25 @ 10 20
+StarterGui at once screen 800 600 @ 0 0 scaled 400 150 @ 400 300 bounds 0 0 false
+StarterGui a frame later frame 100 50 @ 10 20 label 50 25 @ 10 20
+StarterGui a frame later screen 800 600 @ 0 0 scaled 400 150 @ 400 300 bounds 0 0 false
+StarterGui first read a frame later frame 100 50 @ 10 20 label 50 25 @ 10 20
+StarterGui first read a frame later screen 800 600 @ 0 0 scaled 400 150 @ 400 300 bounds 0 0 false
+Folder in Workspace at once frame 100 50 @ 10 20 label 50 25 @ 10 20
+Folder in Workspace at once screen 800 600 @ 0 0 scaled 400 150 @ 400 300 bounds 0 0 false
+Folder in Workspace a frame later frame 100 50 @ 10 20 label 50 25 @ 10 20
+Folder in Workspace a frame later screen 800 600 @ 0 0 scaled 400 150 @ 400 300 bounds 0 0 false
+Folder in Workspace first read a frame later frame 100 50 @ 10 20 label 50 25 @ 10 20
+Folder in Workspace first read a frame later screen 800 600 @ 0 0 scaled 400 150 @ 400 300 bounds 0 0 false
+ReplicatedStorage at once frame 100 50 @ 10 20 label 50 25 @ 10 20
+ReplicatedStorage at once screen 800 600 @ 0 0 scaled 400 150 @ 400 300 bounds 0 0 false
+ReplicatedStorage a frame later frame 100 50 @ 10 20 label 50 25 @ 10 20
+ReplicatedStorage a frame later screen 800 600 @ 0 0 scaled 400 150 @ 400 300 bounds 0 0 false
+ReplicatedStorage first read a frame later frame 100 50 @ 10 20 label 50 25 @ 10 20
+ReplicatedStorage first read a frame later screen 800 600 @ 0 0 scaled 400 150 @ 400 300 bounds 0 0 false
+no parent at once frame 100 50 @ 10 20 label 50 25 @ 10 20
+no parent at once screen 800 600 @ 0 0 scaled 400 150 @ 400 300 bounds 0 0 false
+no parent a frame later frame 100 50 @ 10 20 label 50 25 @ 10 20
+no parent a frame later screen 800 600 @ 0 0 scaled 400 150 @ 400 300 bounds 0 0 false
+no parent first read a frame later frame 100 50 @ 10 20 label 50 25 @ 10 20
+no parent first read a frame later screen 800 600 @ 0 0 scaled 400 150 @ 400 300 bounds 0 0 false
+list 200 94 200 60 @ 5 40
+grid 160 85 50 40 3 2
+automatic 40 40 @ 5 400
+text 80 10 @ 0 0 0 0 false automatic 0 0 @ 5 100 0 0
+billboard 0 0 @ 0 0 frame 30 30 @ 3 4
+surface 800 600 @ 0 0 frame 400 300 @ 3 4
+signals three frames, no read 0 0 0
+signals read 100 50 @ 10 20
+signals just after the read 0 0 0
+signals a frame after the read 1 1 1
+signals two frames after a resize, no read 2 2 1
+signals read 120 60 @ 30 40
+signals a frame after the second read 2 2 1
+signals read at once 140 70 @ 30 40
+signals just after a resize and read 2 2 1
+signals a frame after 3 2 1
+added to a billboard signals 0
+added to a surface gui signals 0
+added to a gui never read signals 0
+read 800 600
+added to a gui read once signals 1
+read through a frame 0 0
+added to a gui read once through a frame signals 1
+read 800 600
+added to a gui read once, then moved signals 1
+read 300 300
+added to a frame read once in a folder signals 0
+read 800 600
+added to a gui read once, out and back signals 0

@@ -116,6 +116,11 @@ impl Seen {
         self.0.get()
     }
 
+    /// A layout started after styles were live (a server's, at its scripts' first read: gui::wake) takes their changes as seen
+    pub fn raise(&self) {
+        self.0.set(true);
+    }
+
     /// Notes a property change: one of the style pass's raises the flag
     #[inline]
     pub fn note(&self, state: &State) {

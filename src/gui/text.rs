@@ -279,6 +279,32 @@ impl TextLayouter for StudioText {
     }
 }
 
+/// A server's [`TextLayouter`]: it measures no text. Measured in Roblox 0.747, a server and a playing client of one session:
+/// the server's TextBounds read (0, 0) and TextFits false where the client's read 44 x 21 and true, and an AutomaticSize label
+/// keeps its Size there (a TextButton 80 x 10 with AutomaticSize Y and a wrapped sentence: 80 x 10, the client's 80 x 24).
+pub struct NoText;
+
+impl TextLayouter for NoText {
+    fn layout_text(&self, _engine: &Engine, object: &TextObject, _width: f64, _height: f64, scale: f64, dpi: f64, _auto_width: bool) -> TextMeasure {
+        TextMeasure {
+            text_size: object.text_size,
+            pixel_scale: dpi * scale,
+            absolute_x: 0.0,
+            absolute_y: 0.0,
+            bounds_x: 0.0,
+            bounds_y: 0.0,
+            fit_x: 0.0,
+            fit_y: 0.0,
+            layout_fits: false,
+            width: 0.0,
+            rich: object.rich,
+            last_run: 0.0,
+            key: 0,
+            drawn: None,
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

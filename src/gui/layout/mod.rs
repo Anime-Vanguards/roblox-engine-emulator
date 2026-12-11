@@ -23,7 +23,7 @@ use std::time::Instant;
 
 use rustc_hash::{FxHashMap, FxHashSet};
 
-pub use install::{displayed_roots, ensure, ensure_uncharged, ensure_with_state, install, invalidate, mark_changed, pages, resize_screen, set_track_churn, stats_snapshot, take_churn, topbar_moved, turn_page, update_all};
+pub use install::{displayed_roots, ensure, ensure_uncharged, ensure_with_state, install, install_server, invalidate, mark_changed, pages, resize_screen, set_track_churn, start, stats_snapshot, take_churn, topbar_moved, turn_page, update_all};
 pub use record::{Rect, Record, ScrollBars, TextInfo, Transform, absolute_position};
 
 use crate::{InstanceId, K, NameId, Reflection, State, styles};
@@ -587,18 +587,26 @@ pub struct Layout {
     /// Text objects whose new TextBounds a client's first read does not see yet (pass.rs `holds_text_bounds`): the value
     /// that read leaves for the next one, or the frame's layout (pass.rs `Pass::release_held_bounds`)
     pub(crate) held_bounds: FxHashMap<InstanceId, (f64, f64)>,
+    /// A server's layout (gui::install): an 800 x 600 screen, no text, only what its scripts read
+    pub server: bool,
+    /// The LayerCollectors a server's scripts' reads laid out, laid out again at every frame while in the DataModel
+    /// ([`Layout::read_on_server`])
+    server_roots: Vec<InstanceId>,
 }
 
 impl Layout {
     pub fn new(reflection: &std::sync::Arc<Reflection>, options: &crate::Options) -> Layout {
+        let server = options.server();
         Layout {
             ids: Ids::of(reflection),
-            pixel_scale: options.pixel_scale,
+            // (a server lays its GUI out on an 800 x 600 screen with no inset and no device scale: measured in Roblox 0.747, a
+            // ScreenGui's AbsoluteSize, and a (0.5, 0.25) frame at (0.5, 0.5) in it 400 x 150 at (400, 300))
+            pixel_scale: if server { 1.0 } else { options.pixel_scale },
             edit_mode: options.edit_mode(),
-            viewport_width: options.profile.device.viewport().0,
-            viewport_height: options.profile.device.viewport().1,
-            top_inset: options.profile.device.topbar_inset(),
-            topbar_start: crate::services::topbar_band_start(options),
+            viewport_width: if server { 800.0 } else { options.profile.device.viewport().0 },
+            viewport_height: if server { 600.0 } else { options.profile.device.viewport().1 },
+            top_inset: if server { 0.0 } else { options.profile.device.topbar_inset() },
+            topbar_start: if server { None } else { crate::services::topbar_band_start(options) },
             topbar_host: false,
             unheld_on_screen: false,
             clips_descendants_supports_rotation: options.clips_descendants_supports_rotation,
@@ -653,7 +661,29 @@ impl Layout {
             query_checked: None,
             update_all_clean: None,
             held_bounds: FxHashMap::default(),
+            server,
+            server_roots: Vec::new(),
         }
+    }
+
+    /// A server's script read laid `root`'s tree out: a LayerCollector in the DataModel is laid out at every frame from now on,
+    /// while it stays there. Measured in Roblox 0.747, a server (tools/parity/probes/gui_server.luau): a frame added to a
+    /// ScreenGui read once, in StarterGui or ReplicatedStorage, is laid out at the next frame with no read (its Changed fires),
+    /// also after the ScreenGui moved from one to the other; one in a ScreenGui never read, or in a Frame read once in a Folder
+    /// of the Workspace, is not; a ScreenGui taken out of the DataModel for a frame and put back is laid out again only for a read.
+    pub(crate) fn read_on_server(&mut self, state: &State, reflection: &Reflection, root: InstanceId) {
+        if self.server_roots.contains(&root) || !reflection.class(state.dom.at(root).class).is_a(self.ids.c.LayerCollector) {
+            return;
+        }
+        if crate::services::in_data_model(state, root) {
+            self.server_roots.push(root);
+        }
+    }
+
+    /// The LayerCollectors a server lays out at this frame ([`Layout::read_on_server`]), those out of the DataModel dropped
+    pub(crate) fn server_roots(&mut self, state: &State) -> Vec<InstanceId> {
+        self.server_roots.retain(|&root| state.dom.get(root).is_some() && crate::services::in_data_model(state, root));
+        self.server_roots.clone()
     }
 
     /// A geometry write in `id`'s tree (`property_changed`, `hierarchy_changed`): measured in a 0.747 client
@@ -970,6 +1000,9 @@ impl Layout {
 
     /// Drops every piece of layout state of a freed instance.
     pub fn forget(&mut self, id: InstanceId) {
+        if !self.server_roots.is_empty() {
+            self.server_roots.retain(|&root| root != id);
+        }
         if self.records.take(id).is_some() {
             self.geometry_version += 1;
         }

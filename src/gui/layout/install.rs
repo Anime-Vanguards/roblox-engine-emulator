@@ -32,12 +32,16 @@ fn with_pass<R>(engine: &Engine, f: impl FnOnce(&mut Pass) -> R) -> Option<R> {
 /// then applies pending scrolls. A tree changed since the frame's layout point (`Layout::mark_frame_layout`) is one a client lays
 /// out for this read: the script pays the pass ([`lazy_layout_price`]); one changed before it the client had laid out already.
 pub fn ensure(engine: &Engine, id: InstanceId) {
+    crate::gui::wake(engine);
     let _memory = crate::gui::memory_scope();
     let price = with_pass(engine, |pass| {
         if pass.state.dom.get(id).is_none() {
             return 0.0;
         }
         let root = pass.find_root(id);
+        if pass.l.server {
+            pass.l.read_on_server(pass.state, pass.reflection, root);
+        }
         // (what the per-frame pass laid out of this tree's changes since the frame's layout point: a client lays them out now)
         let mut price = pass.l.owed.remove(&root).unwrap_or(0.0);
         if !pass.is_laid_out(root) {
@@ -250,7 +254,8 @@ pub fn update_all(engine: &Engine) {
     let _memory = crate::gui::memory_scope();
     let nested = crate::gui::layers::nested_screen_guis(engine, &engine.state.borrow());
     with_pass(engine, |pass| {
-        let roots = pass.displayed_roots(game, &nested);
+        // (a server lays out at a frame only the LayerCollectors its scripts' reads laid out: Layout::read_on_server)
+        let roots = if pass.l.server { pass.l.server_roots(pass.state) } else { pass.displayed_roots(game, &nested) };
         let mut ran = false;
         // (a change since the frame's layout point that this pass lays out is still owed to the tree's next read: ensure)
         for root in roots {
@@ -479,6 +484,7 @@ pub fn mark_changed(engine: &Engine, id: InstanceId) {
 
 /// `Layout.Pages(LayoutProxy)`: the pages of a UIPageLayout in order.
 pub fn pages(engine: &Engine, layout: InstanceId) -> Vec<InstanceId> {
+    crate::gui::wake(engine);
     with_pass(engine, |pass| pass.pages(layout)).unwrap_or_default()
 }
 
@@ -511,12 +517,16 @@ pub fn turn_page(engine: &Engine, owner: InstanceId, step: i64) -> Option<bool> 
 /// Ensures `id`'s tree is laid out so its records (e.g. `scroll_max`) are current, without flushing
 /// pending `CanvasPosition` scrolls that are about to be superseded.
 fn ensure_laid_out(engine: &Engine, id: InstanceId) {
+    crate::gui::wake(engine);
     let _memory = crate::gui::memory_scope();
     let price = with_pass(engine, |pass| {
         if pass.state.dom.get(id).is_none() {
             return 0.0;
         }
         let root = pass.find_root(id);
+        if pass.l.server {
+            pass.l.read_on_server(pass.state, pass.reflection, root);
+        }
         let mut price = pass.l.owed.remove(&root).unwrap_or(0.0);
         if !pass.is_laid_out(root) {
             let charged = pass.l.changed_since_frame_layout(root);
@@ -603,10 +613,29 @@ fn lazy_parent(name: NameId) -> GetterFn {
 
 /// Installs the layout: state, hooks, getters, setters, methods and the Render-phase pass.
 pub fn install(engine: &Rc<Engine>) {
+    start(engine);
+    install_members(engine);
+}
+
+/// Installs a server's layout: its getters, setters, methods and per-frame pass, with no text measured ([`crate::gui::text::NoText`]); its
+/// state and invalidation hooks come at its scripts' first read (gui::wake, [`start`]). Measured in Roblox 0.747, a server of
+/// a play session with one client (tools/parity/probes/gui_server.luau): a server lays a GUI out when a script reads it, as a
+/// client does (an 800 x 600 screen, no inset), and not otherwise: nothing it was not asked for (StarterGui, a PlayerGui, a
+/// BillboardGui or SurfaceGui in the Workspace) is laid out at a frame, with or without a Changed connection.
+pub fn install_server(engine: &Rc<Engine>) {
+    crate::gui::set_text_layouter(engine, Rc::new(crate::gui::text::NoText));
+    install_members(engine);
+}
+
+/// The layout's state and the hooks that invalidate it
+pub fn start(engine: &Rc<Engine>) {
     let reflection = engine.reflection.clone();
-    *engine.layout().borrow_mut() = Some(Layout::new(&reflection, &engine.options));
-    let n = |name: &str| reflection.name_id(name);
-    let class = |name: &str| reflection.class_id(name);
+    let layout = Layout::new(&reflection, &engine.options);
+    // (a server's layout starts at a read, perhaps after its styles made their changes: it reads styled values from the start)
+    if engine.state.borrow().styles.any_live() {
+        layout.styled.raise();
+    }
+    *engine.layout().borrow_mut() = Some(layout);
 
     // Changes mark the changed instance's subtree (and its ancestors) for the next incremental pass
     {
@@ -640,7 +669,13 @@ pub fn install(engine: &Rc<Engine>) {
             }
         }));
     }
+}
 
+/// The layout's getters, setters and methods, and its per-frame pass
+fn install_members(engine: &Rc<Engine>) {
+    let reflection = engine.reflection.clone();
+    let n = |name: &str| reflection.name_id(name);
+    let class = |name: &str| reflection.class_id(name);
     let mut behaviors = engine.behaviors.borrow_mut();
     if let Some(base) = class("GuiBase2d") {
         for name in ["AbsolutePosition", "AbsoluteSize", "AbsoluteRotation"] {

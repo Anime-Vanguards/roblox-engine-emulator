@@ -1,0 +1,17 @@
+# engine: Roblox Studio 0.747.0.7471481, a headless playing client (script identity 2; Workspace.SignalBehavior Deferred)
+# captured: 2026-12-11
+StarterGui at once frame 100 50 @ 10 20 label 50 25 @ 10 20
+StarterGui a frame later frame 100 50 @ 10 20 label 50 25 @ 10 20
+StarterGui first read a frame later frame 100 50 @ 10 20 label 50 25 @ 10 20
+Folder in Workspace at once frame 100 50 @ 10 20 label 50 25 @ 10 20
+Folder in Workspace a frame later frame 100 50 @ 10 20 label 50 25 @ 10 20
+Folder in Workspace first read a frame later frame 100 50 @ 10 20 label 50 25 @ 10 20
+ReplicatedStorage at once frame 100 50 @ 10 20 label 50 25 @ 10 20
+ReplicatedStorage a frame later frame 100 50 @ 10 20 label 50 25 @ 10 20
+ReplicatedStorage first read a frame later frame 100 50 @ 10 20 label 50 25 @ 10 20
+no parent at once frame 100 50 @ 10 20 label 50 25 @ 10 20
+no parent a frame later frame 100 50 @ 10 20 label 50 25 @ 10 20
+no parent first read a frame later frame 100 50 @ 10 20 label 50 25 @ 10 20
+list 200 94 200 60 @ 5 40
+grid 160 85 50 40 3 2
+automatic 40 40 @ 5 400

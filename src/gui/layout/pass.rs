@@ -3735,6 +3735,11 @@ impl<'a> Pass<'a> {
         if class != self.l.ids.c.BillboardGui {
             return None;
         }
+        // (a server's BillboardGui is 0 x 0, whatever its Size: measured in Roblox 0.747, one 200 x 50 in pixels on a part in
+        // the Workspace, its 30 x 30 frame at (0.5, 3, 0, 4) 30 x 30 at (3, 4))
+        if self.l.server {
+            return Some([0.0, 0.0]);
+        }
         let [x_scale, x_offset, y_scale, y_offset] = self.udim2(root, self.l.ids.n.Size);
         if x_scale != 0.0 || y_scale != 0.0 {
             return None;
@@ -3829,6 +3834,11 @@ impl<'a> Pass<'a> {
                 record.local_space_h = Opt::some(local(height));
             }
             let old = self.l.records.take(root);
+            // (a ScreenGui's first layout fires its AbsoluteSize's Changed, also on an 800 x 600 screen, the size it reads
+            // before: measured in Roblox 0.747, a server and a headless playing client, tools/parity/probes/gui_server.luau)
+            if old.is_none() && class == c.ScreenGui {
+                core::raw_set_silent(self.state, self.reflection, root, n.AbsoluteSize, Value::Vector2(rbx_dom_weak::types::Vector2::new(0.0, 0.0)));
+            }
             self.set_absolute_position(root, x, y);
             self.set_absolute_size(root, width, height);
             self.l.count_stack.push(0);

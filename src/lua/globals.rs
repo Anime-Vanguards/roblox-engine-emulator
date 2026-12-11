@@ -1079,8 +1079,8 @@ pub fn start(lua: &Lua, engine: &Rc<Engine>) -> LuaResult<()> {
     // The 3D world's views, queries and reported calls (engine::world; after the derived views)
     crate::world::install(engine);
     services::install_gui_behaviors(engine);
-    // The GUI's layout (gui/mod.rs), before the host's layers, which read it; a server lays nothing out
-    if crate::gui::enabled() && !engine.options.server() {
+    // The GUI's layout (gui/mod.rs), before the host's layers, which read it; a server's for its scripts' reads
+    if crate::gui::enabled() {
         crate::gui::install(engine);
     }
     super::arguments::check_stand_ins(engine);

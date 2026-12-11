@@ -2505,6 +2505,25 @@ fn deliver(engine: &Engine, state: &mut State, buf: &mut PassScratch, server: bo
         }
     }
     if server {
+        // (a server's GUI layout, once a script's read started it, takes the pass's changes as a client's does; nothing else
+        // on a server hears them)
+        if let Ok(mut guard) = engine.layout().try_borrow_mut() && let Some(layout) = guard.as_mut() {
+            state.styled_write = true;
+            for change in changes {
+                if state.dom.get(change.id).is_none() {
+                    continue;
+                }
+                for &name in change.names(change_names) {
+                    layout.property_changed(state, &engine.reflection, change.id, name);
+                }
+                for &(class, name) in change.pseudo(change_pseudo) {
+                    state.styled_pseudo = Some(class);
+                    layout.property_changed(state, &engine.reflection, change.id, name);
+                }
+                state.styled_pseudo = None;
+            }
+            state.styled_write = false;
+        }
         return;
     }
     let hooks = engine.hooks.borrow();
