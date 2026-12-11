@@ -70,6 +70,8 @@ pub mod world;
 #[cfg(test)]
 mod tests;
 #[cfg(test)]
+mod dom_migration_tests;
+#[cfg(test)]
 mod path2d_tests;
 #[cfg(test)]
 mod scheduler_tests;

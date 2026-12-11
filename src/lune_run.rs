@@ -64,8 +64,8 @@ fn lune_enum_value(enums: &LuaValue, enum_name: &str, value: u32) -> Option<LuaV
         _ => return None,
     };
     match enum_val {
-        LuaValue::UserData(ud) => ud.get(item_name.as_ref()).ok(),
-        LuaValue::Table(tbl) => tbl.get(item_name.as_ref()).ok(),
+        LuaValue::UserData(ud) => ud.get(*item_name).ok(),
+        LuaValue::Table(tbl) => tbl.get(*item_name).ok(),
         _ => None,
     }
 }
@@ -142,7 +142,7 @@ fn lune_default_properties(lua: &Lua, class: DatabaseClass, enums: &LuaValue) ->
             class_desc.and_then(|cd| {
                 let prop_desc = cd.properties.get(name.as_str())?;
                 if let rbx_reflection::DataType::Enum(enum_name) = &prop_desc.data_type {
-                    lune_enum_value(enums, enum_name.as_ref(), enum_value.to_u32())
+                    lune_enum_value(enums, enum_name, enum_value.to_u32())
                 } else {
                     None
                 }
@@ -3107,6 +3107,33 @@ print(#model[1].Source, #place:GetService("ReplicatedStorage").Module.Source, da
         let _ = fs::remove_dir_all(&dir);
         assert_eq!(out.code, 0, "stderr/stdout: {}", out.output);
         assert_eq!(out.output.trim(), format!("{0}	{0}	false	true", source.len()));
+    }
+
+    /// roblox.serializeModel leaves out a Decal's ColorMap, as the rbx_binary 2 Lune 0.3.4 shipped with did (rbx-dom's database
+    /// migrates it to ColorMapContent, which it never writes: rbx_binary 3 panics writing it), and writes the rest. The model read
+    /// back has no ColorMap, and reading it raises as it did with rbx_binary 2 (Lune has no default for it).
+    #[test]
+    fn lune_serializes_a_property_rbx_binary_cannot_write_by_leaving_it_out() {
+        let dir = std::env::temp_dir().join(format!("ree-lune-unwritable-{}", std::process::id()));
+        let _ = fs::create_dir_all(&dir);
+        let script = dir.join("unwritable.luau");
+        fs::write(
+            &script,
+            r#"
+local roblox = require("@lune/roblox")
+local decal = roblox.Instance.new("Decal")
+decal.Name = "D"
+decal.Transparency = 0.5
+decal.ColorMap = "rbxassetid://1"
+local back = roblox.deserializeModel(roblox.serializeModel({ decal }))[1]
+print(back.Name, back.Transparency, (pcall(function() return back.ColorMap end)))
+"#,
+        )
+        .unwrap();
+        let out = run_one(&script.to_string_lossy(), Vec::new(), true, false, None);
+        let _ = fs::remove_dir_all(&dir);
+        assert_eq!(out.code, 0, "stderr/stdout: {}", out.output);
+        assert_eq!(out.output.trim(), "D\t0.5\tfalse");
     }
 
     #[test]

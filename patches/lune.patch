@@ -40,6 +40,25 @@ index b6a4543..f1d1a77 100644
          let sched = Scheduler::new(lua.clone());
          let fns = Functions::new(lua.clone()).expect("has scheduler");
  
+diff --git a/crates/lune-roblox/Cargo.toml b/crates/lune-roblox/Cargo.toml
+index d31d23e..f728d30 100644
+--- a/crates/lune-roblox/Cargo.toml
++++ b/crates/lune-roblox/Cargo.toml
+@@ -23,10 +23,10 @@ glam = "0.30"
+ rand = "0.9"
+ thiserror = "2.0"
+ 
+-rbx_binary = "2.0"
++rbx_binary = "3.0"
+ rbx_dom_weak = "4.0"
+-rbx_reflection = "6.0"
+-rbx_reflection_database = "2.0"
+-rbx_xml = "2.0"
++rbx_reflection = "7.0"
++rbx_reflection_database = "3.0"
++rbx_xml = "3.0"
+ 
+ lune-utils = { version = "0.3.4", optional = true, path = "../lune-utils" }
 diff --git a/crates/lune-roblox/src/datatypes/conversion.rs b/crates/lune-roblox/src/datatypes/conversion.rs
 index f6850d2..347bcd6 100644
 --- a/crates/lune-roblox/src/datatypes/conversion.rs
@@ -5367,6 +5386,78 @@ index b273044..5031450 100644
      }
  }
  
+diff --git a/crates/lune-roblox/src/document/mod.rs b/crates/lune-roblox/src/document/mod.rs
+index 83b0c8a..cab8ceb 100644
+--- a/crates/lune-roblox/src/document/mod.rs
++++ b/crates/lune-roblox/src/document/mod.rs
+@@ -1,4 +1,7 @@
++use std::sync::LazyLock;
++
+ use rbx_dom_weak::{InstanceBuilder as DomInstanceBuilder, WeakDom, types::Ref as DomRef};
++use rbx_reflection::{PropertyKind, PropertySerialization, ReflectionDatabase};
+ use rbx_xml::{
+     DecodeOptions as XmlDecodeOptions, DecodePropertyBehavior as XmlDecodePropertyBehavior,
+     EncodeOptions as XmlEncodeOptions, EncodePropertyBehavior as XmlEncodePropertyBehavior,
+@@ -167,10 +170,10 @@ impl Document {
+     pub fn to_bytes_with_format(&self, format: DocumentFormat) -> DocumentResult<Vec<u8>> {
+         let mut bytes = Vec::new();
+         match format {
+-            DocumentFormat::Binary => {
+-                rbx_binary::to_writer(&mut bytes, &self.dom, self.dom.root().children())
+-                    .map_err(|err| DocumentError::WriteError(err.to_string()))
+-            }
++            DocumentFormat::Binary => rbx_binary::Serializer::new()
++                .reflection_database(&BINARY_DATABASE)
++                .serialize(&mut bytes, &self.dom, self.dom.root().children())
++                .map_err(|err| DocumentError::WriteError(err.to_string())),
+             DocumentFormat::Xml => {
+                 let xml_options = XmlEncodeOptions::new()
+                     .property_behavior(XmlEncodePropertyBehavior::WriteUnknown);
+@@ -316,3 +319,44 @@ impl Document {
+         })
+     }
+ }
++
++/**
++    The bundled reflection database for binary writes, with each property it
++    migrates to one it never writes (`Decal.ColorMap`, to `ColorMapContent`)
++    left out: `rbx_binary` 3 panics writing one, where the `rbx_binary` 2
++    this Lune shipped with left it out.
++*/
++static BINARY_DATABASE: LazyLock<ReflectionDatabase<'static>> = LazyLock::new(|| {
++    let mut database = rbx_reflection_database::get()
++        .expect("the bundled reflection database")
++        .clone();
++    for class in database.classes.values_mut() {
++        let unwritable: Vec<&'static str> = class
++            .properties
++            .iter()
++            .filter(|(_, descriptor)| match &descriptor.kind {
++                PropertyKind::Canonical {
++                    serialization: PropertySerialization::Migrate(migration),
++                } => migration.new_property_names().iter().any(|target| {
++                    !matches!(
++                        class.properties.get(target).map(|target| &target.kind),
++                        Some(PropertyKind::Canonical {
++                            serialization: PropertySerialization::Serializes
++                                | PropertySerialization::SerializesAs(_),
++                        })
++                    )
++                }),
++                _ => false,
++            })
++            .map(|(&name, _)| name)
++            .collect();
++        for name in unwritable {
++            if let Some(descriptor) = class.properties.get_mut(name) {
++                descriptor.kind = PropertyKind::Canonical {
++                    serialization: PropertySerialization::DoesNotSerialize,
++                };
++            }
++        }
++    }
++    database
++});
 diff --git a/crates/lune-roblox/src/instance/base.rs b/crates/lune-roblox/src/instance/base.rs
 index c8090fa..62f0a42 100644
 --- a/crates/lune-roblox/src/instance/base.rs
@@ -6517,6 +6608,28 @@ index 4cb7d02..080938a 100644
              } else {
                  Err(LuaError::RuntimeError(format!(
                      "Failed to create Instance - '{class_name}' is not a valid class name",
+diff --git a/crates/lune-roblox/src/instance/terrain.rs b/crates/lune-roblox/src/instance/terrain.rs
+index c53d9c8..3372c85 100644
+--- a/crates/lune-roblox/src/instance/terrain.rs
++++ b/crates/lune-roblox/src/instance/terrain.rs
+@@ -44,7 +44,7 @@ fn get_or_create_material_colors(instance: &Instance) -> MaterialColors {
+ fn terrain_get_material_color(_: &Lua, this: &Instance, material: EnumItem) -> LuaResult<Color3> {
+     let material_colors = get_or_create_material_colors(this);
+ 
+-    if &material.parent.desc.name != "Material" {
++    if material.parent.desc.name != "Material" {
+         return Err(LuaError::RuntimeError(format!(
+             "Expected Enum.Material, got Enum.{}",
+             &material.parent.desc.name
+@@ -75,7 +75,7 @@ fn terrain_set_material_color(
+     let material = args.0;
+     let color = args.1;
+ 
+-    if &material.parent.desc.name != "Material" {
++    if material.parent.desc.name != "Material" {
+         return Err(LuaError::RuntimeError(format!(
+             "Expected Enum.Material, got Enum.{}",
+             &material.parent.desc.name
 diff --git a/crates/lune-roblox/src/instance/workspace.rs b/crates/lune-roblox/src/instance/workspace.rs
 index ff3087e..fa33158 100644
 --- a/crates/lune-roblox/src/instance/workspace.rs
@@ -6561,6 +6674,19 @@ index 78035b6..0ffe1a8 100644
      TableBuilder::new(lua)?
          .with_values(exports)?
          .build_readonly()
+diff --git a/crates/lune-roblox/src/reflection/class.rs b/crates/lune-roblox/src/reflection/class.rs
+index b4a7238..dec7e0b 100644
+--- a/crates/lune-roblox/src/reflection/class.rs
++++ b/crates/lune-roblox/src/reflection/class.rs
+@@ -136,7 +136,7 @@ impl fmt::Display for DatabaseClass {
+ #[cfg(feature = "mlua")]
+ fn find_enum_name(inner: DbClass, name: impl AsRef<str>) -> Option<String> {
+     inner.properties.iter().find_map(|(prop_name, prop_info)| {
+-        if prop_name == name.as_ref() {
++        if *prop_name == name.as_ref() {
+             if let DataType::Enum(enum_name) = &prop_info.data_type {
+                 Some(enum_name.to_string())
+             } else {
 diff --git a/crates/lune-std-luau/src/lib.rs b/crates/lune-std-luau/src/lib.rs
 index 911646d..9194d4e 100644
 --- a/crates/lune-std-luau/src/lib.rs

@@ -2719,10 +2719,10 @@ fn gui_properties(inner: &mut Inner, engine: &Engine, class: ClassId, list: &mut
             rbx_reflection::DataType::Value(dom::VariantType::Enum) => Track::Stepped,
             _ => Track::Plain,
         };
-        if reserved(&property) {
+        if reserved(property) {
             continue;
         }
-        let Some(name) = engine.reflection.name_id(&property) else { continue };
+        let Some(name) = engine.reflection.name_id(property) else { continue };
         if list.iter().any(|(listed, _, _)| *listed == name) || engine.reflection.class_property(class, name).is_none() {
             continue;
         }
@@ -2776,10 +2776,10 @@ fn reference_names(inner: &mut Inner, engine: &Engine, class: ClassId) -> Arc<[N
     let mut names: Vec<NameId> = Vec::new();
     let player = class_name(engine, class) == "Player";
     for (property, data_type) in encode::serialized_properties(class_name(engine, class)) {
-        if !matches!(data_type, rbx_reflection::DataType::Value(dom::VariantType::Ref)) || matches!(&*property, "Parent") || (player && PLAYER_REFS.contains(&&*property)) {
+        if !matches!(data_type, rbx_reflection::DataType::Value(dom::VariantType::Ref)) || matches!(property, "Parent") || (player && PLAYER_REFS.contains(&property)) {
             continue;
         }
-        if let Some(name) = engine.reflection.name_id(&property) {
+        if let Some(name) = engine.reflection.name_id(property) {
             inner.property_names.insert(name, property.to_string());
             names.push(name);
         }
@@ -3142,14 +3142,13 @@ fn snapshot_plan(inner: &mut Inner, engine: &Engine, class: ClassId) -> Arc<Snap
     let mut serialized_names: FxHashSet<&str> = FxHashSet::default();
     for (property, data_type) in encode::serialized_properties(class_name) {
         // (a player's Character and Team: written from what the recorder follows, PlayerTrack)
-        if reserved(&property) || (class_name == "Player" && PLAYER_REFS.contains(&&*property)) {
+        if reserved(property) || (class_name == "Player" && PLAYER_REFS.contains(&property)) {
             continue;
         }
-        // a view whose value lives in another property: UICorner's CornerRadius reads TopLeftRadius
-        // (services/mod.rs, measured); a Humanoid's Health is saved as Health_XML, as Studio saves it
-        let own = engine.reflection.name_id(&property);
-        let stored = match (class_name, &*property) {
-            ("UICorner", "CornerRadius") => K::TopLeftRadius as NameId,
+        // a view whose value lives in another property: a Humanoid's Health is saved as Health_XML, as Studio saves it
+        // (a UICorner is saved as its four corners, which rbx-dom's database migrates CornerRadius to)
+        let own = engine.reflection.name_id(property);
+        let stored = match (class_name, property) {
             ("IntConstrainedValue" | "DoubleConstrainedValue", "value") => K::Value as NameId,
             (_, "Health_XML") => match engine.reflection.name_id("Health") {
                 Some(health) => health,
@@ -3163,12 +3162,12 @@ fn snapshot_plan(inner: &mut Inner, engine: &Engine, class: ClassId) -> Arc<Snap
         let name = own.unwrap_or(stored);
         let sibling = engine.reflection.content_sibling(class, name);
         let is_ref = matches!(data_type, rbx_reflection::DataType::Value(dom::VariantType::Ref));
-        let dom_name = ustr(&property);
+        let dom_name = ustr(property);
         serialized_names.insert(dom_name.as_str());
         serialized.push(SerializedProp { dom_name, stored, sibling, data_type, is_ref });
     }
     // serialized in Studio's dump but unknown to rbx-dom's database (every property of a class it does
-    // not know, such as UIShadow, Name among them)
+    // not know, such as UIBlur, Name among them)
     let info = engine.reflection.class(class);
     let mut extra_raw: Vec<(&str, NameId, crate::reflection::EngineType)> = info
         .properties

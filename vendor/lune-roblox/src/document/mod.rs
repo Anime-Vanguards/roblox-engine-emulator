@@ -1,4 +1,7 @@
+use std::sync::LazyLock;
+
 use rbx_dom_weak::{InstanceBuilder as DomInstanceBuilder, WeakDom, types::Ref as DomRef};
+use rbx_reflection::{PropertyKind, PropertySerialization, ReflectionDatabase};
 use rbx_xml::{
     DecodeOptions as XmlDecodeOptions, DecodePropertyBehavior as XmlDecodePropertyBehavior,
     EncodeOptions as XmlEncodeOptions, EncodePropertyBehavior as XmlEncodePropertyBehavior,
@@ -167,10 +170,10 @@ impl Document {
     pub fn to_bytes_with_format(&self, format: DocumentFormat) -> DocumentResult<Vec<u8>> {
         let mut bytes = Vec::new();
         match format {
-            DocumentFormat::Binary => {
-                rbx_binary::to_writer(&mut bytes, &self.dom, self.dom.root().children())
-                    .map_err(|err| DocumentError::WriteError(err.to_string()))
-            }
+            DocumentFormat::Binary => rbx_binary::Serializer::new()
+                .reflection_database(&BINARY_DATABASE)
+                .serialize(&mut bytes, &self.dom, self.dom.root().children())
+                .map_err(|err| DocumentError::WriteError(err.to_string())),
             DocumentFormat::Xml => {
                 let xml_options = XmlEncodeOptions::new()
                     .property_behavior(XmlEncodePropertyBehavior::WriteUnknown);
@@ -316,3 +319,44 @@ impl Document {
         })
     }
 }
+
+/**
+    The bundled reflection database for binary writes, with each property it
+    migrates to one it never writes (`Decal.ColorMap`, to `ColorMapContent`)
+    left out: `rbx_binary` 3 panics writing one, where the `rbx_binary` 2
+    this Lune shipped with left it out.
+*/
+static BINARY_DATABASE: LazyLock<ReflectionDatabase<'static>> = LazyLock::new(|| {
+    let mut database = rbx_reflection_database::get()
+        .expect("the bundled reflection database")
+        .clone();
+    for class in database.classes.values_mut() {
+        let unwritable: Vec<&'static str> = class
+            .properties
+            .iter()
+            .filter(|(_, descriptor)| match &descriptor.kind {
+                PropertyKind::Canonical {
+                    serialization: PropertySerialization::Migrate(migration),
+                } => migration.new_property_names().iter().any(|target| {
+                    !matches!(
+                        class.properties.get(target).map(|target| &target.kind),
+                        Some(PropertyKind::Canonical {
+                            serialization: PropertySerialization::Serializes
+                                | PropertySerialization::SerializesAs(_),
+                        })
+                    )
+                }),
+                _ => false,
+            })
+            .map(|(&name, _)| name)
+            .collect();
+        for name in unwritable {
+            if let Some(descriptor) = class.properties.get_mut(name) {
+                descriptor.kind = PropertyKind::Canonical {
+                    serialization: PropertySerialization::DoesNotSerialize,
+                };
+            }
+        }
+    }
+    database
+});

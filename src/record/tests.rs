@@ -222,7 +222,11 @@ fn a_scripted_world_plays_back() {
     let gui = instance(&scene, &["Effect", "Plate", "SurfaceGui"]);
     assert_eq!(gui.properties.get(&"Enabled".into()), Some(&Variant::Bool(false)), "hidden until it appears");
     let corner = instance(&scene, &["Effect", "Plate", "SurfaceGui", "ImageLabel", "UICorner"]);
-    assert_eq!(corner.properties.get(&"CornerRadius".into()), Some(&Variant::UDim(rbx_dom_weak::types::UDim::new(1.0, 0))), "the view's value");
+    // (saved as its four corners, as rbx-dom's database migrates CornerRadius when a file is read)
+    for property in ["TopLeftRadius", "TopRightRadius", "BottomRightRadius", "BottomLeftRadius"] {
+        assert_eq!(corner.properties.get(&property.into()), Some(&Variant::UDim(rbx_dom_weak::types::UDim::new(1.0, 0))), "{property}");
+    }
+    assert_eq!(corner.properties.get(&"CornerRadius".into()), None, "a view no file holds");
     assert!(scene.root().children().iter().all(|r| scene.get_by_ref(*r).unwrap().class != "Camera"), "the camera is not in the scene");
 
     // motion of the tweened part: keys from 0 to 0.25 s, 10 studs up at the end
@@ -2487,8 +2491,9 @@ fn draw_circle_line_and_transformed_images() {
     );
 }
 
-/// A class rbx-dom's database does not know (UIShadow) is written with the properties Studio's dump
-/// serializes for it and its name, without the attributes and tags rbx-binary cannot write for it.
+/// A class rbx-dom's database does not know (UIBlur) is written with the properties Studio's dump
+/// serializes for it and its name, without the attributes and tags rbx-binary cannot write for it. One it knows since
+/// database 741 (UIShadow) keeps them.
 #[test]
 fn a_class_rbx_dom_does_not_know_is_recorded() {
     let (_, _, scene, _) = record(
@@ -2498,21 +2503,31 @@ fn a_class_rbx_dom_does_not_know_is_recorded() {
         local Plate = Instance.new("Frame")
         Plate.Name = "Plate"
         Plate.Parent = Gui
+        local Blur = Instance.new("UIBlur")
+        Blur.Name = "Glow"
+        Blur.Transparency = 0.55
+        Blur:SetAttribute("Kind", "glow")
+        Blur:AddTag("Glow")
+        Blur.Parent = Plate
         local Shadow = Instance.new("UIShadow")
-        Shadow.Name = "Glow"
-        Shadow.Transparency = 0.55
-        Shadow:SetAttribute("Kind", "glow")
-        Shadow:AddTag("Glow")
+        Shadow.Name = "Shade"
+        Shadow.Transparency = 0.25
+        Shadow:SetAttribute("Kind", "shade")
+        Shadow:AddTag("Shade")
         Shadow.Parent = Plate
         Gui.Parent = workspace
         "#,
         4,
     );
-    let shadow = instance(&scene, &["Bubble", "Plate", "Glow"]);
+    let blur = instance(&scene, &["Bubble", "Plate", "Glow"]);
+    assert_eq!(blur.class, "UIBlur");
+    assert!(!blur.properties.contains_key(&"Name".into()), "the name is the instance's, not a property");
+    assert!(matches!(blur.properties.get(&"Transparency".into()), Some(Variant::Float32(t)) if (t - 0.55).abs() < 1e-6));
+    assert!(!blur.properties.contains_key(&"Tags".into()) && !blur.properties.contains_key(&"Attributes".into()));
+    let shadow = instance(&scene, &["Bubble", "Plate", "Shade"]);
     assert_eq!(shadow.class, "UIShadow");
-    assert!(!shadow.properties.contains_key(&"Name".into()), "the name is the instance's, not a property");
-    assert!(matches!(shadow.properties.get(&"Transparency".into()), Some(Variant::Float32(t)) if (t - 0.55).abs() < 1e-6));
-    assert!(!shadow.properties.contains_key(&"Tags".into()) && !shadow.properties.contains_key(&"Attributes".into()));
+    assert!(matches!(shadow.properties.get(&"Transparency".into()), Some(Variant::Float32(t)) if (t - 0.25).abs() < 1e-6));
+    assert!(shadow.properties.contains_key(&"Tags".into()) && shadow.properties.contains_key(&"Attributes".into()), "{:?}", shadow.properties);
 }
 
 /// A line typed out through MaxVisibleGraphemes and a glow fading out are recorded as sets.
@@ -4993,11 +5008,13 @@ fn styled_gui_is_recorded_as_a_client_draws_it() {
     assert_eq!(transparency, [0.25, 0.75], "the styled values, not the own 0: {playback}");
     let corner = instance(&scene, &["PlayerGui", "Hud", "Panel", "UICorner"]);
     assert_eq!(corner.class, "UICorner");
-    assert!(
-        matches!(corner.properties.get(&rbx_dom_weak::ustr("CornerRadius")), Some(Variant::UDim(radius)) if radius.offset == 9),
-        "{:?}",
-        corner.properties
-    );
+    for property in ["TopLeftRadius", "TopRightRadius", "BottomRightRadius", "BottomLeftRadius"] {
+        assert!(
+            matches!(corner.properties.get(&rbx_dom_weak::ustr(property)), Some(Variant::UDim(radius)) if radius.offset == 9),
+            "{property}: {:?}",
+            corner.properties
+        );
+    }
     let stroke = instance(&scene, &["PlayerGui", "Hud", "Panel", "UIStroke"]);
     assert!(matches!(stroke.properties.get(&rbx_dom_weak::ustr("Thickness")), Some(Variant::Float32(thickness)) if *thickness == 3.0), "{:?}", stroke.properties);
     let thickness = find(&playback["actions"], |a| a["target"] == "PlayerGui.Hud.Panel.UIStroke" && a["set"]["Thickness"].is_number());

@@ -4,8 +4,6 @@
 //! UDim2s, `[scale, offset]` UDims, `[minX, minY, maxX, maxY]` Rects, enum items by value), and
 //! rbx-dom variants for the scene file (by the type rbx-dom's reflection gives the property).
 
-use std::borrow::Cow;
-
 use glam::Affine3A;
 use rbx_dom_weak::types::{self as dom, Variant, VariantType};
 use rbx_reflection::DataType;
@@ -158,7 +156,7 @@ pub fn dom_property(class_name: &str, property: &str) -> Option<&'static rbx_ref
         if let Some(descriptor) = class.properties.get(property) {
             return Some(descriptor);
         }
-        current = class.superclass.as_ref().and_then(|name| database.classes.get(name.as_ref()));
+        current = class.superclass.and_then(|name| database.classes.get(name));
     }
     None
 }
@@ -238,7 +236,7 @@ pub fn untyped_variant(engine: &Engine, value: &Value, engine_type: crate::refle
             _ => Variant::Float64(*n),
         },
         Value::String(s) if engine_type == EngineType::ContentId => Variant::ContentId(s.to_str_lossy().as_ref().into()),
-        // (bytes that are no text, such as StyleRule.PropertyTransitionsSerialize's, are written as they are)
+        // (bytes that are no text are written as they are)
         Value::String(s) if std::str::from_utf8(s.as_bytes()).is_err() => Variant::BinaryString(s.as_bytes().to_vec().into()),
         Value::String(s) => Variant::String(s.to_str_lossy().into_owned()),
         Value::EnumItem(item) => Variant::Enum(dom::Enum::from_u32(engine.reflection.enum_item_info(*item).value as u32)),
@@ -283,7 +281,7 @@ pub fn content_uri_untyped(uri: &crate::value::Str) -> Variant {
 }
 
 /// The canonical, serialized properties of a class as rbx-dom lists them: (name, type).
-pub fn serialized_properties(class_name: &str) -> Vec<(Cow<'static, str>, &'static DataType<'static>)> {
+pub fn serialized_properties(class_name: &str) -> Vec<(&'static str, &'static DataType<'static>)> {
     let Ok(database) = rbx_reflection_database::get() else { return Vec::new() };
     let mut result = Vec::new();
     let mut current = database.classes.get(class_name);
@@ -293,11 +291,11 @@ pub fn serialized_properties(class_name: &str) -> Vec<(Cow<'static, str>, &'stat
                 &descriptor.kind,
                 rbx_reflection::PropertyKind::Canonical { serialization: rbx_reflection::PropertySerialization::Serializes | rbx_reflection::PropertySerialization::SerializesAs(_) }
             );
-            if serializes && !result.iter().any(|(n, _): &(Cow<'static, str>, _)| n == name) {
-                result.push((name.clone(), &descriptor.data_type));
+            if serializes && !result.iter().any(|(n, _): &(&'static str, _)| n == name) {
+                result.push((*name, &descriptor.data_type));
             }
         }
-        current = class.superclass.as_ref().and_then(|name| database.classes.get(name.as_ref()));
+        current = class.superclass.and_then(|name| database.classes.get(name));
     }
     result
 }

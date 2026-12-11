@@ -342,7 +342,10 @@ fn a_rojo_project_folder_is_the_place_root_for_studio_names() {
 /// tests/data/rojo-properties: Rojo projects whose nodes give `$properties` and `$attributes` (every value form, services,
 /// `$className` and `$path` nodes, meta files, model files, nested projects, emitLegacyScripts), each with the values of the place
 /// `rojo build` 7.6.1 made of it (expected.txt: the fixture's dump.luau run on that place in Lune 0.10.5, as spec.json says,
-/// but for TagsI's tag held twice, which a client reads once)
+/// but for TagsI's tag held twice, which a client reads once, and RayE's direction (0, 0, 1): Rojo 7.6.1's rbx_binary 2.0.0 wrote
+/// a Ray's direction.x where its z goes, so its place held (0, 0, 0); rbx_binary 3 and Rojo 7.7 write the value the project
+/// gives, and the game's places never go through `rojo build` (they are published from Studio), so the value Roblox holds is
+/// the project's)
 fn properties_data() -> PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/data/rojo-properties")
 }
@@ -636,4 +639,32 @@ fn a_rojo_target_on_a_property_that_is_no_ref_is_reported_in_rojos_words() {
         "{lines:?}"
     );
     assert!(lines.iter().any(|line| line == "print: kit true "), "{lines:?}");
+}
+
+/// A property rbx-dom's database migrates to one it never writes (Decal.ColorMap, to ColorMapContent) is left out of the place,
+/// as `rojo build` 7.6.1's rbx_binary 2.0.0 leaves it out (rbx_binary 3 panics writing it): a project node's and a
+/// `.model.json`'s instance is made with its other values and no warning, as before the move to rbx_binary 3.
+#[test]
+fn a_rojo_property_rbx_binary_cannot_write_is_left_out() {
+    let root = scratch("unwritable");
+    write(
+        &root,
+        &[
+            (
+                "place/default.project.json",
+                r#"{"name": "M", "tree": {"$className": "DataModel", "ReplicatedStorage": {
+                    "Node": {"$className": "Decal", "$properties": {"ColorMap": "rbxassetid://1", "Transparency": 0.5}},
+                    "Kept": {"$className": "Decal", "$properties": {"Transparency": 0.25}},
+                    "Model": {"$path": "Model.model.json"}}}}"#,
+            ),
+            ("place/Model.model.json", r#"{"className": "Decal", "properties": {"ColorMap": "rbxassetid://2"}}"#),
+            ("Harness.luau", "return function(Context)\n local R = game:GetService('ReplicatedStorage')\n print('decals', R.Node.Transparency, R.Kept.Transparency, R:FindFirstChild('Model'))\n end"),
+        ],
+    );
+    let harness = root.join("Harness.luau").to_string_lossy().into_owned();
+    let project = root.join("place/default.project.json").to_string_lossy().into_owned();
+    let (_, lines) = run_words(&["--harness", &harness, "--rojo", &project, "--mode", "edit", "--seconds", "0.05"]);
+    let _ = std::fs::remove_dir_all(&root);
+    let lines: Vec<String> = lines.iter().map(|line| line.replace(&*root.to_string_lossy(), "<root>")).collect();
+    assert_eq!(lines, ["print: decals 0.5 0.25 Model"], "{lines:#?}");
 }

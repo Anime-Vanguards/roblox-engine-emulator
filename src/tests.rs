@@ -18562,6 +18562,63 @@ fn get_service_answers_nil_for_a_name_a_client_knows() {
     );
 }
 
+/// The classes rbx-dom's database 741 describes that its database 700 did not (reflection.rs NEWER_CLASSES): GetService,
+/// FindService and Instance.new answer for each as they did on database 700 (each line is what ree printed then, the answers of
+/// data/reflection-security.json's measured classes): a service's name nil, another class's "is not a valid Service name", and
+/// Instance.new raising as for a class no script creates. Packages and PackageService, which the dump has, as before (no
+/// Packages yet in a test's game: a play run's has one).
+#[test]
+fn classes_rbx_dom_added_answer_as_before() {
+    const SERVICES: &[&str] = &[
+        "AnimatedImage", "AnimatedImageService", "AppAgeSignalsService", "AssetQualityService", "BackendReplicatedStorage",
+        "BackendServerScriptService", "BackendServerStorage", "BranchService", "CallingService", "ClientStorageService",
+        "CloudExecutionService", "DeferredAssetManagerService", "DesignFoundationsService", "DeviceDisplayService", "EditorSourceService",
+        "ExternalIdentityService", "FileManagerService", "FileSyncReplicationService", "GongService", "HeatmapQueryService",
+        "ImageScreenCaptureService", "InstanceFileSyncService", "IntentService", "InternalMessagingService",
+        "InternalMessagingServiceVerifier", "LuauExpressionService", "PinShortcutService", "PlatformLibraries", "PluginConnectionService",
+        "ProceduralBehaviorSchedulerService", "ProjectService", "RequestOrchestratorService", "RolloutValidationService",
+        "ScriptDebuggerService", "ScriptScannerService", "SlimAnimationReplicationService", "SlimDebugSettings", "SlimReplicationService",
+        "StudioCaptureService", "StudioDeviceSimulatorService", "WindowProtocolService", "WrapContentProvider",
+    ];
+    const CLASSES: &[&str] = &[
+        "AnimatedImageTrack", "DataModelDiff", "DisplayWakeLock", "FriendsCallingInstance", "FriendsCallingParticipant", "LuauExpression",
+        "OutputLink", "PluginConnection", "RolloutValidation", "SlimAnimationDataEntity", "StudioActionOverride", "StudioScreenshotCapture",
+        "VoxelBuffer", "WrapDeformMeshProvider",
+    ];
+    const LACKING: &[(&str, &str)] = &[("AvatarAbilityRules", "RobloxScript"), ("RealtimeMedia", "InternalTest"), ("StateMachineDefinition", "RobloxScript")];
+    let (lua, engine) = start();
+    let names: Vec<&str> = SERVICES.iter().chain(CLASSES).chain(LACKING.iter().map(|(name, _)| name)).copied().chain(["Packages", "PackageService"]).collect();
+    let list = names.iter().map(|name| format!("{name:?}")).collect::<Vec<_>>().join(", ");
+    let output = run(
+        &lua,
+        &engine,
+        &format!(
+            r#"
+            local function Outcome(f, ...)
+                local Ok, Value = pcall(f, ...)
+                if not Ok then return "raise " .. tostring(Value) end
+                return if typeof(Value) == "Instance" then "Instance:" .. Value.ClassName else tostring(Value)
+            end
+            for _, Name in {{ {list} }} do
+                print(Name, "|", Outcome(game.FindService, game, Name), "|", Outcome(game.GetService, game, Name), "|", Outcome(Instance.new, Name))
+            end
+            "#
+        ),
+    );
+    let printed: Vec<&str> = output.iter().filter_map(|line| line.strip_prefix("print: ")).collect();
+    let unable = |name: &str| format!("raise Unable to create an Instance of type \"{name}\"");
+    let not_service = |name: &str| format!("raise '{name}' is not a valid Service name");
+    let mut expected: Vec<String> = Vec::new();
+    expected.extend(SERVICES.iter().map(|name| format!("{name} | nil | nil | {}", unable(name))));
+    expected.extend(CLASSES.iter().map(|name| format!("{name} | {} | {} | {}", not_service(name), not_service(name), unable(name))));
+    expected.extend(LACKING.iter().map(|(name, capability)| {
+        format!("{name} | {} | {} | raise The current thread cannot create '{name}' (lacking capability {capability})", not_service(name), not_service(name))
+    }));
+    expected.push(format!("Packages | nil | Instance:Packages | {}", unable("Packages")));
+    expected.push(format!("PackageService | nil | Instance:PackageService | {}", unable("PackageService")));
+    assert_eq!(printed, expected, "{output:?}");
+}
+
 /// CollectionService as a 0.747 client and server answer it (tools/parity/probes/collection_tags.luau, service_answers.luau,
 /// events_fired.luau): GetTags sorted by bytes; one value and no tag, or a target that is no instance, is a call on the service
 /// itself with that value as its tag; a nil target changes nothing; TagAdded / TagRemoved for the first and last holder in the

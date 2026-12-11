@@ -3214,10 +3214,10 @@ fn apply_meta(engine: &Engine, target: InstanceId, meta: json_model::Meta, path:
 }
 
 /// rbx_binary's `problem` writing a lone instance named `name` (json_model's written), naming `target`, the instance it stands
-/// for, by its full name, as `rojo build` 7.7.0 names it ("on instance ReplicatedStorage.Part", not "DataModel.Part")
+/// for, by its full name, as `rojo build` 7.7.0 names it ("on instance ReplicatedStorage.Part", not "Part")
 fn written_where(engine: &Engine, target: InstanceId, name: &str, problem: String) -> String {
     let full_name = engine.state.borrow().dom.full_name(&engine.reflection, target);
-    problem.replace(&format!("DataModel.{name}"), &full_name)
+    json_model::named(&problem, name, &full_name)
 }
 
 /// Gives `target` the values of the one instance `dom`'s root holds (a meta file's or a project node's, as `rojo build` writes
@@ -3668,7 +3668,7 @@ pub fn resolve_rojo_refs(engine: &Engine) {
                     let name = String::from_utf8_lossy(state.dom.at(holder).name.as_bytes()).into_owned();
                     if let Some(problem) = json_model::ref_refused(&reflection.class(class).name, &name, property) {
                         let full_name = state.dom.full_name(reflection, holder);
-                        warnings.push(format!("{} (Rojo refuses the build); {attribute} not applied", problem.replace(&format!("DataModel.{name}"), &full_name)));
+                        warnings.push(format!("{} (Rojo refuses the build); {attribute} not applied", json_model::named(&problem, &name, &full_name)));
                     }
                     continue;
                 }
@@ -4844,7 +4844,7 @@ fn dom_enum_name(class_name: &str, property: &str) -> Option<String> {
             }
             return None;
         }
-        current = class.superclass.as_ref().and_then(|s| database.classes.get(s.as_ref()));
+        current = class.superclass.and_then(|s| database.classes.get(s));
     }
     None
 }

@@ -570,35 +570,54 @@ pub struct Restriction {
 /// Engine::resolve_member applies them (instance.rs), and the property-name methods (lua/instance.rs property_name_arg).
 pub const CAPABILITY_PROPERTIES: &[(&str, &str, Option<&str>, Option<&str>, bool)] = include!("../data/capability-properties.rs");
 
-/// Classes rbx-dom's database (Roblox 700) still describes that a 0.747 client no longer has: the database's other classes are
-/// loaded beside the dump's, these not, so GetService, FindService and Instance.new take them for names no class has (a playing
-/// client and a server, script identity 2: `game:FindService("StreamingService")` and a settings root's GetService raise "'StreamingService'
-/// is not a valid Service name"; tools/parity/probes/service_names.luau and global_settings_services.luau).
-const GONE_CLASSES: &[&str] = &[
-    "BulkImportService", "ChatbotUIService", "ConversationalAIAcceptanceService", "DataModelPatchService", "EmotesPages", "HandRigDescription",
-    "LSPFileSyncService", "PlayerDataRecord", "PlayerDataRecordConfig", "SnippetService", "StreamingService",
+/// Classes rbx-dom's database still describes that a 0.747 client no longer has: the database's other classes are loaded beside
+/// the dump's, these not, so GetService, FindService and Instance.new take them for names no class has (measured with every
+/// class of database 700, a playing client and a server, script identity 2: `game:FindService("StreamingService")` and a settings
+/// root's GetService raised "'StreamingService' is not a valid Service name"; tools/parity/probes/service_names.luau and
+/// global_settings_services.luau). Database 741 lists the others of database 700's no more (`names_rbx_dom_dropped_stay_unknown`).
+const GONE_CLASSES: &[&str] = &["BulkImportService", "PlayerDataRecord", "PlayerDataRecordConfig"];
+
+/// Classes rbx-dom's database (Roblox 741) describes beyond the dump's that its database 700 did not: the engine leaves them out
+/// as it did then, so GetService, FindService and Instance.new answer for them as on database 700 (a name no class has, or a
+/// service's through [`crate::services::HIDDEN_SERVICES`]: BranchService nil, VoxelBuffer and AvatarAbilityRules "is not a valid
+/// Service name", and the plugin services an edit run makes, tools/parity/probes/plugin_services.luau). The other classes it
+/// describes beyond the dump are the ones a 0.747 client was measured to know (with every name of database 700: [`GONE_CLASSES`]
+/// are those it does not), each of them in data/reflection-security.json (`rbx_dom_classes_beyond_the_dump_are_measured_ones`).
+const NEWER_CLASSES: &[&str] = &[
+    "AnimatedImage", "AnimatedImageService", "AnimatedImageTrack", "AppAgeSignalsService", "AssetQualityService", "AvatarAbilityRules",
+    "BackendReplicatedStorage", "BackendServerScriptService", "BackendServerStorage", "BranchService", "CallingService",
+    "ClientStorageService", "CloudExecutionService", "DataModelDiff", "DeferredAssetManagerService", "DesignFoundationsService",
+    "DeviceDisplayService", "DisplayWakeLock", "EditorSourceService", "ExternalIdentityService", "FileManagerService",
+    "FileSyncReplicationService", "FriendsCallingInstance", "FriendsCallingParticipant", "GongService", "HeatmapQueryService",
+    "ImageScreenCaptureService", "InstanceFileSyncService", "IntentService", "InternalMessagingService",
+    "InternalMessagingServiceVerifier", "LuauExpression", "LuauExpressionService", "OutputLink", "PinShortcutService",
+    "PlatformLibraries", "PluginConnection", "PluginConnectionService", "ProceduralBehaviorSchedulerService", "ProjectService",
+    "RealtimeMedia", "RequestOrchestratorService", "RolloutValidation", "RolloutValidationService", "ScriptDebuggerService",
+    "ScriptScannerService", "SlimAnimationDataEntity", "SlimAnimationReplicationService", "SlimDebugSettings", "SlimReplicationService",
+    "StateMachineDefinition", "StudioActionOverride", "StudioCaptureService", "StudioDeviceSimulatorService", "StudioScreenshotCapture",
+    "VoxelBuffer", "WindowProtocolService", "WrapContentProvider", "WrapDeformMeshProvider",
 ];
 
-/// Member, enum and enum item names rbx-dom's database (Roblox 700) lists that a 0.747 client knows under no class, member, enum
-/// or item ([`Reflection::knows_name`]; measured with every name of the dump and of rbx-dom's database, a playing client and a
-/// server alike).
+/// Whether the engine loads rbx-dom's description of a class (one the dump has, or one beyond it a 0.747 client knows).
+fn takes_dom_class(name: &str) -> bool {
+    !GONE_CLASSES.contains(&name) && !NEWER_CLASSES.contains(&name)
+}
+
+/// Member, enum and enum item names rbx-dom's database lists that a 0.747 client knows under no class, member, enum or item
+/// ([`Reflection::knows_name`]; measured with every name of the dump and of rbx-dom's database 700, a playing client and a
+/// server alike: tools/parity/probes/service_names.luau). Database 741 lists the others of database 700's no more
+/// (`DROPPED_NAMES` in the tests); of the 155 names it lists that 700 did not, a client knows all but two
+/// (tools/parity/probes/service_names_newer.luau, roblox-sim 0.747, 2026-12-11).
 const GONE_NAMES: &[&str] = &[
-    "AllowClientInsertModels", "CameraAdaptiveSpeed", "CameraOrbitSensitivity", "CameraPanSensitivity", "CameraSpeedLockDefault", "CameraZoomSpeed",
-    "ConvexDecompCompressed", "DefaultRecordName", "FlushedTime", "GameSettingsAssetIDFace", "GameSettingsAssetIDHead", "GameSettingsAssetIDLeftArm",
-    "GameSettingsAssetIDLeftLeg", "GameSettingsAssetIDPants", "GameSettingsAssetIDRightArm", "GameSettingsAssetIDRightLeg", "GameSettingsAssetIDShirt",
-    "GameSettingsAssetIDTeeShirt", "GameSettingsAssetIDTorso", "GameSettingsScaleRangeBodyType", "GameSettingsScaleRangeHead",
-    "GameSettingsScaleRangeHeight", "GameSettingsScaleRangeProportion", "GameSettingsScaleRangeWidth", "HasMultiTouchStarted",
-    "IsMultiTouchEmulationOn", "IsMultiTouchEnabled", "IsMutedForCapture", "LeftToes", "LeftToesRangeMax", "LeftToesRangeMin", "LeftToesSize",
-    "LeftToesTposeAdjustment", "LoadFailureBehavior", "LoadedTime", "LocalSimulationValidation", "ModifiedTime", "MoverConstraintRootBehavior",
-    "NewRecord", "Pelvis", "PelvisRangeMax", "PelvisRangeMin", "PelvisSize", "PelvisTposeAdjustment", "PhysicsImprovedSleep", "PivotPosition",
-    "PositionOverride", "PrimalPhysicsSolver", "Readable", "RecordName", "RightToes", "RightToesRangeMax", "RightToesRangeMin", "RightToesSize",
-    "RightToesTposeAdjustment", "SerializedOperationGraph", "SkinningEnabled", "StepIdOffset", "ValidateUgcBody", "Waveform", "Writable", "shap",
-    "siz",
+    "DefaultRecordName", "FlushedTime", "LoadFailureBehavior", "LoadedTime", "ModifiedTime", "NewRecord", "PrimalPhysicsSolver",
+    "Readable", "RecordName", "StepIdOffset", "Writable", "shap", "siz",
+    // members only database 741 lists
+    "ImprovedAnimationConstraint",
+    "UseInputSink",
     // enums
-    "CatalogTimedOptionFilter", "HandRigDescriptionSide", "Language", "MoverConstraintRootBehaviorMode", "PlayerDataErrorState",
-    "PlayerDataLoadFailureBehavior",
+    "PlayerDataErrorState", "PlayerDataLoadFailureBehavior",
     // enum items
-    "BlendNode", "FallbackToDefault", "FlushFailed", "TimedOptionOnly",
+    "FallbackToDefault", "FlushFailed",
 ];
 
 /// Names a 0.747 client knows beside its classes', members', enums' and items' ([`Reflection::knows_name`]): the engine's value
@@ -1661,8 +1680,8 @@ impl Reflection {
 
     #[inline(never)]
     fn load_lune_supplement(&mut self, database: &rbx_reflection::ReflectionDatabase, superclass_names: &mut Vec<Option<String>>) {
-        // (not the classes a 0.747 client no longer has: GONE_CLASSES)
-        let mut names: Vec<&str> = database.classes.keys().map(|name| name.as_ref()).filter(|name| !GONE_CLASSES.contains(name)).collect();
+        // (not the classes a 0.747 client no longer has, GONE_CLASSES, nor those database 700 did not describe, NEWER_CLASSES)
+        let mut names: Vec<&str> = database.classes.keys().map(|name| name.as_ref()).filter(|&name| takes_dom_class(name)).collect();
         // rbx-dom's map order is arbitrary; sort so class ids are stable across processes
         crate::sort::ord(&mut names);
         for name in names {
@@ -1694,7 +1713,7 @@ impl Reflection {
                     // an enum property keeps its enum (its items coerce, and its zero default is
                     // the enum's first item, as the dump's classes have)
                     let enum_name = match &property.data_type {
-                        rbx_reflection::DataType::Enum(name) => Some(name.as_ref()),
+                        rbx_reflection::DataType::Enum(name) => Some(*name),
                         _ => None,
                     };
                     let script_type = if enum_name.is_some() { "EnumItem" } else { lune_script_type(&datatype) };
@@ -1721,9 +1740,9 @@ impl Reflection {
                             // Lune: the enum named by the class's own property descriptor
                             let enum_name = descriptor
                                 .properties
-                                .get(property_name.as_ref())
+                                .get(property_name)
                                 .and_then(|property| match &property.data_type {
-                                    rbx_reflection::DataType::Enum(name) => Some(name.as_ref()),
+                                    rbx_reflection::DataType::Enum(name) => Some(*name),
                                     _ => None,
                                 });
                             let Some(item) = enum_name.and_then(|enum_name| {
@@ -1963,8 +1982,8 @@ impl Reflection {
                 }
                 // (the properties rbx-dom lists for a class the dump has too, which the engine does not load: hidden ones)
                 if let Ok(database) = rbx_reflection_database::get() {
-                    for descriptor in database.classes.values() {
-                        known.extend(descriptor.properties.keys().map(|name| Box::<str>::from(name.as_ref())));
+                    for descriptor in database.classes.values().filter(|descriptor| !NEWER_CLASSES.contains(&descriptor.name)) {
+                        known.extend(descriptor.properties.keys().map(|name| Box::<str>::from(*name)));
                     }
                 }
                 for info in &self.enums {
@@ -2085,6 +2104,92 @@ impl Reflection {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// The names of [`GONE_NAMES`] that database 700 listed and database 741 lists no more.
+    pub(super) const DROPPED_NAMES: &[&str] = &[
+        "AllowClientInsertModels", "CameraAdaptiveSpeed", "CameraOrbitSensitivity", "CameraPanSensitivity", "CameraSpeedLockDefault",
+        "CameraZoomSpeed", "ConvexDecompCompressed", "GameSettingsAssetIDFace", "GameSettingsAssetIDHead", "GameSettingsAssetIDLeftArm",
+        "GameSettingsAssetIDLeftLeg", "GameSettingsAssetIDPants", "GameSettingsAssetIDRightArm", "GameSettingsAssetIDRightLeg",
+        "GameSettingsAssetIDShirt", "GameSettingsAssetIDTeeShirt", "GameSettingsAssetIDTorso", "GameSettingsScaleRangeBodyType",
+        "GameSettingsScaleRangeHead", "GameSettingsScaleRangeHeight", "GameSettingsScaleRangeProportion", "GameSettingsScaleRangeWidth",
+        "HasMultiTouchStarted", "IsMultiTouchEmulationOn", "IsMultiTouchEnabled", "IsMutedForCapture", "LeftToes", "LeftToesRangeMax",
+        "LeftToesRangeMin", "LeftToesSize", "LeftToesTposeAdjustment", "LocalSimulationValidation", "MoverConstraintRootBehavior",
+        "Pelvis", "PelvisRangeMax", "PelvisRangeMin", "PelvisSize", "PelvisTposeAdjustment", "PhysicsImprovedSleep", "PivotPosition",
+        "PositionOverride", "RightToes", "RightToesRangeMax", "RightToesRangeMin", "RightToesSize", "RightToesTposeAdjustment",
+        "SerializedOperationGraph", "SkinningEnabled", "ValidateUgcBody", "Waveform", "CatalogTimedOptionFilter",
+        "HandRigDescriptionSide", "Language", "MoverConstraintRootBehaviorMode", "BlendNode", "TimedOptionOnly",
+    ];
+
+    /// Every name rbx-dom's database lists: its classes', their properties', its enums' and their items'.
+    fn dom_names() -> FxHashSet<&'static str> {
+        let database = rbx_reflection_database::get().unwrap();
+        let mut names = FxHashSet::default();
+        for (name, class) in &database.classes {
+            names.insert(*name);
+            names.extend(class.properties.keys().copied());
+        }
+        for (name, descriptor) in &database.enums {
+            names.insert(*name);
+            names.extend(descriptor.items.keys().copied());
+        }
+        names
+    }
+
+    /// Each entry of [`GONE_CLASSES`] and [`GONE_NAMES`] is a name rbx-dom's database still lists (one it no longer lists is no
+    /// longer loaded or known, and its entry is dead), and each of [`NEWER_CLASSES`] a class it lists that the dump has not.
+    #[test]
+    fn gone_and_newer_entries_are_names_rbx_doms_database_lists() {
+        let database = rbx_reflection_database::get().unwrap();
+        let names = dom_names();
+        let dead: Vec<&str> = GONE_CLASSES.iter().filter(|&&name| !database.classes.contains_key(name)).copied().collect();
+        assert!(dead.is_empty(), "GONE_CLASSES rbx-dom no longer lists: {dead:?}");
+        let dead: Vec<&str> = GONE_NAMES.iter().filter(|&&name| !names.contains(name)).copied().collect();
+        assert!(dead.is_empty(), "GONE_NAMES rbx-dom no longer lists: {dead:?}");
+        let reflection = Reflection::shared().unwrap();
+        for &name in NEWER_CLASSES {
+            assert!(database.classes.contains_key(name), "{name}");
+            assert!(reflection.class_id(name).is_none(), "{name} is loaded");
+        }
+    }
+
+    /// The names database 700 listed that a 0.747 client does not know and database 741 lists no more (their entries left
+    /// [`GONE_CLASSES`] and [`GONE_NAMES`]): still no class, and no name a client knows.
+    #[test]
+    fn names_rbx_dom_dropped_stay_unknown() {
+        let reflection = Reflection::shared().unwrap();
+        let names = dom_names();
+        for name in [
+            "ChatbotUIService", "ConversationalAIAcceptanceService", "DataModelPatchService", "EmotesPages", "HandRigDescription",
+            "LSPFileSyncService", "SnippetService", "StreamingService",
+        ] {
+            assert!(!names.contains(name), "{name}");
+            assert!(reflection.class_id(name).is_none(), "{name}");
+            assert!(!reflection.knows_name(name), "{name}");
+        }
+        for &name in DROPPED_NAMES {
+            assert!(!names.contains(name), "{name}");
+            assert!(!reflection.knows_name(name), "{name}");
+        }
+    }
+
+    /// The classes rbx-dom's database describes beyond the dump that the engine loads are each a class a 0.747 client was
+    /// measured to know: each is in data/reflection-security.json.
+    #[test]
+    fn rbx_dom_classes_beyond_the_dump_are_measured_ones() {
+        let parse = |text: &str| serde_json::from_str::<serde_json::Value>(text).unwrap();
+        let dump = parse(include_str!("../data/reflection.json"));
+        let security = parse(include_str!("../data/reflection-security.json"));
+        let names = |value: &serde_json::Value| -> FxHashSet<String> {
+            value["classes"].as_array().unwrap().iter().map(|class| class["name"].as_str().unwrap().to_string()).collect()
+        };
+        let (dump, measured) = (names(&dump), names(&security));
+        let database = rbx_reflection_database::get().unwrap();
+        let mut beyond: Vec<&str> = database.classes.keys().map(|name| name.as_ref()).filter(|&name| takes_dom_class(name) && !dump.contains(name)).collect();
+        beyond.sort_unstable();
+        let unmeasured: Vec<&str> = beyond.iter().filter(|&&name| !measured.contains(name)).copied().collect();
+        assert!(unmeasured.is_empty(), "{unmeasured:?}");
+        assert!(beyond.len() > 200, "{}", beyond.len());
+    }
 
     /// A well-known class is the class its name names, and `is_k` is `is_a` of it: read from the table the reflection
     /// filled when it loaded.

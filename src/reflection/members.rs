@@ -459,8 +459,9 @@ pub enum Serialization {
     DoesNotSerialize,
     /// Under another name (BasePart.Size as `size`)
     SerializesAs(&'static str),
-    /// Files hold it as another property it is migrated to on load (TextLabel.Font as FontFace)
-    MigratesTo(&'static str),
+    /// Files hold it as the properties it is migrated to on load (TextLabel.Font as FontFace, UICorner.CornerRadius as its
+    /// four corner radii)
+    MigratesTo(&'static [&'static str]),
     /// It is another name of the property named here (BasePart.Color is Color3uint8 in files): files hold that one
     AliasFor(&'static str),
 }
@@ -508,7 +509,7 @@ fn dom_property(class: &'static str, name: &'static str, descriptor: &'static rb
             PropertyKind::Canonical { serialization } => match serialization {
                 PropertySerialization::Serializes => Serialization::Serializes,
                 PropertySerialization::SerializesAs(other) => Serialization::SerializesAs(other),
-                PropertySerialization::Migrate(migration) => Serialization::MigratesTo(&migration.new_property_name),
+                PropertySerialization::Migrate(migration) => Serialization::MigratesTo(migration.new_property_names()),
                 _ => Serialization::DoesNotSerialize,
             },
             _ => Serialization::DoesNotSerialize,
@@ -858,7 +859,7 @@ impl Reflection {
         let mut class = database.classes.get(&*self.classes[property.owner as usize].name);
         while let Some(descriptor) = class {
             if let Some((key, found)) = descriptor.properties.get_key_value(name) {
-                return Some(dom_property(&descriptor.name, key, found));
+                return Some(dom_property(descriptor.name, key, found));
             }
             class = descriptor.superclass.as_ref().and_then(|superclass| database.classes.get(superclass));
         }
@@ -873,7 +874,7 @@ impl Reflection {
             return Vec::new();
         };
         let mut properties: Vec<DomProperty> =
-            descriptor.properties.iter().map(|(name, property)| dom_property(&descriptor.name, name, property)).collect();
+            descriptor.properties.iter().map(|(name, property)| dom_property(descriptor.name, name, property)).collect();
         crate::sort::by(&mut properties, |a, b| a.name.cmp(b.name));
         properties
     }
@@ -2737,7 +2738,7 @@ mod tests {
     #[test]
     fn rbx_dom_tags_and_serialization_are_read() {
         let reflection = Reflection::shared().unwrap();
-        assert_eq!(reflection.dom_version().map(|version| version[1]), Some(700));
+        assert_eq!(reflection.dom_version().map(|version| version[1]), Some(741));
         let workspace = reflection.dom_class_tags(reflection.class_id("Workspace").unwrap()).unwrap();
         assert!(workspace.service && workspace.not_creatable);
         let part = reflection.class_id("Part").unwrap();

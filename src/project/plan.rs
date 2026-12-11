@@ -29,7 +29,7 @@ use crate::{
     ClassId, Engine, InstanceId, K, NameId, Reflection, State,
     dom::{Props, flags},
     instance as core,
-    reflection::EnumItemId,
+    reflection::{EnumItemId, ScriptType},
     services,
     value::{self, Str, Value},
 };
@@ -479,7 +479,7 @@ struct ConvertMemo {
     classes: FxHashMap<rbx_dom_weak::Ustr, Option<ClassId>>,
     plans: FxHashMap<(ClassId, rbx_dom_weak::Ustr), PropertyPlan>,
     enums: FxHashMap<(rbx_dom_weak::Ustr, rbx_dom_weak::Ustr, u32), Option<EnumItemId>>,
-    content: FxHashMap<ClassId, Rc<[(NameId, rbx_dom_weak::Ustr, rbx_dom_weak::Ustr)]>>,
+    content: FxHashMap<ClassId, Rc<[ContentSibling]>>,
     scripts: FxHashMap<ClassId, bool>,
 }
 
@@ -494,7 +494,13 @@ impl ConvertMemo {
             let text = if text == "value" && crate::reflection::is_constrained_value(&reflection.class(class).name) { "Value" } else { text };
             // (a name the engine stores that no script reaches, a MeshPart's InitialSize, is stored as the engine stores it, so a
             // Clone, a loopback client's copy and the recorder carry the file's value as they carry any other)
-            match reflection.name_id(text).filter(|&name_id| reflection.class_property(class, name_id).is_some() || crate::reflection::ENGINE_ONLY.contains(&text)) {
+            let modeled = |text: &str| {
+                reflection.name_id(text).filter(|&name_id| reflection.class_property(class, name_id).is_some() || crate::reflection::ENGINE_ONLY.contains(&text))
+            };
+            // (a name rbx-dom files the file's property under that the engine does not have, under the name the file holds it
+            // as when the engine has that one: StyleRule.Properties as PropertiesSerialize, StarterPlayer.AvatarJointUpgrade as
+            // AvatarJointUpgrade_SerializedRollout, the names a 0.747 engine stores, which rbx-dom's database 741 made aliases)
+            match modeled(text).or_else(|| dom_serialized_name(&reflection.class(class).name, text).and_then(modeled)) {
                 Some(name_id) => PropertyPlan::Modeled(name_id),
                 None => PropertyPlan::Unmodeled,
             }
@@ -508,15 +514,33 @@ impl ConvertMemo {
         })
     }
 
-    fn content(&mut self, reflection: &Reflection, class: ClassId) -> Rc<[(NameId, rbx_dom_weak::Ustr, rbx_dom_weak::Ustr)]> {
+    fn content(&mut self, reflection: &Reflection, class: ClassId) -> Rc<[ContentSibling]> {
         self.content
             .entry(class)
             .or_insert_with(|| {
-                reflection
-                    .content_siblings(class)
-                    .into_iter()
-                    .map(|(string, content)| (string, rbx_dom_weak::ustr(reflection.name(string)), rbx_dom_weak::ustr(reflection.name(content))))
-                    .collect()
+                let sibling = |id: NameId, content: &str, number: bool| ContentSibling {
+                    id,
+                    name: rbx_dom_weak::ustr(reflection.name(id)),
+                    content: rbx_dom_weak::ustr(content),
+                    number,
+                };
+                let mut siblings: Vec<ContentSibling> =
+                    reflection.content_siblings(class).into_iter().map(|(string, content)| sibling(string, reflection.name(content), false)).collect();
+                // (an asset id rbx-dom's database migrates to a Content property on read that the name rule above does not pair:
+                // CharacterMesh's numeric MeshId, BaseTextureId and OverlayTextureId, which a 0.747 engine reads from MeshContent,
+                // BaseTextureContent and OverlayTextureContent, so a file's value reaches them)
+                for (old, new) in dom_content_migrations(&reflection.class(class).name) {
+                    let Some(id) = reflection.name_id(old) else { continue };
+                    let number = match reflection.class_property(class, id).map(|info| info.script_type) {
+                        Some(ScriptType::String) => false,
+                        Some(ScriptType::Number) => true,
+                        _ => continue,
+                    };
+                    if !siblings.iter().any(|known| known.id == id) {
+                        siblings.push(sibling(id, new, number));
+                    }
+                }
+                siblings.into()
             })
             .clone()
     }
@@ -524,6 +548,52 @@ impl ConvertMemo {
     fn script(&mut self, reflection: &Reflection, class: ClassId) -> bool {
         *self.scripts.entry(class).or_insert_with(|| reflection.is_a(class, "LuaSourceContainer"))
     }
+}
+
+/// A string or numeric asset id property and the Content property a file may hold its value in instead.
+#[derive(Clone, Copy)]
+struct ContentSibling {
+    id: NameId,
+    name: rbx_dom_weak::Ustr,
+    content: rbx_dom_weak::Ustr,
+    /// An asset number (CharacterMesh.MeshId), read from an `rbxassetid://` uri
+    number: bool,
+}
+
+/// The (old, new) property names of `class` that rbx-dom's database migrates from an asset id to one Content property when a
+/// file is read (ContentIdToContent, Int64ToContent: a file's Decal.Texture lands in TextureContent, a CharacterMesh's MeshId in
+/// MeshContent).
+fn dom_content_migrations(class: &str) -> Vec<(&'static str, &'static str)> {
+    use rbx_dom_weak::types::VariantType;
+    use rbx_reflection::{DataType, PropertyKind, PropertySerialization};
+    let Ok(database) = rbx_reflection_database::get() else { return Vec::new() };
+    let Some(class) = database.classes.get(class) else { return Vec::new() };
+    let mut pairs = Vec::new();
+    for class in database.superclasses_iter(class) {
+        for (&old, descriptor) in &class.properties {
+            let PropertyKind::Canonical { serialization: PropertySerialization::Migrate(migration) } = &descriptor.kind else {
+                continue;
+            };
+            let from_asset_id = matches!(descriptor.data_type, DataType::Value(VariantType::ContentId | VariantType::Int64));
+            if let (true, &[new]) = (from_asset_id, migration.new_property_names())
+                && class.properties.get(new).is_some_and(|target| matches!(target.data_type, DataType::Value(VariantType::Content)))
+            {
+                pairs.push((old, new));
+            }
+        }
+    }
+    crate::sort::ord(&mut pairs);
+    pairs
+}
+
+/// The name a file holds `property` of `class` under, when rbx-dom's database names another one (its `SerializesAs`).
+fn dom_serialized_name(class: &str, property: &str) -> Option<&'static str> {
+    let database = rbx_reflection_database::get().ok()?;
+    let class = database.classes.get(class)?;
+    database.superclasses_iter(class).find_map(|class| match &class.properties.get(property)?.kind {
+        rbx_reflection::PropertyKind::Canonical { serialization: rbx_reflection::PropertySerialization::SerializesAs(name) } => Some(*name),
+        _ => None,
+    })
 }
 
 /// Distinct entries by their bits (-0 and 0, or two NaNs, stay apart): most properties of a model's
@@ -828,23 +898,32 @@ impl ModelPlan {
             }
             // string asset ids read from their Content sibling (Reflection::content_sibling) when the
             // file stores none or an empty one: newer files keep only AnimationContent, MeshContent, ...
-            for &(name_id, string, sibling) in memo.content(reflection, class).iter() {
-                let stored = match source.properties.get(&string) {
+            for sibling in memo.content(reflection, class).iter() {
+                let stored = match source.properties.get(&sibling.name) {
                     Some(Variant::ContentId(id)) => !id.as_str().is_empty(),
                     Some(Variant::String(id)) => !id.is_empty(),
+                    Some(Variant::Int64(id)) => *id != 0,
                     Some(_) => true,
                     None => false,
                 };
                 if stored {
                     continue;
                 }
-                if let Some(Variant::Content(content)) = source.properties.get(&sibling) {
-                    if let Some(uri) = content.as_uri() {
-                        let value = Converted::Value(PlanVal::Text(text.add(uri.as_bytes())));
-                        match own.iter_mut().find(|(n, _)| *n == name_id) {
-                            Some(entry) => entry.1 = value,
-                            None => own.push((name_id, value)),
+                if let Some(Variant::Content(content)) = source.properties.get(&sibling.content)
+                    && let Some(uri) = content.as_uri()
+                {
+                    let value = if sibling.number {
+                        // (Int64ToContent's `rbxassetid://<id>`; a uri of any other form is no asset number)
+                        match uri.strip_prefix("rbxassetid://").and_then(|id| id.parse::<i64>().ok()) {
+                            Some(id) => Converted::Value(PlanVal::Number(id as f64)),
+                            None => continue,
                         }
+                    } else {
+                        Converted::Value(PlanVal::Text(text.add(uri.as_bytes())))
+                    };
+                    match own.iter_mut().find(|(n, _)| *n == sibling.id) {
+                        Some(entry) => entry.1 = value,
+                        None => own.push((sibling.id, value)),
                     }
                 }
             }

@@ -59,7 +59,7 @@ ReplicatedStorage/PartE .Transparency = 0.25
 ReplicatedStorage/PartPhysDefault Part
 ReplicatedStorage/PartPhysDefault .CustomPhysicalProperties = nil
 ReplicatedStorage/RayE RayValue
-ReplicatedStorage/RayE .Value = Ray(Vector3(1,2,3),Vector3(0,0,0))
+ReplicatedStorage/RayE .Value = Ray(Vector3(1,2,3),Vector3(0,0,1))
 ReplicatedStorage/SrcE Script
 ReplicatedStorage/SrcE .Source = "print('x')"
 ReplicatedStorage/SrcI ModuleScript

@@ -123,20 +123,24 @@ fn a_clients_blobs_decode_and_encode_back_byte_for_byte() {
     let mut foreign = vec![1, 0, 0, 0, 1, 0, 0, 0, b'A', 0x7f];
     foreign.extend_from_slice(&[1, 2, 3]);
     assert!(codec::decode_table(&reflection, &foreign).is_empty());
-    // a model ree writes (a recording's scene) holds the transitions as the client's bytes: rbx-dom does not know the property, and
-    // the bytes are no UTF-8 (record/encode.rs untyped_variant). It leaves PropertiesSerialize out, which rbx_binary 2.0.1 cannot
-    // write (rbx-dom gives it the Attributes type: UnsupportedPropType would fail the whole file).
+    // a model ree writes (a recording's scene) holds the transitions as the client's bytes (a BinaryString in rbx-dom's database
+    // 741). It leaves the rule's values out: rbx-dom files them as StyleRule.Properties, attributes it writes under the name
+    // PropertiesSerialize, which the engine holds as the client's bytes (a BinaryString there would fail the whole file)
     let engine = Engine::new(Options::default()).expect("engine");
     let transitions = find("Trans", "PropertyTransitionsSerialize");
     let written = |bytes: &[u8]| Value::String(crate::value::Str::new(bytes));
-    let attributes = &crate::record::encode::dom_property("StyleRule", "PropertiesSerialize").expect("rbx-dom's descriptor").data_type;
-    assert!(crate::record::encode::to_variant(&engine, &written(&find("Seq", "PropertiesSerialize")), attributes, &|_| None).is_none());
+    let serialized = crate::record::encode::serialized_properties("StyleRule");
+    let rule_class = engine.reflection.class_id("StyleRule").unwrap();
+    assert!(!serialized.iter().any(|(name, _)| *name == "PropertiesSerialize"));
+    assert!(serialized.iter().any(|(name, _)| *name == "Properties"));
+    assert!(engine.reflection.name_id("Properties").and_then(|name| engine.reflection.class_property(rule_class, name)).is_none());
+    let (_, binary) = serialized.iter().find(|(name, _)| *name == "PropertyTransitionsSerialize").expect("rbx-dom's descriptor");
     let mut dom = rbx_dom_weak::WeakDom::new(rbx_dom_weak::InstanceBuilder::new("Folder"));
     let root = dom.root_ref();
     let rule = dom.insert(
         root,
         rbx_dom_weak::InstanceBuilder::new("StyleRule")
-            .with_property("PropertyTransitionsSerialize", crate::record::encode::untyped_variant(&engine, &written(&transitions), crate::reflection::EngineType::Other).unwrap()),
+            .with_property("PropertyTransitionsSerialize", crate::record::encode::to_variant(&engine, &written(&transitions), binary, &|_| None).unwrap()),
     );
     let mut file = Vec::new();
     rbx_binary::to_writer(&mut file, &dom, &[rule]).unwrap();

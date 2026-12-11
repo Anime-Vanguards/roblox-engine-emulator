@@ -225,37 +225,39 @@ impl UnresolvedValue {
     }
 }
 
-/// `values` (properties of an instance of `class_name`, in name order) without those another of them writes over, as `rojo build`
-/// 7.6.1 writes them: rbx-dom writes an alias as the property it stands for (`size` as `Size`) and a migrated property as its new
-/// one (`Font` as `FontFace`, `BrickColor` as `Color`), and the value given under that property's own name is the one kept
-/// (rbx_binary 2.0.1 panics on two values for one property)
+/// `values` (properties of an instance of `class_name`, in name order) without those another of them writes over: rbx-dom
+/// writes an alias as the property it stands for (`size` as `Size`) and a migrated property as the properties it migrates to
+/// (`Font` as `FontFace`, `BrickColor` as `Color`, a UICorner's `CornerRadius` as its four corner radii), and the value given
+/// under a property's own name is the one kept. A migrated property stays while one of its targets has no value yet, and
+/// rbx_binary writes it to those only. (rbx_binary keeps whichever of two values for one property it meets first, in an
+/// instance's hash order: this makes the choice the same every run.)
 fn one_per_written(class_name: &str, mut values: Vec<(String, Variant)>) -> Vec<(String, Variant)> {
     use rbx_reflection::{PropertyKind, PropertySerialization};
-    let written_as = |property: &str| -> Option<String> {
-        match &crate::record::encode::dom_property(class_name, property)?.kind {
-            PropertyKind::Alias { alias_for } => Some(alias_for.to_string()),
-            PropertyKind::Canonical { serialization: PropertySerialization::Migrate(migration) } => Some(migration.new_property_name.clone()),
-            _ => None,
+    let written_as = |property: &str| -> &'static [&'static str] {
+        match crate::record::encode::dom_property(class_name, property).map(|descriptor| &descriptor.kind) {
+            Some(PropertyKind::Alias { alias_for }) => std::slice::from_ref(alias_for),
+            Some(PropertyKind::Canonical { serialization: PropertySerialization::Migrate(migration) }) => migration.new_property_names(),
+            _ => &[],
         }
     };
     if values.len() < 2 {
         return values;
     }
-    let targets: Vec<Option<String>> = values.iter().map(|(property, _)| written_as(property).filter(|target| target != property)).collect();
-    if targets.iter().all(Option::is_none) {
+    let targets: Vec<Vec<&str>> =
+        values.iter().map(|(property, _)| written_as(property).iter().copied().filter(|target| target != property).collect()).collect();
+    if targets.iter().all(Vec::is_empty) {
         return values;
     }
-    // (the properties given under their own names first, then each other one unless an earlier one writes its property)
-    let mut written: Vec<String> = values.iter().zip(&targets).filter(|(_, target)| target.is_none()).map(|((property, _), _)| property.clone()).collect();
-    let mut targets = targets.into_iter();
-    values.retain(|_| match targets.next().flatten() {
-        None => true,
-        Some(target) if written.contains(&target) => false,
-        Some(target) => {
-            written.push(target);
-            true
-        }
-    });
+    // (the properties given under their own names first, then each other one unless earlier ones write all its properties)
+    let mut written: Vec<&str> = values.iter().zip(&targets).filter(|(_, targets)| targets.is_empty()).map(|((property, _), _)| property.as_str()).collect();
+    let mut keep = Vec::with_capacity(values.len());
+    for targets in &targets {
+        let open: Vec<&str> = targets.iter().copied().filter(|target| !written.contains(target)).collect();
+        keep.push(targets.is_empty() || !open.is_empty());
+        written.extend(open);
+    }
+    let mut keep = keep.into_iter();
+    values.retain(|_| keep.next().unwrap_or(true));
     values
 }
 
@@ -308,10 +310,35 @@ pub fn decode(bytes: &[u8], name: &str) -> Result<Option<WeakDom>, String> {
 fn written(top: InstanceBuilder) -> Result<WeakDom, String> {
     let mut dom = WeakDom::new(InstanceBuilder::new("DataModel"));
     let top = dom.insert(dom.root_ref(), top);
+    drop_unwritable(&mut dom, top);
     let mut file = Vec::new();
     rbx_binary::to_writer(&mut file, &dom, &[top]).map_err(|error| error.to_string())?;
     // (bytes written just above: never an archive, so nothing to note)
     super::decode_model(&file).map(|(dom, _)| dom)
+}
+
+/// Takes out of `top`'s tree each property rbx-dom's database migrates to one it never writes (Decal.ColorMap, to
+/// ColorMapContent), as `rojo build` 7.6.1 leaves it out of the place: its rbx_binary (2.0.0) writes no such property, where
+/// rbx_binary 3 panics writing one ("migration target property descriptors should serialize", which `rojo build` 7.7.0 crashes
+/// on).
+fn drop_unwritable(dom: &mut WeakDom, top: rbx_dom_weak::types::Ref) {
+    use rbx_reflection::{PropertyKind, PropertySerialization};
+    let kind = |class: &str, property: &str| crate::record::encode::dom_property(class, property).map(|descriptor| &descriptor.kind);
+    let writes = |class: &str, property: &str| {
+        matches!(kind(class, property), Some(PropertyKind::Canonical { serialization: PropertySerialization::Serializes | PropertySerialization::SerializesAs(_) }))
+    };
+    let mut stack = vec![top];
+    while let Some(referent) = stack.pop() {
+        let Some(instance) = dom.get_by_ref_mut(referent) else { continue };
+        stack.extend_from_slice(instance.children());
+        let class = instance.class;
+        instance.properties.retain(|property, _| match kind(&class, property) {
+            Some(PropertyKind::Canonical { serialization: PropertySerialization::Migrate(migration) }) => {
+                migration.new_property_names().iter().all(|target| writes(&class, target))
+            }
+            _ => true,
+        });
+    }
 }
 
 /// Rojo's meta file beside a file (`x.meta.json`, its AdjacentMetadata): `className` is no field of it and, like any other
@@ -433,6 +460,13 @@ pub(crate) fn top_id(bytes: &[u8]) -> Option<String> {
         id: Option<String>,
     }
     super::data_files::read_json_as::<Top>(bytes).ok()?.id
+}
+
+/// rbx_binary's `problem` writing a lone instance named `name` ([`written`]), naming it `full_name` instead: rbx_binary 3 names an
+/// instance by its path below the root ("on instance Part", "The instance Part had a property"), where `rojo build` names the
+/// instance the node stands for ("on instance ReplicatedStorage.Part")
+pub(crate) fn named(problem: &str, name: &str, full_name: &str) -> String {
+    problem.replace(&format!("instance {name}"), &format!("instance {full_name}"))
 }
 
 /// What rbx_binary says writing a Ref into property `property` of an instance of class `class_name` named `name`, which is no Ref
