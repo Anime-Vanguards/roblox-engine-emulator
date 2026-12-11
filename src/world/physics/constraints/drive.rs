@@ -40,7 +40,7 @@ impl Limits {
             let engaged = at.limit(pair, value - self.upper, 1.0, self.restitution, upper, rows)
                 | at.limit(pair, self.lower - value, -1.0, self.restitution, lower, rows);
             // Studio 0.749 keeps one row for the limit pair on every solve, engaged or not: nextgen-mech-fix/joint-rows'
-            // two limited hinges are 19 constraints with 24 angular rows on every solve, where ree had 17 and 22 until a
+            // two limited hinges are 19 constraints with 24 angular rows on every solve, where r-engine had 17 and 22 until a
             // limit engaged; servo-limit-start-slack's prismatic limit is a constraint of its own from frame 5 on.
             if !engaged && idle_limits_on() { rows.push(idle_limit(at.row, 2 + upper as u16)); }
             return;
@@ -169,7 +169,7 @@ impl Coordinate {
                     command += h * acceleration;
                 }
                 // Studio 0.749 counts an angular servo's row as linear, a motor's by its axis: hinge-actuators' two
-                // motors and one servo are 10 linear and 11 angular rows where ree had 9 and 12 (servo-hinge-start-still).
+                // motors and one servo are 10 linear and 11 angular rows where r-engine had 9 and 12 (servo-hinge-start-still).
                 if self.angular && idle_limits_on() { row.logged = Logged::Linear; }
                 (command.clamp(-maximum, maximum), effort)
             }

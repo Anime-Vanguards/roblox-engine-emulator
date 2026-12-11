@@ -392,7 +392,7 @@ fn cards(buf: &mut Buffer, area: Rect, p: &Profile, split: Option<&(f64, f64, Sc
         let startup = phases.iter().find(|(phase, _)| *phase == 0).filter(|_| phases.len() > 1).map(|(_, ms)| *ms);
         let gauge = startup.filter(|_| work.total_ms > 0.0).map(|ms| (ms / work.total_ms, format!("{} {}", p.phase_name(0), fmt::share(ms, work.total_ms)), theme.slot(0)));
         cards.push(("Studio work".into(), fmt::ms(work.total_ms), dim("the work clock".into()), gauge));
-        // (the collector's work, which a newer ree prices inside the work clock: already in every work figure)
+        // (the collector's work, which a newer r-engine prices inside the work clock: already in every work figure)
         if let Some(collector) = work.collector_ms.filter(|ms| *ms > 0.0) {
             let gauge = (work.total_ms > 0.0).then(|| (collector / work.total_ms, format!("of work {}", fmt::share(collector, work.total_ms)), theme.slot(1)));
             cards.push(("the collector".into(), fmt::ms(collector), dim("in the work clock".into()), gauge));

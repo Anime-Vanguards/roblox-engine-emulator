@@ -1,4 +1,4 @@
--- Prepended to every parity probe, in ree and in the real engine alike. A probe prints canonical lines through these
+-- Prepended to every parity probe, in r-engine and in the real engine alike. A probe prints canonical lines through these
 -- helpers, so the two outputs compare line by line: numbers in a form both engines print the same way, error messages
 -- with the probe's own chunk name and line offset taken out, and cases drawn from a generator of our own (Random and
 -- math.random are under test themselves).

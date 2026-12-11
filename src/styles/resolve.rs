@@ -2007,7 +2007,7 @@ pub(crate) fn state_pass(engine: &Rc<Engine>) {
 
 /// A client's style signals for the frame, after its state pass: StyledPropertiesChanged once on each instance this frame's
 /// passes restyled, then GetStyledPropertyChangedSignal for each name either changed (all on one that entered or left a link's
-/// reach), the instances in tree order (measured in a 0.747 client, ST0 st_states and ree's ST4b st4_interact, two sessions
+/// reach), the instances in tree order (measured in a 0.747 client, ST0 st_states and r-engine's ST4b st4_interact, two sessions
 /// each: one StyledPropertiesChanged reading the frame's last values where the frame's pass and the input's state both
 /// restyled a button; the objects an input moved, in tree order). Deferred, so the handlers run after the PreRender handlers (on a
 /// playing client held there, after the tween step's events and before what the PreRender handlers deferred: scheduler.rs

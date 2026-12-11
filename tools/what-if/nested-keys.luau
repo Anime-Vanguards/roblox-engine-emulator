@@ -1,6 +1,6 @@
 -- t[k][v] or t[v][k]: a value for each of a few kinds (k) and many items (v), nested either way.
 -- Run: build the index from a list of (item, kind, value) rows, then read every value back.
--- ree profile try tools/what-if/nested-keys.luau
+-- r-engine profile try tools/what-if/nested-keys.luau
 
 local KINDS = { "speed", "range", "damage", "armor" }
 

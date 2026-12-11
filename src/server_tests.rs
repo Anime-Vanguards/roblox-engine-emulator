@@ -88,7 +88,7 @@ fn has_error(lines: &[String], label: &str, message: &str) -> bool {
 }
 
 /// A server has no typesetting (measured on a Studio 0.747 server, tools/parity/probes/text_bounds.luau): GetTextSize answers (0, 0)
-/// whatever it is asked, and GetTextBoundsAsync raises once its argument is a GetTextBoundsParams. ree measured text there as a client.
+/// whatever it is asked, and GetTextBoundsAsync raises once its argument is a GetTextBoundsParams. r-engine measured text there as a client.
 #[test]
 fn a_server_measures_no_text() {
     let lines = run(
@@ -311,7 +311,7 @@ fn stores_refuse_tables_nested_past_the_lua_stack() {
 
 /// A store converts a value as an event copies it, a table once for each place it appears (lua/bindable.rs), its time
 /// growing with what it writes (a 0.747 server: SetAsync of one table of 1,000 numbers held 8,000 times took 0.4 s, and a
-/// cycle after all of it still raised first). ree stops copying once the value's JSON is longer than the store takes, goes
+/// cycle after all of it still raised first). r-engine stops copying once the value's JSON is longer than the store takes, goes
 /// on looking for the errors that win over its size, and stops looking past its guard on a copy (bindable.rs
 /// `COPY_VALUES`) with the store's size error: the same 100,000 trues held 100,000 times (10^10 values without the guard)
 /// raise each store's size error, a cycle after 5 MB of them is still found, and a function before them still gives the 104
@@ -1739,7 +1739,7 @@ if {held} then Player.Character = Old end
 /// in 0.747 play sessions, tools/parity/probes/loopback/character_respawn.luau): a new Backpack with StarterPack's copies, then the
 /// StarterGear's, before CharacterAdded (the old one destroyed, with what a script put in it); when the character is in the
 /// DataModel, the PlayerGui's guis that reset on spawn copied again from StarterGui between CharacterAdded and Changed, all of
-/// StarterGui's the first time. A parentless character gets the Backpack only, nil and the same value nothing. ree left both as
+/// StarterGui's the first time. A parentless character gets the Backpack only, nil and the same value nothing. r-engine left both as
 /// they were.
 #[test]
 fn a_servers_character_write_is_a_spawn() {
@@ -1801,7 +1801,7 @@ fn a_servers_character_write_is_a_spawn() {
 
 /// A server's StarterGui answers a client's core GUI calls with a warning (measured on a 0.747 server, service_answers.luau): the
 /// arguments cast as a client casts them, then "StarterGui:SetCoreGuiEnabled must be called from a local script." and nothing
-/// done, GetCoreGuiEnabled false after its warning, SetCore a warning and nothing. ree answered true and reported them missing.
+/// done, GetCoreGuiEnabled false after its warning, SetCore a warning and nothing. r-engine answered true and reported them missing.
 #[test]
 fn a_servers_core_gui_calls_warn() {
     let lines = run(

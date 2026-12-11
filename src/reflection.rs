@@ -785,7 +785,7 @@ fn default_supplement() -> [(&'static str, &'static str, Variant); 30] {
 
 // Methods of classes only rbx-dom describes (it lists properties alone): UserGameSettings's and UserSettings' IsUserFeatureEnabled,
 // which Roblox's PlayerModule calls (behaviours in lua/services.luau: the user features it asks answer as a measured client's),
-// settings()' (services/settings.rs: GetMaxQualityLevel answers; GetFFlag and GetFVariable are not emulated, since ree knows no
+// settings()' (services/settings.rs: GetMaxQualityLevel answers; GetFFlag and GetFVariable are not emulated, since r-engine knows no
 // other flag values), and ScriptEditorService's, which Studio's own code calls (data/reflection-security.json's;
 // services/script_editor.rs emulates GetEditorSource and UpdateSourceAsync)
 const METHOD_SUPPLEMENT: &[(&str, &[&str])] = &[
@@ -912,7 +912,7 @@ const INSTANCE_TYPE_SUPPLEMENT: &[(&str, &str, &str)] = &[
 
 /// Properties a game script may neither read nor write: (class, name, the capability it lacks). A playing client and a
 /// server's game script (script identity 2, Studio 0.746) raise "The current thread cannot read 'StreamingMinRadius' (lacking
-/// capability PluginOrOpenCloud)", and "cannot write" for an assignment, where 0.740's dump (no permits) made ree answer
+/// capability PluginOrOpenCloud)", and "cannot write" for an assignment, where 0.740's dump (no permits) made r-engine answer
 /// "is not a valid member" (tools/parity/probes/api_747.luau). services::install gives each its getter and setter.
 pub const CAPABILITY_ONLY: &[(&str, &str, &str)] = &[
     ("Workspace", "StreamingMinRadius", "PluginOrOpenCloud"),
@@ -953,7 +953,7 @@ pub const CAPABILITY_ONLY: &[(&str, &str, &str)] = &[
 
 /// Properties a game script may read but not write: (class, name, the capability it lacks). A write raises "The current thread
 /// cannot write 'RunContext' (lacking capability PluginOrOpenCloud)" on a playing client and a server (Studio 0.747,
-/// tools/parity/probes/loopback/replicated_properties.luau); a plugin's code, ree's edit run context, writes it.
+/// tools/parity/probes/loopback/replicated_properties.luau); a plugin's code, r-engine's edit run context, writes it.
 /// services::install_refused_writes gives each its setter.
 pub const CAPABILITY_WRITES: &[(&str, &str, &str)] = &[("BaseScript", "RunContext", "PluginOrOpenCloud")];
 
@@ -1089,7 +1089,7 @@ fn lune_script_type(datatype: &str) -> &str {
 /// Properties the engine stores that the dump gives no class and no script reaches: a MeshPart's
 /// hidden InitialSize, which a model file holds (project::plan stores it as any value, so a Clone and
 /// a loopback client's copy keep it), an EditableMesh's parts and ApplyMesh set (crate::meshes) and
-/// ror scales a mesh by (the recorder tracks it like a class property).
+/// r-object scales a mesh by (the recorder tracks it like a class property).
 pub const ENGINE_ONLY: &[&str] = &["InitialSize"];
 
 /// The classes of value objects that keep their Value within limits (services/mod.rs install_constrained_values)

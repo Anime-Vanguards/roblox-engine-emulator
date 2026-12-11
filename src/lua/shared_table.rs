@@ -17,7 +17,7 @@
 //!   once it is known not to close a cycle (a cycle that closes there raises the cyclic message). So `new(t)` takes tables
 //!   nested 150 deep and a write 149 ([`STACK_LIMIT`], measured with arrays and dictionaries; the outermost table is never
 //!   refused). SharedTables already made are kept as themselves and add no depth. As every other copy of a script's table, a
-//!   conversion counts what it makes against ree's guard on one copy and stops past it ([`stored`]), the empty slots of the
+//!   conversion counts what it makes against r-engine's guard on one copy and stops past it ([`stored`]), the empty slots of the
 //!   tables it walks too ([`converted`]).
 //! - A write checks the key, then converts a table value (its errors come first), then checks whether the table is frozen
 //!   ("SharedTable is frozen"), then any other value ([`write`]). Only the key's errors and the library's argument errors carry
@@ -61,7 +61,7 @@
 //! pays for the path it copies (measured: 0.47 to 1.16 us for the first write after cloning 10 to 10,000 string-keyed entries,
 //! where an overwrite takes 0.08). Keys whose 64-bit hashes are all equal share a list past the trie's last level, kept as
 //! Roblox keeps it (measured with real FNV-1a collisions; a client kept 8,192 keys of one hash and read them back, no cap up to
-//! there, and ree sets none): the newest written first, searched from the front; a key added goes first and a removal keeps the
+//! there, and r-engine sets none): the newest written first, searched from the front; a key added goes first and a removal keeps the
 //! others' order; an overwrite or increment in a list the table alone holds stays in place, while a write in a list a shallow
 //! copy (or a loop, [`Walk`]) shares copies the list and moves the key written first (a removal there keeps the others'
 //! order); `update` always moves its key first, as it holds a copy of the table while it runs; a deep copy keeps the order,
@@ -76,7 +76,7 @@
 //! SharedTables that held themselves and their 300 MB of buffers stayed (plain ones gave theirs back). Here it is kept until
 //! the engine's end, which empties every SharedTable still alive ([`Store`]'s drop). However long a chain of SharedTables a
 //! script builds (each holding the next), letting go of it and deep-copying it walk the chain in a loop, never a call nested
-//! once a link (Studio deep-copied chains 1,000 long; ree's deep copy stops only at its guard on a copy, [`copy`]).
+//! once a link (Studio deep-copied chains 1,000 long; r-engine's deep copy stops only at its guard on a copy, [`copy`]).
 //!
 //! What their calls cost the work clock: cost.rs [`crate::cost::SHARED_NEW_STRING_ENTRY`] and the prices after it, by the
 //! entries they handle, the nodes and lists a write copies or rebuilds and the list entries it compares, the bytes of a key
@@ -85,11 +85,11 @@
 //! integer key a read finds, the empty slots a conversion walks and the entries `clear` frees. A read of a 16-byte string now
 //! costs what a client's does ([`cost::SHARED_MADE_STRING`]), as do a read's own price ([`cost::SHARED_READ`]), a long key's
 //! ([`cost::SHARED_LONG_KEY`]), increment ([`cost::SHARED_INCREMENT`]) and the registry's calls (cost.rs `method`). Not matched
-//! yet: a loop's step over 16-byte string values 0.025 to 0.029 more than over numbers (ree 0.003); an update with a trivial
-//! callback 0.52 to 0.56 us at 10 entries (ree 0.34); one key added and taken out again and again 0.22 to 0.36 us a pair (ree
-//! 0.62, an add and a removal; a marked table's 0.53 to 1.7, ree 1.1 to 2.1); reads of one list of colliding keys again and
-//! again about a third of ree's price (a client's cache: 2.0 to 2.4 us for the oldest of 1,024, ree 7.6; read once in each of
-//! 200 tables 8.4 to 8.7, matched); a marked table's overwrite in a list of colliding keys, 13 levels down (ree 4.0 us, a
+//! yet: a loop's step over 16-byte string values 0.025 to 0.029 more than over numbers (r-engine 0.003); an update with a trivial
+//! callback 0.52 to 0.56 us at 10 entries (r-engine 0.34); one key added and taken out again and again 0.22 to 0.36 us a pair (r-engine
+//! 0.62, an add and a removal; a marked table's 0.53 to 1.7, r-engine 1.1 to 2.1); reads of one list of colliding keys again and
+//! again about a third of r-engine's price (a client's cache: 2.0 to 2.4 us for the oldest of 1,024, r-engine 7.6; read once in each of
+//! 200 tables 8.4 to 8.7, matched); a marked table's overwrite in a list of colliding keys, 13 levels down (r-engine 4.0 us, a
 //! client 1.2 to 1.5).
 
 use std::cell::{Cell, RefCell};
@@ -1067,7 +1067,7 @@ fn refused<T>(name: &str) -> Result<T, Flow> {
 const NESTED: usize = 2;
 
 /// How a value is being converted: the stack slot a table found sits at ([`converted`]), the tables open around it (to find a
-/// cycle), the entries converted so far and what they cost (for the price), and what the conversion has made against ree's
+/// cycle), the entries converted so far and what they cost (for the price), and what the conversion has made against r-engine's
 /// guard on one copy.
 struct Conversion {
     height: usize,
@@ -1086,7 +1086,7 @@ impl Conversion {
 
 /// What a SharedTable holds for `value` (None: no entry), a table converted as [`converted`] says. A table is converted once
 /// for each place it appears, as in Roblox, so one call may make far more than the table it was given: every value counts
-/// against ree's guard on a copy (bindable.rs `Tally`: [`bindable::COPY_VALUES`] values, [`bindable::COPY_BYTES`] bytes of
+/// against r-engine's guard on a copy (bindable.rs `Tally`: [`bindable::COPY_VALUES`] values, [`bindable::COPY_BYTES`] bytes of
 /// strings, string keys and buffers), and one past it raises the guard's error, as every other copy of a script's table does.
 /// A string's or a buffer's bytes are copied in ([`copied_in`], priced in the conversion's tally): the value a write stores at
 /// a write's price, one inside a converted table at the conversion's.
@@ -1160,7 +1160,7 @@ fn empty_slots(table: &LuaTable) -> usize {
 /// failure), each string key hashed once and copied in. A table inside another sits [`NESTED`] slots above it; one that is
 /// already open closes a cycle, and otherwise one above [`STACK_LIMIT`] is too deep (in that order, measured: a cycle closing
 /// at the limit raises the cyclic message). The outermost table is never refused. Its slots, read at once, are checked against
-/// ree's guard on a copy before any is walked (each counts against it, an entry or an empty slot, so a table past it raises
+/// r-engine's guard on a copy before any is walked (each counts against it, an entry or an empty slot, so a table past it raises
 /// at once, the same error the walk would reach); its empty array slots and hash nodes are then walked as Roblox walks them,
 /// priced (cost.rs [`cost::SHARED_EMPTY_SLOT`]) and counted against the guard as a copy's holes are, before its entries.
 fn converted(lua: &Lua, engine: &Engine, store: &Store, table: &LuaTable, conversion: &mut Conversion) -> Result<Rc<Shared>, Flow> {
@@ -1407,7 +1407,7 @@ fn fresh(lua: &Lua, engine: &Engine, store: &Store, value: LuaValue) -> LuaResul
 /// value and its result), and not under the prelude's wrapper a read or a write runs in; a client's copy makes no such calls, so
 /// the price of what is copied is its caller's alone (measured: a loop's step over TweenInfos or Path2DControlPoints cost a
 /// client what one over CFrames does, cost.rs [`cost::SHARED_LOOP_MADE_VALUE`], where the VM's count put 0.012 and 0.015 us on
-/// ree's).
+/// r-engine's).
 pub(crate) fn engine_work<T>(engine: &Engine, work: impl FnOnce() -> LuaResult<T>) -> LuaResult<T> {
     let counters = engine.state.borrow().sched.vm_counters;
     // SAFETY: the VM's own counters, alive as long as the VM, which is running this call
@@ -1427,7 +1427,7 @@ pub(crate) fn engine_work<T>(engine: &Engine, work: impl FnOnce() -> LuaResult<T
 
 /// A deep copy under way: the SharedTables it has copied, by the original's address (a table held twice, or holding itself, is
 /// copied once, as in Roblox: measured), the copies whose entries still hold the originals' tables, what it has made against
-/// ree's guard on a copy, and the entries it is priced by.
+/// r-engine's guard on a copy, and the entries it is priced by.
 struct DeepCopy<'a> {
     store: &'a Store,
     frozen: bool,
@@ -1440,7 +1440,7 @@ struct DeepCopy<'a> {
 impl DeepCopy<'_> {
     /// The copy of `original`, made the first time it is reached with the original's entries (shared until its turn comes:
     /// [`copy`]). Studio copies every entry of every table a deep copy reaches, shallow clones included (measured), so each
-    /// copy is priced by all its entries and the SharedTables they hold, counts a node keeps, whatever ree walks of it.
+    /// copy is priced by all its entries and the SharedTables they hold, counts a node keeps, whatever r-engine walks of it.
     fn copy_of(&mut self, original: &Rc<Shared>) -> Result<Rc<Shared>, String> {
         if let Some(copy) = self.copies.get(&Rc::as_ptr(original)) {
             return Ok(copy.clone());
@@ -1458,7 +1458,7 @@ impl DeepCopy<'_> {
 
 /// `node` with every SharedTable below it swapped for its copy: the node itself when none is below it ([`Node::tables`]), and
 /// one copy of it however many tables share it (`done`, by the original node), so the copies of tables that shared a node share
-/// its copy. What the copy makes, each slot of the node, counts against ree's guard first. A trie is at most 14 levels deep. A
+/// its copy. What the copy makes, each slot of the node, counts against r-engine's guard first. A trie is at most 14 levels deep. A
 /// list is copied as it is, in its order (a deep copy keeps a list's order: measured).
 fn retarget<K: TrieKey>(node: &Rc<Node<K>>, deep: &mut DeepCopy, done: &mut FxHashMap<*const Node<K>, Rc<Node<K>>>) -> Result<Rc<Node<K>>, String> {
     if node.tables == 0 {
@@ -1487,7 +1487,7 @@ fn retarget<K: TrieKey>(node: &Rc<Node<K>>, deep: &mut DeepCopy, done: &mut FxHa
 
 /// A copy of `shared`, frozen or not. A shallow one shares its entries' trie (a write to either copies only its path); a deep
 /// one copies the SharedTables they hold as well ([`DeepCopy`]), walking only the nodes that lead to one and copying each such
-/// node once, so it makes no more than the tables it copies hold, and stops at ree's guard on a copy past that (its error;
+/// node once, so it makes no more than the tables it copies hold, and stops at r-engine's guard on a copy past that (its error;
 /// the copies made so far are emptied, so one that holds itself does not outlive the call). It walks the tables with a stack of
 /// its own, so a chain of any length never nests a call once a link. `tally`: the entries priced, also when it stops; `made`:
 /// what the call has made against the guard.
@@ -2052,7 +2052,7 @@ pub fn register(lua: &Lua, engine: &Rc<Engine>) -> LuaResult<()> {
                 let mut tally = Tally::default();
                 let copied = copy(&s, &shared, deep, frozen, &mut tally, &mut bindable::Tally::default());
                 // (a shallow copy shares the entries, and costs Studio the same at any size: only the call; a deep one is charged for
-                // the tables it copied also when it stops at ree's guard)
+                // the tables it copied also when it stops at r-engine's guard)
                 charge(
                     &e,
                     tally.strings as f64 * cost::SHARED_DEEP_STRING_ENTRY + tally.integers as f64 * cost::SHARED_DEEP_INTEGER_ENTRY + tally.tables as f64 * cost::SHARED_DEEP_TABLE,
@@ -2433,7 +2433,7 @@ mod tests {
         assert!(weak.upgrade().is_none());
     }
 
-    /// A conversion counts the bytes it makes, strings, string keys and buffers, against ree's guard on a copy, and raises the
+    /// A conversion counts the bytes it makes, strings, string keys and buffers, against r-engine's guard on a copy, and raises the
     /// guard's error past it (the count of values: `shared_table_conversions_stop_at_rees_guard_on_a_copy`).
     #[test]
     fn a_conversion_counts_its_bytes_against_rees_guard() {
@@ -2693,7 +2693,7 @@ mod tests {
         assert_eq!((tally.strings, tally.integers, tally.tables), (1000 * 100_000, 1000, 1000));
     }
 
-    /// A deep copy counts what it makes against ree's guard on a copy, each table and each slot of each node it copies, and
+    /// A deep copy counts what it makes against r-engine's guard on a copy, each table and each slot of each node it copies, and
     /// stops one past it with the guard's error; the copies it made are emptied, so the one that holds itself does not stay.
     #[test]
     fn a_deep_copy_stops_at_rees_guard_and_leaves_no_copy_behind() {
@@ -2921,7 +2921,7 @@ mod tests {
 
     /// A removal and increment's write search a list once: a removal takes the key out at the place its lookup found, and
     /// increment writes at the place its read found (`Entries::locate`, `Entries::replace`), so the host compares no more keys
-    /// than the call is charged for. ree searched the list twice and charged one search.
+    /// than the call is charged for. r-engine searched the list twice and charged one search.
     #[test]
     fn a_removal_and_a_replace_search_a_list_once() {
         let mut trie: Trie<Tiny> = Trie::default();

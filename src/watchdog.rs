@@ -1,7 +1,7 @@
-//! A run that cannot outlive its job. On 2026-10-24 eleven `ree run`s of automatically mutated scripts spun one core
+//! A run that cannot outlive its job. On 2026-10-24 eleven `r-engine run`s of automatically mutated scripts spun one core
 //! each for 7-8 hours: a mutation deleted the only yield of a loop (a `runOnRunner(coroutine.yield())` in
 //! `while true do`, a `counter += Heartbeat:Wait()` in a particle tween), Roblox ends such a script with its execution
-//! timeout, and ree had none, while the parent processes waited on it with no timeout of their own. Three guards:
+//! timeout, and r-engine had none, while the parent processes waited on it with no timeout of their own. Three guards:
 //!
 //! - [`ScriptTimeout`]: Roblox's script execution timeout. A resumption the engine makes (a thread resumed, a handler, a
 //!   harness) that runs [`DEFAULT_SCRIPT_TIMEOUT`] seconds without yielding errors with Roblox's [`TIMEOUT_MESSAGE`] at its
@@ -13,8 +13,8 @@
 //!   wall-clock cap. Roblox goes on after a timeout; a run stops after [`DEFAULT_STOP_AFTER`] of them
 //!   ([`ScriptTimeout::stopped`]: every script safepoint raises, the frame loop ends the run, exit [`EXIT_SCRIPT_TIMEOUTS`]),
 //!   because a script that never yields is usually resumed again each frame.
-//! - [`cap_run`]: a wall-clock cap per process, from `--seconds` with a generous margin; ree exits with [`EXIT_CAP`].
-//! - [`watch_parent`]: ree exits with [`EXIT_ORPHANED`] when the process that started it is gone.
+//! - [`cap_run`]: a wall-clock cap per process, from `--seconds` with a generous margin; r-engine exits with [`EXIT_CAP`].
+//! - [`watch_parent`]: r-engine exits with [`EXIT_ORPHANED`] when the process that started it is gone.
 //!
 //! The timeout costs little while scripts yield: the engine bumps an atomic epoch when a top-level resumption begins and
 //! ends ([`enter`], from `scheduler::resume`) and copies the VM's work counters as the resumption begins, and a watchdog
@@ -54,9 +54,9 @@ pub const TIMEOUT_MESSAGE: &str = "Script timeout: exhausted allowed execution t
 /// (the same sessions: the second of two deferred threads of 0.3 s each under a 0.5 s limit)
 pub const POINT_TIMEOUT_MESSAGE: &str = "Script timeout: exhausted allowed execution time for the current resumption point";
 
-/// ree's default limit, in seconds: Studio's default Script Timeout Length (Studio settings, Roblox's documentation). A playing
+/// r-engine's default limit, in seconds: Studio's default Script Timeout Length (Studio settings, Roblox's documentation). A playing
 /// client and a server set none (Roblox 0.747, which loads no Studio settings: a deferred thread busy for 12 s ran to its end on
-/// both, tools/parity/probes/timeout_points.luau notes); ree keeps this one as its guard against a script that never yields
+/// both, tools/parity/probes/timeout_points.luau notes); r-engine keeps this one as its guard against a script that never yields
 /// (`--script-timeout 0` turns it off)
 pub const DEFAULT_SCRIPT_TIMEOUT: f64 = 10.0;
 
@@ -74,7 +74,7 @@ pub const EXIT_ORPHANED: i32 = 125;
 /// The exit code of a run stopped by its script timeouts ([`DEFAULT_STOP_AFTER`])
 pub const EXIT_SCRIPT_TIMEOUTS: i32 = 126;
 
-/// Script timeouts after which the run stops. Roblox goes on after one, and ree does too, but a script that never yields
+/// Script timeouts after which the run stops. Roblox goes on after one, and r-engine does too, but a script that never yields
 /// is usually resumed again (a frame's handler, a pooled runner): each further one costs the full limit, so one mutated
 /// script ran 10 s of every frame and its 80 s scene would have taken hours.
 pub const DEFAULT_STOP_AFTER: u32 = 3;
@@ -762,7 +762,7 @@ fn watchdog() {
 }
 
 unsafe extern "C-unwind" fn timeout_interrupt(state: *mut lua_State, gc: c_int) {
-    // never raise from a GC interrupt (as mlua and rur's cancellation interrupt)
+    // never raise from a GC interrupt (as mlua and r-interface's cancellation interrupt)
     if gc >= 0 {
         return;
     }
@@ -1064,7 +1064,7 @@ pub fn thread_cpu_seconds() -> Option<f64> {
     None
 }
 
-/// Whether the running function is the engine's own Luau (`=rur.*` chunks): Roblox's timeout never fires inside the engine,
+/// Whether the running function is the engine's own Luau (`=r-interface.*` chunks): Roblox's timeout never fires inside the engine,
 /// so it waits for the script's next safepoint
 fn in_engine_luau(state: *mut lua_State) -> bool {
     unsafe {
@@ -1126,7 +1126,7 @@ pub fn default_cap(seconds: f64) -> f64 {
 }
 
 /// The wall-clock cap a run asked for: `--max-wall-seconds <n>`, else `R_ENGINE_MAX_WALL_SECONDS`, else [`default_cap`] (0 turns
-/// it off). Unchecked: what ree's commands use is [`checked_cap_seconds`].
+/// it off). Unchecked: what r-engine's commands use is [`checked_cap_seconds`].
 pub fn cap_seconds(flag: Option<f64>, seconds: f64) -> f64 {
     flag.or_else(|| crate::env_track::var(crate::env_track::Key::R_ENGINE_MAX_WALL_SECONDS).and_then(|text| text.trim().parse().ok())).unwrap_or_else(|| default_cap(seconds))
 }
@@ -1229,7 +1229,7 @@ pub fn watch_parent(command: &str) {
     platform::watch_parent(command);
 }
 
-/// Why a `ree serve` job stopped before its run ended: its caller left ([`caller_gone`])
+/// Why an `r-engine serve` job stopped before its run ended: its caller left ([`caller_gone`])
 pub const CALLER_GONE: &str = "its caller has gone (the client that asked for this job exited or gave up waiting): the job stops";
 
 /// How often a job's frames ask whether its caller has gone
@@ -1246,7 +1246,7 @@ thread_local! {
     static CALLER: std::cell::RefCell<Option<Rc<Caller>>> = const { std::cell::RefCell::new(None) };
 }
 
-/// Runs `run` (a `ree serve` job) for a caller that `gone` says has left: its frames stop once it has ([`EXIT_ORPHANED`])
+/// Runs `run` (an `r-engine serve` job) for a caller that `gone` says has left: its frames stop once it has ([`EXIT_ORPHANED`])
 pub fn for_caller<R>(gone: impl Fn() -> bool + 'static, run: impl FnOnce() -> R) -> R {
     struct Restore(Option<Rc<Caller>>);
     impl Drop for Restore {
@@ -1314,7 +1314,7 @@ mod platform {
 
     /// The id of the process this one was started by, as the kernel recorded it at creation: this process's own basic
     /// information, one system call. (A snapshot of every process on the machine, which is what the Toolhelp functions
-    /// take to answer the same, cost each `ree` start 5-20 ms and a few hundred page faults.) The id may since belong
+    /// take to answer the same, cost each `r-engine` start 5-20 ms and a few hundred page faults.) The id may since belong
     /// to another process: [`watch_parent`] compares creation times.
     pub(super) fn parent_id() -> Option<u32> {
         let mut information = std::mem::MaybeUninit::<ProcessBasicInformation>::zeroed();
@@ -1506,7 +1506,7 @@ mod tests {
         let lua = Lua::new();
         engine_lua::start(&lua, &engine).expect("start");
         if backstop.is_infinite() {
-            // (scripts interpreted, as `ree run` and `ree record` run them: the VM counts their instructions and the work clock
+            // (scripts interpreted, as `r-engine run` and `r-engine record` run them: the VM counts their instructions and the work clock
             // charges them; natively compiled, a loop's work is not counted and only host time ends it)
             engine_lua::modules::interpret_all(&lua, &engine);
         }

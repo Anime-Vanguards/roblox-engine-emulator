@@ -74,7 +74,7 @@ end
 "#;
 
 /// A class whose New permit needs a capability a game script lacks is refused naming the first it lacks, three with words of their
-/// own; five services are made as plain instances, which go under no instance. ree made AuroraScript, Breakpoint, PluginAction and
+/// own; five services are made as plain instances, which go under no instance. r-engine made AuroraScript, Breakpoint, PluginAction and
 /// the rest, refused the five services and answered "Unable to create" for the classes rbx-dom does not know.
 #[test]
 fn instance_new_refuses_what_a_game_script_may_not_make_and_makes_five_services() {
@@ -106,7 +106,7 @@ fn instance_new_refuses_what_a_game_script_may_not_make_and_makes_five_services(
 
 /// A game script cannot make a Player on a client or a server: refused for WritePlayer before the parent argument is looked at,
 /// a copy with Instance.fromExisting too, and Clone answers nil (measured in Roblox 0.747, identity 2 and 4:
-/// tools/parity/probes/player_new.luau). ree made one until its harnesses had Context.Join. The edit run context still makes
+/// tools/parity/probes/player_new.luau). r-engine made one until its harnesses had Context.Join. The edit run context still makes
 /// one (Studio's edit mode is not measured).
 #[test]
 fn a_game_script_cannot_make_a_player() {
@@ -159,8 +159,8 @@ fn a_game_script_gets_the_services_a_client_gives_it() {
 }
 
 /// CoreGui is nil to a playing client's and a server's game script every way it can look (GetService, FindService, an index,
-/// FindFirstChildOfClass, GetChildren), and a play run makes none; a plugin's code, the edit run context, gets it. ree answered it
-/// in a play run too while rur's story host mounted play-mode stories there (rur H1 moved them to the local player's PlayerGui).
+/// FindFirstChildOfClass, GetChildren), and a play run makes none; a plugin's code, the edit run context, gets it. r-engine answered it
+/// in a play run too while r-interface's story host mounted play-mode stories there (r-interface H1 moved them to the local player's PlayerGui).
 #[test]
 fn coregui_is_nil_to_a_game_script_and_there_for_a_plugin() {
     let source = format!(
@@ -199,7 +199,7 @@ fn a_text_channel_window_takes_few_children_and_faces_properties_cast() {
 }
 
 /// The Player members a game script reads that rbx-dom lacks, CoreGuiNavigationEnabled (true, writes ignored) and VoiceChatState
-/// (its own security error); ree raised "is not a valid member" for each.
+/// (its own security error); r-engine raised "is not a valid member" for each.
 #[test]
 fn players_read_the_members_a_client_gives_them() {
     let source = format!(

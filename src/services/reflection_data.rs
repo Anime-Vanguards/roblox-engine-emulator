@@ -43,7 +43,7 @@ pub(crate) const UNASSIGNED: Caps = 1 << 8;
 /// AvatarBehavior, every capability but the first five and the last four.
 pub(crate) const SCRIPT_CAPS: Caps = ((1 << 47) - 1) & !((1 << 5) - 1);
 
-/// A plugin's set, what ree's edit run context holds: a game script's and Plugin and PluginOrOpenCloud. A plugin's code (Studio 0.748, edit
+/// A plugin's set, what r-engine's edit run context holds: a game script's and Plugin and PluginOrOpenCloud. A plugin's code (Studio 0.748, edit
 /// mode) is refused what needs RobloxScript, RobloxEngine or LocalUser (lua/capabilities.rs). The command bar's identity 4
 /// holds LocalUser too: a playing client's identity-4 job reads DataCost and RobloxLocked, writes Lighting.LightingStyle, and is refused
 /// what needs RobloxScript, RobloxEngine or InternalTest (Roblox 0.747, every property data/capability-properties.rs lists that the

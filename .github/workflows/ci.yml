@@ -154,7 +154,7 @@ jobs:
         with:
           path: ${{ runner.temp }}/compile-cache
           key: ${{ steps.compile-cache.outputs.key }}
-      # Resource budgets (tools/resources; AGENTS.md "Resource budgets"): the ci suite's workloads run with the ree the
+      # Resource budgets (tools/resources; AGENTS.md "Resource budgets"): the ci suite's workloads run with the r-engine the
       # release build made, and what each one wrote to disk, kept on it, left behind, and held in memory is checked
       # against tools/resources/baseline.json. A figure over its budget fails the job; the plain-language report is the
       # job summary. Everything it writes (workloads, figures, the watcher it builds) is under the runner's temp folder.
@@ -321,8 +321,8 @@ jobs:
           save-if: false
           env-vars: INCLUDE
       # The runner runs standalone's tests on libtest's threads (tools/ci/test-runner.mjs).
-      # No package is named, so cargo resolves the workspace's features as the test job does and builds the same ree.
-      # Only standalone's target and what it needs are built here: the engine and ree.
+      # No package is named, so cargo resolves the workspace's features as the test job does and builds the same r-engine.
+      # Only standalone's target and what it needs are built here: the engine and r-engine.
       - name: Test the standalone binary
         if: ${{ !cancelled() }}
         run: |

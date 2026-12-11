@@ -6,7 +6,7 @@
 //! - [`animation`], the Animator's, KeyframeSequenceProvider's and AnimationClipProvider's: the
 //!   leading digits after `rbxassetid://`, never a version.
 //!
-//! What ree fetches is built from the numbers read here alone ([`AssetRef::worker_uri`]); no text of a
+//! What r-engine fetches is built from the numbers read here alone ([`AssetRef::worker_uri`]); no text of a
 //! content id reaches a request.
 
 /// An asset version a content id names; `version` None is the latest.
@@ -179,7 +179,7 @@ fn integer(text: &str) -> Option<i64> {
 ///   starts with a digit; the asset is the leading digits after the URL's last `=`. So
 ///   `?id=N&version=V` is asset V (the client asks for `asset?id=V`), and a last value that is no
 ///   number (`?id=N&foo=bar`) raises.
-/// - `rbxasset://` (no file of Studio's: ree has none), `rbxtemp://` (an id this engine did not give
+/// - `rbxasset://` (no file of Studio's: r-engine has none), `rbxtemp://` (an id this engine did not give
 ///   out) and `file://` raise; so does anything else (`RBXASSETID://N`, `N`, ` rbxassetid://N`).
 pub fn animation(uri: &str) -> Result<Option<u64>, String> {
     if let Some(rest) = uri.strip_prefix("rbxassetid://") {

@@ -30,7 +30,7 @@ LUAI_FUNC void luaP_nativeenter(lua_State* L, Closure* cl);
 LUAI_FUNC void luaP_enter(lua_State* L, const void* frame);
 LUAI_FUNC void luaP_leave(lua_State* L, const void* frame);
 // an error was caught (luaD_rawrunprotected) at `frame` on the C stack: the interpreter's entries deeper than it are gone (a
-// build without unwind semantics, as ree's, skips luaP_Execute's destructor)
+// build without unwind semantics, as r-engine's, skips luaP_Execute's destructor)
 LUAI_FUNC void luaP_unwound(lua_State* L, const void* frame);
 // a chunk was loaded (lvmload.cpp): its functions are registered, and the copies its compiler inlined found
 LUAI_FUNC void luaP_loaded(lua_State* L, Proto* main);

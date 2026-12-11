@@ -12,7 +12,7 @@
 #    nil/NaN key errors), and lua_workhostnanos/lua_workhostcalls return immediately.
 #
 # Why upstream lacks it: upstream always throws C++ exceptions on Windows (~2 us/error via RtlUnwindEx) and
-# allocates tombstone slots on t[missing] = nil; ree keeps default work-counted runs unchanged for profiler
+# allocates tombstone slots on t[missing] = nil; r-engine keeps default work-counted runs unchanged for profiler
 # and parity accuracy.
 diff --git a/luau/VM/src/lapi.cpp b/luau/VM/src/lapi.cpp
 index 0aef7be..a942982 100644

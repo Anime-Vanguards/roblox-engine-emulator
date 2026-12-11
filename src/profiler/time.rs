@@ -3,7 +3,7 @@
 //! - at a safepoint of the VM (a call, a return, a loop edge): the Luau stack there;
 //! - when the interpreter is left (a handler returned or yielded): the Luau that ran last;
 //! - when it is entered from outside: the engine's step that was open (the animator, the joints, physics, the recorder),
-//!   else `(ree engine: outside scripts)` (the scheduler between handlers, events delivered);
+//!   else `(r-engine engine: outside scripts)` (the scheduler between handlers, events delivered);
 //! - at the end of an Instance API call: the call, on the line that made it (its C frame innermost).
 //!
 //! Each sample carries the run thread's CPU cycles since the sample before (QueryThreadCycleTime, converted to milliseconds by
@@ -31,7 +31,7 @@ pub struct Time {
     last_stack: Option<u32>,
     /// The engine's steps open, innermost last (their frames' stacks)
     regions: Vec<u32>,
-    /// `(ree engine: outside scripts)`
+    /// `(r-engine engine: outside scripts)`
     outside: u32,
     /// Cycles a millisecond of the run thread's CPU time (0 when the thread's cycles cannot be read)
     pub cycles_per_ms: f64,

@@ -1,4 +1,4 @@
-//! Sounds: their asset's length and their playback on ree's clock, one [`Playback`] per Sound that anything asked of (the one owner
+//! Sounds: their asset's length and their playback on r-engine's clock, one [`Playback`] per Sound that anything asked of (the one owner
 //! of a Sound's transport: methods, property writes, the step's natural ends and loops, a loopback client's replicated changes).
 //! Measured in Roblox 0.747.0.7471481 playing client and server (headless, native audio; own Ogg Vorbis tones served as
 //! `rbxasset://` files, script identity 2, Workspace.SignalBehavior Deferred, each case captured twice; docs/engine.md, Log
@@ -1922,7 +1922,7 @@ pub(super) fn install(engine: &Rc<Engine>) {
     let time_length_weak = Rc::downgrade(&time_length_getter);
     behaviors.add_getter(sound, names.time_length, time_length_getter);
 
-    // PlaybackLoudness: 0 at rest, as a client reads it; a loaded Sound that plays has a loudness ree does not work out
+    // PlaybackLoudness: 0 at rest, as a client reads it; a loaded Sound that plays has a loudness r-engine does not work out
     if let Some(member) = reflection.name_id("PlaybackLoudness") {
         behaviors.add_getter(sound, member, getter(move |lua, engine, id| {
             if engine.state.borrow().sounds.kept.get(&id).is_some_and(|kept| kept.advancing) {

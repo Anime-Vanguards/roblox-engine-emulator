@@ -5,7 +5,7 @@
 //   node tools/physics/clusters.mjs <scoreboard.json | board folder> [--md <file>] [--json <file>] [--top <n>]
 //     [--previous <scoreboard.json | board folder>] [--solver nextgen|legacy] [--stages <stages.json>]
 //
-// For every diverged row it reads the board's first departure (frame, body, component, ree's value and every Studio
+// For every diverged row it reads the board's first departure (frame, body, component, r-engine's value and every Studio
 // take's value) and measures it: the distance to the nearest take in studs (or stud/s, rad/s, quaternion units) and in
 // float32 ulps at that magnitude. Rows are grouped in two passes:
 //   1. value clusters: rows that leave at the same frame (10 or earlier) in the same component by the same amount
@@ -81,7 +81,7 @@ export function ulp32(x) {
 
 const numeric = v => (typeof v === "number" ? v : typeof v === "string" && v.trim() !== "" ? Number(v) : NaN);
 
-// A row's first departure, measured: { side, frame, body, component, ree, studio, delta, ulps }. delta and ulps are null
+// A row's first departure, measured: { side, frame, body, component, r-engine, studio, delta, ulps }. delta and ulps are null
 // when the departing field is not a number (events, notes, presence, Humanoid state).
 export function firstDeparture(row) {
 	const first = row.first;

@@ -1182,7 +1182,7 @@ fn player_gui_no_world_prunes_destroyed_screen_guis_and_advances_cache_epoch() {
     engine.teardown();
 }
 
-/// A NaN `Camera.FieldOfView` reaches `DeltaCameraKey.fov` as it is: ror applies its own rule.
+/// A NaN `Camera.FieldOfView` reaches `DeltaCameraKey.fov` as it is: r-object applies its own rule.
 #[test]
 fn non_finite_camera_fov_is_carried_in_typed_take() {
     if !super::typed_delta_enabled() {

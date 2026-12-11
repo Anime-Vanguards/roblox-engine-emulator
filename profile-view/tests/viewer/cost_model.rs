@@ -84,7 +84,7 @@ fn cache_advice_defaults_to_complete_edit_bounds() {
     let outcome_us = 6000.0;
     let constructor_us = 1000.0;
     let expected_upper_ms = caller_ms + argument_ms;
-    // every outcome ree names, and one it does not know yet: none of them is on the allowlist
+    // every outcome r-engine names, and one it does not know yet: none of them is on the allowlist
     let outcomes = ["repredicted", "absent", "inserted", "rehashed", "metatable_table", "metatable_function", "unsafe_env", "future_outcome"];
     let temp = Temp::new("model-cache-edit-bounds");
     for outcome in outcomes {

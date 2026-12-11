@@ -1103,7 +1103,7 @@ fn an_instance_handle_holds_an_instance_or_none_as_a_client_does() {
 /// server alike: tools/parity/probes/object_parameter_casts.luau): Instance.new's parent raises Luau's argument error naming the
 /// value's typeof, at the calling line, after the class name's check; IsDescendantOf and IsAncestorOf take nil, a thread, an
 /// Enum and a newproxy as nil, raise `Unable to cast value to Object` for any other value and `Argument 1 missing or nil` for
-/// no argument, without a position. ree took any of those values as no parent, and answered false (true for IsDescendantOf
+/// no argument, without a position. r-engine took any of those values as no parent, and answered false (true for IsDescendantOf
 /// with no argument).
 #[test]
 fn object_parameters_cast_a_value_as_a_client_does() {
@@ -2043,7 +2043,7 @@ fn copies_refuse_tables_nested_past_the_lua_stack() {
 }
 
 /// A table is copied once for each place it appears, as Roblox copies it (lua/bindable.rs), so a small table can stand for
-/// a copy of any size, and ree stops a copy past its guard (bindable.rs `COPY_VALUES`: the outermost table, every array
+/// a copy of any size, and r-engine stops a copy past its guard (bindable.rs `COPY_VALUES`: the outermost table, every array
 /// slot and dictionary entry walked, a table each time it appears, the call's values together) with its own error. Each
 /// big table here holds 200 references to a table of 100,000 threads first (threads arrive as nil, so their slots make
 /// nothing) and only then 100,000 references to a table of 100,000 numbers: 10^10 numbers without the guard, as a tree of
@@ -3913,7 +3913,7 @@ fn rojo_glob_ignore_paths_leave_out_what_rojo_leaves_out() {
 }
 
 /// An init.meta.json className the engine has no class for: `rojo build` 7.6.1 builds an instance of that class name, which
-/// ree cannot make, so the directory is a Folder, reported (ree panicked); a service's class is made as Rojo makes it, a
+/// r-engine cannot make, so the directory is a Folder, reported (r-engine panicked); a service's class is made as Rojo makes it, a
 /// child like any other
 #[test]
 fn an_init_meta_class_r_engine_has_no_class_for_mounts_a_folder() {
@@ -4980,7 +4980,7 @@ fn scale_to_scales_only_file_meshes() {
     );
 }
 
-/// A model converted once makes the same instances in every engine and every time (`ree serve`
+/// A model converted once makes the same instances in every engine and every time (`r-engine serve`
 /// keeps bundle plans between its engines): references point at the instantiation's own copies,
 /// unknown classes warn each time, and the values read back as the file holds them.
 #[test]
@@ -6577,7 +6577,7 @@ fn mesh_parts_from_local_files_read_the_project() {
     );
     assert!(output.contains(&"print: ok".to_string()), "{output:?}");
 
-    // what names a local file, by ror's rules
+    // what names a local file, by r-object's rules
     let options = &engine.options;
     assert_eq!(options.local_file("output/meshes/Box.mesh"), Some(project.join("output/meshes/Box.mesh")));
     assert_eq!(options.local_file(" FILE://output/x.png "), Some(project.join("output/x.png")));
@@ -6707,7 +6707,7 @@ fn mesh_parts_from_skinned_meshes_are_skinned() {
 
 /// ApplyMesh from a part a model file holds gives the mesh's size the file keeps as InitialSize, as
 /// MeshSize reads it (an effect that applies baked portal masks from its bundle: the masks lost their
-/// InitialSize, and ror scaled their 0.000006-stud-thin mesh by its own bounds, opening the portal's
+/// InitialSize, and r-object scaled their 0.000006-stud-thin mesh by its own bounds, opening the portal's
 /// window far wider than Studio shows it)
 #[test]
 fn apply_mesh_from_a_file_part_keeps_its_size() {
@@ -6748,7 +6748,7 @@ fn apply_mesh_from_a_file_part_keeps_its_size() {
     let _ = std::fs::remove_dir_all(&dir);
 }
 
-/// An EditableMesh snapshot is a FileMesh 4.00 ror reads back: positions, colours, uvs, and skinning
+/// An EditableMesh snapshot is a FileMesh 4.00 r-object reads back: positions, colours, uvs, and skinning
 /// split into subsets of at most 26 bones with the vertices' weights.
 #[cfg(feature = "meshes")]
 #[test]
@@ -6875,8 +6875,8 @@ fn data_model_content_is_a_copy_of_a_mesh() {
 }
 
 /// A data-model copy of a mesh is a snapshot in a folder of its own (REC-EDITABLE-MESH-COPY): a 0.747 client draws a part bound to
-/// an EditableMesh without shadows and one made from CreateDataModelContentAsync's copy with them (ror P4, fixtures/texture-alpha.luau
-/// "sun" em-dmc and "lamps" light-em-dmc), and ror reads a MeshId under `editable-meshes` as a bound EditableMesh. The bound part's
+/// an EditableMesh without shadows and one made from CreateDataModelContentAsync's copy with them (r-object P4, fixtures/texture-alpha.luau
+/// "sun" em-dmc and "lamps" light-em-dmc), and r-object reads a MeshId under `editable-meshes` as a bound EditableMesh. The bound part's
 /// snapshot stays there, the copy's goes to `mesh-copies`, even for the same mesh.
 #[cfg(feature = "meshes")]
 #[test]
@@ -7611,7 +7611,7 @@ fn the_work_clock_charges_the_first_touch_of_an_instance_in_a_frame() {
 /// A write to an instance nothing touched this frame costs more than the first touch alone (a cold_write probe, a match place's
 /// client, five runs, fitted per write): writing 100 and 300 distinct Parts once each against writing
 /// one Part as often, the difference per write is Transparency +388 ns, Color +357, CFrame +773, Name +559, SetAttribute +830, and on a
-/// Frame Size +475..525, Position +600, BackgroundTransparency +380 (noisier). ree charged
+/// Frame Size +475..525, Position +600, BackgroundTransparency +380 (noisier). r-engine charged
 /// the first touch's 280 for every one (a roster of 100 Parts was priced at about half of Studio), so the roster read 100-550 ns a
 /// write low. Bands of 1.3x around Studio's differences, but Transparency's: the parity bench (tools/cost-parity, a rendered client
 /// of a game's match place) reads a roster of 100 parts' Transparency +143 ns over the hot write (cost.rs cold_write_extra).
@@ -7693,7 +7693,7 @@ fn a_write_to_a_cold_instance_costs_what_a_dirtied_instance_costs() {
 #[test]
 fn the_work_clock_prices_instance_operations_as_the_studio_bench_measured() {
     let (lua, engine) = start();
-    // (interpreted as `ree record` and `ree run` run modules: the loops' own instructions are charged)
+    // (interpreted as `r-engine record` and `r-engine run` run modules: the loops' own instructions are charged)
     engine_lua::modules::interpret_all(&lua, &engine);
     crate::scheduler::step(&lua, &engine, Some(1.0 / 60.0)).expect("step");
     let output = run(
@@ -7835,8 +7835,8 @@ fn the_work_clock_prices_instance_operations_as_the_studio_bench_measured() {
 }
 
 /// Studio has Instance:QueryDescendants and no QueryFirstDescendant ("QueryFirstDescendant is not a valid member of
-/// Folder", an empty test place, 2026-10-23); ree had its own, which let a script run here that errors there (neither
-/// rur nor the games it was checked against use it).
+/// Folder", an empty test place, 2026-10-23); r-engine had its own, which let a script run here that errors there (neither
+/// r-interface nor the games it was checked against use it).
 #[test]
 fn query_first_descendant_is_not_a_member_as_in_studio() {
     let (lua, engine) = start();
@@ -7858,7 +7858,7 @@ fn query_first_descendant_is_not_a_member_as_in_studio() {
     assert!(output.contains(&"print: studio's members".to_string()), "{output:?}");
 }
 
-/// TextService:GetTextSize returned nil in a plain `ree run` (no host text layer), so a settings window failed on `.X`.
+/// TextService:GetTextSize returned nil in a plain `r-engine run` (no host text layer), so a settings window failed on `.X`.
 /// It returns Studio's measurement now: "Hello" 14 FredokaOne is 31 x 14 (an empty test place, 2026-10-23).
 #[test]
 fn text_service_returns_a_vector2_without_a_text_layer() {
@@ -7928,7 +7928,7 @@ fn text_service_measures_text_bounds_without_a_text_layer() {
     );
     assert!(output.contains(&"print: measured".to_string()), "{output:?}");
     // a face of its own measures with its table (GothamSSm SemiBold: a client reads "Hello world, Level 12" 180 px wide at 20, where
-    // ree measured it as GothamBold, 181, and said so); a cloud family is measured as SourceSans and said; the faces above were all
+    // r-engine measured it as GothamBold, 181, and said so); a cloud family is measured as SourceSans and said; the faces above were all
     // measurable
     assert!(engine.state.borrow().output.missing.is_empty(), "{:?}", engine.state.borrow().output.missing);
     let output = run(
@@ -7963,7 +7963,7 @@ fn text_service_measures_text_bounds_without_a_text_layer() {
 
 /// A family file a client does not have (an `rbxasset://` path to none, or no scheme) raises "Temp read failed." once its load is
 /// done: the first call yields, then raises, and later calls raise at once; a first call that cannot yield raises "thread is not
-/// yieldable" (measured in a playing client, Studio 0.747: tools/parity/probes/text_bounds.luau). ree measured it as SourceSans.
+/// yieldable" (measured in a playing client, Studio 0.747: tools/parity/probes/text_bounds.luau). r-engine measured it as SourceSans.
 #[test]
 fn text_bounds_of_a_family_file_a_client_lacks_raise() {
     let (lua, engine) = start();
@@ -8106,7 +8106,7 @@ fn text_bounds_wait_for_a_face_to_load() {
 #[test]
 fn the_work_clock_charges_a_scripts_luau() {
     let (lua, engine) = start();
-    // (interpreted as `ree record` runs modules: a safe environment, no native code)
+    // (interpreted as `r-engine record` runs modules: a safe environment, no native code)
     engine_lua::modules::interpret_all(&lua, &engine);
     crate::scheduler::step(&lua, &engine, Some(1.0 / 60.0)).expect("step");
     let output = run(
@@ -8308,7 +8308,7 @@ fn the_collector_steps_at_the_same_points_however_fast_the_host_runs() {
 #[test]
 fn clock_reads_cost_their_work_not_a_flat_fee() {
     let (lua, engine) = start();
-    // (interpreted as `ree record` and `ree run` run modules: the loop's own instructions are charged)
+    // (interpreted as `r-engine record` and `r-engine run` run modules: the loop's own instructions are charged)
     engine_lua::modules::interpret_all(&lua, &engine);
     let before = run(
         &lua,
@@ -8454,7 +8454,7 @@ fn signal_handlers_and_queries_run_in_studios_order() {
 }
 
 /// SharedTableRegistry:GetSharedTable makes the table of a new name and returns the same one after (measured
-/// in Studio 2026-10-23); ree returned nil, so a rig module's bridge host counts were nil and its
+/// in Studio 2026-10-23); r-engine returned nil, so a rig module's bridge host counts were nil and its
 /// PreAnimation handler failed 1,199 times in a lobby's boot.
 #[test]
 fn the_shared_table_registry_makes_a_table_per_name() {
@@ -8866,7 +8866,7 @@ fn actor_messages_reach_their_bindings_where_a_client_runs_them() {
 /// SendMessage costs a client its copy (actors.rs MESSAGE_ARGUMENTS and after; a 0.747 playing client): one number 81 ns over none,
 /// a table of ten numbers 384, a dictionary of ten 1,056; a string's bytes copied twice and a buffer's once, 0.033 ns a byte and 0.13
 /// more for each of the first 1,000 (100,000 bytes 6.97 us and 3.3 more than a number), the topic's 0.5 ns a byte and 0.61 more for
-/// each of the first 1,000 (10,000 bytes 5.7 us more than four). ree charged every string's and buffer's byte 0.073 ns, a topic's none.
+/// each of the first 1,000 (10,000 bytes 5.7 us more than four). r-engine charged every string's and buffer's byte 0.073 ns, a topic's none.
 #[test]
 fn a_message_costs_its_copy_as_a_client_pays_it() {
     let (lua, engine) = start_with(Options { mode: "play".into(), ..Options::default() });
@@ -9081,10 +9081,10 @@ fn the_work_clock_prices_datatype_operations_as_the_studio_bench_measured() {
 }
 
 /// Vector2 and UDim2 values cost what a client pays for them (lune-roblox `datatype_price`; the parity bench, tools/cost-parity, a
-/// rendered client of a game's match place, nine sessions, ns a loop step): a Vector2's X read 3.4 ns, its deprecated x the same (ree
-/// served the lowercase names through a Luau wrapper, charged as a host call: 17.9 ns each), `+` 15.3 and `==` 9.8 (ree: 1.0 and 1.4,
-/// the instruction alone), a UDim2's X.Offset 32.3 (a new UDim; ree: 5.4) and `-` 28.0 (ree: 1.0), a ColorSequence's Keypoints of five
-/// 145.1 (a new table of new keypoints; ree: 2.9).
+/// rendered client of a game's match place, nine sessions, ns a loop step): a Vector2's X read 3.4 ns, its deprecated x the same (r-engine
+/// served the lowercase names through a Luau wrapper, charged as a host call: 17.9 ns each), `+` 15.3 and `==` 9.8 (r-engine: 1.0 and 1.4,
+/// the instruction alone), a UDim2's X.Offset 32.3 (a new UDim; r-engine: 5.4) and `-` 28.0 (r-engine: 1.0), a ColorSequence's Keypoints of five
+/// 145.1 (a new table of new keypoints; r-engine: 2.9).
 #[test]
 fn vector2_and_udim2_members_and_arithmetic_cost_what_a_client_pays() {
     let (lua, engine) = start();
@@ -9129,7 +9129,7 @@ fn vector2_and_udim2_members_and_arithmetic_cost_what_a_client_pays() {
 /// A GUI object's first touch in a frame costs a laid-out GUI's (cost.rs COLD_TOUCH_GUI): a client lays out and draws every GUI object
 /// every frame, so a walk over many finds each one cold (a rendered client of a game's lobby, a grid of 300 cards: AbsolutePosition of
 /// distinct cards 273 ns against 71 for one card, a UIGradient's Color read on distinct gradients 416 against 77, a Frame's
-/// BackgroundColor3 written on distinct frames 698 against 318). ree charged a part's 45 ns for every class.
+/// BackgroundColor3 written on distinct frames 698 against 318). r-engine charged a part's 45 ns for every class.
 #[test]
 fn a_gui_objects_first_touch_in_a_frame_costs_what_a_drawn_gui_pays() {
     let (lua, engine) = start();
@@ -9574,7 +9574,7 @@ fn a_frames_first_calls_of_library_and_datatype_functions_cost_their_code_runnin
 
 /// Vector3 members and methods on the work clock (the op_cost probe's `datatype` rows in a lobby playtest's client, the
 /// medians of its runs): Magnitude 10.4 ns, Unit 12.3, Dot 9.4, Cross 9.6,
-/// Max 12.2, Lerp 13.3, FuzzyEq 13.5. ree charged every one a function call to the engine's Luau (Magnitude and Unit 18,
+/// Max 12.2, Lerp 13.3, FuzzyEq 13.5. r-engine charged every one a function call to the engine's Luau (Magnitude and Unit 18,
 /// Dot and Cross 33, Max 33, Lerp 45, FuzzyEq 43); the VM answers the two members itself now and the methods are a table
 /// lookup. Lerp and FuzzyEq are still Luau functions (a host call each), so they only come down to about 21 and 19.
 #[test]
@@ -9620,7 +9620,7 @@ fn vector3_members_and_methods_cost_what_studio_spent() {
 /// A property write with a handler connected to Changed or GetPropertyChangedSignal costs the writer more than the same write with
 /// none (op_cost signal rows in a match place's client, two sessions: a Transparency write alone 316-352 ns, with one Changed
 /// connection +227..354, with a property signal connection +79..213, with both +365..410; the lobby client +318 for Changed, edit +474).
-/// ree charged the write alone (the handler's thread resumes outside the writer's charge): 252 ns with a connection, 252 without.
+/// r-engine charged the write alone (the handler's thread resumes outside the writer's charge): 252 ns with a connection, 252 without.
 #[test]
 fn a_changed_connection_costs_the_writer_the_queueing_of_its_handler() {
     let (lua, engine) = start();
@@ -9666,9 +9666,9 @@ fn a_changed_connection_costs_the_writer_the_queueing_of_its_handler() {
 /// a bridge_ops probe takes each motor's Transform (the identity) from a rig once a frame and runs the test in
 /// its old form (Position.Magnitude, then the angle of `Transform:Inverse() * CFrame.identity`) and in the new one
 /// (`Transform == CFrame.identity` returns first), in an empty test place's client and in a match place's (three runs): the old
-/// form reads 91-129 ns (x1 108-129, x8 91-99), the new one 16-28, so a cut of 70-100 ns per idle motor. ree read 182
+/// form reads 91-129 ns (x1 108-129, x8 91-99), the new one 16-28, so a cut of 70-100 ns per idle motor. r-engine read 182
 /// and 6 (a cut of 176) while it priced the operations from the op_cost loop of the lobby client (Inverse 69, `*` 62,
-/// `==` 5), and Studio's whole rig-cut gain came out 2.6x smaller than ree's.
+/// `==` 5), and Studio's whole rig-cut gain came out 2.6x smaller than r-engine's.
 #[test]
 fn the_rest_test_of_an_idle_motor_costs_what_a_rig_frame_measured() {
     let (lua, engine) = start();
@@ -9716,7 +9716,7 @@ fn the_rest_test_of_an_idle_motor_costs_what_a_rig_frame_measured() {
 
 /// The deferred handlers of a write made in Stepped or PreSimulation run between PreSimulation and PostSimulation, before the
 /// Motor6D batch (a deferred_phase probe in a match place's client): a write in PreRender, PreAnimation,
-/// PostSimulation or Heartbeat had its order right; ree flushed after PostSimulation. The marks of one steady frame are Studio's.
+/// PostSimulation or Heartbeat had its order right; r-engine flushed after PostSimulation. The marks of one steady frame are Studio's.
 #[test]
 fn a_presimulation_writes_deferred_handlers_run_before_postsimulation_and_the_motor_batch() {
     let engine = Engine::new(Options { mode: "play".into(), ..Options::default() }).expect("engine");
@@ -9807,7 +9807,7 @@ fn a_presimulation_writes_deferred_handlers_run_before_postsimulation_and_the_mo
 /// runs, 100 instances triggered a frame, one handler each): Changed queues for 0.2 us and its handler's thread costs 1.83 us,
 /// AttributeChanged 0.55 and 1.78, ChildAdded 0.40 and 1.50, DescendantAdded 0.27 and 1.44, each scaled by the quarter the parity
 /// bench's client reads them at (cost.rs signal_costs: a heard BindableEvent:Fire through its handler 0.64 us) but Changed's
-/// queueing, which it reads directly. ree charged the thread nothing before, so a handler-heavy frame (a roster rebuild on every
+/// queueing, which it reads directly. r-engine charged the thread nothing before, so a handler-heavy frame (a roster rebuild on every
 /// ChildAdded) read low. Bands are +-35 %.
 #[test]
 fn signals_cost_their_firer_the_queueing_and_each_handler_its_thread() {
@@ -9905,7 +9905,7 @@ fn signals_cost_their_firer_the_queueing_and_each_handler_its_thread() {
 }
 
 /// CFrame:ToEulerAngles(order) and CFrame.fromEulerAngles(rx, ry, rz, order) exist and agree with Studio for all six
-/// Enum.RotationOrder items (an euler probe in an empty test place, 2026-10-23; ree had neither, and
+/// Enum.RotationOrder items (an euler probe in an empty test place, 2026-10-23; r-engine had neither, and
 /// ToEulerAnglesYXZ / ToOrientation were free on the work clock): the angles come back in x, y, z order whatever the
 /// rotation order, an unknown order raises Studio's message, and the default is XYZ.
 #[test]
@@ -10003,7 +10003,7 @@ fn text_write_prices(place_id: f64, prices: crate::cost::PlacePrices, mode: &str
 /// clients of an empty place with no localization table, headless or rendered; 0.47 with digits only), so every client pays
 /// cost.rs LOCALIZATION_LOOKUP (32.8 us for one letter, 0.43 a letter more, as a lobby playtest client measured: 58.4-62.2 us for
 /// "Hello" / "World" and 71.7-75.5 for forty characters there, with Studio's own text capture in it); a place [`crate::cost::PlacePrices`]
-/// lists pays its own figure. An edit DataModel (an empty place's measured 1.0 us) and a server have no translator. ree charged the
+/// lists pays its own figure. An edit DataModel (an empty place's measured 1.0 us) and a server have no translator. r-engine charged the
 /// lookup only in the listed places, so a client of any other place paid 1/75 of a lettered HUD's rewrite.
 #[test]
 fn a_client_pays_the_autolocalize_lookup_on_a_lettered_text_write() {
@@ -10032,12 +10032,12 @@ fn place_prices_take_the_places_a_command_line_adds() {
     assert!(base.with(None, Some("2,x")).unwrap_err().contains("R_ENGINE_MATCH_PLACES"));
 }
 
-/// What fires when a model arrives in a watched folder, in Studio's order (an arrival probe, 166 lines identical in ree, in an
+/// What fires when a model arrives in a watched folder, in Studio's order (an arrival probe, 166 lines identical in r-engine, in an
 /// empty test place's edit DataModel (Immediate signals) and in its client, and in a lobby's client (Deferred signals),
 /// 2026-10-23): for each instance of the subtree in GetDescendants' order the
 /// DescendantAdded of each ancestor, nearest first, then ChildAdded, then AncestryChanged children before parents, then the
 /// moved instance's own Changed("Parent"). A move between two folders under one root tells the root nothing, and the old folder
-/// gets DescendantRemoving for the subtree (depth first) and then ChildRemoved before the new one's events. ree fired
+/// gets DescendantRemoving for the subtree (depth first) and then ChildRemoved before the new one's events. r-engine fired
 /// ChildAdded first, DescendantAdded breadth first and per ancestor, AncestryChanged in reverse, Changed(Parent) before all.
 #[test]
 fn a_model_arriving_in_a_folder_fires_its_events_in_studios_order() {
@@ -10087,7 +10087,7 @@ Ancestry A1 U Other|Ancestry A2 U Other|Ancestry A U Other|Ancestry B1 U Other|A
 }
 
 /// SharedTable.increment adds to a key that exists and returns the old value, and raises for one that does not (Studio, 2026-10-23: `Unable to
-/// increment the value for key "M" because it does not exist in the SharedTable.`; ree made the key).
+/// increment the value for key "M" because it does not exist in the SharedTable.`; r-engine made the key).
 #[test]
 fn shared_table_increment_needs_the_key_as_studio_does() {
     assert_script(
@@ -10103,8 +10103,8 @@ fn shared_table_increment_needs_the_key_as_studio_does() {
 
 /// A SharedTable is a userdata, as in Roblox: the table functions refuse it and the VM names it, it takes Roblox's keys and
 /// values, converts tables, and raises Roblox's messages, the key's at the script's line (measured in a playing client, Studio
-/// 0.748; ree's was a plain table that took anything). A frozen table converts a table written to it before it says it is
-/// frozen, as a client's does (two runs; ree said it was frozen first).
+/// 0.748; r-engine's was a plain table that took anything). A frozen table converts a table written to it before it says it is
+/// frozen, as a client's does (two runs; r-engine said it was frozen first).
 #[test]
 fn a_shared_table_is_a_userdata_with_roblox_keys_and_values() {
     assert_script(
@@ -10349,7 +10349,7 @@ fn the_shared_table_library_follows_roblox() {
 /// SharedTableRegistry:SetSharedTable takes a SharedTable, or nil to forget the name (Studio 0.748: anything else raises
 /// "Unable to cast double to SharedTable", a table named an Array or a Dictionary); a SharedTable a BindableEvent or a
 /// BindableFunction delivers, alone or in a table, is a new handle of the same table (Studio 0.748, a playing client, two runs:
-/// `==` true, rawequal false, tostring different, for Fire and for Invoke's arguments and results). ree delivered the handle sent.
+/// `==` true, rawequal false, tostring different, for Fire and for Invoke's arguments and results). r-engine delivered the handle sent.
 #[test]
 fn shared_tables_meet_the_registry_and_bindables_as_in_roblox() {
     let (lua, engine) = start();
@@ -10488,7 +10488,7 @@ fn string_parameters_cast_a_vector3_and_a_number_as_a_client_does() {
 /// a server: tools/parity/probes/string_parameter_methods.luau): a number as `%.20g` writes it, anything else as the engine
 /// writes its type ("true", "Instance", an EnumItem's name, "nil" for an Enum, "EventInstance" for a signal, "{}") after a
 /// warning with the script's stack, `argument #1 expects a string, but <type> was passed`, and the method then answers as for
-/// that text; nil raises "Argument 1 missing or nil"; WaitForChild, which yields, casts without the warning. ree matched no
+/// that text; nil raises "Argument 1 missing or nil"; WaitForChild, which yields, casts without the warning. r-engine matched no
 /// name but a string's: FindFirstChild(5) was nil, IsA(workspace) false, GetAttribute(nil) nil, and nothing warned.
 #[test]
 fn instance_methods_read_a_string_parameter_as_a_client_does() {
@@ -10556,7 +10556,7 @@ fn instance_methods_read_a_string_parameter_as_a_client_does() {
 /// raise `'<text>' is not a valid Service name` for a number's, a boolean's, a table's or a datatype's text and answer nil for an
 /// Instance, an EnumItem, an Enum, a function or a signal unless its text names a service (Enum.CoreGuiType.Chat is the Chat
 /// service), after the warning; CollectionService's tag is its second argument (nil "Argument 3 missing or nil"); a method that
-/// yields (Players:GetUserIdFromNameAsync, StarterGui:GetCore) reads it without the warning. ree raised `'' is not a valid Service
+/// yields (Players:GetUserIdFromNameAsync, StarterGui:GetCore) reads it without the warning. r-engine raised `'' is not a valid Service
 /// name` for every value that was no string and read no other value as its text.
 #[test]
 fn service_methods_read_a_string_parameter_as_a_client_does() {
@@ -10651,7 +10651,7 @@ fn a_number_given_to_a_string_parameter_costs_what_its_text_does() {
     assert!(output.contains(&"print: prices true true true".to_string()), "{output:?}");
 }
 
-/// A table past ree's guard on a copy by its slots alone raises the guard's error before its slots are walked: the slots are
+/// A table past r-engine's guard on a copy by its slots alone raises the guard's error before its slots are walked: the slots are
 /// read at once (profiler::vm::table_slots) and every one counts against the guard, so the walk could only reach the same
 /// error. The old code walked and priced every slot first (5,000,000 empty slots charged 1 ms, at 0.2 ns a slot).
 #[test]
@@ -10704,7 +10704,7 @@ fn shared_table_registry_pays_for_a_buffer_name_and_runs_no_len() {
 /// and level 3 its caller, so through pcall `error(m, 2)` and `error(m, 3)` add no position and `error(m, 4)` the script's line;
 /// a callback's error reaches an `xpcall` handler at the raise, the callback's line first in its traceback, a table error as it
 /// was raised; increment's error has no frame of its own in a handler's traceback. The old code ran them as engine Luau over
-/// a Rust function (the `ree.sharedtable` chunk): one Luau frame more (level 3 gave its position, a traceback listed it), and a
+/// a Rust function (the `r-engine.sharedtable` chunk): one Luau frame more (level 3 gave its position, a traceback listed it), and a
 /// callback's error was raised again from it, so a handler's traceback had no line of the callback's.
 #[test]
 fn shared_table_update_and_increment_are_c_frames() {
@@ -10815,7 +10815,7 @@ fn an_update_whose_callback_raised_lets_go_of_its_copy() {
 /// A value a SharedTable pools (one the engine has no value of its own for) reads back as a new object each time, `==` to the
 /// one written (Studio 0.748, a playing client: Ray, Region3, PhysicalProperties, NumberSequenceKeypoint, ColorSequenceKeypoint,
 /// TweenInfo, Faces, Axes and Path2DControlPoint were never rawequal to the value written or to another read, and in a second
-/// session, two runs, Region3int16, Vector2int16, Vector3int16 and SecurityCapabilities, which ree read back as the very object
+/// session, two runs, Region3int16, Vector2int16, Vector3int16 and SecurityCapabilities, which r-engine read back as the very object
 /// written), through a read, a loop and a clone alike.
 #[test]
 fn pooled_shared_table_values_read_back_as_new_objects() {
@@ -10991,7 +10991,7 @@ fn shared_table_conversions_stop_where_robloxs_stack_does() {
 }
 
 /// A table is converted once for each place it appears, as Roblox converts it, so one small table can stand for a conversion
-/// of any size; ree stops it past its guard on a copy (bindable.rs `COPY_VALUES`: the value written, and every entry walked, a
+/// of any size; r-engine stops it past its guard on a copy (bindable.rs `COPY_VALUES`: the value written, and every entry walked, a
 /// table each time it appears) with the guard's error, as every other copy of a script's table does: `new`, a write and
 /// update's result. The big tables here hold a table of 100,000 threads 200 times first (threads are dropped, so their entries
 /// make nothing) and then a table of 100,000 numbers 100,000 times, and a tree of `{ t, t }` 40 deep is 2^40 tables: each stops
@@ -11237,7 +11237,7 @@ fn shared_table_writes_cost_what_studio_spent() {
 
 /// The parallel bridge's machinery costs what Studio spent (an empty test place's client, an actor_cost probe, 2026-10-23): a BindableFunction:Invoke
 /// into an Actor's OnInvoke 1,025 ns, SharedTable.increment 370-429 of a table the probe shared, so marked (a 0.747 client's increment of a
-/// table SharedTableRegistry holds 0.29-0.32 at 10 entries, of one unmarked 0.080-0.083: cost.rs SHARED_INCREMENT); ree counted 81 and 32.
+/// table SharedTableRegistry holds 0.29-0.32 at 10 entries, of one unmarked 0.080-0.083: cost.rs SHARED_INCREMENT); r-engine counted 81 and 32.
 #[test]
 fn a_call_into_an_actor_and_a_shared_increment_cost_what_studio_spent() {
     let (lua, engine) = start();
@@ -11303,9 +11303,9 @@ fn assert_shared_prices(source: &str) {
 /// a playing client spends them (Studio 0.748, three sessions; cost.rs SHARED_KEY_BYTE and after): with a 1 MB key a read
 /// 926-1,060 us, an overwrite 1,118-1,243, increment 1,288-1,455, update 1,633-1,927; a 1 MB string written 322-781 and read
 /// 294-357, a 1 MB buffer read 279-371; new of a 1 MB key 1,074 a key, of a 1 MB string 288-292; a loop's step over a 1 MB key
-/// 142-146. ree charged 0.02 to 0.4 us for each, whatever the size. A string written or read steps at 65,488 bytes, a buffer
+/// 142-146. r-engine charged 0.02 to 0.4 us for each, whatever the size. A string written or read steps at 65,488 bytes, a buffer
 /// written at 65,504 (a bisection, two sessions: a string of 65,440 bytes written in 1.7 to 2.0 us and read in 11.5, one of 65,488
-/// written in 88 to 138 and read in 71 to 104; a buffer of 65,488 written in 1.4, of 65,504 in 30 to 32); ree stepped both at
+/// written in 88 to 138 and read in 71 to 104; a buffer of 65,488 written in 1.4, of 65,504 in 30 to 32); r-engine stepped both at
 /// 65,504 and priced reads by the VM's price a byte at any size.
 #[test]
 fn shared_table_key_and_value_bytes_cost_what_studio_spent() {
@@ -11349,7 +11349,7 @@ fn shared_table_key_and_value_bytes_cost_what_studio_spent() {
 }
 
 /// A key added to a slot another key holds moves both down, which hashes the key held again, once (a playing client, Studio
-/// 0.748: "s58" added and taken out beside a 1 MB key whose first slot it shares 793 us, beside one it does not 0.16; ree charged
+/// 0.748: "s58" added and taken out beside a 1 MB key whose first slot it shares 793 us, beside one it does not 0.16; r-engine charged
 /// 0.62 us either way).
 #[test]
 fn a_slot_split_hashes_the_held_key_again() {
@@ -11367,7 +11367,7 @@ fn a_slot_split_hashes_the_held_key_again() {
 }
 
 /// An update whose callback is called again, as the table changed while it ran, looks its key up again each time, and pays for
-/// hashing it again (not measured in Studio: every lookup a client makes hashes its key, measured for reads, 0.81 ns a byte). ree
+/// hashing it again (not measured in Studio: every lookup a client makes hashes its key, measured for reads, 0.81 ns a byte). r-engine
 /// charged the key once a call however often the callback ran: 100 calls with a 1 MB key 0.9 ms.
 #[test]
 fn an_update_called_again_pays_for_its_key_again() {
@@ -11395,7 +11395,7 @@ fn an_update_called_again_pays_for_its_key_again() {
 
 /// Updates nested in their callbacks go as deep as a client's, one C call a level, and stop with the VM's own message (a playing
 /// client, Studio 0.748: depth 199 in a script, then "C stack overflow"). The depth is the VM's limit of 200 C calls less those
-/// the thread already holds, which depends on how the engine resumed it (195 to 199 here). ree called each callback two C calls
+/// the thread already holds, which depends on how the engine resumed it (195 to 199 here). r-engine called each callback two C calls
 /// deep: depth 100, "runtime error: C stack overflow".
 #[test]
 fn nested_updates_stop_where_robloxs_c_stack_does() {
@@ -11422,7 +11422,7 @@ fn nested_updates_stop_where_robloxs_c_stack_does() {
 
 /// SharedTable.update holds a copy of the table while it runs, as Roblox's does, so its write copies the key's path, as a first
 /// write after a clone does (a playing client, Studio 0.748: update 0.58 / 0.78 / 1.2 us at 10 / 1,000 / 100,000 entries, an
-/// overwrite 0.065 / 0.078 / 0.088, the first write after a clone 0.48 / 0.82 / 1.0; ree charged 0.088 at every size).
+/// overwrite 0.065 / 0.078 / 0.088, the first write after a clone 0.48 / 0.82 / 1.0; r-engine charged 0.088 at every size).
 #[test]
 fn shared_table_update_copies_its_path_as_in_roblox() {
     assert_shared_prices(
@@ -11465,8 +11465,8 @@ end
 /// list stays in place, while a write or removal after a shallow clone moves the key written first (the clone keeps its order);
 /// update moves its key first; a deep clone keeps the order; new(t) walks in the reverse of t's pairs order. A loop that ran to its
 /// end still shares the list until the collector takes it, so a write right after one moves the key first as after a clone
-/// (order.luau, each write right after a walk: "overwrite 5: 5,3,7,6,4,2,1,0", "increment 0, update 1: 1,0,5,3,7,6,4,2"; ree's
-/// ended loop let go of the list and printed 3,7,6,5,4,2,1,0 and 1,3,7,6,5,4,2,0). ree walked them by their bytes.
+/// (order.luau, each write right after a walk: "overwrite 5: 5,3,7,6,4,2,1,0", "increment 0, update 1: 1,0,5,3,7,6,4,2"; r-engine's
+/// ended loop let go of the list and printed 3,7,6,5,4,2,1,0 and 1,3,7,6,5,4,2,0). r-engine walked them by their bytes.
 #[test]
 fn colliding_string_keys_walk_as_roblox_orders_them() {
     assert_script(&format!(
@@ -11535,7 +11535,7 @@ fn colliding_string_keys_walk_as_roblox_orders_them() {
 /// Keys whose 64-bit hashes are equal cost what a playing client spends on them, by the entries of their list (Studio 0.748,
 /// 1,024 keys of 208 bytes: the oldest read 2.6-13.7 us, a key added 39.5, the newest taken out 30.3, the first write after a
 /// shallow clone 88-94; update on its own list about 150, 290-306 at 2,048 keys): a list is searched from the front, rebuilt when
-/// a key joins or leaves it and copied when a clone shares it. ree charged 0.03 / 0.32 / 0.32 / 3.5 / 0.09 us.
+/// a key joins or leaves it and copied when a clone shares it. r-engine charged 0.03 / 0.32 / 0.32 / 3.5 / 0.09 us.
 #[test]
 fn colliding_keys_cost_per_entry_as_in_roblox() {
     assert_shared_prices(&format!(
@@ -11558,7 +11558,7 @@ fn colliding_keys_cost_per_entry_as_in_roblox() {
 }
 
 /// A loop walks a snapshot of the trie an entry a step, so one stopped at its first entry costs the same at any size, as a
-/// playing client's does (Studio 0.748: 0.24 to 0.29 us from 10 entries to 100,000, 0.38 to 0.73 from 3 to 200,000); ree took
+/// playing client's does (Studio 0.748: 0.24 to 0.29 us from 10 entries to 100,000, 0.38 to 0.73 from 3 to 200,000); r-engine took
 /// its snapshot entry by entry and charged every entry at the start (2.9 ms at 100,000).
 #[test]
 fn a_shared_table_loop_costs_its_start_and_each_step() {
@@ -11581,7 +11581,7 @@ fn a_shared_table_loop_costs_its_start_and_each_step() {
 
 /// SharedTable.clear costs the entries it frees when the table alone holds them, as a playing client's does (Studio 0.748, two
 /// runs of each setup: 262 to 478 us at 10,000 entries, by how recently the tables were made, 37 to 41 at 1,000; cost.rs
-/// SHARED_CLEARED_ENTRY), and a shallow clone's only the call (0.02 to 0.20 us); ree charged the call alone for both, then 65 ns
+/// SHARED_CLEARED_ENTRY), and a shallow clone's only the call (0.02 to 0.20 us); r-engine charged the call alone for both, then 65 ns
 /// an entry from an earlier session (553 to 596 us at 10,000).
 #[test]
 fn clearing_a_shared_table_costs_the_entries_it_frees() {
@@ -11611,7 +11611,7 @@ fn clearing_a_shared_table_costs_the_entries_it_frees() {
 /// Each time a SharedTable reaches a script it is a new userdata, as in a playing client (Studio 0.748: `S.t` read twice, a
 /// loop's value against a read, a value written and read back, the registry's Get called twice are `==` but not rawequal, their
 /// tostring differs, and a table keyed by one is not found by another; two SharedTables, a clone and its original among them,
-/// are not `==`). ree kept one handle a table.
+/// are not `==`). r-engine kept one handle a table.
 #[test]
 fn each_shared_table_a_script_gets_is_a_new_handle() {
     assert_script(
@@ -11643,11 +11643,11 @@ fn each_shared_table_a_script_gets_is_a_new_handle() {
 /// table completed while it ran, and stores the result of a call during which none did (a playing client, Studio 0.748, each
 /// callback changing the table on its first call only: a write of the same key, of another key, of the same value again, an
 /// increment, a nested update and a clear give two calls, the second seeing the current value; a read and a clone of it, a
-/// SharedTable made, and a write to another SharedTable one). ree called it once and stored its result over what it wrote. One
+/// SharedTable made, and a write to another SharedTable one). r-engine called it once and stored its result over what it wrote. One
 /// that changes nothing counts too (the same client, two runs of two probes: nil or a thread written to a key the table does not
 /// hold, a clear of an empty table and a nested update storing nil there each gave two calls, nil written on the first two calls
 /// three), while a call that raised does not (a function written, a failed increment, a nested update whose callback raised or
-/// returned a function: one call); ree counted none of the first.
+/// returned a function: one call); r-engine counted none of the first.
 #[test]
 fn shared_table_update_calls_again_when_the_table_changed() {
     assert_script(
@@ -11747,7 +11747,7 @@ fn shared_table_update_calls_again_when_the_table_changed() {
 /// written, a dropped value, update's nil result and clear take it out; it is not a change for update. Only in a table no engine
 /// value was made of, though: a client marks a SharedTable for good once it stores it in a SharedTable (a frozen one too), the
 /// registry, a bindable's copy, SetAttribute, print or warn, deep-copies it or updates it, and a marked one gets no such key (the
-/// same client, two runs of three probes, each case below; inside an update's callback too). ree left nothing, then left the key
+/// same client, two runs of three probes, each case below; inside an update's callback too). r-engine left nothing, then left the key
 /// in every table.
 #[test]
 fn a_failed_increment_leaves_its_key_with_no_value() {
@@ -11882,7 +11882,7 @@ fn a_failed_increment_leaves_its_key_with_no_value() {
 }
 
 /// A failed increment that leaves its key in a list of colliding keys searches the list once, as a write adding the key does
-/// (cost.rs SHARED_LIST_SCANNED; ree searched it again to add the key, 7.5 us more at 1,023 keys), past its error's own price
+/// (cost.rs SHARED_LIST_SCANNED; r-engine searched it again to add the key, 7.5 us more at 1,023 keys), past its error's own price
 /// (cost.rs RAISED).
 #[test]
 fn a_failed_increment_searches_a_colliding_list_once() {
@@ -11907,7 +11907,7 @@ fn a_failed_increment_searches_a_colliding_list_once() {
 /// call with no argument at all raises Luau's "missing argument #1 to 'size' (SharedTable expected)" at the script's line, nil
 /// "invalid argument #1 ... got nil"; clone and cloneAndFreeze given two arguments or more check `deep` before the table;
 /// increment with its delta left out raises "Failed to get value for insertion into SharedTable", after the key's check and
-/// before the frozen flag's, a nil delta "Variant cast failed". ree said "got no value", checked the table first, and gave
+/// before the frozen flag's, a nil delta "Variant cast failed". r-engine said "got no value", checked the table first, and gave
 /// "Variant cast failed" or "SharedTable is frozen" for a delta left out. The library's keys loop in a client's order too.
 #[test]
 fn shared_table_library_arguments_are_checked_as_a_client_does() {
@@ -11952,7 +11952,7 @@ fn shared_table_library_arguments_are_checked_as_a_client_does() {
 
 /// A SharedTable stores a copy of a Path2DControlPoint, every way in, as a playing client does (Studio 0.748, two runs: a write,
 /// new, a table nested in new or in a write, update's result alone and in a table; changing the script's object afterwards left
-/// each stored value as it was, and a read is a copy as well). ree pooled the script's own object, so the change showed through.
+/// each stored value as it was, and a read is a copy as well). r-engine pooled the script's own object, so the change showed through.
 #[test]
 fn a_shared_table_stores_a_copy_of_a_path2d_control_point() {
     assert_script(
@@ -11982,7 +11982,7 @@ fn a_shared_table_stores_a_copy_of_a_path2d_control_point() {
 /// 0.748, medians of 7 batches, two runs; cost.rs SHARED_MADE_VALUE and after; the read's own SHARED_READ since 2026-11-27, a 0.747
 /// client's number read 0.025-0.036 us at 10 to 10,000 entries): a number 0.023-0.024 us, a CFrame 0.038-0.053,
 /// an EnumItem 0.039, a TweenInfo 0.047-0.053, a Region3 0.056-0.059, a SharedTable 0.047-0.057; a number by an integer key
-/// 0.049-0.052; a 16-byte string by a short string key 0.063-0.069 and by an integer key 0.088-0.099. ree charged 0.018-0.022
+/// 0.049-0.052; a 16-byte string by a short string key 0.063-0.069 and by an integer key 0.088-0.099. r-engine charged 0.018-0.022
 /// for each. A loop's step pays for its value's object as a read does.
 #[test]
 fn shared_table_reads_cost_the_objects_they_make() {
@@ -12025,7 +12025,7 @@ fn shared_table_reads_cost_the_objects_they_make() {
 /// A loop's step pays one price for the object it makes, whatever its kind, as a playing client's does (Studio 0.748, os.clock,
 /// loops over 1,000 and 10,000 string-keyed entries, two runs: 0.019 to 0.026 us beyond a step over numbers at 1,000 entries for a
 /// CFrame, a Ray, a TweenInfo, a Path2DControlPoint and a SharedTable alike; cost.rs SHARED_LOOP_MADE_VALUE), and an update's old
-/// value (and its result) a read's price: the VM's count of a copy's own calls is not the script's. ree charged a step a read's
+/// value (and its result) a read's price: the VM's count of a copy's own calls is not the script's. r-engine charged a step a read's
 /// price, a TweenInfo's and a Path2DControlPoint's with the VM's count of the copy's calls on top (0.0415 and 0.045 beyond a
 /// number's), and an update of a TweenInfo or a Path2DControlPoint 0.023 and 0.030 us more than its read's price.
 #[test]
@@ -12052,7 +12052,7 @@ fn shared_table_loop_steps_and_update_values_cost_their_object_once() {
 /// A conversion walks every slot of a table's array and hash parts, empty or not, and pays for the empty ones as a playing client
 /// does (Studio 0.748, two runs: new of `table.create(n)` holding one entry 20 us at 100,000, 196 to 213 at 1,000,000, 529 to 533
 /// at 2,000,000, about 0.2 ns a slot; of `{ x = 1 }` 0.33 to 0.37; an empty hash node is priced as a slot, not measured); they count
-/// against ree's guard on a copy as a copy's holes do. ree charged one entry, then 1.16 ns a slot from an earlier session's one row
+/// against r-engine's guard on a copy as a copy's holes do. r-engine charged one entry, then 1.16 ns a slot from an earlier session's one row
 /// (`table.create(4000000)`, 4,634 us).
 #[test]
 fn a_shared_table_conversion_pays_for_the_empty_slots_it_walks() {
@@ -12076,7 +12076,7 @@ fn a_shared_table_conversion_pays_for_the_empty_slots_it_walks() {
 
 /// SharedTable.increment's messages quote the key as a playing client's do (Studio 0.748: "a\0b" quoted "a", a message of a 1 MB
 /// key 1,000,000 bytes long), and their bytes are priced as a string made (a client's increment of a missing 16 MB key took 1.6 ns
-/// a byte, its message included). ree quoted the whole key and charged neither.
+/// a byte, its message included). r-engine quoted the whole key and charged neither.
 #[test]
 fn shared_table_increment_messages_quote_the_key_as_roblox_does() {
     assert_shared_prices(
@@ -12216,7 +12216,7 @@ fn place_write_prices(place_id: f64, parts: usize, prices: crate::cost::PlacePri
 
 /// A listed place pays its own lookup (a place_size_writes probe, a match place's playtest client, five sessions: a one-letter text
 /// 56-59 us a write), and a listed match place scales a part's geometry write in the workspace (`R_ENGINE_MATCH_PLACES`: Studio playtests
-/// read 1.69-1.83 us there against a lobby's 1.10; the parity bench's match-place client 1.43, ree's default price). A part count or a GUI
+/// read 1.69-1.83 us there against a lobby's 1.10; the parity bench's match-place client 1.43, r-engine's default price). A part count or a GUI
 /// tree size does not move any write price (same probe, 0 to 20,000 parts and 0 to 6,000 frames: CFrame 1.58-1.72 us, Size 0.31-0.37, flat).
 #[test]
 fn a_listed_place_pays_its_own_prices_and_a_bigger_place_costs_no_more() {
@@ -12237,7 +12237,7 @@ fn a_listed_place_pays_its_own_prices_and_a_bigger_place_costs_no_more() {
 /// (1.73 us the handler's thread), ChildRemoved 0.42 / 1.50, DescendantRemoving 0.35 / 1.58, AncestryChanged 0.65 / 2.17. A signal with
 /// 10 handlers on each of 100 parts queued for 4.55-4.99 us a fire (each handler beyond the first 0.45) and its handlers' threads cost
 /// 0.87-1.01 us each where a lone handler's cost 1.6-2.8; 100 handlers on 10 parts 43.0-45.1 and 0.91-1.04. The handlers of a frame event
-/// run 0.63-0.73 us apart (100 on PreSimulation, Heartbeat and PreRender). ree charged the Bindable, the removals and AncestryChanged
+/// run 0.63-0.73 us apart (100 on PreSimulation, Heartbeat and PreRender). r-engine charged the Bindable, the removals and AncestryChanged
 /// nothing, and a handler beyond the first the queueing of none and the thread of a lone one. Bands are +-35 % of Studio's medians.
 #[test]
 fn bindable_removal_ancestry_and_many_handler_signals_cost_what_studio_measured() {
@@ -12647,7 +12647,7 @@ fn json_encode_refuses_cycles_and_deep_nesting() {
 }
 
 /// JSONEncode writes a table out each time it appears, as Roblox does (a 0.747 client wrote 10,000,000 values, 20 MB, in
-/// 0.31 s), and stops past ree's guard on a copy (lua/bindable.rs `COPY_VALUES`, every value written counted) with its own
+/// 0.31 s), and stops past r-engine's guard on a copy (lua/bindable.rs `COPY_VALUES`, every value written counted) with its own
 /// error: the same 100,000 zeros held 100,000 times (10^10 values, 20 GB of text without the guard) and a tree of
 /// `{ t, t }` 40 deep raise it once 4,194,304 values are written (about 8 MB); a table of 1,000 zeros held 1,000 times is
 /// written whole.
@@ -13637,13 +13637,13 @@ fn an_unrelated_cargo_project_is_not_the_executables_checkout() {
     let manifest = root.join("Cargo.toml");
     std::fs::write(root.join("Cargo.lock"), "").unwrap();
     assert_eq!(super::r_engine_checkout_of(&exe), None, "a lockfile without a manifest");
-    // a host that depends on ree names it under [dependencies], outside [package]
+    // a host that depends on r-engine names it under [dependencies], outside [package]
     std::fs::write(&manifest, "[package]\nname = \"another-tool\"\n[dependencies]\nr-engine = \"0.1.0\"\n").unwrap();
     assert_eq!(super::r_engine_checkout_of(&exe), None, "a host's manifest does not name this package");
     // a literal string and a trailing comment still name the package
     std::fs::write(&manifest, "[package]\nname = 'r-engine' # this package\n").unwrap();
     assert_eq!(super::r_engine_checkout_of(&exe), Some(root.clone()));
-    // the search goes on past a lockfile that has no ree manifest beside it
+    // the search goes on past a lockfile that has no r-engine manifest beside it
     let nested = root.join("target/nested");
     std::fs::create_dir_all(&nested).unwrap();
     std::fs::write(nested.join("Cargo.lock"), "").unwrap();
@@ -13709,9 +13709,9 @@ fn unresolved_exe_preserves_junctioned_or_symlinked_target_checkout() {
     std::fs::remove_dir_all(&root).unwrap();
 }
 
-/// A checkout binary reached through a link outside the checkout (such as `~/.local/bin/ree` symlinked to
-/// `<checkout>/target/release/ree` on Unix or a directory junction outside the checkout on Windows) must hand
-/// `ree serve --source` the checkout path, and `source_candidates` must also resolve links to the checkout.
+/// A checkout binary reached through a link outside the checkout (such as `~/.local/bin/r-engine` symlinked to
+/// `<checkout>/target/release/r-engine` on Unix or a directory junction outside the checkout on Windows) must hand
+/// `r-engine serve --source` the checkout path, and `source_candidates` must also resolve links to the checkout.
 #[test]
 fn linked_binary_outside_checkout_resolves_checkout_for_service_and_source() {
     let root = std::env::temp_dir().join(format!("r-engine-outside-link-test-{}", std::process::id()));
@@ -13768,7 +13768,7 @@ fn linked_binary_outside_checkout_resolves_checkout_for_service_and_source() {
     std::fs::remove_dir_all(&root).unwrap();
 }
 
-/// Launch paths containing `..` (such as `../ree-1.2/ree` run from inside another checkout `/w/A`) must be
+/// Launch paths containing `..` (such as `../r-engine-1.2/r-engine` run from inside another checkout `/w/A`) must be
 /// lexically normalized so ancestor walks never pick `/w/A` as the binary's checkout, while legitimate
 /// normalized paths into a checkout still resolve it.
 #[test]
@@ -13790,7 +13790,7 @@ fn parent_dir_segments_cannot_match_unrelated_checkout() {
     let standalone_exe = release_dir.join(&exe_name);
     std::fs::write(&standalone_exe, b"release").unwrap();
 
-    // Unnormalized `<root>/checkout/../ree-1.2/ree`: lexical `ancestors()` without normalization visits `<root>/checkout`
+    // Unnormalized `<root>/checkout/../r-engine-1.2/r-engine`: lexical `ancestors()` without normalization visits `<root>/checkout`
     let unnormalized = checkout.join("..").join("r-engine-1.2").join(&exe_name);
     assert_eq!(super::r_engine_checkout_of(&unnormalized), None);
     assert_eq!(super::checkout_of(&unnormalized), None);
@@ -13913,8 +13913,8 @@ fn printed_number(output: &[String]) -> f64 {
 
 /// A script's environment is safe, as Roblox makes every script's (the parity bench, tools/cost-parity: two imports a loop step
 /// 4.6 ns in a module, 21.4 in one that called getfenv first; `typeof(x)` 4.7 and 25.9): its imports are resolved when it loads,
-/// `typeof` is the VM's fast call, which names ree's values as ree's typeof does (a constant Vector3, an Instance, a proxy datatype,
-/// SharedTable), and getfenv ends both for its environment. ree loaded each script on a thread whose globals were not its
+/// `typeof` is the VM's fast call, which names r-engine's values as r-engine's typeof does (a constant Vector3, an Instance, a proxy datatype,
+/// SharedTable), and getfenv ends both for its environment. r-engine loaded each script on a thread whose globals were not its
 /// environment, so every import was looked up at each run, and its compiler kept typeof off the fast path (a C call, 23 ns).
 #[test]
 fn a_scripts_environment_resolves_imports_at_load_and_takes_fast_calls() {
@@ -14725,7 +14725,7 @@ const DETAIL_WARP_READ: &str = r#"
         }
 "#;
 
-/// A ParticleEmitter has 0.749's beta Detail & Warp members, which ree's 0.747 dump lacks: a new one reads Studio 0.749's
+/// A ParticleEmitter has 0.749's beta Detail & Warp members, which r-engine's 0.747 dump lacks: a new one reads Studio 0.749's
 /// defaults (read in Studio 0.749.0.7491426 with the beta on), and a script's writes read back and survive a clone.
 #[test]
 fn a_particle_emitter_has_the_detail_and_warp_members_of_0749s_beta() {
@@ -15366,7 +15366,7 @@ fn selection_capability_methods_raise_for_game_scripts_and_keep_instance_remove(
     }
 }
 
-/// Terrain:CountCells returns 0 (ree's Terrain holds no voxels), matches lowercase `countCells`, ignores extra
+/// Terrain:CountCells returns 0 (r-engine's Terrain holds no voxels), matches lowercase `countCells`, ignores extra
 /// arguments, raises the client's self check for wrong or missing self, and never reports `missing` (Studio 0.747,
 /// `selection_terrain.luau`).
 #[test]
@@ -15497,7 +15497,7 @@ fn primary_parts_go_with_their_part_and_step_bindings_run_in_the_simulation_step
     assert!(lines(&engine).contains(&"print: ok".to_string()), "{:?}", lines(&engine));
 }
 
-/// What Studio 0.747's dump adds and ree does not emulate reports itself (an Output line of kind `missing` at its first use)
+/// What Studio 0.747's dump adds and r-engine does not emulate reports itself (an Output line of kind `missing` at its first use)
 /// and answers a value of its type where that fixes one (lua/stand_ins.rs), but for what a game script may not call; what the dump drops
 /// is no member any more.
 #[test]
@@ -15984,7 +15984,7 @@ fn collision_groups_register_collide_rename_and_unregister_on_a_server() {
 
 /// A playing client reads the registry and may not change it: the name checks of Create and Remove come first, the
 /// argument casts before everything (measured in Roblox 0.747 client); SetPartCollisionGroup works there. An edit
-/// DataModel (ree's default mode, an edit-mode client too) may register.
+/// DataModel (r-engine's default mode, an edit-mode client too) may register.
 #[test]
 fn a_playing_client_reads_collision_groups_and_may_not_change_them() {
     use super::RunContext;
@@ -16501,7 +16501,7 @@ fn a_collision_group_change_fires_its_parts_changes_in_the_workspaces_order() {
 }
 
 /// Putting a group change's changed parts in the Workspace's order walks up from them until their paths meet (broadphase.rs
-/// sort_by_order), ree's own work, which costs the work clock as a spatial query's ordering does (cost.rs QUERY_ORDER_STEP past
+/// sort_by_order), r-engine's own work, which costs the work clock as a spatial query's ordering does (cost.rs QUERY_ORDER_STEP past
 /// QUERY_ORDER_FREE steps a part): two parts of a group, each at the bottom of a 1,000-deep chain of folders of its own, read
 /// 40 us more a change than the same two in one folder, where the walk takes a step each and costs nothing. The walk of the
 /// Workspace that ordered them before cost nothing however deep they were.
@@ -17678,7 +17678,7 @@ fn settings_is_refused_to_a_game_script_and_no_other_provider_holds_a_settings_s
 
 /// In edit mode, where a plugin's code runs, settings() is the GlobalSettings object, the same every call, with its eight
 /// settings services under a client's names and their values (measured at identity 4: tools/parity/probes/global_settings_tree.luau
-/// and global_settings_services.luau). What ree does not emulate reports itself.
+/// and global_settings_services.luau). What r-engine does not emulate reports itself.
 #[test]
 fn settings_is_the_global_settings_object_a_plugin_gets() {
     let (lua, engine) = start();
@@ -17880,7 +17880,7 @@ fn parity_behaviors_move_to_color_quantization_errors_and_client_script_context(
 /// Every engine function a script reads is one C function named as a client names it, with Luau's arity of a C function
 /// (measured, Studio 0.747, a playing client and a server: tools/parity/probes/engine_functions.luau): a global, a library's
 /// function, a datatype's constructor and method, an enum's, an Instance's and a service's method read as values (one written
-/// in the engine's Luau too), a signal's. The old code served most of them as the prelude's Luau (`rur.prelude` with its lines,
+/// in the engine's Luau too), a signal's. The old code served most of them as the prelude's Luau (`r-interface.prelude` with its lines,
 /// a wrapper of no name), the service stubs' Luau or unnamed mlua functions.
 #[test]
 fn engine_functions_are_named_c_functions() {
@@ -18439,7 +18439,7 @@ fn a_constrained_value_from_a_file_has_its_value() {
 /// A thread wait(), delay() or spawn() resumes, and what it defers or fires, run at a running game's frame start, before
 /// PreAnimation, and read the last frame's time() (the time() of the Heartbeat before them), equal to DistributedGameTime there;
 /// time() moves at PreAnimation, so a task.wait thread reads the frame's. A playing client's and a server's alike (Studio 0.747,
-/// tools/parity/probes/resumption_time.luau); ree read the frame's time() there. The frame's own clock has moved on at its
+/// tools/parity/probes/resumption_time.luau); r-engine read the frame's time() there. The frame's own clock has moved on at its
 /// start: os.clock there is a frame past the last Heartbeat's, and a wait() that took two frames returns their length.
 #[test]
 fn legacy_resumptions_read_the_last_frames_time() {
@@ -18490,7 +18490,7 @@ fn legacy_resumptions_read_the_last_frames_time() {
 }
 
 /// A function delay() or spawn() calls gets two numbers, the time it waited and a clock, as wait() returns them: a playing client's
-/// and a server's alike (Studio 0.747, tools/parity/probes/resumption_time.luau). ree called it with none.
+/// and a server's alike (Studio 0.747, tools/parity/probes/resumption_time.luau). r-engine called it with none.
 #[test]
 fn legacy_delay_and_spawn_functions_get_the_time_they_waited_and_a_clock() {
     use super::RunContext;
@@ -18518,7 +18518,7 @@ fn legacy_delay_and_spawn_functions_get_the_time_they_waited_and_a_clock() {
 /// GetService and FindService of a string that names no service answer nil when a client knows the name (a class's, a member's,
 /// an enum's, an item's, a type's) and raise for any other; the classes rbx-dom's older database lists that a 0.747 client no
 /// longer has are no classes. Measured on a 0.747 client and server with every name of the dump and of rbx-dom's database
-/// (tools/parity/probes/service_names.luau). ree raised for every name that was no service's.
+/// (tools/parity/probes/service_names.luau). r-engine raised for every name that was no service's.
 #[test]
 fn get_service_answers_nil_for_a_name_a_client_knows() {
     let (lua, engine) = start();
@@ -18622,7 +18622,7 @@ fn classes_rbx_dom_added_answer_as_before() {
 /// CollectionService as a 0.747 client and server answer it (tools/parity/probes/collection_tags.luau, service_answers.luau,
 /// events_fired.luau): GetTags sorted by bytes; one value and no tag, or a target that is no instance, is a call on the service
 /// itself with that value as its tag; a nil target changes nothing; TagAdded / TagRemoved for the first and last holder in the
-/// DataModel; the tag signals named after the tag, an empty tag refused. ree kept the order added, raised "Argument 1 missing or
+/// DataModel; the tag signals named after the tag, an empty tag refused. r-engine kept the order added, raised "Argument 1 missing or
 /// nil" for a target that was no instance, never fired TagAdded and named every tag signal "InstanceAdded".
 #[test]
 fn collection_service_tags_as_a_client_answers_them() {
@@ -18675,7 +18675,7 @@ fn collection_service_tags_as_a_client_answers_them() {
 
 /// StarterGui's core GUI switches and core settings, Players:GetPlayerByUserId's cast, UrlEncode, QueryDescendants' selector,
 /// UnbindFromRenderStep of a shared name, the ContentId casts and the capability refusals, as a 0.747 client answers them
-/// (tools/parity/probes/service_answers.luau, events_fired.luau, instances.luau). ree answered true for every core GUI type,
+/// (tools/parity/probes/service_answers.luau, events_fired.luau, instances.luau). r-engine answered true for every core GUI type,
 /// nil for any GetPlayerByUserId argument, kept "." and "-" in UrlEncode, took any selector and every ContentId, warned of
 /// nothing and let a script write RunContext and connect ErrorDetailed.
 #[test]
@@ -19204,7 +19204,7 @@ fn image_properties_read_an_editable_images_content_back() {
 /// the property's name is looked for and before a written value is cast (reflection.rs CAPABILITY_PROPERTIES; measured in Roblox
 /// 0.747, a client and a server: tools/parity/probes/capability_properties.luau, capability_property_names.luau): a write names the
 /// Read permit's capability whatever the Write permit needs, a property it reads whose Write permit needs one refuses a write naming
-/// that, and a property with no permit is no member. ree answered "is not a valid member" for the first, and "Property is read only"
+/// that, and a property with no permit is no member. r-engine answered "is not a valid member" for the first, and "Property is read only"
 /// for the second.
 #[test]
 fn hidden_properties_refuse_a_game_script_as_a_client_does() {
@@ -19329,7 +19329,7 @@ fn a_refused_write_names_the_propertys_own_type() {
     );
 }
 
-/// The edit run context, where ree runs a plugin's code, holds a plugin's capabilities (services/reflection_data.rs PLUGIN_CAPS): it
+/// The edit run context, where r-engine runs a plugin's code, holds a plugin's capabilities (services/reflection_data.rs PLUGIN_CAPS): it
 /// writes what a game script's view reads as read only and Plugin or PluginOrOpenCloud gate (Lighting.LightingStyle), and is refused
 /// what needs LocalUser, RobloxScript or RobloxEngine.
 #[test]
@@ -19357,7 +19357,7 @@ fn the_edit_run_context_holds_a_plugins_capabilities() {
 
 /// A Decal's ColorMap and ColorMapContent are its Texture and TextureContent under other names: a write of any of the four is read by
 /// the others and fires TextureContent's, Texture's, ColorMap's and ColorMapContent's events in that order (measured in Roblox 0.747,
-/// a client and a server: tools/parity/probes/decal_color_map.luau). ree kept ColorMap apart.
+/// a client and a server: tools/parity/probes/decal_color_map.luau). r-engine kept ColorMap apart.
 #[test]
 fn a_decals_color_map_is_its_texture() {
     assert_script(
@@ -19385,7 +19385,7 @@ fn a_decals_color_map_is_its_texture() {
 
 /// A clone of an instance one of whose properties shows an EditableImage shows the image too, as a client's does (measured in Roblox
 /// 0.747, a client and a server: tools/parity/probes/image_clone.luau): its Content reads the image back (written or destroyed since),
-/// its string id reads "", and its own later writes drop only its own. ree's copy read the snapshot's file.
+/// its string id reads "", and its own later writes drop only its own. r-engine's copy read the snapshot's file.
 #[test]
 fn a_clone_shows_the_editable_image_its_template_shows() {
     assert_script(
@@ -19505,7 +19505,7 @@ fn bindable_copies_cost_what_a_client_spends_on_them() {
 
 /// A ReflectionService filter costs what a playing 0.747 client spends reading it into the engine at the call, whatever the class
 /// and whether the query answers (cost.rs REFLECTED_FILTER*: GetPropertiesOfClass("CoreGui") refused 0.228 us, with `{}` 0.578,
-/// with an empty Security set 0.752, which ree charged 0.264): `{}`, a Security set, two flags, a string, one no class has.
+/// with an empty Security set 0.752, which r-engine charged 0.264): `{}`, a Security set, two flags, a string, one no class has.
 #[test]
 fn a_reflection_filter_costs_what_a_client_spends_reading_it() {
     let (lua, engine) = start();
@@ -19548,7 +19548,7 @@ fn a_reflection_filter_costs_what_a_client_spends_reading_it() {
 /// ReflectionService:GetClass costs what a playing 0.747 client spends on it (cost.rs REFLECTED_NAME_BYTE and after): the name's bytes
 /// looked up, a class found (its capabilities tested, its subclasses listed) whether the set gives it or not, and the entry. A name no
 /// class has 0.055 to 0.142 us by its length, a class the default set refuses 0.46, Part refused by an empty set 1.44 with the filter,
-/// Instance (614 subclasses) answered 39.9; ree charged 0.28 for any lookup and 2.11 for any entry.
+/// Instance (614 subclasses) answered 39.9; r-engine charged 0.28 for any lookup and 2.11 for any entry.
 #[test]
 fn getclass_costs_what_a_client_spends_finding_and_answering() {
     let (lua, engine) = start();

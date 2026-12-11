@@ -716,10 +716,10 @@ fn assign_member(lua: &Lua, engine: &Rc<Engine>, id: InstanceId, key: &LuaValue,
                     // above it, unless it left the part as it was (the value it holds, a CollisionGroup of "" or of the name it has):
                     // that write changes nothing and pays nothing more, as a playing client's (Studio 0.747, a part below 0, 100 and 300
                     // WorldModels in the Workspace and in ReplicatedStorage: CollisionGroup, CollisionGroupId, Color and Position
-                    // written what they hold 0.05 to 1.2 us, where ree charged them 2, 1, 3 and 5 changes' worth, 76 to 380 us at 300).
+                    // written what they hold 0.05 to 1.2 us, where r-engine charged them 2, 1, 3 and 5 changes' worth, 76 to 380 us at 300).
                     // Another instance's setter that stored nothing new is a write that changed nothing too (Studio 0.747, a headless
                     // client and a server, two sessions: a Camera's FieldOfView written what it holds 0.050-0.052 us in the Workspace and
-                    // out of it, a UICorner's CornerRadius 0.036-0.061, where ree charged a changed write, 0.13 to 0.22), and a Parent
+                    // out of it, a UICorner's CornerRadius 0.036-0.061, where r-engine charged a changed write, 0.13 to 0.22), and a Parent
                     // written the parent it has costs cost.rs PARENT_KEPT, as on the fast path (lua/raw.rs; its errors raised first)
                     if kept {
                         charge_parent_kept(engine);
@@ -2083,7 +2083,7 @@ fn wait_for_child(lua: &Lua, engine: &Rc<Engine>, id: InstanceId, args: &Args) -
     if matches!(name, LuaValue::String(_))
         && let Some(bytes) = name_bytes.as_deref()
     {
-        // (services port: the yieldable lookup runs a pending rur.json clientGui mount first; one that cannot yield is an
+        // (services port: the yieldable lookup runs a pending r-interface.json clientGui mount first; one that cannot yield is an
         // index's, globals::missing_child)
         let found = if yieldable {
             super::globals::missing_child_yieldable(lua, engine, id, bytes)?

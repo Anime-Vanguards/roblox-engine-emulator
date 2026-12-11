@@ -2337,7 +2337,7 @@ bool luaC_colddefer(lua_State* L, lua_Page* page)
 }
 
 // Gives the pages kept since the frame began back to the allocator before the frame ends. Upstream frees a collected object's page at
-// once; ree keeps it to the frame's end, while the list of marked objects may point into it, so a frame that never ends (a loop that
+// once; r-engine keeps it to the frame's end, while the list of marked objects may point into it, so a frame that never ends (a loop that
 // never yields until the script timeout) kept every page the collector freed: a string grown one letter at a time took a process past
 // 2 GB in about a second while the heap (totalbytes, gcinfo) stayed at 2 MB, where a playing client and a server keep their memory flat
 // (Roblox 0.747). The list's entries into the kept pages go first (their objects are collected), and so do its entries for a free

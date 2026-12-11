@@ -281,7 +281,7 @@ end
 Method("PVInstance", "PivotTo", Priced(function(Self, Target) if typeof(Target) ~= "CFrame" then CastCFrame(Target) end
 	if Self:IsA("BasePart") then
 		-- Measured (Studio 2026-10-16): a part's PivotTo carries every part under it, through Folders, Attachments and
-		-- Models, as one rigid move (an effect that moves its FX parts so: ree left a nested Slash 1,915 studs behind)
+		-- Models, as one rigid move (an effect that moves its FX parts so: r-engine left a nested Slash 1,915 studs behind)
 		local Delta = Target * GetPivotInner(Self):Inverse()
 		local Below = 0
 		Together(function()
@@ -973,7 +973,7 @@ for ClassName, Properties in IMAGE_CONTENT do
 	end
 end
 
--- Lighting: the sun and moon by ClockTime (a view of TimeOfDay's second, services/clock.rs) and GeographicLatitude (ror's fit to
+-- Lighting: the sun and moon by ClockTime (a view of TimeOfDay's second, services/clock.rs) and GeographicLatitude (r-object's fit to
 -- Studio's GetSunDirection, within 1e-4: the sun circles the Z axis on a circle tilted latitude - 23.5
 -- degrees; the moon mirrors it in X and Y)
 local function SunDirection(Self)
@@ -1068,7 +1068,7 @@ end)
 Getter("ContentProvider", "RequestQueueSize", function()
 	return 0
 end)
-Method("ContentProvider", "GetAssetFetchStatus", function(_, ContentId) -- (ree fetches no asset: every id reads None, as one a client never fetched does)
+Method("ContentProvider", "GetAssetFetchStatus", function(_, ContentId) -- (r-engine fetches no asset: every id reads None, as one a client never fetched does)
 	return ContentIdArg(ContentId) and EnumItem("AssetFetchStatus", "None")
 end)
 
@@ -2208,7 +2208,7 @@ for _, Name in { "RegisterEncryptedAsset", "RegisterSessionEncryptedAsset" } do
 	end)
 end
 -- GetAssetFetchStatusChangedSignal: one signal for each id, named "<id>AssetFetchStatusChanged" with rbxassetid:// left off
--- (an rbxthumb:// id gains "&filters=" as a client writes it); an http(s) URL is no content id. ree fetches no asset, so the
+-- (an rbxthumb:// id gains "&filters=" as a client writes it); an http(s) URL is no content id. r-engine fetches no asset, so the
 -- status of every id stays None and the signal never fires (a client fires it when a fetch it makes ends).
 local FetchSignals = {}
 R.FetchStatusSignal = function(Id)
@@ -2237,7 +2237,7 @@ Method("CollectionService", "GetCollections", function(_, ...)
 	return R.CollectionHandles((...))
 end)
 
--- LogService: ClearOutput clears a developer console ree has none of; GetLogHistoryAsync asks the web for a user's log (after its
+-- LogService: ClearOutput clears a developer console r-engine has none of; GetLogHistoryAsync asks the web for a user's log (after its
 -- casts it reports itself); GetLogger: below.
 Method("LogService", "ClearOutput", function() end)
 Method("LogService", "GetLogHistoryAsync", function(_, User)
@@ -2398,7 +2398,7 @@ Method("LogService", "GetLogger", function(_, ...)
 	return LoggerRoots[Name] or NewLogger(Name, nil)
 end)
 
--- Stats: every developer memory tag reads 0 on a playing client and a server; the total is the process's own figure, which ree
+-- Stats: every developer memory tag reads 0 on a playing client and a server; the total is the process's own figure, which r-engine
 -- does not model (it reports itself and answers 0).
 Method("Stats", "GetMemoryUsageMbForTag", function(_, ...)
 	CastAll({ { "DeveloperMemoryTag" } }, ...)
@@ -3329,7 +3329,7 @@ do
 	-- (LoadCharacterBlocking is guarded, lua/capabilities.rs EMULATED: a game script lacks its capability, LocalUser, on both sides
 	-- and gets the guard's text, measured. Code holding it, the command bar's identity 4 and up, gets the refusal above on a client
 	-- and a load on a server (server.luau), measured at identity 4 in Roblox 0.747: tools/parity/probes/character_blocking.luau
-	-- on a client; on a server src/server_tests.rs, as ree's server runs of a probe have no player while the capture's server has
+	-- on a client; on a server src/server_tests.rs, as r-engine's server runs of a probe have no player while the capture's server has
 	-- its client's.)
 	-- Humanoid:EquipTool and UnequipTools (services/tools.rs), after a client's casts of their arguments (lua/arguments.rs
 	-- CHECKED_STAND_INS); the moves they make are the caller's to pay
@@ -3352,7 +3352,7 @@ Method("TeleportService", "GetArrivingTeleportGui", function()
 end)
 -- UserSettings():IsUserFeatureEnabled: the user features Roblox's player scripts ask (their FlagUtil reads each in a pcall, an
 -- error as false), as a 0.747 playing client and a server answered them on 2026-12-04 (tools/parity/probes/user_features.luau;
--- Roblox turns them remotely); a name ree has no feature of raises as a client does for one it has no flag of, the name read as
+-- Roblox turns them remotely); a name r-engine has no feature of raises as a client does for one it has no flag of, the name read as
 -- a string parameter ("Flag 5 does not exist", "Flag {} does not exist")
 local USER_FEATURES = {
 	UserAllowAbilityControls = true, UserAllowAbilityControlsBonus = true, UserClickToMoveSupportAgentCanClimb2 = true,

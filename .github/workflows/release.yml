@@ -17,7 +17,7 @@
 # (the canary tag), which alone may write. The scripts are in tools/release/ (README.md there).
 #
 # Build cache: dry runs on main that do not change Cargo.toml's package version reuse compiled dependencies and
-# sccache objects from earlier main runs (pruning ree's own crate before saving so ree always compiles from current
+# sccache objects from earlier main runs (pruning r-engine's own crate before saving so r-engine always compiles from current
 # source). Only runs on main write caches, keyed by runner image and compilers; pull requests, version-bump release
 # commits ("Release vX.Y.Z"), and v* tag fallback builds start clean with no cache. vars.RELEASE_BUILD_CACHE=off or
 # workflow_dispatch clean-build=true also forces a clean build.
@@ -436,7 +436,7 @@ jobs:
         with:
           name: release-notes
           path: notes
-      # ree-<version>-<platform>.zip becomes ree-canary-<platform>.zip
+      # r-engine-<version>-<platform>.zip becomes r-engine-canary-<platform>.zip
       - name: Name the zips for the canary and take their SHA-256
         shell: bash
         env:

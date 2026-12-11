@@ -2468,7 +2468,7 @@ fn join_to_outsiders_welds_listed_parts_to_the_faces_they_touch() {
     );
 }
 
-/// ree public issue 101: BasePart:MakeJoints and Model:MakeJoints join touching faces by their surfaces, as Studio 0.747 and 0.749
+/// r-engine public issue 101: BasePart:MakeJoints and Model:MakeJoints join touching faces by their surfaces, as Studio 0.747 and 0.749
 /// do alike (tools/physics/scenarios/legacy-joints/make-joints-surfaces.luau, whose notes these lines are; a Glue's C1 differs
 /// there in the signs of its zeros)
 #[test]
@@ -2548,7 +2548,7 @@ fn make_joints_joins_touching_faces_by_their_surfaces() {
 
 /// What JoinToOutsiders costs the work clock, against a playing client's medians (Studio 0.747; cost.rs JOIN_CAST and
 /// the rest): an empty list 7.6 us, one lone part 21.6, 100 lone 2 x 1 x 2 parts 6 studs apart 185 us, the same each on a part
-/// turned 45 degrees 395, each welded already 236, each on a part of its own 1,049 (100 welds), all on one part 967; ree within
+/// turned 45 degrees 395, each welded already 236, each on a part of its own 1,049 (100 welds), all on one part 967; r-engine within
 /// x0.6 to x1.5 of each (a method call's price alone, about 2 us, before JoinToOutsiders was emulated).
 #[test]
 fn join_to_outsiders_costs_what_a_client_spends() {
@@ -5350,7 +5350,7 @@ fn an_anchored_write_of_a_part_that_links_nothing_pays_a_link_change() {
 /// star of 1,000 parts alike, whose root is its last made leaf, that leaf's weld disabled at a frame's start 890 us and enabled
 /// again 286, where another leaf's cost 186 and 11; an anchored hub's arm of 100 parts disabled at a frame's start 548 us and
 /// enabled again in the frame 200, a leaf's 154 and 11): the free star's root leaf against another leaf at 200 leaves, and an
-/// anchored hub's arm of 10 parts against a leaf. ree charged none of it.
+/// anchored hub's arm of 10 parts against a leaf. r-engine charged none of it.
 #[test]
 fn a_link_change_pays_for_the_parts_it_roots_elsewhere() {
     let (lua, engine) = start_play();
@@ -5427,7 +5427,7 @@ fn a_link_change_pays_for_the_parts_it_roots_elsewhere() {
 /// playing client's does (joints.rs Shape; Studio 0.747, three sessions, the geometric mean of their medians: a free
 /// star of 1,000 leaves, its hub the root, a weld between two leaves enabled at a frame's start 26 us, where a weld with no Part1
 /// costs 16; an anchored hub's 136 to 144): beyond a weld with no Part1 enabled at a frame's start, a free star's such weld
-/// LINK_CHANGED alone, an anchored star's the frame's and its assembly's prices too. ree charged the free star's assembly.
+/// LINK_CHANGED alone, an anchored star's the frame's and its assembly's prices too. r-engine charged the free star's assembly.
 #[test]
 fn a_cycle_among_free_parts_changes_no_assembly() {
     let (lua, engine) = start_play();
@@ -5493,7 +5493,7 @@ fn a_cycle_among_free_parts_changes_no_assembly() {
 /// write of a disabled weld): 12 pairs of an anchored part welded to an unanchored one, after another pair's weld enabled first in a
 /// frame, each weld taken out in turn and parented back: the first out (the frame's first split) 12.7 us, the third and later 5.1
 /// (each splits an assembly the frame had not changed, two pieces of one part), the first back 3.9; 300 such pairs' welds taken out
-/// in one loop at a frame's start 1.64 ms, and UnjoinFromOutsiders of their 300 anchored parts 2.03 ms. ree read x2.6 of the later
+/// in one loop at a frame's start 1.64 ms, and UnjoinFromOutsiders of their 300 anchored parts 2.03 ms. r-engine read x2.6 of the later
 /// ones, x2.4 of the first back, x2.4 of the loop and x2.1 of the call when each fresh assembly paid 5 us (LINK_ASSEMBLY).
 #[test]
 fn link_changes_of_two_part_assemblies_cost_what_a_clients_do() {
@@ -5596,7 +5596,7 @@ fn link_changes_of_two_part_assemblies_cost_what_a_clients_do() {
 /// an anchored hub's 100 unanchored leaves split off at a frame's start by their welds' Folder taken out, 300 us (each fresh piece
 /// pays LINK_PIECE and its own assembly's price, as a piece split off later in the frame pays LINK_PIECE), and 100 welds between
 /// two parts in a Folder parented back right after it was taken out, 235 us (each link beyond the first between parts another of
-/// them links pays LINK_PARALLEL). ree read x2.1 and x0.32 when each fresh piece paid its assembly's 5 us alone and parallel links
+/// them links pays LINK_PARALLEL). r-engine read x2.1 and x0.32 when each fresh piece paid its assembly's 5 us alone and parallel links
 /// paid as links among a star's leaves do.
 #[test]
 fn writes_that_split_or_join_many_pieces_cost_what_a_clients_do() {
@@ -5677,7 +5677,7 @@ fn writes_that_split_or_join_many_pieces_cost_what_a_clients_do() {
 /// 1,000 Glue to unanchored parts 104 us (a client's Glue joins assemblies as a Weld does: 0.08 us a part), Welds to anchored parts
 /// 24 us (each an assembly of its own: 0.005 us a weld), Welds between the hub and the leaf made after the leaf's 3.4 us (the link
 /// kept: no assembly changes) and made before it 42 us (the client picks the link again, looking at each: 0.025 us a weld), where a
-/// hub with none costs 14 us. ree read x0.12, x4.1, x2.2 and x0.18 of those when the price followed the joints' components.
+/// hub with none costs 14 us. r-engine read x0.12, x4.1, x2.2 and x0.18 of those when the price followed the joints' components.
 #[test]
 fn a_link_change_costs_the_assembly_a_client_keeps() {
     let (lua, engine) = start_play();
@@ -10560,7 +10560,7 @@ fn a_streaming_place_holds_an_assembly_to_its_focus_reach() {
 
 /// A server simulates every assembly whatever its players' foci: holding to them is a client's (Roblox 0.747 server with the
 /// game's streaming settings, 2026-11-30: cubes beside a focus it added and 4,200 and 12,700 studs from every focus fell alike from
-/// the same frame; ree's server held all but the focus's).
+/// the same frame; r-engine's server held all but the focus's).
 #[test]
 fn a_streaming_server_simulates_beyond_its_players_foci() {
     check_physics_modes(
@@ -10600,7 +10600,7 @@ fn a_streaming_server_simulates_beyond_its_players_foci() {
 }
 
 /// A model pivoted every frame, as an attack effect's spin pivots one (`PivotTo(originalPivot * CFrame.fromOrientation(0, yaw, 0))`),
-/// keeps its rotation: the pivot is the target after each PivotTo, as a client keeps it. ree stored `Delta * Stored`, whose float
+/// keeps its rotation: the pivot is the target after each PivotTo, as a client keeps it. r-engine stored `Delta * Stored`, whose float
 /// error the transposed inverse squared each call, and such an effect lost its rotation in about 25 frames: its start part read
 /// [0 0 0; 0 1 0; 0 0 0] and the bezier parts it emits went NaN. Measured in a playing client (Studio 0.746,
 /// 2026-11-07): the pivot equals the target after all 120 steps, the parts stay orthonormal within 1.2e-7.
@@ -10956,7 +10956,7 @@ fn player_mouse_sees_a_new_part_once_the_spatial_index_has_it() {
 
 #[test]
 fn the_hosts_mouse_record_moves_and_fires_the_player_mouse() {
-    // r-interface's input layer writes X / Y / ViewSizeX / ViewSizeY into shared.__rurMouse and fires the signals it
+    // r-interface's input layer writes X / Y / ViewSizeX / ViewSizeY into shared.__rInterfaceMouse and fires the signals it
     // holds: they reach the PlayerMouse
     let (lua, engine) = start();
     run(
@@ -13532,7 +13532,7 @@ fn script_errors_refused_writes_and_failed_conversions_cost_what_a_client_spends
 /// A property access refused for a capability costs what a client spends on it (cost.rs CAPABILITY_READ_REFUSED,
 /// CAPABILITY_WRITE_REFUSED, CAPABILITY_CALL_REFUSED; measured in Roblox 0.747, two client and two server sessions): a read 3.68 us
 /// in all, a write 3.91, an IsPropertyModified, ResetPropertyToDefault or GetStyled refusal 4.17-4.27, a GetPropertyChangedSignal
-/// refusal a read's more than an unknown name's. ree charged an unknown member's price for each.
+/// refusal a read's more than an unknown name's. r-engine charged an unknown member's price for each.
 #[test]
 fn capability_refusals_cost_what_a_client_spends() {
     let (lua, engine) = start_play();
@@ -14522,7 +14522,7 @@ fn writes_that_change_nothing_kept_parents_and_datatype_misses_cost_what_a_clien
 /// (Studio 0.747, a headless client: Transparency and CFrame writes below 1 to 1,000 Folders and Models), worked out once a
 /// structure version (dom.rs Dom::ancestry); a Position written what it holds 1.45 ns a level. A chain of parts taken into or out of
 /// the Workspace pays 13 / 22 ns for each level a part sits below the moved one (cost.rs PLACED_NESTED_PART: a client's 1,000-part
-/// chain 11.2 to 14.6 ms in, 15.8 to 20.5 out). ree charged none of these.
+/// chain 11.2 to 14.6 ms in, 15.8 to 20.5 out). r-engine charged none of these.
 #[test]
 fn a_parts_changes_and_moves_pay_for_the_levels_above_it() {
     use crate::cost::*;
@@ -14611,7 +14611,7 @@ fn a_parts_changes_and_moves_pay_for_the_levels_above_it() {
 
 /// A write to a marked SharedTable (here one SharedTableRegistry holds) copies the nodes on its path at every write, as one right
 /// after a shallow copy does (lua/shared_table.rs node_mut; Studio 0.747, a headless client: 0.27-0.29 us at 10 entries against an
-/// unmarked table's 0.068-0.086), increment costs an overwrite's price (cost.rs SHARED_INCREMENT: 0.080-0.10 us, where ree charged
+/// unmarked table's 0.068-0.086), increment costs an overwrite's price (cost.rs SHARED_INCREMENT: 0.080-0.10 us, where r-engine charged
 /// 0.37 for every increment), a key of 16 bytes or more costs SHARED_LONG_KEY more to name and SHARED_LONG_KEY_WRITTEN more to store
 /// at, a read SHARED_READ more, the registry's calls what a client spends on them, and a conversion's slots past the first million
 /// SHARED_FAR_SLOT each.
@@ -14724,7 +14724,7 @@ fn encoding_calls_cost_what_a_client_spends_on_what_they_handle() {
 
 /// A module's first require loads its chunk (cost.rs REQUIRE_LOADED and REQUIRE_LOADED_BYTE: a playing client 9.7 to 15.7 us for a
 /// 21-byte module, 131 to 169 for 94 KB, a server 5.4 to 7.6 at 21 bytes), a module required again costs REQUIRE_KEPT, and a module
-/// whose chunk raised costs REQUIRE_FAILED (1.2 to 1.3 ms on a client) as it fails. ree charged the chunk's own instructions alone.
+/// whose chunk raised costs REQUIRE_FAILED (1.2 to 1.3 ms on a client) as it fails. r-engine charged the chunk's own instructions alone.
 #[test]
 fn requires_cost_what_a_client_spends_loading_a_module() {
     use crate::cost::*;
@@ -14886,7 +14886,7 @@ fn the_grids_units_follow_the_assemblies_through_random_rounds() {
 /// LINK_SPLIT_AGAIN more, a third's LINK_SPLIT_THIRD and a fourth's LINK_SPLIT_LATER, the first leaf's enabled again
 /// LINK_REJOINED_AFTER_JOIN, the second's LINK_REJOINED_LATER, and a leaf whose weld was disabled a frame before enabled
 /// LINK_JOINED_LATER and its own assembly's price; a leaf anchored after that splits it off as its weld does, and unanchored joins
-/// it again. ree charged the later splits and starts LINK_CHANGED alone (a client's 3.5 to 6.2 us and 2.1 to 7.9 where ree read
+/// it again. r-engine charged the later splits and starts LINK_CHANGED alone (a client's 3.5 to 6.2 us and 2.1 to 7.9 where r-engine read
 /// 2.37 and 2.05 to 3.65).
 #[test]
 fn later_changes_of_an_assembly_changed_in_the_frame_cost_more() {
@@ -14972,7 +14972,7 @@ fn later_changes_of_an_assembly_changed_in_the_frame_cost_more() {
 /// A script's read of where a part is or how it moves keeps its root's motion in the body of each part on the path from the root to
 /// it, zero included, as a client's does (Studio 0.747, a playing client and its server: tools/parity/probes/assembly_reads.luau): a
 /// part split off after such a read reads the motion the read worked out, not what its body held before. AssemblyLinearVelocity
-/// keeps nothing; a clone's parts hold their copied motion; a simulation step keeps an anchored moving assembly's in each part. ree
+/// keeps nothing; a clone's parts hold their copied motion; a simulation step keeps an anchored moving assembly's in each part. r-engine
 /// kept a part's body from writes, steps and joins alone.
 #[test]
 fn a_read_of_where_a_part_is_keeps_its_motion_on_its_path() {
@@ -15081,7 +15081,7 @@ fn a_read_of_where_a_part_is_keeps_its_motion_on_its_path() {
 /// again, from the part up its path to the first part already worked out (cost.rs PLACED_WALK_*: a chain of 100 flying free, its last
 /// part's first read in a frame 8.9 us on a 0.747 client (7.0 to 19.1), the read after it 0.1 to 0.8); after a write to the root's velocity
 /// it is walked again at MOTION_WALK_FREE of that. A still chain's read, a second read and an AssemblyLinearVelocity read walk
-/// nothing. ree charged none of it.
+/// nothing. r-engine charged none of it.
 #[test]
 fn a_moving_assemblys_first_placed_read_in_a_frame_walks_its_path() {
     let (lua, engine) = start_play();

@@ -28,7 +28,7 @@ impl LuaExportsTable for Vector2int16 {
 
     fn create_exports_table(lua: Lua) -> LuaResult<LuaTable> {
         // (each component read as a client reads it: a number or a string Luau reads as one, anything else 0;
-        // Studio 0.747, ree's tools/parity/probes/datatype_errors.luau)
+        // Studio 0.747, r-engine's tools/parity/probes/datatype_errors.luau)
         let vector2int16_new = |lua: &Lua, args: LuaMultiValue| {
             let x = args.get(0).and_then(|value| luau_number(lua, value));
             let y = args.get(1).and_then(|value| luau_number(lua, value));
@@ -52,7 +52,7 @@ impl LuaUserData for Vector2int16 {
         fields.add_meta_field("__index", crate::datatypes::script_error::UnknownMembers::without_methods("Vector2int16"));
         fields.add_field_method_get("X", |_, this| Ok(this.0.x));
         fields.add_field_method_get("Y", |_, this| Ok(this.0.y));
-        // (Roblox's lowercase names, measured in a client: ree's tools/parity/probes/camelcase.luau)
+        // (Roblox's lowercase names, measured in a client: r-engine's tools/parity/probes/camelcase.luau)
         fields.add_field_method_get("x", |_, this| Ok(this.0.x));
         fields.add_field_method_get("y", |_, this| Ok(this.0.y));
     }
@@ -62,7 +62,7 @@ impl LuaUserData for Vector2int16 {
         methods.add_meta_method(LuaMetaMethod::ToString, userdata_impl_to_string);
         methods.add_meta_method(LuaMetaMethod::Unm, userdata_impl_unm);
         // (two Vector2int16s, whichever side: a client raises "invalid argument #2 (Vector2int16 expected, got number)" from the
-        // calling line, Studio 0.747, ree's tools/parity/probes/datatype_errors.luau)
+        // calling line, Studio 0.747, r-engine's tools/parity/probes/datatype_errors.luau)
         methods.add_meta_function(LuaMetaMethod::Add, |_, (lhs, rhs): (LuaValue, LuaValue)| {
             let (a, b) = same_operands::<Vector2int16>(&lhs, &rhs, "Vector2int16")?;
             Ok(a + b)
@@ -74,7 +74,7 @@ impl LuaUserData for Vector2int16 {
         // * and / take a number on either side or another Vector2int16, as Vector3int16's do, but a number multiplies and
         // divides each component in doubles (Vector2int16(10, -10) * 1.5 is 15, -15, where a Vector3int16 truncates the
         // 1.5), and a division by a number 0 (or an operand that reads as 0) raises 'Divide by zero exception'
-        // (Studio 0.747, ree's tools/parity/probes/datatype_errors.luau)
+        // (Studio 0.747, r-engine's tools/parity/probes/datatype_errors.luau)
         methods.add_meta_function(LuaMetaMethod::Mul, |lua, (lhs, rhs): (LuaValue, LuaValue)| {
             let scale = |v: Vector2int16, n: f64| Vector2int16(v.0.map(|c| x86_i32(f64::from(c) * n) as i16 as i32));
             Ok(match (userdata_of::<Vector2int16>(Some(&lhs)), userdata_of::<Vector2int16>(Some(&rhs))) {

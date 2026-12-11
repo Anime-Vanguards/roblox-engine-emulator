@@ -376,7 +376,7 @@ export function expandFixture(raw) {
 	return truth;
 }
 
-// ree plays a clients=2 scene with a second player: truth from a session of one client would score against another world.
+// r-engine plays a clients=2 scene with a second player: truth from a session of one client would score against another world.
 export function checkTruthClients(s, truth) {
 	if ((s.clients ?? 1) > 1 && !truth.takes.every(take => Object.values(take).every(role => role.clients === s.clients)))
 		throw new Error(`truth recorded without the scene's ${s.clients} clients; capture it again`);

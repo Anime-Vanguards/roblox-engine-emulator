@@ -931,7 +931,7 @@ pub struct CacheTotals {
 }
 
 /// What the instructions with an inline cache and the builtin calls did so far, summed over the profile's functions (the
-/// engine's own Luau and ree's tools' chunks aside: [`tool_chunks`])
+/// engine's own Luau and r-engine's tools' chunks aside: [`tool_chunks`])
 ///
 /// # Safety
 /// `state` is a live thread of the VM the profile runs on.
@@ -948,7 +948,7 @@ pub unsafe fn cache_totals(state: *mut lua_State) -> CacheTotals {
     }
 }
 
-/// The chunk names ree's tools' code begins with (`=rur.record`; the what-if runner's harness): [`cache_totals`] leaves their
+/// The chunk names r-engine's tools' code begins with (`=r-interface.record`; the what-if runner's harness): [`cache_totals`] leaves their
 /// caches and builtin calls out
 ///
 /// # Safety

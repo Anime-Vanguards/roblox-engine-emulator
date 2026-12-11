@@ -39,7 +39,7 @@ impl LuaExportsTable for Rect {
     fn create_exports_table(lua: Lua) -> LuaResult<LuaTable> {
         // Rect.new() (empty), Rect.new(min, max) with two Vector2s checked as a client's Luau checks them, or Rect.new(x0,
         // y0, x1, y1) with four numbers read as a client reads them (a string Luau reads as one, anything else 0), the corners
-        // put in order; any other count is the client's count error, without a position (Studio 0.747, ree's tools/parity/probes/datatype_errors.luau)
+        // put in order; any other count is the client's count error, without a position (Studio 0.747, r-engine's tools/parity/probes/datatype_errors.luau)
         let rect_new = |lua: &Lua, args: LuaMultiValue| match args.len() {
             0 => Ok(Rect::new(Vec2::ZERO, Vec2::ZERO)),
             2 => {
@@ -78,7 +78,7 @@ impl LuaUserData for Rect {
         methods.add_meta_method(LuaMetaMethod::Eq, userdata_impl_eq);
         methods.add_meta_method(LuaMetaMethod::ToString, userdata_impl_to_string);
         // (no arithmetic: a client's -rect, rect + x and rect - x are the VM's 'attempt to perform arithmetic (unm) on Rect',
-        // and an operand that is a Vector2 or a CFrame runs its own operator; Studio 0.747, ree's tools/parity/probes/datatype_errors.luau)
+        // and an operand that is a Vector2 or a CFrame runs its own operator; Studio 0.747, r-engine's tools/parity/probes/datatype_errors.luau)
     }
 }
 

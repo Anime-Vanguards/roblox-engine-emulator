@@ -1,18 +1,18 @@
 #!/usr/bin/env node
 // data/text-faces.json and data/text-cloud-faces.json: how TextService:GetTextBoundsAsync without a text layer
-// (src/text_measure.rs) measures a Font face that is not one of the Enum.Font faces ree's tables hold. Runs
+// (src/text_measure.rs) measures a Font face that is not one of the Enum.Font faces r-engine's tables hold. Runs
 // tools/text-faces.luau in a playing client through the parity capture command (tools/parity/README.md "Capture harness
 // contract") over the family files to try: those the Enum.Font items name, those the two files list, with --families <dir>
 // every .json in a client's content/fonts/families folder, and with --cloud <id,...> those families of Roblox's font
 // catalogue (rbxassetid://<id>, which a client downloads: the capture needs the network). The family files are swept in one
 // client and the cloud families in another (a client refuses the 246th face it loads). data/text-faces.json holds the family
 // files, data/text-cloud-faces.json the cloud families (read only when a run measures one), each:
-//   families: the family files the client has (GetTextBoundsAsync of any other rbxasset:// family raises; ree raises too),
+//   families: the family files the client has (GetTextBoundsAsync of any other rbxasset:// family raises; r-engine raises too),
 //             or the cloud families measured;
 //   cloud:    (cloud families) the name of each and the faces it has (`"<FontWeight> <FontStyle>"`): a weight or style it
 //             lacks loads the face a client picks;
 //   same:     per family, the faces that measure exactly as an Enum.Font face the tables hold (a family without that
-//             weight or style picks a face it has; Montserrat Regular is Gotham's), so ree measures them with its table;
+//             weight or style picks a face it has; Montserrat Regular is Gotham's), so r-engine measures them with its table;
 //   own:      per family, the faces that measure as none (a face of their own, SourceSansItalic's included: GetTextSize
 //             measures it upright), and the table of `tables` each measures with (faces measuring alike share one);
 //   tables:   per face of its own, a line's height and each printable ASCII character's width as data/text-advances.json

@@ -1,5 +1,5 @@
--- The parity bench's workloads (tools/cost-parity): one source that runs unchanged in ree and in the real engine, so the
--- two clocks read the same work. In the engine os.clock is the real cost; in ree it is the work clock (src/cost.rs).
+-- The parity bench's workloads (tools/cost-parity): one source that runs unchanged in r-engine and in the real engine, so the
+-- two clocks read the same work. In the engine os.clock is the real cost; in r-engine it is the work clock (src/cost.rs).
 -- parity.py makes it a ModuleScript (with Language.luau twice: interpreted and `--!native`) inside a job or a harness
 -- and calls Run(Options). A workload runs `Rounds` rounds of `N` operations, each round in a frame of its own, and
 -- reports nanoseconds an operation (the median round, the loop included); a `mem` workload reports bytes an item
@@ -123,7 +123,7 @@ local function model(Parent, Count)
 end
 
 -- The spatial rows' own geometry, away from the scene's parts (other rows move those, and the engine side runs each family group
--- in a scene of its own while ree runs them all in one): a stack of 24 coincident parts, and a line of 10 parts 3 studs apart
+-- in a scene of its own while r-engine runs them all in one): a stack of 24 coincident parts, and a line of 10 parts 3 studs apart
 local SpatialAt = Vector3.new(1000, 500, 0)
 local function spatial(S)
 	if not S.Spatial then
@@ -3111,7 +3111,7 @@ local function languageRows(Language)
 	return Rows
 end
 
--- ree's VM work counters across one call (ree with R_ENGINE_WORK_COUNTERS=1 only; the engine has no os.workcounters): what a
+-- r-engine's VM work counters across one call (r-engine with R_ENGINE_WORK_COUNTERS=1 only; the engine has no os.workcounters): what a
 -- round did, for fitting prices to the engine's times (tools/cost-parity/fit.py)
 local Counters = (os :: any).workcounters
 local CounterKeys = { "allocated", "ccalls", "tmcalls", "hostcalls", "objects", "stored", "rehashed", "hostnanos", "vectormagnitudes", "vectorunits", "vectormethods",

@@ -1,4 +1,4 @@
-//! A what-if comparison (`ree profile try`): compare.json, its variants' figures at each input size, how each scales
+//! A what-if comparison (`r-engine profile try`): compare.json, its variants' figures at each input size, how each scales
 //! with n, the winners and the table shapes. The format is docs/cli.md "compare.json"; each run is an ordinary profile
 //! folder the other views open.
 
@@ -465,7 +465,7 @@ impl Compare {
     /// A variant against the baseline in a metric at a size: compare.json's verdict (version 2), else, for an exact
     /// figure, a gap of 1 % or more (version 1 gave no verdict against the baseline; a measured figure then has none).
     /// Where version 2 weighed none (a figure that names no better side, as the median round, the collector's host time
-    /// and the cache hit count; or, from a ree before tied leaders kept the others' verdicts, a size where the best figure
+    /// and the cache hit count; or, from an r-engine before tied leaders kept the others' verdicts, a size where the best figure
     /// tied) the ratio stands alone, `unweighed`
     pub fn against_baseline(&self, metric: &MetricInfo, size: f64, variant: &str) -> Option<Verdict> {
         if let Some(found) = self.winner(&metric.key, size).and_then(|winner| winner.baseline.iter().find(|entry| entry.variant == variant)) {

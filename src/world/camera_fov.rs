@@ -4,7 +4,7 @@
 //!
 //! - A client keeps the field of view in radians, `FieldOfView * pi / 180` in float32, and reads FieldOfView back as
 //!   `radians * 180 / pi` (119 reads 119.00000762939453, 11 reads 11.000000953674316: 400 of 400 writes from 0.5 to 130 on
-//!   both viewports, tools/parity/probes/camera_steps.luau). ree stores FieldOfView in degrees, what a client reads back,
+//!   both viewports, tools/parity/probes/camera_steps.luau). r-engine stores FieldOfView in degrees, what a client reads back,
 //!   and keeps the radians it came from beside them (`Cameras::radians`), for a FieldOfView write (camera.rs's setter) and a
 //!   view's write alike, so the views and the projection work from a client's radians and a read stays a plain read. A
 //!   FieldOfView write whose radians the camera holds (what it reads, 11.0000005 for 11) stores nothing and fires no Changed.

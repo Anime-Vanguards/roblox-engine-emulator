@@ -1,6 +1,6 @@
 //! Rojo project files (`*.project.json`): the tree a project describes, as the mounts it comes to
-//! ([`crate::project::Mount`]: `--mount Service/Name=<path>` and `--instance Service/Name=<ClassName>`). `ree run` and
-//! `ree record` mount one with `--rojo <file>` ([`Tree`], [`crate::launch`]). The module is shared with
+//! ([`crate::project::Mount`]: `--mount Service/Name=<path>` and `--instance Service/Name=<ClassName>`). `r-engine run` and
+//! `r-engine record` mount one with `--rojo <file>` ([`Tree`], [`crate::launch`]). The module is shared with
 //! r-interface's native commands, and its rules are those of that tool's Node CLI (cli/rojo.mjs), with Rojo's own
 //! for a `$path` to a project file:
 //!
@@ -614,7 +614,7 @@ impl Tree {
     }
 
     /// The project file's folder: the folder content paths are read from unless `--project` names one, and the place's
-    /// root wherever ree looks a place up by its root folder ([`crate::mount::ProjectSpec::place_roots`])
+    /// root wherever r-engine looks a place up by its root folder ([`crate::mount::ProjectSpec::place_roots`])
     pub fn folder(&self) -> String {
         self.file.parent().unwrap_or(Path::new("")).to_string_lossy().into_owned()
     }

@@ -1,5 +1,5 @@
 -- TeleportService's requests on a server that reaches no network: what a failed request raises and fires, by where its options send
--- the player, how many requests a player may be asked for, and that a request under way refuses another. In ree the harness answers
+-- the player, how many requests a player may be asked for, and that a request under way refuses another. In r-engine the harness answers
 -- as the network does there (Context.OnRequest).
 P.sync()
 local RunService = game:GetService("RunService")

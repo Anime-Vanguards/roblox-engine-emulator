@@ -98,13 +98,13 @@ Adding CORE to the collision-only release reproduced all three trajectory change
 
 Box 78 first changed at PH18, crossed below 5.5 studs at PH32, and finished at Y 0.992391884. The collision-only release retained its tier and finished at Y 6.81184053. The collision module had the same source tree in both builds.
 
-The three mounted mesh groups supplied 570 authored checkpoints. 73 ree readbacks differed from the isolated mesh release. The JSON includes both readings and the native values for each changed checkpoint.
+The three mounted mesh groups supplied 570 authored checkpoints. 73 r-engine readbacks differed from the isolated mesh release. The JSON includes both readings and the native values for each changed checkpoint.
 
 ## Physics timing
 
 0 of 70 one-worker timings qualified for a ratio. The table retains raw rates for every scene. A quiet reserved lane qualifies at any global CPU load. On the shared pool a sample at or above 75% host CPU withholds the ratio. Roblox timings come from retained normal-clock sessions taken below normal priority on the shared pool. Those sessions did not record a core clock.
 
-| Scenario | ree ms / simulated s | Roblox ms / simulated s | ree / Roblox | Host CPU range | Scheduling mode |
+| Scenario | r-engine ms / simulated s | Roblox ms / simulated s | r-engine / Roblox | Host CPU range | Scheduling mode |
 | --- | ---: | ---: | ---: | ---: | --- |
 | chaos/brick-panel | 368.44 | 1088.8 | withheld (heavy-load) | 100–100% | away |
 | chaos/funnel-pour | 55.12 | 233.25 | withheld (heavy-load) | 100–100% | away |

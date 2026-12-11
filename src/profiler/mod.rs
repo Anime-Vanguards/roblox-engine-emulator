@@ -1,11 +1,11 @@
-//! The profiling suite: `ree run|record ... --profile <kinds> [--profile-out <dir>]`, or [`Session`] from a host that
+//! The profiling suite: `r-engine run|record ... --profile <kinds> [--profile-out <dir>]`, or [`Session`] from a host that
 //! embeds the engine (docs/cli.md "Profiles and caches", docs/engine.md "Profiling").
 //!
 //! Kinds (comma-separated; `all` is every deterministic one):
 //! - `work` (also `instructions`, `lines`): the VM steps every instruction and books the work clock's charges to the
 //!   instruction that caused them: instructions and work per function and line (self and total), by opcode, call counts,
 //!   callers and callees ([`vm`]). Exact and the same every run.
-//! - `caches`: Luau's inline caches per call site (from the same stepping) and ree's own caches ([`caches`]).
+//! - `caches`: Luau's inline caches per call site (from the same stepping) and r-engine's own caches ([`caches`]).
 //! - `alloc`: bytes and counts allocated by Luau stack and by type ([`memory`]).
 //! - `heap`: snapshots of the reachable heap, what a full collection would keep, at the start, the end and each
 //!   `Context.ProfilePhase` mark (by type, Instance class, the biggest by what they keep alive, the run's reachable
@@ -30,7 +30,7 @@
 //!
 //! Each run writes, in the profile directory: `summary.txt` (also printed), `profile.json`, folded stacks
 //! (`work.folded`, `instructions.folded`, `time.folded`, `alloc.folded`, `heap.folded`), `profile.speedscope.json` and
-//! `report.html` ([`report`]); `ree profile diff <before> <after>` compares two ([`diff`]).
+//! `report.html` ([`report`]); `r-engine profile diff <before> <after>` compares two ([`diff`]).
 //!
 //! Off, every hook is one thread-local read (the VM's own: one per interpreter entry); with a profile on, the work clock,
 //! os.clock and what scripts see are unchanged: the profile allocates nothing on the VM's heap and changes nothing the
@@ -183,7 +183,7 @@ impl Config {
 
     /// The suite's options of a command line, None when it asks for no profile of the suite: `--profile` alone (the
     /// phases of before, timing.rs) and `--profile boundary` alone (boundary.rs) keep their own form. A value naming a
-    /// kind the suite does not know is an error listing the kinds (`ree record|run` exit 2 before they start).
+    /// kind the suite does not know is an error listing the kinds (`r-engine record|run` exit 2 before they start).
     ///
     /// `--profile <kinds> [--profile-out <dir>] [--profile-top <n>] [--profile-phase <a,b|all>] [--profile-alloc-step
     /// <bytes>] [--profile-counters <a,b>]`; `default_out` is the directory when `--profile-out` is not given.
@@ -810,7 +810,7 @@ impl Session {
         });
     }
 
-    /// Starts a profile on this thread (ree's own profilers the kinds name: the phases, the boundary profiler, ree's
+    /// Starts a profile on this thread (r-engine's own profilers the kinds name: the phases, the boundary profiler, r-engine's
     /// caches; the VM's are added by [`install`]). If another session is already active on this thread (for example,
     /// `session = Some(Session::begin(...))` evaluating the replacement before the previous [`Session`] drops), its
     /// state is cancelled first and the superseded handle's later drop leaves this session untouched.
@@ -995,7 +995,7 @@ pub fn install(lua: &Lua) {
     // no other kind needs)
     if profiling_vm {
         unsafe { vm::chunks(state, kinds.has(Kinds::TIME)) };
-        // (ree's tools' code is not the game's: the marks' cache totals leave it out, as the report's tables do)
+        // (r-engine's tools' code is not the game's: the marks' cache totals leave it out, as the report's tables do)
         let mut tools = vec!["=r-interface.", "=r-engine."];
         let harness = format!("={}.", report::HARNESS_FOLDER);
         if report::tool_harness_enabled() {
@@ -1104,7 +1104,7 @@ fn instructions(counters: &crate::cost::VmCounters) -> u64 {
 }
 
 /// What the profile reads from the VM, taken while it still runs: the VM's stepping profile, the allocation profile, a
-/// last heap snapshot. A host calls it before its VM goes (ree's commands do, at the run's end).
+/// last heap snapshot. A host calls it before its VM goes (r-engine's commands do, at the run's end).
 pub fn collect(lua: &Lua) {
     let Some((state, kinds)) = with_state(|s| (s.installed.as_ref().map(|installed| installed.state), s.config.kinds)) else { return };
     let Some(state) = state else { return };

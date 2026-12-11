@@ -1,6 +1,6 @@
 -- A new table every frame or one reused: each frame lists the items that pass a test.
 -- Run: 30 frames, one call a frame (frames = 30); figures are per frame.
--- ree profile try tools/what-if/reuse-table.luau
+-- r-engine profile try tools/what-if/reuse-table.luau
 
 local function items(n)
 	local list = table.create(n)

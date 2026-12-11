@@ -1,7 +1,7 @@
-// A physics board starts no ree work while an exclusive sim/Studio session (session-queue.mjs `run --exclusive`, a
+// A physics board starts no r-engine work while an exclusive sim/Studio session (session-queue.mjs `run --exclusive`, a
 // timing measurement) runs or is next in the queue: full boards keep the CPU busy for about an hour, and a measurement
 // taken beside one is wrong. The board prints one line when it starts waiting and one when it goes on. Work already
-// running finishes; rows from the score cache need no ree and go on while the board waits.
+// running finishes; rows from the score cache need no r-engine and go on while the board waits.
 //
 // Not waiting:
 // - --ignore-exclusive, or AV_BOARD_YIELD=0 (kill switch);

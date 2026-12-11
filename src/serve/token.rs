@@ -1,4 +1,4 @@
-//! The service token: what keeps other programs and user accounts on this machine from driving `ree serve` (its jobs
+//! The service token: what keeps other programs and user accounts on this machine from driving `r-engine serve` (its jobs
 //! read and write files as the account that started it).
 //!
 //! The token is 32 random bytes as hex in `<state dir>/services/service.token`, made by the first service of the state

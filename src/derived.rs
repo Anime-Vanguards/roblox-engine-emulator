@@ -466,11 +466,11 @@ pub fn install(engine: &Rc<Engine>) {
     color_view(&mut derive_wrapper(&mut views, &mut derive), "GuiObject", "BorderColor", "BorderColor3", &reflection, nearest_brick_color);
     // A part's BrickColor is the nearest palette colour to its Color, and writing it sets Color (measured in a playing
     // client, Studio 0.744: either write fires BrickColor's events and then Color's, tools/parity/probes/changed.luau and
-    // derived_changed.luau; ree kept the two apart, so a BrickColor write never reached the part's colour).
+    // derived_changed.luau; r-engine kept the two apart, so a BrickColor write never reached the part's colour).
     color_view(&mut derive_wrapper(&mut views, &mut derive), "BasePart", "BrickColor", "Color", &reflection, part_brick_color);
     // A BodyColors' brick colours are views of its Color3s, as a GUI object's are (measured, a 0.747 server offline: the stand-in
     // avatar's Body Colors, its Color3s set from the description, reads Bright yellow, Bright blue and Br. yellowish green,
-    // tools/parity/probes/loopback/character_appearance_offline.luau; ree kept the two apart, so a brick colour stayed the class
+    // tools/parity/probes/loopback/character_appearance_offline.luau; r-engine kept the two apart, so a brick colour stayed the class
     // default, Cool yellow for the head)
     for limb in ["Head", "Torso", "LeftArm", "RightArm", "LeftLeg", "RightLeg"] {
         color_view(&mut derive_wrapper(&mut views, &mut derive), "BodyColors", &format!("{limb}Color"), &format!("{limb}Color3"), &reflection, nearest_brick_color);
@@ -600,7 +600,7 @@ pub fn install(engine: &Rc<Engine>) {
     // the other three read, and a write of any (that changes it) fires TextureContent's events, Texture's, ColorMap's and then
     // ColorMapContent's, each Changed with its property's signal; a write of what it holds fires none, and a clone holds the four
     // as its template did (measured in Roblox 0.747, a client and a server: a Decal and a Texture, each of the four written a
-    // string or a Content; tools/parity/probes/decal_color_map.luau). ree kept ColorMap apart.
+    // string or a Content; tools/parity/probes/decal_color_map.luau). r-engine kept ColorMap apart.
     let texture = name_of("Texture");
     let color_map: ReadFn = Rc::new(|value| value.cloned().filter(|value| !value.is_nil()).unwrap_or_else(|| Value::String(Str::default())));
     let write: WriteFn = Rc::new(move |state, reflection, hooks, id, value| {

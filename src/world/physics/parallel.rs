@@ -13,7 +13,7 @@
 //!   immediately on guard drop (before DOM publication and idle frames) for 0% idle CPU.
 //! - All parallel stages preserve deterministic item/island order so traces are bit-identical
 //!   regardless of worker count (1, 2, 4, 8) or adaptive contention throttling.
-//! - A `ree run --batch-stream` job (record/batch_stream.rs) runs on its own thread with a pool of its own, and
+//! - An `r-engine run --batch-stream` job (record/batch_stream.rs) runs on its own thread with a pool of its own, and
 //!   takes helpers from the process's thread tokens while they are free ([`enter_job`]): light jobs
 //!   one thread each, a heavy one its `maxThreads` once the stream's other jobs leave tokens free.
 
@@ -545,7 +545,7 @@ unsafe impl Sync for PhysicsPool {}
 
 static POOL: OnceLock<PhysicsPool> = OnceLock::new();
 
-/// The physics threads of the process's `ree run --batch-stream` jobs (record/batch_stream.rs): `total` tokens, one held by every
+/// The physics threads of the process's `r-engine run --batch-stream` jobs (record/batch_stream.rs): `total` tokens, one held by every
 /// running job (its own thread) and the rest by the jobs that asked for more threads (`maxThreads`) and found them free
 struct Tokens {
     total: usize,

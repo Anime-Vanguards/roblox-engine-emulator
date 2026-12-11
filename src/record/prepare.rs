@@ -1,4 +1,4 @@
-//! Recordings (and `ree run` runs) prepared ahead: a `ree serve` worker that just ran a harness that
+//! Recordings (and `r-engine run` runs) prepared ahead: an `r-engine serve` worker that just ran a harness that
 //! calls `Context.Checkpoint()` runs the same command again in a fresh engine, up to that call, and
 //! parks it there. When the next job has the same arguments (but `--out` and `--profile`, which no script
 //! sees) and everything the run read is as it was, the job goes on from the checkpoint: the mount and
@@ -126,7 +126,7 @@ fn without(args: &[String], skip: &[&str]) -> Vec<String> {
     key
 }
 
-/// `ree record`'s (`record`) or `ree run`'s run of `args` up to its harness's checkpoint (an error: the
+/// `r-engine record`'s (`record`) or `r-engine run`'s run of `args` up to its harness's checkpoint (an error: the
 /// harness has none before it first yields, or the run read what cannot be checked again). Never in a process with a host
 /// (Context.HostCall, hostcall.rs): a run prepared ahead would talk to the host before its job came, and its job would talk to it
 /// again whenever the prepared run could not be kept, so the call is refused before anything runs.
@@ -179,7 +179,7 @@ impl Prepared {
     }
 
     /// Its job (`args`, which this run's [`Key`] serves): the harness goes on from its checkpoint,
-    /// then the frames and the files, as `ree record` makes them, or the summary `ree run` prints (the
+    /// then the frames and the files, as `r-engine record` makes them, or the summary `r-engine run` prints (the
     /// status line counts from `started`). Err when it is stale: something it read reads differently now (the job is to
     /// start over). What it read is checked on the thread pool while the job goes on (the files it
     /// writes wait for the check), and the files it reads from here on are read as they are now.

@@ -1,13 +1,13 @@
-//! `ree record` / `ree run`: runs a harness script against the mounted project frame by frame;
+//! `r-engine record` / `r-engine run`: runs a harness script against the mounted project frame by frame;
 //! `record` also records the 3D world (record/mod.rs) into an output directory:
 //!
-//!   ree record --harness <file.luau> --out <dir> [--seconds 3] [--fps 60]
+//!   r-engine record --harness <file.luau> --out <dir> [--seconds 3] [--fps 60]
 //!       [--context <json|file>] [--assets-at <Service.Path>] [--assets <prefix>,...]
 //!       [--animations <dir>[;<dir>...]] (pre-fetched KeyframeSequences, `<id>.rbxm`, `.rbxmx` or `.rbx`)
 //!       [--timing-check] (record again with the in-frame clock moved: does the recording hinge on sub-frame timing?)
 //!       [the engine options (launch.rs): --roots / --place (default game) / --project / --mode
 //!        (default play) / --mount / --snapshot-dir / --player / --offline / --verbose ...]
-//!   ree run --harness <file.luau> [the same options but --out]
+//!   r-engine run --harness <file.luau> [the same options but --out]
 //!
 //! The harness is a ModuleScript (mounted as `ReplicatedStorage.RInterfaceFixtures.<name>`) returning
 //! `function(Context)`, or a table with `Run = function(Context)`. It builds what the run needs
@@ -322,7 +322,7 @@ fn run_cli(args: &[String], host: &Host, record: bool, options: CliOptions) -> i
     }
 }
 
-/// `ree record ...` (`record`) or `ree run ...`: the exit code (0 when the run finished; a
+/// `r-engine record ...` (`record`) or `r-engine run ...`: the exit code (0 when the run finished; a
 /// harness error is in the printed status). The process is expected to exit after it: the VM and
 /// the engine are left to the operating system ([`release`]).
 pub fn cli(args: &[String], host: &Host, record: bool) -> i32 {
@@ -338,7 +338,7 @@ pub const RUN_STACK: usize = 64 << 20;
 /// 3,000-deep instance tree, each alone of a 20,000-deep one (the engine's recursion follows the tree). Where no thread
 /// can be started it runs on the caller's.
 ///
-/// A command that runs no engine needs none of this and stays on the thread it has: the `ree` binary starts this
+/// A command that runs no engine needs none of this and stays on the thread it has: the `r-engine` binary starts this
 /// thread only for the commands that run one, and a `--service` client only when it runs the command itself.
 pub fn on_run_stack<F: FnOnce() -> i32 + Send>(command: F) -> i32 {
     let command = std::sync::Mutex::new(Some(command));
@@ -386,7 +386,7 @@ pub fn cli_in_process(args: &[String], host: &Host, record: bool) -> i32 {
     run_cli(args, host, record, CliOptions { watchdog: false, cpu_pass: false, print: false, leak_emulator: false })
 }
 
-/// `ree run --batch <jobs.json>`: runs multiple independent `run` jobs concurrently in one process
+/// `r-engine run --batch <jobs.json>`: runs multiple independent `run` jobs concurrently in one process
 /// while sharing compiled module bytecode, parsed JSON caches, reflection, and directory listings.
 ///
 /// `--batch -` reads the jobs from standard input, and a job's `harness` is its harness's text, given with the job
@@ -572,7 +572,7 @@ pub fn batch_cli(args: &[String], host: &Host) -> i32 {
     0
 }
 
-/// One `--batch` or `--batch-stream` job (record/batch_stream.rs): `args` run as `ree run` runs them, with the harness's text when
+/// One `--batch` or `--batch-stream` job (record/batch_stream.rs): `args` run as `r-engine run` runs them, with the harness's text when
 /// it came with the job, the wall-clock cap counted from `started` (its setup in it), and the files it read when `dependencies`
 pub(crate) fn batch_job(args: &[String], harness_text: Option<String>, dependencies: bool, host: &Host, started: std::time::Instant) -> Result<(Done, Option<Vec<String>>), String> {
     let job_args = launch::split_equals(args);
@@ -615,7 +615,7 @@ pub(crate) fn batch_job(args: &[String], harness_text: Option<String>, dependenc
     })
 }
 
-/// A profile's directory when `--profile-out` names none: `<out>/profile` for a recording, else `ree-profile` in state
+/// A profile's directory when `--profile-out` names none: `<out>/profile` for a recording, else `r-engine-profile` in state
 /// for a standalone run or in the current folder for a host.
 fn default_profile_dir(args: &[String], record: bool) -> PathBuf {
     let value = |key: &str| args.iter().position(|a| a == key).and_then(|i| args.get(i + 1)).cloned();
@@ -653,7 +653,7 @@ pub fn guard_process(command: &str, args: &[String], started: std::time::Instant
     Ok(())
 }
 
-/// The options of `ree record` (`record`: `--out` is required) or `ree run`.
+/// The options of `r-engine record` (`record`: `--out` is required) or `r-engine run`.
 pub fn parse(args: &[String], record: bool) -> Result<RecordArgs, String> {
     let mut engine = launch::parse(args)?;
     if engine.mode.is_none() {
@@ -767,7 +767,7 @@ pub struct Done {
     /// Why a run prepared up to its checkpoint would fail the same way (it read a mesh, an image... first)
     pub unpreparable: Option<String>,
     /// A run's output lines when they went to a temporary file as they came (the command line's
-    /// `ree run`): the summary's `output` is empty and [`Done::print`] writes them into it
+    /// `r-engine run`): the summary's `output` is empty and [`Done::print`] writes them into it
     pub output: Option<std::fs::File>,
 }
 
@@ -1066,7 +1066,7 @@ pub(crate) fn record_done(emulator: &Emulator, args: &RecordArgs, host: &Host, r
     Ok(Done { summary, line, checkpoint: ran.checkpoint, split: ran.split, framed: ran.framed, code: ran.code, unpreparable: ran.unchecked.clone(), output: None })
 }
 
-/// `ree run`: the harness run without a recording. Returns the status and the output.
+/// `r-engine run`: the harness run without a recording. Returns the status and the output.
 pub fn run_only(args: &RecordArgs, host: &Host) -> Result<Json, String> {
     let (done, emulator) = execute(args, host, false)?;
     eprintln!("{}", done.line);
@@ -1161,7 +1161,7 @@ fn unemulated_count(list: &Option<Json>) -> String {
     }
 }
 
-/// `ree serve --warm [engine options, --assets-at, --assets]`: what a first recording of the project
+/// `r-engine serve --warm [engine options, --assets-at, --assets]`: what a first recording of the project
 /// reads, made ready in the service that runs it, recording nothing: every harness's last module
 /// list (`record/*.txt`) read and compiled into the kept modules, the plans of the bundles the last
 /// recordings of this mount imported read into the kept store, and a mount of the project (the
@@ -1469,9 +1469,9 @@ fn run_loopback(lua: &Lua, engine: &Rc<Engine>, args: &RecordArgs, recorder: Opt
     Ok(ran)
 }
 
-/// A host's own loopback client (rur's stories, which mount on the client themselves) after [`loopback::link`]: the server's
+/// A host's own loopback client (r-interface's stories, which mount on the client themselves) after [`loopback::link`]: the server's
 /// part of the loopback `harness` (`{ Server = ... }`; none: the place's own server scripts) starts on the pair's server
-/// as `ree run` starts it, then the player joins, at once or, when that harness held the join (Context.HoldJoin), once it
+/// as `r-engine run` starts it, then the player joins, at once or, when that harness held the join (Context.HoldJoin), once it
 /// calls Context.Join (the server steps alone meanwhile, `frame` seconds a step, `max_frames` at most). An error the
 /// harness raises before its first yield is returned; later ones are output lines, as in a run.
 ///
@@ -1509,7 +1509,7 @@ impl SessionCalls {
     }
 }
 
-/// A host's own loopback session of several clients (rur's stories, which mount on the first client themselves) after
+/// A host's own loopback session of several clients (r-interface's stories, which mount on the first client themselves) after
 /// [`loopback::link`] and [`loopback::start_others`]: the server's part of `harness` and the join as [`begin_server`] starts them,
 /// then each client's part (`{ Client = ... }`; none: the place's own client scripts, loopback.rs `boot`) as a loopback run starts
 /// them: the other clients' in roster order, then the first's, each followed by its deferred flush. A join the server's harness
@@ -1587,7 +1587,7 @@ fn begin_server_entry(client_lua: &Lua, client: &Rc<Engine>, harness: Option<&st
 }
 
 /// A loopback run's side's harness started: its part of a `{ Server, Client }` harness, or the place's own scripts with no
-/// harness (loopback.rs `boot`). `session`: the run is a play session's pair (ree's own run with no harness), which gets Roblox's
+/// harness (loopback.rs `boot`). `session`: the run is a play session's pair (r-engine's own run with no harness), which gets Roblox's
 /// default player scripts unless its profile says not; any other gets them when its profile asks (player_scripts.rs).
 fn begin_side(lua: &Lua, engine: &Rc<Engine>, args: &RecordArgs, side: crate::loopback::Side, session: bool) -> Result<Begun, String> {
     use crate::loopback::Side;
@@ -2476,7 +2476,7 @@ fn context_table(lua: &Lua, engine: &Rc<Engine>, checkpoint: &Rc<Checkpoint>, sp
     // string returned, when the launcher set R_ENGINE_HOST_CALL and R_ENGINE_HOST_TOKEN (hostcall.rs). The run's thread waits for it: no
     // thread resumes, no frame steps and the virtual clock stands, and the wait is no script work (the watchdog is given it back).
     // A failure raises at the harness's call, the Rust answering what went wrong, as ReadSource does; one the run's wall-clock cap
-    // ended stops the run as the cap does. The name is ree's: a `--context` field of it never reaches the harness (without a host
+    // ended stops the run as the cap does. The name is r-engine's: a `--context` field of it never reaches the harness (without a host
     // Context.HostCall is nil, in Prepare and Run alike).
     context.set("HostCall", LuaValue::Nil)?;
     if crate::hostcall::configured() {
@@ -2715,7 +2715,7 @@ pub(crate) fn players_context(lua: &Lua, engine: &Rc<Engine>) -> LuaTable {
 }
 
 /// What a harness's Run gets that its Prepare did not: the command's `--context` fields, Seconds and Fps. Fields named
-/// ReadSource or HostCall stay ree's, as in a Context made with the fields ([`context_table`]).
+/// ReadSource or HostCall stay r-engine's, as in a Context made with the fields ([`context_table`]).
 fn fill_context(lua: &Lua, context: &LuaTable, late: &Late) -> LuaResult<()> {
     if let Some(Json::Object(fields)) = &late.context {
         for (key, value) in fields.iter().filter(|(key, _)| !matches!(key.as_str(), "ReadSource" | "HostCall")) {
@@ -2783,11 +2783,11 @@ pub(crate) fn timing_probes(device: &str) -> Vec<(f64, String)> {
 /// Why a recording with a host has no timing check (record_done)
 const TIMING_SKIPPED: &str = "skipped: the recording talks to its host (R_ENGINE_HOST_CALL), and each probe would record it again, talking to the host each time";
 
-/// `ree record --timing-check`: records the harness again under each of [`timing_probes`] (the in-frame clock on that many
+/// `r-engine record --timing-check`: records the harness again under each of [`timing_probes`] (the in-frame clock on that many
 /// times the modelled work, never frozen: Options::clock_probe), faster and slower clients across the work clock's fidelity
 /// band and a phone's, and compares each recording with the first: playback, camera, events (output and sounds) and the work
 /// each frame did. A script that times itself on os.clock within a frame (a visual clock's waits, an elapsed-time sum, a
-/// work budget) draws, sounds or works differently in a client whenever its real work moves, which ree's modelled work, or a
+/// work budget) draws, sounds or works differently in a client whenever its real work moves, which r-engine's modelled work, or a
 /// frozen clock, does not follow: when a probe differs, an A/B whose recordings read identical has not shown the change
 /// keeps the look there. The verdict goes into the summary (`timing`) and `timing.json` with the range tested, and the
 /// status line says under which clocks the recording hinges and from when; the probes' files are removed.
@@ -2875,8 +2875,8 @@ fn difference_rank(at: f64, list: &str, fps: f64) -> (i64, u8) {
     ((at * fps).round() as i64, match list { "sounds" => 1, "output" => 2, "frame work" => 3, _ => 0 })
 }
 
-/// What the probed range rests on, in words: the work clock's fidelity band, as ree's figures against a client's and as a
-/// client's script time against ree's modelled work (the band's inverse), and a phone's script time against a desktop client's
+/// What the probed range rests on, in words: the work clock's fidelity band, as r-engine's figures against a client's and as a
+/// client's script time against r-engine's modelled work (the band's inverse), and a phone's script time against a desktop client's
 fn probe_range_basis() -> String {
     let (r_engine_over_client_low, r_engine_over_client_high) = FIDELITY_BAND;
     let client_over_r_engine_low = trim_factor(1.0 / r_engine_over_client_high);

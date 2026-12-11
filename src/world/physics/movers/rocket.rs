@@ -77,7 +77,7 @@ impl Rocket {
         // Studio 0.749 NextGen rocket-wedge (FUZZ 1172), 0.2 x 0.2 x 1 CornerWedge: with steering on,
         // the centre of mass moved faster than with thrust alone by about spin x (centre - origin):
         // frame 1 (0.308, 0.093, 0.021) stud/s against (0.366, 0.122, 0.025) for the end-of-frame spin.
-        // Thrust alone and a block (centre at the origin) matched ree exactly, so the thrust reads the
+        // Thrust alone and a block (centre at the origin) matched r-engine exactly, so the thrust reads the
         // velocity of the part's origin.
         let velocity = if step.next_generation {
             a.linear + a.spin.cross(a.pose.pos - a.centre)

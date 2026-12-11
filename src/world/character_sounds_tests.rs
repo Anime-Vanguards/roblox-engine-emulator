@@ -1,4 +1,4 @@
-//! A client's character sounds (world/character_sounds.rs): `ree record` runs of harnesses, their printed lines and their sound
+//! A client's character sounds (world/character_sounds.rs): `r-engine record` runs of harnesses, their printed lines and their sound
 //! logs (what a renderer's mixer hears, no audio made).
 
 use std::path::PathBuf;

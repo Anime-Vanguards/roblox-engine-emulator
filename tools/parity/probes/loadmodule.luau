@@ -1,7 +1,7 @@
 -- parity: identity=4 flag=FFlagEnableLoadModule
 -- What debug.loadmodule gives a script: a ModuleScript's source compiled and not run, the chunk's name, its environment,
 -- and what a source that does not compile answers. Writing Source needs identity 4 in a real engine, and loadmodule works
--- only where FFlagEnableLoadModule is on (ree: --load-module); core_services.luau has its answer where it is off.
+-- only where FFlagEnableLoadModule is on (r-engine: --load-module); core_services.luau has its answer where it is off.
 local Folder = Instance.new("Folder")
 Folder.Name = "ParityLoad"
 Folder.Parent = game:GetService("ReplicatedStorage")

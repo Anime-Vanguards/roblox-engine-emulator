@@ -1,7 +1,7 @@
 //! EditableImage pixels offline: an image loaded from an asset or a file decoded to RGBA (assets
 //! download into `<state dir>/images/<id>` the way keyframes do), and snapshots of images scripts
 //! wrote, as PNG files under `<state dir>/editable-images/` that a recording's SurfaceAppearances
-//! point at so ror draws what the script drew.
+//! point at so r-object draws what the script drew.
 
 use std::{
     fs::{File, OpenOptions},

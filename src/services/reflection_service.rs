@@ -23,7 +23,7 @@
 //!   class is looked up; its fields are read raw only for a class there is, Security first (class filter: Security, IsA,
 //!   ExcludeDisplay; member filter: Security, ExcludeInherited, ExcludeDisplay): "ReflectionMemberFilter's ExcludeInherited
 //!   field is expected to be type bool".
-//! - not matched: the order a script's `pairs` walks an entry's keys in (a client's tables are not built as ree's are).
+//! - not matched: the order a script's `pairs` walks an entry's keys in (a client's tables are not built as r-engine's are).
 
 use std::rc::Rc;
 
@@ -168,7 +168,7 @@ fn type_table(lua: &Lua, ty: &Type) -> LuaResult<LuaTable> {
 
 /// A parameter's DefaultValue, a new value each call: what the dump encodes (crate::value::decode_default), a new frozen table
 /// for a table, a new RaycastParams or OverlapParams of the defaults, a User (SocialService:CanSendGameInviteAsync's recipientId:
-/// tools/parity/probes/reflection_members.luau), and for a type ree has no value of a value that is typeof that type and prints the
+/// tools/parity/probes/reflection_members.luau), and for a type r-engine has no value of a value that is typeof that type and prints the
 /// dump's text (prelude OpaqueValue)
 fn default_value(lua: &Lua, engine: &Engine, encoded: &serde_json::Value) -> LuaResult<LuaValue> {
     use serde_json::Value as J;

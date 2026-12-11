@@ -228,7 +228,7 @@ fn a_handler_gets_the_input_and_runs_on_a_thread_of_its_own() {
 }
 
 /// The deferred work a host queued for an input (its LastInputTypeChanged, its GUI objects' events) runs before the handlers that
-/// take it; an input no binding takes leaves the queue to the host (measured: U01's kit, a mouse over a plain Frame, and ree issue
+/// take it; an input no binding takes leaves the queue to the host (measured: U01's kit, a mouse over a plain Frame, and r-engine issue
 /// 74's order.luau, two 0.747 sessions each)
 #[test]
 fn the_queued_work_of_an_input_runs_before_its_handlers() {
@@ -456,7 +456,7 @@ const TOOL_CHARACTER: &str = r#"
 "#;
 
 /// MouseButton1 activates the local player's tool after the bindings, when none sank it (measured, E10: parity-backlog/probe/
-/// e10-activate tools.luau and ree issue 74's activate.luau, 0.747 clients, every take alike): Activated on its Begin (none for a
+/// e10-activate tools.luau and r-engine issue 74's activate.luau, 0.747 clients, every take alike): Activated on its Begin (none for a
 /// ManualActivationOnly tool), Deactivated on its End whatever the Begin did, nothing for a disabled or unequipped tool. The tool is
 /// the last that came into the character; any tool leaving it and any Character written (nil aside) leave none.
 #[test]

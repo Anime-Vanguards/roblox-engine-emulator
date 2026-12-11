@@ -20,7 +20,7 @@
 //!   4.49 us, UnitRay 0.06, Origin 0.09; Studio 0.747).
 //! - The computed members are read-only ("Unable to assign property Hit. Property is read only"); Icon and TargetFilter are not.
 //!
-//! The host's record (`shared.__rurMouse`, a plain table made at start: r-interface's input layer reads it) holds X, Y,
+//! The host's record (`shared.__rInterfaceMouse`, a plain table made at start: r-interface's input layer reads it) holds X, Y,
 //! ViewSizeX and ViewSizeY, which the host writes as the mouse moves (X and Y are the mouse location less the GUI inset, as
 //! measured), and the mouse's legacy events under their names (Button1Down to KeyUp), which become the PlayerMouse's own event
 //! signals: a host fires them and the PlayerMouse's handlers run. Without a host the mouse stays at (-1000, -1000).

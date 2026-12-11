@@ -9,7 +9,7 @@
 
 Both releases used physics on, the same source and fixture hashes, and the same simulated-time comparison. The corpus at `8677741a8b6c` contributes the published scenarios. 8 further sources and 7 references came from the combined tree. The baseline uses the published executable `35fd0278ab9b`. The combined executable’s SHA-256 is `b8aaa83e96da411ae43b52faad28b7a2c8fcd61c36d8f0744c2478598b495c1d`. [Machine-readable results](scoreboard.json)
 
-To reproduce the run, use the corpus at `8677741a` with the eight additional sources and seven references from `4b4b432f` listed in the JSON file. In the runner at `452c60f3`, use `node tools/physics/run.mjs run --ree PATH_TO_RELEASE` to score motion. Use `perf` with the 70 named controls for the single-worker timings.
+To reproduce the run, use the corpus at `8677741a` with the eight additional sources and seven references from `4b4b432f` listed in the JSON file. In the runner at `452c60f3`, use `node tools/physics/run.mjs run --r-engine PATH_TO_RELEASE` to score motion. Use `perf` with the 70 named controls for the single-worker timings.
 
 Studio spread is the range of the recorded takes. A torque-driven cube produced 5.99725437 and 4.2849822 rad/s on the first frame in separate Studio sessions, with both samples measured at 1/60 s. The cause of this difference is under investigation.
 
@@ -59,9 +59,9 @@ Solver groups cover the feature exercised by a scenario. CORE uses its motion an
 
 ## Single-worker timings
 
-All 70 controls reused the retained normal-clock Studio measurements. Each ree role ran three times with one Rayon worker. A host load of 75% or higher suppresses the published ratio. The medians and ranges are milliseconds of measured physics work per simulated second. Different motion outcomes can change how much work the two engines perform.
+All 70 controls reused the retained normal-clock Studio measurements. Each r-engine role ran three times with one Rayon worker. A host load of 75% or higher suppresses the published ratio. The medians and ranges are milliseconds of measured physics work per simulated second. Different motion outcomes can change how much work the two engines perform.
 
-| Scenario | ree median | ree range | Studio median | Studio range | Host CPU (%) | ree / Studio |
+| Scenario | r-engine median | r-engine range | Studio median | Studio range | Host CPU (%) | r-engine / Studio |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: |
 | chaos/brick-panel | 498.41 | 479.48–540.7 | 1088.8 | 1075.1–1102.4 | 100–100 | heavy-load |
 | chaos/funnel-pour | 66.765 | 56.652–68.773 | 233.25 | 199.61–266.89 | 100–100 | heavy-load |
@@ -136,17 +136,17 @@ All 70 controls reused the retained normal-clock Studio measurements. Each ree r
 
 ## Full scoreboard
 
-527 scenarios on Studio 0.747.0.7471481 and ree (physics on, binary SHA-256 `b8aaa83e96da`). 7 exact, 3 within spread, 442 diverged, 2 missing captures, 73 incomplete time comparisons, 0 other errors.
+527 scenarios on Studio 0.747.0.7471481 and r-engine (physics on, binary SHA-256 `b8aaa83e96da`). 7 exact, 3 within spread, 442 diverged, 2 missing captures, 73 incomplete time comparisons, 0 other errors.
 
 The largest position error among divergent scenes was 509.1 studs in `measure-humanoid/state-transitions`. High host load affected 70 of the timed scenarios.
 
 Used 352 full references from the repository and 173 from the local archive. 0 archive objects unavailable.
 
-Each normal-clock take uses its own cumulative PostSimulation time. Position and velocity use linear interpolation and rotations use the shortest quaternion arc on ree’s 60 Hz grid. Final error and spread stop at the last shared sample. Verified frame clocks use their recorded samples directly. Notes compare at their authored PH checkpoints. Event offsets include the possible firing interval in seconds. JSON gives native durations, interpolation brackets and coverage.
+Each normal-clock take uses its own cumulative PostSimulation time. Position and velocity use linear interpolation and rotations use the shortest quaternion arc on r-engine’s 60 Hz grid. Final error and spread stop at the last shared sample. Verified frame clocks use their recorded samples directly. Notes compare at their authored PH checkpoints. Event offsets include the possible firing interval in seconds. JSON gives native durations, interpolation brackets and coverage.
 
-Errors are relative to Roblox take 1. Spread is the largest distance between Roblox takes. The Takes column marks recordings read from the local archive. A dash means no measurement. The time ratio divides single-worker ree milliseconds per simulated second by Roblox’s. At 75% host CPU use or above in any measured run, the time column flags the load. A diverged scene can do different work on the two engines.
+Errors are relative to Roblox take 1. Spread is the largest distance between Roblox takes. The Takes column marks recordings read from the local archive. A dash means no measurement. The time ratio divides single-worker r-engine milliseconds per simulated second by Roblox’s. At 75% host CPU use or above in any measured run, the time column flags the load. A diverged scene can do different work on the two engines.
 
-| Scenario | Status | Takes | Time alignment | First divergent frame | Max / final position error (studs) | Max rotation error (°) | Max velocity error (studs/s / rad/s) | Roblox position spread (studs) | Events matched / missing / extra | ree / Roblox time | Observed Roblox outcomes and recapture |
+| Scenario | Status | Takes | Time alignment | First divergent frame | Max / final position error (studs) | Max rotation error (°) | Max velocity error (studs/s / rad/s) | Roblox position spread (studs) | Events matched / missing / extra | r-engine / Roblox time | Observed Roblox outcomes and recapture |
 | --- | --- | ---: | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | --- |
 | events/fall-height | error (incomplete simulated-time coverage) | 2 (archive) | simulated time, partial (PH65/65) | — | 0.25 / 0.25 | 0 | 0 / 0 | 0.75 | 10 / 0 / 0 | — | — |
 | characters/belt-boarding | error (incomplete simulated-time coverage) | 2 | PH0 only (cadence unavailable), partial (PH0/210) | — | 0 / 0 | 0 | 0 / 0 | 0 | 1 / 0 / 0 | — | — |

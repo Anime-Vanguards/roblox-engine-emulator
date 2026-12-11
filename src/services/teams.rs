@@ -18,7 +18,7 @@
 //!   Team got <ClassName> for Player.Team."; another value "Unable to assign property Team. Team expected, got <type>".
 //!   TeamColor and Neutral are plain writes (a BrickColor; any value, by truth).
 //! - A player starts neutral: Neutral true, TeamColor White, Team nil. On a server, a player who joins gets, before the
-//!   team's PlayerAdded, Players.PlayerAdded and Players.ChildAdded fire (in that order; ree fires ChildAdded first,
+//!   team's PlayerAdded, Players.PlayerAdded and Players.ChildAdded fire (in that order; r-engine fires ChildAdded first,
 //!   known-loopback.json), the auto-assignable team in Teams with the fewest players, the first in child order among the
 //!   fewest, and with it that team's TeamColor and Neutral false (with no auto-assignable team in Teams, it stays
 //!   neutral). A player is counted on every team of its colour. Players who are in already keep their teams when teams
@@ -28,7 +28,7 @@
 //!   child of the Teams service". Teams:GetTeams() is Teams' children that are teams, in child order.
 //! - What a client sees: its player's TeamColor and Neutral as the server writes them, its Team worked out on its side
 //!   from its own copies of the teams (the same events, in the same order as the server's), so Team itself is not sent
-//!   (loopback/replicate.rs); at its first line its player has its team already (ree has no staged ReplicatedFirst load,
+//!   (loopback/replicate.rs); at its first line its player has its team already (r-engine has no staged ReplicatedFirst load,
 //!   where the client's first LocalScript sees the colour before the teams arrive). A client-only run's local player gets the
 //!   team its server would give the first player, with no events, as a client finds it at its first line.
 

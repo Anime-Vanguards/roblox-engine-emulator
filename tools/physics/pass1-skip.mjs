@@ -1,4 +1,4 @@
-// A board ran every scene twice in ree: once at the default creation phase (Pass 1), then again in each birth phase its
+// A board ran every scene twice in r-engine: once at the default creation phase (Pass 1), then again in each birth phase its
 // takes were recorded in (replayBirthPhases). A scene whose takes all carry birth witnesses and observe physics steps
 // replays every phase whatever Pass 1 found, and its row is scored from the replays alone, so Pass 1 is skipped for it.
 // Its row is first scored against a stand-in run that knows no errors and no messages; if the scoring reaches for

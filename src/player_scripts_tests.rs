@@ -106,7 +106,7 @@ end"#,
     root
 }
 
-/// `ree run --run-context loopback` of the place `roots` with no harness (the place's own scripts) and `extra` arguments,
+/// `r-engine run --run-context loopback` of the place `roots` with no harness (the place's own scripts) and `extra` arguments,
 /// finding `install`, for 3 seconds (the character comes 2.1 s in, offline: server.luau R.AppearanceWait): its output lines
 fn boot(roots: &Path, install: Option<&Path>, extra: &[&str]) -> Vec<String> {
     let mut words: Vec<String> = ["--roots", &roots.to_string_lossy(), "--seconds", "3", "--run-context", "loopback"].iter().map(|s| s.to_string()).collect();
@@ -148,7 +148,7 @@ fn a_session_gets_the_default_player_scripts() {
         assert!(at(&lines, pair[0]) < at(&lines, pair[1]), "{pair:?}: {lines:?}");
     }
     assert_eq!(lines.iter().filter(|line| *line == "client print: animate Player true").count(), 1, "{lines:?}");
-    // (RbxCharacterSounds comes without its code: ree's own character sounds stand in for it, nine Sounds)
+    // (RbxCharacterSounds comes without its code: r-engine's own character sounds stand in for it, nine Sounds)
     assert!(!lines.iter().any(|line| line.starts_with("client print: sounds")) && has(&lines, "client print: character sounds 9"), "{lines:?}");
     assert!(!lines.iter().any(|line| line.starts_with("server print: animate") || line.starts_with("server print: loader")), "{lines:?}");
     let _ = std::fs::remove_dir_all(&install);
@@ -272,7 +272,7 @@ fn the_install_is_found_as_r_interface_finds_studio() {
     let _ = std::fs::remove_dir_all(&base);
 }
 
-/// A host's own client (rur's stories: `record::run::begin_server`) gets them only when its profile asks: the server puts them in,
+/// A host's own client (r-interface's stories: `record::run::begin_server`) gets them only when its profile asks: the server puts them in,
 /// and the client starts its copies once the player has joined, before the host's story runs
 #[test]
 fn a_hosts_client_gets_them_when_its_profile_asks() {

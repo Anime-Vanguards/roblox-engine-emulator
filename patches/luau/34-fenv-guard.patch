@@ -5,7 +5,7 @@
 # it changes it, both in the library function's own frame, after the function's own checks. The host may replace getfenv's answer
 # or raise. lua_isworkexempt answers whether a Luau function is one a host marked as its own (lua_setworkexempt, 02-work-counters).
 #
-# Why: ree's harness runs in the game's VM at identity 2, and which of its modules' records code requires is decided by the calling
+# Why: r-engine's harness runs in the game's VM at identity 2, and which of its modules' records code requires is decided by the calling
 # function's environment; game code must never obtain or set the harness's environments. The check sits inside the library's own
 # functions, so every other path (argument errors and their messages, positions and work counts, the safe-environment marks, cold
 # calls) is the library's own, unchanged; and a host can tell its own Luau frames from a script's by a mark no script can set.

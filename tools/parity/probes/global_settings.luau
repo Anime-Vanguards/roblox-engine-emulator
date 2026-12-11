@@ -2,7 +2,7 @@
 -- is called with, the DataModel's and UserSettings()' GetService answer a settings service's class with nil or refuse it
 -- as their child, and UserSettings() makes no other service under it. global_settings_tree.luau has what a plugin gets.
 local function Game(Text)
-	-- the DataModel's name in an error: the real engine's place and ree's are named differently
+	-- the DataModel's name in an error: the real engine's place and r-engine's are named differently
 	return (string.gsub(Text, "parented to " .. string.gsub(game.Name, "%p", "%%%0") .. " %.", "parented to <game> ."))
 end
 local function Short(Value)

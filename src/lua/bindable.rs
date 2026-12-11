@@ -35,7 +35,7 @@
 //! - The copy takes time in proportion to what it makes, a shared table counted each time it appears, and has no limit
 //!   of its own (a 0.747 playing client, one table of 1,000 numbers held 3,000 times: Fire 38 ms and each handler's copy
 //!   33 ms more; held 10,000 times, Fire 0.34 s). Since one small table may stand for a copy of any size (one holding the
-//!   same 100,000-item table 100,000 times is 10^10 values), ree stops a copy past [`COPY_VALUES`] values or
+//!   same 100,000-item table 100,000 times is 10^10 values), r-engine stops a copy past [`COPY_VALUES`] values or
 //!   [`COPY_BYTES`] bytes with [`too_large`]'s error, a guard of its own ([`Tally`]).
 //!
 //! Keys measured in a 0.747 playing client and server, Fire, Invoke, JSONEncode and the remotes alike
@@ -110,17 +110,17 @@ pub const STACK_LIMIT: usize = 300;
 /// The error of a table nested too deep for the stack.
 pub const STACK_FULL: &str = "Max lua stack size reached";
 
-/// ree's guard on one copy: the values an engine call's copy may make (each argument, each array slot walked, holes
+/// r-engine's guard on one copy: the values an engine call's copy may make (each argument, each array slot walked, holes
 /// included, and each dictionary entry, a table counted each time it appears). Roblox has no limit but memory (10,000,000
 /// values crossed Fire, Invoke, a ValueCurveKey and JSONEncode in a 0.747 client: the module's notes); this is hundreds of
-/// times what a game sends, and ree's copy of this many holds about half a gigabyte.
+/// times what a game sends, and r-engine's copy of this many holds about half a gigabyte.
 pub const COPY_VALUES: u64 = 1 << 22;
 
-/// ree's guard on the bytes one copy makes: the strings and dictionary keys it writes out and buffers' bytes (a string a
+/// r-engine's guard on the bytes one copy makes: the strings and dictionary keys it writes out and buffers' bytes (a string a
 /// bindable passes on is shared, not counted); as much as one Luau string may hold.
 pub const COPY_BYTES: u64 = 1 << 30;
 
-/// What one engine call's copy has made so far, against ree's guard ([`COPY_VALUES`], [`COPY_BYTES`]). Every copy of script
+/// What one engine call's copy has made so far, against r-engine's guard ([`COPY_VALUES`], [`COPY_BYTES`]). Every copy of script
 /// tables counts as it goes (this module's, loopback/copier.rs and wire.rs, services/json.rs; server.luau `Data` keeps a
 /// count of its own), so a table copied once for each place it appears stops at the guard; a SharedTable conversion checks a
 /// table's slots against it before it walks them, and counts the empty ones it walks and the trie slots a deep copy copies
@@ -172,7 +172,7 @@ impl Tally {
 /// what it holds (`table.create(n)` with only its last slot set), so a longer array's copy grows as it fills
 pub const PRESIZE_LIMIT: usize = 1 << 16;
 
-/// The error of a copy past ree's guard ([`Tally`]): more than `limit` `what` (values, bytes)
+/// The error of a copy past r-engine's guard ([`Tally`]): more than `limit` `what` (values, bytes)
 pub fn too_large(limit: u64, what: &str) -> String {
     format!("r-engine: this copy would make more than {limit} {what} (a table is copied once for each place it appears)")
 }

@@ -1,5 +1,5 @@
 //! A loopback run's pair (src/loopback): a server and its client in one process. Each test runs a harness with Server and
-//! Client sides through `record::run` as `ree run --run-context loopback` does, and reads both sides' output.
+//! Client sides through `record::run` as `r-engine run --run-context loopback` does, and reads both sides' output.
 
 use std::path::{Path, PathBuf};
 
@@ -17,7 +17,7 @@ fn scratch(name: &str) -> PathBuf {
     dir
 }
 
-/// `ree run --run-context loopback` of `harness` (and `extra` arguments) with the project `roots` (none: an empty one), 2 seconds
+/// `r-engine run --run-context loopback` of `harness` (and `extra` arguments) with the project `roots` (none: an empty one), 2 seconds
 /// long unless `extra` says `--seconds`: its summary
 #[inline(never)]
 pub(crate) fn run_pair(name: &str, harness: &str, roots: Option<&Path>, extra: &[&str]) -> serde_json::Value {
@@ -267,7 +267,7 @@ return {
     let _ = std::fs::remove_dir_all(&root);
 }
 
-/// A host that makes its own client (rur's stories): the server started alone, the host's client readied, started with
+/// A host that makes its own client (r-interface's stories): the server started alone, the host's client readied, started with
 /// no project and linked; `begin_server` starts the server's part of the harness, which holds the join for a few frames,
 /// and the player joins once it lets it in. An error the server's harness raises at once is returned.
 #[test]
@@ -960,7 +960,7 @@ return {
 }
 
 /// A remote copies a table once for each place it appears, as Roblox does (a 0.747 session carried one table of 1,000
-/// numbers held 1,000 times each way, and an UnreliableRemoteEvent's warning counted every byte of it), and ree stops a copy
+/// numbers held 1,000 times each way, and an UnreliableRemoteEvent's warning counted every byte of it), and r-engine stops a copy
 /// past its guard (lua/bindable.rs `COPY_VALUES`) at the sender with its own error. The big table holds 200 references to a
 /// table of 100,000 functions first (functions arrive as nil, so their slots make nothing) and then 100,000 references to a
 /// table of 100,000 numbers, 10^10 numbers without the guard: FireServer, an unreliable FireServer, InvokeServer, a
@@ -1307,7 +1307,7 @@ fn a_rojo_place_boots_its_run_context_scripts_where_a_session_does() {
     let _ = std::fs::remove_dir_all(&root);
 }
 
-/// A respawn on the client, as a 0.747 client has it (parity-backlog probe/rur-U16, three sessions, Immediate and Deferred): the
+/// A respawn on the client, as a 0.747 client has it (parity-backlog probe/r-interface-U16, three sessions, Immediate and Deferred): the
 /// removal of the old character stops its LocalScripts at once (Character still names it then): their Heartbeat handlers stop and
 /// the new character script's bind of their action name calls none of their handlers; and CharacterAdded's handlers run before
 /// the new character's LocalScripts start. Before, the old ones ran on (taking two Cancels at that bind) past the old model's
@@ -1385,7 +1385,7 @@ print("order", Me:GetAttribute("Seq"))
 /// A loopback client's PlayerGui gets StarterGui's guis from its server's spawn only, each once, as a client does: before the
 /// spawn FindFirstChild finds none and WaitForChild waits for the spawn's copy; a respawn copies again only the guis that
 /// reset on spawn, in place of the old ones. Before, a lookup before the spawn copied the gui on the client too (the copy a
-/// story with no server needs, lua/globals.rs missing_child_in), so the spawn's copy made it two (rur play's Play scenarios,
+/// story with no server needs, lua/globals.rs missing_child_in), so the spawn's copy made it two (r-interface play's Play scenarios,
 /// boot/joins: PlayRespawn, PlayHud, PlayHud).
 #[test]
 fn a_loopback_clients_starter_guis_come_once_from_the_spawn() {
@@ -1622,7 +1622,7 @@ fn a_clients_replicated_first_starts_before_its_game_loads() {
         ],
         "{lines:?}"
     );
-    // (the player joins a real server some frames on, ree's before the first: their order is the join's)
+    // (the player joins a real server some frames on, r-engine's before the first: their order is the join's)
     let mut server = traced("server");
     server.sort();
     assert_eq!(
@@ -1922,8 +1922,8 @@ return {
 
 /// A loopback client's recording states the run's Lighting (issue 88) as the client read it at its first frame, where no
 /// place's stands for it: its server's values, which it took at the join (a write of the server's harness before it among
-/// them), so ror draws the sun its scripts read. Whether a place's does is the server's place (the client has none of it
-/// before the join): a Rojo project giving Lighting a value is ror's stage, and the scene holds no Lighting, as before.
+/// them), so r-object draws the sun its scripts read. Whether a place's does is the server's place (the client has none of it
+/// before the join): a Rojo project giving Lighting a value is r-object's stage, and the scene holds no Lighting, as before.
 #[test]
 fn a_loopback_clients_recording_states_the_lighting_it_starts_with() {
     use rbx_dom_weak::types::Variant;
@@ -1968,11 +1968,11 @@ return {
     let _ = std::fs::remove_dir_all(&dir);
 }
 
-/// A MeshPart from a model file reaches the client's recording with the file's InitialSize, which ror scales its mesh by
+/// A MeshPart from a model file reaches the client's recording with the file's InitialSize, which r-object scales its mesh by
 /// (Size / InitialSize), whichever way it came: in the client's first copy of the world (mounted, or cloned by the server
 /// before the join), as a new tree after it (cloned, or made before and moved in), and cloned by the client from its copy; from
 /// a .rbxm and from a Rojo .model.json alike. The client's copies had none (the file's value was kept beside the properties,
-/// where replication does not look), so the scene file gave them 0, 0, 0 and ror drew a game's knife prefab Size times its mesh:
+/// where replication does not look), so the scene file gave them 0, 0, 0 and r-object drew a game's knife prefab Size times its mesh:
 /// a long rod of a handle and a thin blade. A script still reads no InitialSize.
 #[test]
 fn a_file_meshparts_initial_size_reaches_the_clients_recording() {
@@ -2519,7 +2519,7 @@ fn bundle_project(name: &str) -> (PathBuf, PathBuf, Vec<(String, PathBuf)>) {
     (dir, root, files)
 }
 
-/// `ree run --run-context loopback` of `harness` on [`bundle_project`]'s project with its bundles mounted at `mount`
+/// `r-engine run --run-context loopback` of `harness` on [`bundle_project`]'s project with its bundles mounted at `mount`
 /// (`--assets-at`): the run, its emulator (which holds the server) and the bundles fetched, in order
 #[cfg(feature = "bundles")]
 fn run_bundles(name: &str, harness: &str, mount: &str, extra: &[&str]) -> (run::Done, crate::Emulator, Vec<String>, PathBuf) {
@@ -2592,7 +2592,7 @@ fn bundle_host_as(
     }
 }
 
-/// `ree run` of the harness `text` (a plain run, or a loopback one) on the project at `root`, with `host`'s bundles mounted at
+/// `r-engine run` of the harness `text` (a plain run, or a loopback one) on the project at `root`, with `host`'s bundles mounted at
 /// ReplicatedStorage.Library: its summary's lines, and the emulator
 #[cfg(feature = "bundles")]
 fn run_on(dir: &Path, root: &Path, host: &Host, text: &str, loopback: bool, extra: &[&str]) -> (Vec<String>, crate::Emulator) {
@@ -3898,7 +3898,7 @@ return {
 
 /// What the other side sent runs at the receiving side's frame start, before PreAnimation, and reads that side's last frame's
 /// time() (the time() of its Heartbeat before), equal to its DistributedGameTime: a RemoteEvent's handlers, a RemoteFunction's
-/// callback and the call's return, on both sides (Studio 0.747, tools/parity/probes/loopback/remote_time.luau); ree read the
+/// callback and the call's return, on both sides (Studio 0.747, tools/parity/probes/loopback/remote_time.luau); r-engine read the
 /// frame's time() there
 #[test]
 fn remote_handlers_read_the_last_frames_time() {

@@ -1,7 +1,7 @@
 -- Which font faces TextService:GetTextBoundsAsync measures as an Enum.Font face, and the widths of those that measure as
 -- none, run in a playing client by tools/text-faces.mjs (which writes data/text-faces.json from what this prints, and
 -- puts the family files to try in `Families` above this text). Each Enum.Font face is measured first through
--- GetTextBoundsAsync (which waits for the face to load) and then through GetTextSize, whose answer is what ree's tables
+-- GetTextBoundsAsync (which waits for the face to load) and then through GetTextSize, whose answer is what r-engine's tables
 -- hold (an unloaded face would measure as SourceSans). Then every family file and cloud family (`rbxassetid://`, whose
 -- name and faces GetFamilyInfoAsync lists), each FontWeight in both FontStyles: the bounds of two strings (a pangram, and
 -- printable ASCII) at sizes 14, 20 and 48. A face whose bounds are no Enum.Font face's of its family that the tables hold

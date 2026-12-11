@@ -89,7 +89,7 @@ export function compareBirthPhases(clocks, requested, getClock, compareGroup, co
 			return [quantity, values.length ? Math.max(...values) : null];
 		}));
 	}
-	// Each group is a separate ree replay. Its callback counts stay identified
+	// Each group is a separate r-engine replay. Its callback counts stay identified
 	// with that replay, and the scenario total covers all assessed groups.
 	result.events = Object.fromEntries(["matched","missing","extra"].map(k => [k,assessed.reduce((n,g)=>n + g.result.events[k],0)]));
 	if (assessed.some(g => g.result.alignment.coverage === "partial")) {

@@ -107,7 +107,7 @@ fn nextgen_a_cone_has_no_row_until_its_swing_sine_passes_a_hundredth() {
     // zz-probe/cone-apex and cone-apex3, Studio 0.749 at residue 0, two identical takes: a rod swung off its cone's axis
     // at 3 rad/s goes on through the step on a 0° cone (UpperAngle 0) from the axis itself or a tilt of 0.0099 rad, and
     // on a 0.55° cone on its limit, but stops dead on a 0° cone tilted 0.0101 rad and on a 0.6° cone on its limit.
-    // ree engaged the 0° cone at once and, warm-started, kicked the rod on its axis back at -0.516 rad/s.
+    // r-engine engaged the 0° cone at once and, warm-started, kicked the rod on its axis back at -0.516 rad/s.
     let (vm, engine) = make(Some(PhysicsSolver::NextGeneration));
     run(&vm, &engine, r#"
         workspace.Gravity = 0
@@ -596,7 +596,7 @@ fn nextgen_a_resting_cube_absorbs_an_angular_impulse() {
 #[test]
 fn nextgen_blocks_kicked_apart_as_they_are_unanchored_keep_their_launch() {
     // far-origin/cutscene-props-50k: four overlapping anchored blocks are unanchored and kicked apart by ApplyImpulse in
-    // one frame. Studio launches Debris4 at vx 30.0007 with no spin. Started from rest (unkicked_start), ree's solve does
+    // one frame. Studio launches Debris4 at vx 30.0007 with no spin. Started from rest (unkicked_start), r-engine's solve does
     // not release the pair as Studio's does, and the friction between the blocks turns half of the launch into spin.
     let (vm, engine) = make(Some(PhysicsSolver::NextGeneration));
     run(&vm, &engine, r#"
@@ -686,7 +686,7 @@ fn nextgen_ball_point_keeps_its_impulse_across_a_feature_change() {
     // FRICTION-O (belt-train-transfer f3, fo-probe/link-*): a ball pair's one point keeps its carried impulse when the
     // feature it touches changes beyond the cache's match (feature id, then anchors within SLOP 0.05 on both bodies, and a
     // normal turned less than 25.8°), at any turn (Studio carried fo-probe/turn-write-90's 90°). A box pair or two points
-    // still drop it: ree's cache as before, untraced in Studio.
+    // still drop it: r-engine's cache as before, untraced in Studio.
     use super::super::collide::{ContactPoint, Manifold, Pose, Shape};
     use super::super::contact::Cache;
     use glam::Vec3;
@@ -1440,7 +1440,7 @@ const STANDING_ROOT: &str = r#"
 #[test]
 fn nextgen_controller_rows_hold_a_standing_root_without_compliance() {
     // CONTROLLER-O ground-turn: Studio's root reads vy exactly 0 after the 4-tick birth and after each 1/60 step. A compliant
-    // stand row leaves −1e-7·g·dt: −8.175e-8 and −3.27e-7. ree's f64 iterate stops at −1.7e-20, the gradient's round-off
+    // stand row leaves −1e-7·g·dt: −8.175e-8 and −3.27e-7. r-engine's f64 iterate stops at −1.7e-20, the gradient's round-off
     // over m + k; Studio's float32 solve lands on 0 (FLOAT-O).
     let (vm, engine) = make(Some(PhysicsSolver::NextGeneration));
     run(&vm, &engine, STANDING_ROOT);
@@ -1695,7 +1695,7 @@ fn nextgen_fast_slide_rises_to_the_allowance_floor_from_the_start_of_step_overla
 #[test]
 fn nextgen_thin_block_collides_five_hundredths_thick() {
     // Studio 0.749 zz-probe/thin-plate-rest: a 1-stud cube placed 0.02 above a 0.001-thick plate rests there (0.0183
-    // above the plate's real top at frame 89) on the plate's 0.05 collision thickness; ree used to let it drop through
+    // above the plate's real top at frame 89) on the plate's 0.05 collision thickness; r-engine used to let it drop through
     // to rest 0.031 inside the real top.
     let (vm, engine) = make(Some(PhysicsSolver::NextGeneration));
     run(&vm, &engine, r#"
@@ -1979,7 +1979,7 @@ fn nextgen_box_admission_seeds_waiting_pairs_to_a_bounded_fixpoint() {
 fn nextgen_box_admission_seeds_the_tower_to_its_fixpoint() {
     // Studio 0.749 float-probes/tower-levels at world phase 3 (takes 7 and 8, identical): ten 2-stud cubes created
     // exactly touching on an anchored floor. Their co-fall leaves 1-ulp overlaps between free levels, which wait until a
-    // seeded level reaches them. ree is within 1.9e-6 of Studio over the 12 frames; seeding in one pass instead of to the
+    // seeded level reaches them. r-engine is within 1.9e-6 of Studio over the 12 frames; seeding in one pass instead of to the
     // fixpoint leaves L10 0.41 stud low on frame 7 and L8 0.28 stud high on frame 12.
     let (vm, engine) = make(Some(PhysicsSolver::NextGeneration));
     super::super::set_test_clock(&engine, Some(3), None);
@@ -2024,7 +2024,7 @@ fn nextgen_a_body_born_off_its_rail_curves_its_position_step_as_studio() {
         0.012200208380818367, 0.0007221527630463243, 0.000010284316886099987, 0.000722152937669307, 0.014659070409834385];
     let local = Local { id: vec![0], m: vec![m], inv_m: vec![1.0 / m], inertia: vec![inertia], inv_inertia: vec![inv_inertia],
         vt: vec![[0.0; 6]], v: vec![[0.0; 6]], v0: vec![[0.0; 6]] };
-    // The rail's two rows (block 0) at the pivot's arm, then the three rotation locks (block 1), with the shifts ree logged.
+    // The rail's two rows (block 0) at the pivot's arm, then the three rotation locks (block 1), with the shifts r-engine logged.
     let arm = [3.974331298, -0.006417247368, 0.0];
     let rows: [([f64; 6], u16, f64); 5] = [
         ([0.70710688829422, -0.6830127835273743, 0.1830127239227295, -0.0011744429357349873, -0.7273532152175903, -2.7099814414978027], 0, 0.30000001192092896),

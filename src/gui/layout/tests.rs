@@ -105,7 +105,7 @@ fn absolute_positions_are_measured_from_below_the_top_inset() {
 
 /// A playing client with Roblox's top bar lays a TopbarSafeInsets ScreenGui out in the band right of its buttons (from 164,
 /// 120 once chat is off), the inset's height, and reads it from below the inset (a 0.747 client: (164, -58) and 1116 x 58
-/// at 1280 x 720, ror P9b and notes/interaction.md "Roblox's own GUI"); without the bar (edit mode) over the whole screen.
+/// at 1280 x 720, r-object P9b and notes/interaction.md "Roblox's own GUI"); without the bar (edit mode) over the whole screen.
 #[test]
 fn topbar_safe_insets_take_the_top_bars_band() {
     let run = |mode: &str| -> Vec<String> {
@@ -254,7 +254,7 @@ end
 /// handler pays the scroll's pass (123 us and 0.051 a record moved); moved in Heartbeat and read in the next frame's PreRender,
 /// after the frame's layout point, where a client has laid it out already, it pays nothing.
 /// A BillboardGui sized in pixels alone reads its Size's offsets as its AbsoluteSize (at device scale 1.5,
-/// round(1.5 x offset) / 1.5: ror's gui-billboard-basics probes of a 0.747 client), and its content is laid out in it: the
+/// round(1.5 x offset) / 1.5: r-object's gui-billboard-basics probes of a 0.747 client), and its content is laid out in it: the
 /// game's 544 x 85 name tag read 800 x 600, its content centred 128 pixels right of where a client centres it. One sized in
 /// studs keeps the 800 x 600 it read before (its size follows its depth before the camera, which the layout does not).
 #[test]

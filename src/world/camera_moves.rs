@@ -25,7 +25,7 @@
 //!   that can collide and are at most 0.95 transparent, the ignore list (nil holes in it skipped) and its descendants left
 //!   out. The largest distance from a ray's near-plane point to its first hit's float position
 //!   (`|point - (origin + direction t)|`, a client's measure: 120 of 120 single-ray answers equal it computed from
-//!   Workspace:Raycast's Position on the client, tools/parity/probes/camera_steps.luau), or 0. Where ree's ray meets a turned
+//!   Workspace:Raycast's Position on the client, tools/parity/probes/camera_steps.luau), or 0. Where r-engine's ray meets a turned
 //!   box a float step away from a client's (its own box ray, world/query.rs), the answer is that step away too. A
 //!   part entering the Workspace is not seen until the spatial index takes it in: at the next physics step or another spatial
 //!   query of the Workspace (Raycast, GetPartBoundsInBox, ...; a WorldModel's leaves it waiting; the Workspace's index keeps the

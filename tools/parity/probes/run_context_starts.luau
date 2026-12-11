@@ -12,10 +12,10 @@ Log.Name = "RunContextLog"
 Log:SetAttribute("n", 0)
 Log.Parent = RS
 local HELPER = 'local function L(s) local Log = game:GetService("ReplicatedStorage").RunContextLog local n = Log:GetAttribute("n") + 1 Log:SetAttribute("n", n) Log:SetAttribute("l" .. n, s) end\n'
--- (a playing session has a player with a character; ree's harness makes them where it has none)
+-- (a playing session has a player with a character; r-engine's harness makes them where it has none)
 local player = Players.LocalPlayer or Players:GetPlayers()[1]
 if not player then
-	-- (ree's server run has none: its harness lets one in, Context.Join; the real engine's job has no Context)
+	-- (r-engine's server run has none: its harness lets one in, Context.Join; the real engine's job has no Context)
 	player = Context.Join()
 end
 local since = time()

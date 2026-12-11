@@ -1,4 +1,4 @@
-// How many ree workers a physics board runs at once, shared fairly by every board on the machine, and the queue that
+// How many r-engine workers a physics board runs at once, shared fairly by every board on the machine, and the queue that
 // feeds them.
 //
 // Each board registers its process in a small ledger (%LOCALAPPDATA%\av-board-pool\slots.json, or
@@ -7,11 +7,11 @@
 // divided fairly among the boards registered (boards whose process has ended are dropped from the ledger). Every worker
 // launch claims its slot under the ledger lock so the sum across all boards never exceeds B; releasing updates the
 // ledger at once so other boards take freed slots immediately. Before, each board ran four phase groups of eight
-// workers at once (32 ree threads per board, 96 for three boards).
+// workers at once (32 r-engine threads per board, 96 for three boards).
 //
 // The queue runs jobs heaviest first across every scene of the board, so a heavy scene starts at once and light ones
 // fill the workers around it, with no chunk waiting on another's slowest scene. A job runs alone or with other queued
-// jobs that need exactly the same environment, one worker per ree process; ree's results are the same either way.
+// jobs that need exactly the same environment, one worker per r-engine process; r-engine's results are the same either way.
 //
 // Kill switch: AV_BOARD_POOL=0 (AV_BOARD_FAST=0 turns it off with the other board speedups): the board runs its phase
 // groups and workers as before.
@@ -253,7 +253,7 @@ export function joinPool({ env = process.env, budget = machineBudget, label = ""
 // share() function). A job: { weight, bytes (estimated stdout size), threads (workers it can use), group (jobs with
 // one group may share a process), run(jobs, threads) -> Promise<results[]> }. submit() resolves with the job's result.
 // Up to maxPerProcess light jobs of one group go to one process, while their total weight stays under maxPacketWeight
-// (and estimated stdout under maxPacketBytes) so packets stay small in RAM while amortizing ree startup. While held()
+// (and estimated stdout under maxPacketBytes) so packets stay small in RAM while amortizing r-engine startup. While held()
 // answers true (session-yield.mjs: an exclusive timing session), no job starts; running ones finish.
 export function jobQueue(shareOrPool, { maxPerProcess = 64, minPacket = 2, maxPacketWeight = 8, maxPacketBytes = 8 * 1024 * 1024, trace = process.env.AV_BOARD_POOL_TRACE, held = null } = {}) {
 	const pool = shareOrPool && typeof shareOrPool.claim === "function" ? shareOrPool : null;

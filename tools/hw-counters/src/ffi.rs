@@ -1,4 +1,4 @@
-//! The Windows functions and structures the service uses (kernel32, advapi32), declared by hand like the rest of ree.
+//! The Windows functions and structures the service uses (kernel32, advapi32), declared by hand like the rest of r-engine.
 //! The layouts are the 64-bit ones, checked at compile time against the sizes and offsets the SDK headers give.
 
 #![allow(non_snake_case, clippy::upper_case_acronyms)]

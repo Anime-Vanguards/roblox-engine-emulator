@@ -1,4 +1,4 @@
-//! Engine values as a recording writes them: playback JSON (ror's README "Playback": numbers,
+//! Engine values as a recording writes them: playback JSON (r-object's README "Playback": numbers,
 //! booleans, strings and content URIs, `[x, y, z]` vectors and colours, 12-number CFrames,
 //! `[min, max]` ranges, `[[t, v, envelope]...]` / `[[t, r, g, b]...]` sequences, `[xs, xo, ys, yo]`
 //! UDim2s, `[scale, offset]` UDims, `[minX, minY, maxX, maxY]` Rects, enum items by value), and
@@ -27,8 +27,8 @@ pub fn number(value: f64) -> Json {
     spelled(round(value))
 }
 
-/// A number, or `"nan"`, `"inf"` or `"-inf"` for what JSON has none for (ror's docs/playback.md,
-/// "NaN and infinity"): `json!` makes each a `null`, which ror refuses the whole playback for.
+/// A number, or `"nan"`, `"inf"` or `"-inf"` for what JSON has none for (r-object's docs/playback.md,
+/// "NaN and infinity"): `json!` makes each a `null`, which r-object refuses the whole playback for.
 fn spelled(value: f64) -> Json {
     if value.is_finite() {
         json!(value)
@@ -60,8 +60,8 @@ pub fn cframe_json(transform: &Affine3A) -> Json {
 
 /// A content URI naming a relative local file (`checker.png` the project holds, `./x.png`, `output/x.mesh`,
 /// `file://output/x.mesh`), as the absolute `file://` URI of the file the engine read for it (`Options::local_file`: the
-/// project's folder), `%` escaped as ror's file URIs are read, a `#` fragment kept; None for anything else (an asset, an
-/// absolute path or file URI, nothing). A recording names the file so: ror reads a relative path from the folder it runs
+/// project's folder), `%` escaped as r-object's file URIs are read, a `#` fragment kept; None for anything else (an asset, an
+/// absolute path or file URI, nothing). A recording names the file so: r-object reads a relative path from the folder it runs
 /// in, which is not the project's.
 pub fn local_uri(engine: &Engine, uri: &str) -> Option<String> {
     let text = uri.trim();

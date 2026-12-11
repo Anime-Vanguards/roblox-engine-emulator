@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>ree profile</title>
+<title>r-engine profile</title>
 <style>
 :root {
 	color-scheme: light;
@@ -121,7 +121,7 @@ section[hidden] { display: none; }
 </head>
 <body>
 <main>
-<h1>ree profile</h1>
+<h1>r-engine profile</h1>
 <p class="lead" id="lead"></p>
 <div id="warnings"></div>
 <div class="tiles" id="tiles"></div>
@@ -226,7 +226,7 @@ const READS_VERSION = 2;
 	const select = (name) => {
 		for (const section of sections) section.hidden = tabName(section) !== name;
 		for (const button of $("nav").children) button.setAttribute("aria-selected", String(button.dataset.id === name));
-		try { localStorage.setItem("ree-profile-tab", name); } catch (_) {}
+		try { localStorage.setItem("r-engine-profile-tab", name); } catch (_) {}
 	};
 	for (const section of sections) {
 		const button = el("button", { "data-id": tabName(section), onclick: () => select(tabName(section)) }, section.dataset.tab);
@@ -563,7 +563,7 @@ const READS_VERSION = 2;
 	(function caches() {
 		const section = $("tab-caches");
 		const C = P.luau_caches;
-		const emulator = (P.emulator || {}).caches || P.ree_caches;
+		const emulator = (P.emulator || {}).caches || P.r_engine_caches;
 		if (!C && !emulator) { section.append(el("p", { class: "muted" }, "No cache profile: run with --profile caches.")); return; }
 		const pct = (v) => (v * 100).toFixed(1) + " %";
 		if (C) {
@@ -597,7 +597,7 @@ const READS_VERSION = 2;
 				{ key: "extra", label: "extra us a frame", value: (s) => s.extra_work_us_per_frame || 0, fmt: (v) => fmt(v, 3), bar: true },
 				{ key: "noise", label: "within the noise", value: (s) => s.within_noise || 0, fmt: (v) => v ? fmt(v) : "" }], { sort: "extra", limit: 200 }));
 			const toolKinds = ((C.tool || {}).by_kind || []);
-			if (toolKinds.length) section.append(el("p", { class: "muted" }, `ree's own code (a harness one of ree's tools ran, rur.record): ${fmt(toolKinds.reduce((a, k) => a + k.lookups, 0))} lookups, left out of the tables above.`));
+			if (toolKinds.length) section.append(el("p", { class: "muted" }, `r-engine's own code (a harness one of r-engine's tools ran, r-interface.record): ${fmt(toolKinds.reduce((a, k) => a + k.lookups, 0))} lookups, left out of the tables above.`));
 			const prices = C.prices;
 			if (prices) {
 				const rows = [];
@@ -628,8 +628,8 @@ const READS_VERSION = 2;
 				{ key: "charged", label: "charged us a frame", value: (b) => b.decline_charged_us_per_frame || 0, fmt: (v) => fmt(v, 3), bar: true }], { sort: "charged" }));
 		}
 		if (emulator) {
-			section.append(el("h2", {}, "ree's caches"));
-			section.append(el("p", { class: "muted" }, "How fast ree runs, not what the game costs."));
+			section.append(el("h2", {}, "r-engine's caches"));
+			section.append(el("p", { class: "muted" }, "How fast r-engine runs, not what the game costs."));
 			section.append(table(emulator.filter((c) => c.hits + c.misses + c.evictions > 0), [
 				{ key: "name", label: "cache", text: true, value: (c) => c.name },
 				{ key: "rate", label: "hit rate", value: (c) => c.hits / Math.max(1, c.hits + c.misses), fmt: pct, bar: true },
@@ -673,7 +673,7 @@ const READS_VERSION = 2;
 		const how = byCalls
 			? `Readings around sampled Luau calls give each function its own counts: everything counted while one of its calls was the innermost read around, its callees' apart; a Luau thread holding a sampled call is read where it resumes and stops, so each thread's work is its own calls'. Each call is drawn on its own: every call of a function whose calls take ${fmt(k.attribution.threshold_us, 0)} us or more was read around, one in several of shorter ones (standing for the rest: an unbiased estimate, which can fall below zero for a function), a recursion's inner calls with its sampled outer one, none of functions whose calls take under ${fmt(k.attribution.min_sampled_us, 0)} us once their first calls measured them (their counts are their callers'). A reading costs the code after it some of its caches, so a short sampled function reads a little high and its callers low. A line's figures are what the calls made from it cost. A reading's own counts are taken out of every stretch between readings.`
 			: "A function's self counts are what was counted since the sample before one that found it innermost; its total, since the samples that found it anywhere on the stack.";
-		section.append(el("p", { class: "lead" }, "What the CPU counted while the run thread ran: these measure ree's own process running the Luau, a guide to where memory costs, not a client's frame time (the work clock estimates that). " + how + (k.source === "mock" ? " These counts are made up (R_ENGINE_HW_COUNTERS=mock): the thread's cycle count and fixed shares of it." : "")));
+		section.append(el("p", { class: "lead" }, "What the CPU counted while the run thread ran: these measure r-engine's own process running the Luau, a guide to where memory costs, not a client's frame time (the work clock estimates that). " + how + (k.source === "mock" ? " These counts are made up (R_ENGINE_HW_COUNTERS=mock): the thread's cycle count and fixed shares of it." : "")));
 		for (const note of k.notes || []) section.append(el("p", { class: "muted" }, note));
 		const runCounts = (k.run && k.run.counts) || {};
 		const totals = names.map((name, i) => el("tr", {}, el("td", { class: "text" }, name), el("td", { class: "num" }, fmt(runCounts[name])), el("td", { class: "text muted" }, [(k.about || [])[i] || (k.sources || [])[i] || "", (k.amd || [])[i] ? ` (AMD: ${(k.amd || [])[i]})` : ""].join(""))));
@@ -751,7 +751,7 @@ const READS_VERSION = 2;
 	// (a link may name the tab: report.html#memory)
 	let start = location.hash.slice(1);
 	if (!sections.some((s) => tabName(s) === start)) {
-		try { start = localStorage.getItem("ree-profile-tab") || "hot"; } catch (_) { start = "hot"; }
+		try { start = localStorage.getItem("r-engine-profile-tab") || "hot"; } catch (_) { start = "hot"; }
 	}
 	select(sections.some((s) => tabName(s) === start) ? start : "hot");
 })();

@@ -603,7 +603,7 @@ fn a_layer_reads_pseudo_instances_and_hears_them_change() {
     assert!(super::pseudo(&engine.state.borrow(), a).iter().all(|p| p.class != corner));
 }
 
-/// A StyleQuery compares the AbsoluteSize a layer stores and tells the pass of (`styles::size_changed`): plain ree's 0 x 0 holds
+/// A StyleQuery compares the AbsoluteSize a layer stores and tells the pass of (`styles::size_changed`): plain r-engine's 0 x 0 holds
 /// no MinSize; a size the layer gives makes it active at the next pass, and the styles it gates follow a pass later.
 #[test]
 fn a_layer_feeds_the_sizes_queries_compare() {

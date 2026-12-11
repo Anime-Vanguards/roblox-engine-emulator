@@ -1,4 +1,4 @@
-//! The sound log (record/mod.rs `Inner::hear`, world/sound.rs `Change`): `ree record` runs of harnesses on own Ogg Vorbis tones
+//! The sound log (record/mod.rs `Inner::hear`, world/sound.rs `Change`): `r-engine record` runs of harnesses on own Ogg Vorbis tones
 //! (tests/data/sounds) placed in the run's download cache, so no asset is fetched. The shared fixture,
 //! tests/data/sound-log/events.json, is what the recorder writes of tests/data/sound-log/harness.luau (a renderer's mixer reads it).
 
@@ -143,7 +143,7 @@ fn the_shared_fixture_is_what_the_recorder_writes() {
 }
 
 /// Each `set` that only places a voice anew carries the playhead a reader that started the voice from the voice's previous row
-/// has reached (ror's audio.rs Voice: held to the played part's start, on by time × speed, round the loop), unrounded: a flat
+/// has reached (r-object's audio.rs Voice: held to the played part's start, on by time × speed, round the loop), unrounded: a flat
 /// reader that starts the voice again at every row plays on without a seam. `lengths`: each sound id's asset length.
 fn seamless(rows: &[Json], lengths: &[(&str, f64)]) -> usize {
     let transport = ["soundId", "volume", "groupVolume", "playbackSpeed", "looped", "playbackRegion", "loopRegion"];
@@ -597,7 +597,7 @@ Frames(1)
 }
 
 /// A TimePosition written before the playback region of a playing Sound is heard at the write from the region's start, as a client's
-/// audio goes there; a region that leaves the playhead behind is heard at the next step, where ree's playhead and a client's audio
+/// audio goes there; a region that leaves the playhead behind is heard at the next step, where r-engine's playhead and a client's audio
 /// take it a frame after the write (S01 kit seek.luau, two sessions: +15 to +22 ms against a write's -4 to +7)
 #[test]
 fn a_seek_is_heard_at_the_write_and_a_region_at_the_next_step() {

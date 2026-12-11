@@ -196,7 +196,7 @@ mod tests {
     }
 
     /// What starting an engine with an empty project costs, client and server (Engine::new and Emulator::start, the engine's
-    /// own Luau compiled to native code as `ree run` has it): `cargo test --release engine_start_times -- --ignored --nocapture`
+    /// own Luau compiled to native code as `r-engine run` has it): `cargo test --release engine_start_times -- --ignored --nocapture`
     #[test]
     #[ignore]
     fn engine_start_times() {
@@ -224,7 +224,7 @@ mod tests {
     }
 
     /// A project mounts on a thread pool whose only thread is the mounting one. The mount lists its
-    /// roots on the pool during Engine.Start (project::Prescan), and rur's browser module builds
+    /// roots on the pool during Engine.Start (project::Prescan), and r-interface's browser module builds
     /// rayon's pool on its page's thread (`use_current_thread`), which runs a job it spawned only when
     /// it yields to rayon: the page waited for the first root's listing forever.
     #[test]

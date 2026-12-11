@@ -36,7 +36,7 @@ pub fn custom_counters_fit() -> bool {
     vendor == "AuthenticAMD" && family == 0x1A
 }
 
-/// The registration profile of every custom counter (`ree-hw-counters profile`)
+/// The registration profile of every custom counter (`r-engine-hw-counters profile`)
 pub fn profile() -> String {
     profile_of(&protocol::KNOWN.iter().filter(|known| known.custom.is_some()).collect::<Vec<_>>())
 }

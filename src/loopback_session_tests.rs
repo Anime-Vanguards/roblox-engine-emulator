@@ -1,5 +1,5 @@
 //! A loopback session of several clients (src/loopback, a `--client-profile` roster): each roster entry a real client of its
-//! own linked to the one server. Each test runs a harness through `record::run` as `ree run --run-context loopback` does.
+//! own linked to the one server. Each test runs a harness through `record::run` as `r-engine run --run-context loopback` does.
 
 use std::path::{Path, PathBuf};
 
@@ -1026,7 +1026,7 @@ return {
     assert!(has(&lines, "client[2] print: seen in Held out Held"), "{lines:?}");
 }
 
-/// A host that makes its own first client (rur's stories): the server started alone, the host's client linked, then the roster's
+/// A host that makes its own first client (r-interface's stories): the server started alone, the host's client linked, then the roster's
 /// other clients started and linked after it (`start_others`: a client that cannot start is named by its place in the roster and
 /// its user id); `begin_session` starts the server's part of the harness and joins the players, then each client's part, the
 /// others' before the first's; the entries' calls stay with the host to its last frame, so an entry that fails after a yield (a

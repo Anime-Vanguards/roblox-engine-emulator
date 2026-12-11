@@ -1,12 +1,12 @@
-//! ree's own caches, counted while a profile asks for them (`--profile caches`): hits, misses and evictions of each
+//! r-engine's own caches, counted while a profile asks for them (`--profile caches`): hits, misses and evictions of each
 //! cache the engine keeps between script calls. Off, a count site pays one relaxed load. The counts are the process's
 //! (a profile runs in its own process): work the engine does on other threads (bundles decoded ahead, modules compiled
-//! ahead) counts too. A host counts its own caches (rur's layout) through [`named`].
+//! ahead) counts too. A host counts its own caches (r-interface's layout) through [`named`].
 //!
-//! The caches measure how fast ree runs, not what the game costs (the summary lists them under "emulator"); three of them
+//! The caches measure how fast r-engine runs, not what the game costs (the summary lists them under "emulator"); three of them
 //! say something a client does too, and [`facts`] gives those as the game's: the instances its scripts touched (a userdata
 //! made for each, as a client makes one), the modules that ran, and the datatype property reads (a client makes a value for
-//! each read; ree hands back the one it made while the property is unchanged).
+//! each read; r-engine hands back the one it made while the property is unchanged).
 
 use std::{
     cell::RefCell,
@@ -183,7 +183,7 @@ pub fn evicted(cache: Cache, count: u64) {
     }
 }
 
-/// A host's own cache (a layer's: rur's layout), its id for [`named_hit`] and the others; made once per name. Past the
+/// A host's own cache (a layer's: r-interface's layout), its id for [`named_hit`] and the others; made once per name. Past the
 /// slots there are, a cache shares the last one.
 pub fn named(name: &'static str, about: &'static str) -> usize {
     let mut named = NAMED.lock().unwrap_or_else(|poisoned| poisoned.into_inner());

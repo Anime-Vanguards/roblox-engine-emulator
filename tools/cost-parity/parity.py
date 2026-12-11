@@ -80,7 +80,7 @@ return Result
 
 
 def r_engine_harness(families, rounds):
-    """The job as a r-engine harness: it prints the result as one line and ends the run (`@done`)."""
+    """The job as an r-engine harness: it prints the result as one line and ends the run (`@done`)."""
     body = job_text(families, rounds)
     body = body.replace("\nreturn Result\n", '\nprint("PARITY-RESULT " .. game:GetService("HttpService"):JSONEncode(Result))\nprint("@done")\n')
     return "return function(Context)\n" + body + "end\n"

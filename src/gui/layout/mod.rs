@@ -445,7 +445,7 @@ impl Stats {
     }
 }
 
-/// Per-instance layout churn counters recorded when `Layout::track_churn` is enabled (`rur cost`).
+/// Per-instance layout churn counters recorded when `Layout::track_churn` is enabled (`r-interface cost`).
 /// `stored` and `moved` hold fractional attributed shares when an ancestor's record is shared by
 /// multiple changed descendants in the same pass.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
@@ -460,7 +460,7 @@ pub struct ObjectChurn {
     pub relaid_under: f64,
 }
 
-/// Resolved per-instance layout churn record emitted per sequence frame for `rur cost`.
+/// Resolved per-instance layout churn record emitted per sequence frame for `r-interface cost`.
 #[derive(Clone, Debug, PartialEq)]
 pub struct LayoutChurnEntry {
     pub id: u64,
@@ -491,7 +491,7 @@ pub struct Layout {
     /// 0 on a gamepad; services/mod.rs TopBar), None without Roblox's top bar: a TopbarSafeInsets ScreenGui is laid out in
     /// that band
     pub topbar_start: Option<f64>,
-    /// A host keeps `topbar_start` itself (a top bar of its own): ree's bar's moves are not followed (`topbar_moved`)
+    /// A host keeps `topbar_start` itself (a top bar of its own): r-engine's bar's moves are not followed (`topbar_moved`)
     pub topbar_host: bool,
     /// A host keeps GUI it draws held by nothing (r-interface's Roblox GUI, kept out of game scripts' sight): a tree
     /// held by nothing is laid out as one on the screen, not as a client lays out an object never parented (pass.rs `unheld`)
@@ -560,7 +560,7 @@ pub struct Layout {
     list_scratch: pass::ListVectors,
     /// Total time spent in layout passes (seconds), for profiling
     pub profile_time: f64,
-    /// Per-instance churn attribution for `rur cost` sequences (off by default; zero cost when false)
+    /// Per-instance churn attribution for `r-interface cost` sequences (off by default; zero cost when false)
     pub(crate) track_churn: bool,
     pub(crate) churn: FxHashMap<InstanceId, ObjectChurn>,
     /// Instances directly mutated since the last layout pass (causes of pass work when `track_churn` is true)
@@ -990,7 +990,7 @@ impl Layout {
         self.styled.note(state);
         let Some(instance) = state.dom.get(id) else { return };
         let (n, c) = (self.ids.n, self.ids.c);
-        // A pseudo-instance a style gives `id` was made, went, or changed a value (ree styles::pseudo): as its real
+        // A pseudo-instance a style gives `id` was made, went, or changed a value (r-engine styles::pseudo): as its real
         // component child's write would, it lays `id`'s tree out again, but for the classes that only draw
         if let Some(class) = state.styled_pseudo {
             if name == K::Parent as NameId {

@@ -1,6 +1,6 @@
 -- parity: identity=4
 -- What Studio's own code in a play session gets of the services Studio keeps for it (issue 78): the command bar's (identity 4: the
--- capture's job; ree's harness at --identity 4) and a plugin's (5: a Studio 0.748 playtest's local plugin; ree's --identity 5), on one
+-- capture's job; r-engine's harness at --identity 4) and a plugin's (5: a Studio 0.748 playtest's local plugin; r-engine's --identity 5), on one
 -- side of a play session. Each route (FindService, FindFirstChild, FindFirstChildOfClass, a listing of the DataModel's children,
 -- GetService, an index of the DataModel, FindService again) from the code's own thread, a module chunk it requires, the function that
 -- module returns and a thread it spawns; SecurityCapabilities.fromCurrent and the `plugin` global there; what a game script it starts

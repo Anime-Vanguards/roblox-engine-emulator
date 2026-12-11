@@ -1,7 +1,7 @@
 // Tests of the parity runner (run.mjs): its line diff against the table over every line that it replaced, and what it
-// reads from one `ree run --batch` against a `ree run` process for each probe.
+// reads from one `r-engine run --batch` against an `r-engine run` process for each probe.
 //
-//   R_ENGINE_TEST_BINARY=<ree> node --test tools/parity/test.mjs     (tests/standalone.rs runs it with the build's ree)
+//   R_ENGINE_TEST_BINARY=<r-engine> node --test tools/parity/test.mjs     (tests/standalone.rs runs it with the build's r-engine)
 
 import assert from "node:assert/strict";
 import fs from "node:fs";
@@ -127,7 +127,7 @@ test("probes read from one batch as from a process each, and the batch writes no
 		}
 		assert.ok(chosen.size >= 4, `probes with options to run: ${[...chosen].join(", ")}`);
 		const runs = Object.fromEntries([...chosen].map(name => [name, rEngineRun(name, batchScratch)]));
-		// (a run whose arguments ree refuses: its job has no summary, so it is read from a process of its own)
+		// (a run whose arguments r-engine refuses: its job has no summary, so it is read from a process of its own)
 		runs["refused-arguments"] = { harness: path.join(batchScratch, "refused-arguments.luau"), text: "return function() end\n", seconds: 300, args: ["--roots", path.join(batchScratch, "empty"), "--seconds", "soon"] };
 		const batched = runBatch(rEngine, runs);
 		assert.deepEqual(fs.readdirSync(batchScratch).sort(), ["empty", "refused-arguments.luau"], "the batch wrote no harness; the refused run's own process did");

@@ -1,6 +1,6 @@
 <#
 .SYNOPSIS
-Installs (or removes) ree's counter service: the one elevated step after which `ree ... --profile hw` reads the CPU's
+Installs (or removes) r-engine's counter service: the one elevated step after which `r-engine ... --profile hw` reads the CPU's
 hardware counters from an ordinary process.
 
 .DESCRIPTION
@@ -12,17 +12,17 @@ run. The uninstall command it prints at the end is guarded the same way.
 
  1. From an ordinary PowerShell: `powershell -NoProfile -ExecutionPolicy Bypass -File <checkout>\tools\hw-counters\setup.ps1`.
     It builds the service (a Rust program with no dependencies; cargo must be on PATH) in
-    "%LOCALAPPDATA%\ree-hw-counters-build", and prints the build's SHA-256, the script's, how to open an elevated
+    "%LOCALAPPDATA%\r-engine-hw-counters-build", and prints the build's SHA-256, the script's, how to open an elevated
     PowerShell that runs no profile, and the command to run there. It warns when PSReadLine sits in the account's own
     module folder: an interactive PowerShell loads it from there, -NoProfile too.
  2. In that elevated PowerShell, the printed command (`setup.ps1 -Binary <exe> -Sha256 <hash>`, behind the script's
     check). It builds nothing and runs no program from the account's folders: only Windows' own (sc.exe by its full
     path, PowerShell's own modules, imported from PowerShell's folder before anything else) and the installed copy. It
-    gives the Program Files folder "ree-hw-counters" an ACL of its own (Administrators and SYSTEM full control, Users
+    gives the Program Files folder "r-engine-hw-counters" an ACL of its own (Administrators and SYSTEM full control, Users
     read and run, nothing inherited, owned by Administrators), reads the build into memory and checks its SHA-256
     against the one step 1 printed (a build changed in between is refused, and nothing is installed), writes those
     bytes there as a file Administrators own, checks the file, removes everything else in the folder, and only then
-    registers it as the Windows service "ree-hw-counters". What that grants:
+    registers it as the Windows service "r-engine-hw-counters". What that grants:
 
   - The service runs as LocalSystem holding two privileges only: the system's profiling right
     (SeSystemProfilePrivilege, what a kernel trace session with the CPU's counters needs) and the right to traverse
@@ -41,15 +41,15 @@ run. The uninstall command it prints at the end is guarded the same way.
     demand fills by source and the load-store dispatch.
 
 Nothing else on the machine changes: no driver, no group membership, no policy. Then it runs the installed copy's
-probe, which checks every counter against kernels whose counts are known. The check that ree books the counts to the
-Luau functions that paid them runs ree, which this elevated script does not run: it prints the command for an ordinary
+probe, which checks every counter against kernels whose counts are known. The check that r-engine books the counts to the
+Luau functions that paid them runs r-engine, which this elevated script does not run: it prints the command for an ordinary
 shell (attribution.ps1).
 
 .PARAMETER User
 The account that may use the service (a name or a SID). Default: the account running this script.
 
 .PARAMETER Binary
-The ree-hw-counters.exe step 1 built (it prints the path).
+The r-engine-hw-counters.exe step 1 built (it prints the path).
 
 .PARAMETER Sha256
 The SHA-256 step 1 printed for that build: the copy installed must have it.
@@ -198,7 +198,7 @@ function Remove-CounterService {
         try {
             $existing.WaitForStatus('Stopped', [TimeSpan]::FromSeconds(30))
         } catch {
-            throw 'the old service did not stop within 30 s: it may still be serving a client (a r-engine run with --profile hw), or another program may have its exe open. End those and run this again; the old service was not deleted or replaced'
+            throw 'the old service did not stop within 30 s: it may still be serving a client (an r-engine run with --profile hw), or another program may have its exe open. End those and run this again; the old service was not deleted or replaced'
         }
     }
     $deleted = (& $sc delete $name) -join ' '
@@ -207,7 +207,7 @@ function Remove-CounterService {
     if ($code -ne 0 -and $code -ne 1072) { throw "deleting the old service failed ($code): $deleted" }
     for ($i = 0; $i -lt 100 -and (Get-Service -Name $name -ErrorAction SilentlyContinue); $i++) { Start-Sleep -Milliseconds 100 }
     if (Get-Service -Name $name -ErrorAction SilentlyContinue) {
-        throw 'the old service is marked for deletion, but something still holds it open: the Services console, Event Viewer or Task Manager''s Services tab, or a client starting it again (a r-engine run with --profile hw). Close those, end the run, and run this again'
+        throw 'the old service is marked for deletion, but something still holds it open: the Services console, Event Viewer or Task Manager''s Services tab, or a client starting it again (an r-engine run with --profile hw). Close those, end the run, and run this again'
     }
 }
 
@@ -353,7 +353,7 @@ function Invoke-Install {
     Write-Host 'To remove it later, in an elevated PowerShell that runs no profile (the same check as step 2''s):'
     Write-Host ('  ' + (Format-Guarded $selfHash '-Uninstall'))
     if ($code -ne 2) {
-        # (the attribution check runs ree, which the account can rebuild: never from this elevated shell)
+        # (the attribution check runs r-engine, which the account can rebuild: never from this elevated shell)
         Write-Host ''
         Write-Host 'Then, from an ordinary (not elevated) PowerShell, check that the counts land on the Luau functions that paid them:'
         Write-Host ('  powershell -NoProfile -ExecutionPolicy Bypass -File ' + (Format-Quoted ([System.IO.Path]::Combine($scriptRoot, 'attribution.ps1'))))

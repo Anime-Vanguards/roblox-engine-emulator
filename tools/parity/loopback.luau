@@ -1,4 +1,4 @@
--- Prepended (after prelude.luau) to each side of a paired probe (probes/loopback/<name>.luau), in ree's loopback run and in
+-- Prepended (after prelude.luau) to each side of a paired probe (probes/loopback/<name>.luau), in r-engine's loopback run and in
 -- the real engine's play session alike: a server Script and the client's job run the same probe file, each with the other
 -- side's section blanked out. These helpers give the two sides a meeting point and bring the server's lines to the client,
 -- which prints both sides' lines (`server: ...`, then `client: ...`).
@@ -8,7 +8,7 @@
 --
 -- A probe of several clients (`clients=<n>` on its parity line; the runner sets __LoopbackClients above) has n real clients,
 -- each running the client's half: P.client is a client's number, its player's UserId (the real session's clients are users 1
--- to n, joined in that order; ree's roster gives the same ids in that order). Each client's lines go to client 1, which prints
+-- to n, joined in that order; r-engine's roster gives the same ids in that order). Each client's lines go to client 1, which prints
 -- the server's, then each client's (`client1: ...`, `client2: ...`).
 local __LoopbackPlayers = game:GetService("Players")
 local __LoopbackStorage = game:GetService("ReplicatedStorage")

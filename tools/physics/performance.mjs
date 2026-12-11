@@ -78,7 +78,7 @@ export function localPerformance(s, rEngine, scratch, extra) {
 	const roles = s.context === "loopback" ? ["server", "client"] : [s.context];
 	const bySide = {};
 	for (const side of roles) {
-		if (!samples[side]) throw new Error(`Use a r-engine release with per-frame ${side} physics timing.`);
+		if (!samples[side]) throw new Error(`Use an r-engine release with per-frame ${side} physics timing.`);
 		const runs = samples[side];
 		const rates = runs.map(t => t.wall[side] / t.simulated);
 		bySide[side] = { rEngineMs: median(rates), rEngineAtClockMs: atReferenceClock(runs, t => t.wall[side] / t.simulated), rEngineRange: [Math.min(...rates), Math.max(...rates)],
@@ -104,7 +104,7 @@ function cohortReport(cohorts, rEngine, roblox) {
 	});
 }
 
-// Older instruments measured only the declared windows. Sum those same PH frames on ree.
+// Older instruments measured only the declared windows. Sum those same PH frames on r-engine.
 // Opposite-role recordings are independent executions, each with its own native session.
 export function performanceFromCohorts(s, evidence, rEngine, scratch, extra) {
 	const sides = {}, samples = {}, byTake = {};
@@ -125,7 +125,7 @@ export function performanceFromCohorts(s, evidence, rEngine, scratch, extra) {
 	const primary = sides[s.context];
 	return { ...qualifyTiming(primary, timingHost(Object.values(samples).flat())), bySide: sides, samples, byTake, unit: evidence.unit, coverage: "declared PH windows",
 		method: "host physics step / recorded PreSimulation–PostSimulation", referenceSource: evidence.sourceHash,
-		...(primary.rEngineMs === null ? { reason: "Use a r-engine release with per-frame physicsTiming.wallNs for cohort ratios." } : {}) };
+		...(primary.rEngineMs === null ? { reason: "Use an r-engine release with per-frame physicsTiming.wallNs for cohort ratios." } : {}) };
 }
 
 export function performance(s, truth, rEngine, scratch, extra) {

@@ -68,7 +68,7 @@ impl LuaUserData for Vector2 {
     }
 
     fn add_methods<M: LuaUserDataMethods<Self>>(methods: &mut M) {
-        // Methods, with a playing client's argument errors (Studio 0.747, ree's tools/parity/probes/datatype_errors.luau).
+        // Methods, with a playing client's argument errors (Studio 0.747, r-engine's tools/parity/probes/datatype_errors.luau).
         // Abs, Ceil, Floor, Sign, Angle, FuzzyEq, Max and Min are checked as the client's Luau checks them, from the calling
         // line (self named as a `.` call names it, a later argument as a `:` call does); Cross, Dot and Lerp go through its
         // reflection ("Argument 2 missing or nil", "Unable to cast double to Vector2"), each in the order it checks.
@@ -126,7 +126,7 @@ impl LuaUserData for Vector2 {
             let eq_y = (rhs.0.y - this.0.y).abs() <= epsilon;
             Ok(eq_x && eq_y)
         });
-        // (and Roblox's deprecated lowercase name, measured in a client: ree's tools/parity/probes/camelcase.luau)
+        // (and Roblox's deprecated lowercase name, measured in a client: r-engine's tools/parity/probes/camelcase.luau)
         // a + (b - a) * t in floats (Studio 0.744, tools/parity/probes/cframe_order.luau); the reflection checks self, then
         // the alpha, then the goal
         let lerp = |lua: &Lua, args: LuaMultiValue| {

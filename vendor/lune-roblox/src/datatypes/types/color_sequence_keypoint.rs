@@ -26,7 +26,7 @@ impl LuaExportsTable for ColorSequenceKeypoint {
 
     fn create_exports_table(lua: Lua) -> LuaResult<LuaTable> {
         // (the time checked as a client's Luau checks it, naming the constructor; a color that is no Color3 is the client's
-        // own message, without a position: Studio 0.747, ree's tools/parity/probes/datatype_errors.luau)
+        // own message, without a position: Studio 0.747, r-engine's tools/parity/probes/datatype_errors.luau)
         let color_sequence_keypoint_new =
             |lua: &Lua, args: LuaMultiValue| {
                 let time = ctor_number(lua, &args, 1, "new")? as f32;

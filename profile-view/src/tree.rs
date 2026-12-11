@@ -262,7 +262,7 @@ impl Tree {
     /// Functions by own figure, heaviest first
     /// Each function's own figure on each side, the game's (0) and the harness's (1), in the phases a scope covers: a
     /// node is on its nearest script function's side (`side` names a script function's, None for the rest), so a C
-    /// function, the engine's Luau and mlua's helpers go with their caller, as ree's report puts them
+    /// function, the engine's Luau and mlua's helpers go with their caller, as r-engine's report puts them
     pub fn sided(&self, scope: &crate::model::Scope, side: impl Fn(u32) -> Option<bool>) -> [FxHashMap<u32, f64>; 2] {
         let mut out: [FxHashMap<u32, f64>; 2] = [FxHashMap::default(), FxHashMap::default()];
         // (node, the side it inherits)

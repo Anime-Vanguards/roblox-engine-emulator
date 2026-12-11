@@ -1,5 +1,5 @@
 //! The loopback bench (src/loopback): what a loopback pair costs against a plain run, row by row as the plan's speed table
-//! has them, timed in this process on mimalloc as `ree` runs (no process noise, no system heap).
+//! has them, timed in this process on mimalloc as `r-engine` runs (no process noise, no system heap).
 //! `cargo test --release --test loopback_bench -- --ignored --nocapture`. Each row is the median of nine repeats, each a
 //! fresh setup timed against the same frames without the work; the workloads are tools/bench/loopback/work.luau.
 
@@ -19,7 +19,7 @@ fn options(context: RunContext) -> Options {
     }
 }
 
-/// A plain engine of `context` with an empty project, its modules interpreted as `ree run` loads them
+/// A plain engine of `context` with an empty project, its modules interpreted as `r-engine run` loads them
 fn plain(context: RunContext) -> Emulator {
     let engine = Engine::new(options(context)).unwrap();
     r_engine::lua::modules::interpret_modules(&engine);

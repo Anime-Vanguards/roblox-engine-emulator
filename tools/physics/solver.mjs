@@ -41,7 +41,7 @@ export const solvers = {
 
 // Place settings a capture can pin besides the solver property and streaming: Workspace.PhysicsSteppingMethod
 // (--stepping), Workspace.TouchesUseCollisionGroups (--touches-use-collision-groups) and Workspace.FluidForces
-// (--fluid-forces). Each pinned setting adds to the profile key, so its truth has its own folder; ree reads them
+// (--fluid-forces). Each pinned setting adds to the profile key, so its truth has its own folder; r-engine reads them
 // from the profile's place. FluidForces has no script access, so only the place check confirms it.
 const fluidForces = { Default: 0, Experimental: 1 }; // Enum.FluidForces
 export function startupProfile(name, { setting, radius, method, touchGroups, fluid } = {}) {

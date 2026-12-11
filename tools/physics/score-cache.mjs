@@ -1,9 +1,9 @@
-// A per-scene cache of scored rows, so scoring an unchanged ree executable again skips the scenes it already scored.
+// A per-scene cache of scored rows, so scoring an unchanged r-engine executable again skips the scenes it already scored.
 // A row is reused only when everything that could change it is the same: the executable's SHA-256, every R_ENGINE_*
 // variable, the scene's source, its truth file (and whether its archived object and raw step witnesses are present),
 // the solver profile (startup setting, residue and flag file), the Studio pin, the score version, the requested birth
 // ticks, and the scorer itself (every tools/physics module and Luau helper, and the batch runner it falls back to).
-// A scene edit changes only that scene's key. A row whose scoring failed (ree error, timeout, missing archive) is never
+// A scene edit changes only that scene's key. A row whose scoring failed (r-engine error, timeout, missing archive) is never
 // stored.
 //
 // Never used under --ci, --capture, --perf or the merge train's gates (GATE_* or AV_MERGE_TRAIN* set): those must

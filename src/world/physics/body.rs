@@ -458,7 +458,7 @@ fn turn64(turn: Quat) -> [[f64; 3]; 3] {
 ///   gravity/spin-principal f2-f70 546 of 546; seed/spinning-cube 154 of 154. FLOAT-O events/invalid-writes Angular.
 /// - Rejected (of 10,526 near frames): Gram-Schmidt, per-column normalising or the converged polar factor 10,458 (the
 ///   first-order band: one NS step leaves I + K's 3θ⁴/8 shrink), ω·dt rounded to float32 fewer; an f32 quaternion
-///   chain (ree before) at most 278 of 426 rocket frames.
+///   chain (r-engine before) at most 278 of 426 rocket frames.
 pub(super) fn frame_step(stored: Mat3, turn: FrameTurn) -> Mat3 {
     let step = match turn {
         FrameTurn::Raw(v) => raw_step64(v),
@@ -840,8 +840,8 @@ impl Bodies {
     /// exact frame-end y on 72 of 72 steady sliding frames from Studio's own frame-start y, maxCorr and vy. One add of
     /// (v + c)·dt misses 21 of them by 1 or 2 float32 ulps, and the velocity step first misses 2 (FRICTION-O L5).
     /// The first add is f32(c)·dt, and on some landings that is one ulp off Studio's maxCorr. On filters/solid-touch-ended
-    /// (residue 1, f14), ree's f64 shift rounds to Studio's 0.0452023409, but f32(c)·dt gives 0.0452023447. Adding
-    /// f32(shift) instead fixes those landings and breaks as many joint and overlap rows at f1, because ree's f64 shift is
+    /// (residue 1, f14), r-engine's f64 shift rounds to Studio's 0.0452023409, but f32(c)·dt gives 0.0452023447. Adding
+    /// f32(shift) instead fixes those landings and breaks as many joint and overlap rows at f1, because r-engine's f64 shift is
     /// only within about 1e-7 of Studio's float32 position stage.
     pub fn integrate_pose_from(&mut self, id: BodyId, origin: Vec3, position_dt: f32, dt: f32) {
         self.meta[id].last_pose_dt = position_dt;

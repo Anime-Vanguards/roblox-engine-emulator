@@ -131,7 +131,7 @@ index 9ff5d42..478b574 100644
  #[cfg(feature = "mlua")]
  pub use crate::shared::userdata::*;
 +
-+/// A playing client's datatypes answer getmetatable with "The metatable is locked" (Studio 0.747: every datatype, ree's
++/// A playing client's datatypes answer getmetatable with "The metatable is locked" (Studio 0.747: every datatype, r-engine's
 +/// tools/parity/probes/datatype_edges.luau and datatype_edges_more.luau `metatable`), where mlua's registered metatables
 +/// hold `__metatable = false`. Each type's metatable is shared by all its values, so one sample of each is enough.
 +#[cfg(feature = "mlua")]
@@ -228,7 +228,7 @@ index 0000000..beec861
 --- /dev/null
 +++ b/crates/lune-roblox/src/datatypes/script_error.rs
 @@ -0,0 +1,706 @@
-+//! Datatype errors as a script sees them in a Roblox client (measured in a playing client, Studio 0.747: ree's
++//! Datatype errors as a script sees them in a Roblox client (measured in a playing client, Studio 0.747: r-engine's
 +//! tools/parity/probes/datatype_errors.luau): a plain string, after the calling line's position where the client's Luau
 +//! checks raise it (`invalid argument #2 (Vector2 expected, got number)`), alone where its reflection raises it
 +//! (`Unable to cast double to Vector2`, `Argument 3 missing or nil`) or a type's own code does, and never with a
@@ -318,8 +318,8 @@ index 0000000..beec861
 +    }
 +}
 +
-+/// Whether a chunk is code a client has none of: mlua's own Luau (`__mlua_index`) and the host's (ree names its chunks
-+/// `rur.*` and `ree.*`), which stand in for what a client does in C++.
++/// Whether a chunk is code a client has none of: mlua's own Luau (`__mlua_index`) and the host's (r-engine names its chunks
++/// `r-interface.*` and `r-engine.*`), which stand in for what a client does in C++.
 +fn internal_chunk(source: &[u8]) -> bool {
 +    let name = source.strip_prefix(b"=").or_else(|| source.strip_prefix(b"@")).unwrap_or(source);
 +    name.starts_with(b"__mlua") || name.starts_with(b"r-interface.") || name.starts_with(b"r-engine.")
@@ -403,7 +403,7 @@ index 0000000..beec861
 +}
 +
 +/// The name of a userdata mlua did not make, as typeof gives it: its `__type`, else the name the host registered for it
-+/// (ree's prelude proxies, Axes or RaycastParams: [`host_type_name`]).
++/// (r-engine's prelude proxies, Axes or RaycastParams: [`host_type_name`]).
 +fn foreign_type_name(ud: &LuaAnyUserData) -> Option<String> {
 +    let lua = ud.weak_lua().try_upgrade()?;
 +    unsafe {
@@ -418,7 +418,7 @@ index 0000000..beec861
 +}
 +
 +/// The name the builtin typeof gives a table or a userdata without `__type`: the host's own name for it when it registered
-+/// one (lua_settypeofnames: ree's prelude proxies, Axes, RaycastParams, a SharedTable), else the basic type's.
++/// one (lua_settypeofnames: r-engine's prelude proxies, Axes, RaycastParams, a SharedTable), else the basic type's.
 +///
 +/// # Safety
 +/// `state` must be a live thread and `index` a valid stack index.
@@ -606,7 +606,7 @@ index 0000000..beec861
 +    }
 +}
 +
-+/// What a datatype does with a member it lacks, as a playing client does (Studio 0.747, ree's
++/// What a datatype does with a member it lacks, as a playing client does (Studio 0.747, r-engine's
 +/// tools/parity/probes/datatype_errors.luau): raises `Nope is not a valid member of Vector2` for a string key, without a
 +/// position, in a type with methods (Vector2, CFrame, UDim2, Color3, Region3, Ray), and `'Nope' is not a valid member of
 +/// UDim`, the key quoted and a number key too (`'1'`), in a type without (UDim, Rect, Vector3int16, NumberRange, ...);
@@ -748,7 +748,7 @@ index 0000000..beec861
 +    }
 +}
 +
-+/// What an assignment to a datatype raises, as a playing client raises it (Studio 0.747, ree's
++/// What an assignment to a datatype raises, as a playing client raises it (Studio 0.747, r-engine's
 +/// tools/parity/probes/datatype_errors.luau): `X member of Vector2 is read-only and cannot be assigned to` for a property
 +/// (a member whose value is no function), `Nope is not a valid member of UDim` for anything else (a method, a key the type
 +/// lacks, a number key: `1 is not a valid member of Vector2`), unquoted on every type, without a position; a key of
@@ -834,10 +834,10 @@ index 0000000..beec861
 +    fn lua_workhostnanos(state: *mut ffi::lua_State, nanos: std::ffi::c_int);
 +}
 +
-+/// What a playing client spends on a datatype's missing member beyond the error the VM counts for its throw (ree's cost.rs
++/// What a playing client spends on a datatype's missing member beyond the error the VM counts for its throw (r-engine's cost.rs
 +/// MEMBER_MISSED, 2.75 us, less SCRIPT_ERROR, 2.1), in nanoseconds: a read, a `:` call or a write of a member the type lacks
 +/// (Studio 0.747, a headless client and a server, two sessions each, beside FindFirstChild(nil) in the same sample: CFrame.Nope
-+/// 2.78-2.84 us, UDim2 2.80-2.91, Color3 2.69-2.86, `CFrame.X = 1` 2.84-2.94, where ree's 2.14 was the throw alone), charged to the
++/// 2.78-2.84 us, UDim2 2.80-2.91, Color3 2.69-2.86, `CFrame.X = 1` 2.84-2.94, where r-engine's 2.14 was the throw alone), charged to the
 +/// script whose line reads it.
 +const MEMBER_MISSED_NANOS: std::ffi::c_int = 650;
 +
@@ -957,7 +957,7 @@ index 8cec57a..566674b 100644
 -        type ArgsRgb = (u8, u8, u8);
 -        type ArgsColor3 = LuaUserDataRef<Color3>;
 -
-+        // BrickColor.new as a playing client parses it (Studio 0.747, ree's tools/parity/probes/datatype_errors.luau):
++        // BrickColor.new as a playing client parses it (Studio 0.747, r-engine's tools/parity/probes/datatype_errors.luau):
 +        // 0 args -> Really black (1003); 1 arg -> number/numeric string (truncated u16, else Medium stone grey),
 +        // non-numeric string (by name), Color3, or invalid argument #1 to 'new' (Color3 expected, got <type>);
 +        // 2+ args -> (r, g, b) components where non-numbers/missing default to 0.
@@ -1020,7 +1020,7 @@ index 8cec57a..566674b 100644
 +        // Roblox's documentation: a zero-based index (0 through 127); "An error is thrown if the
 +        // index is out of bounds" (the message is not measured in Studio)
 +        // (the index as a playing client's reflection casts it to an int: "Argument 1 missing or nil", "Unable to cast
-+        // string to int", a boolean 1 or 0; Studio 0.747, ree's tools/parity/probes/datatype_errors.luau)
++        // string to int", a boolean 1 or 0; Studio 0.747, r-engine's tools/parity/probes/datatype_errors.luau)
 +        let brick_color_palette = |lua: &Lua, args: LuaMultiValue| {
 +            let index = match args.front() {
 +                None | Some(LuaValue::Nil) => return Err(argument_missing(1)),
@@ -1031,7 +1031,7 @@ index 8cec57a..566674b 100644
 +                Ok(color_from_number(BRICK_COLOR_PALETTE[index as usize]))
              } else {
 -                Err(LuaError::RuntimeError("Invalid index".to_string()))
-+                // (a playing client's message: Studio 0.747, ree's tools/parity/probes/datatype_errors.luau)
++                // (a playing client's message: Studio 0.747, r-engine's tools/parity/probes/datatype_errors.luau)
 +                Err(script_error(format!("palette index out of bounds ({})", index as i64), false))
              }
          };
@@ -1040,7 +1040,7 @@ index 8cec57a..566674b 100644
              Ok(color_from_number(*number.unwrap()))
          };
  
-+        // (a client's library answers New too: measured, ree's tools/parity/probes/camelcase.luau)
++        // (a client's library answers New too: measured, r-engine's tools/parity/probes/camelcase.luau)
          let mut builder = TableBuilder::new(lua)?
              .with_function("new", brick_color_new)?
 +            .with_function("New", brick_color_new)?
@@ -1056,7 +1056,7 @@ index 8cec57a..566674b 100644
 +        // (a member it lacks raises as a client's does: datatypes::script_error::UnknownMembers)
 +        fields.add_meta_field("__index", crate::datatypes::script_error::UnknownMembers::without_methods("BrickColor"));
 +        // Roblox answers Number / Name and the deprecated number / name, and only the lowercase r / g / b ('R' is not a valid
-+        // member of BrickColor): measured in a client, ree's tools/parity/probes/camelcase.luau
++        // member of BrickColor): measured in a client, r-engine's tools/parity/probes/camelcase.luau
          fields.add_field_method_get("Number", |_, this| Ok(this.number));
 +        fields.add_field_method_get("number", |_, this| Ok(this.number));
          fields.add_field_method_get("Name", |_, this| Ok(this.name));
@@ -1159,7 +1159,7 @@ index 8cec57a..566674b 100644
 +// The brick colour nearest 0-1 components, as a client's BrickColor.new(r, g, b) and BrickColor.new(Color3) pick it: each
 +// brick colour as its Color (its bytes times 1/255 in float32), each channel's difference in float32, then |dr| + |dg|,
 +// then + |db|, the least over every brick colour in number order and the lowest number on a tie (fitted with no miss
-+// over all 8,128 midpoints of two palette colours, Studio 0.747, ree's tools/parity/probes/datatype_edges.luau; a
++// over all 8,128 midpoints of two palette colours, Studio 0.747, r-engine's tools/parity/probes/datatype_edges.luau; a
 +// difference with the bytes divided by 255 missed 179). Lune summed the signed differences of 0-255 bytes.
 +fn color_from_rgb(r: f32, g: f32, b: f32) -> BrickColor {
 +    let unit = 1.0f32 / 255.0;
@@ -1217,11 +1217,11 @@ index 5c5511e..f530d57 100644
 +/// What Studio spends on each CFrame operation beyond the instructions that reach it (the loads, the
 +/// call, the loop around it), in nanoseconds, so that the work clock's cost for a CFrame operation in a
 +/// loop is Studio's (an op_cost probe, one body run in a lobby's playtest client and
-+/// in ree). Negative where the call alone already counts more than Studio spent on all of it.
++/// in r-engine). Negative where the call alone already counts more than Studio spent on all of it.
 +pub mod price {
 +    //! Nanoseconds beyond what the instructions that reach the operation count (the loads, the call, the loop
 +    //! around it). Each is the lobby playtest client's median of four runs (the op_cost probe's
-+    //! `datatype` rows, in its client DataModel) less what ree counts for the same
++    //! `datatype` rows, in its client DataModel) less what r-engine counts for the same
 +    //! loop with no price (the VM's own charge for the call: 1.6 for a member, 15.1 for a method, 28-31 for a
 +    //! constructor the prelude wraps). A CFrame the operation returns is a userdata the garbage collector
 +    //! sweeps, which a client with a big heap pays for: the same operations in an empty test place cost
@@ -1234,7 +1234,7 @@ index 5c5511e..f530d57 100644
 +    //! 18-42 ns (median 24.5), `* CFrame.identity` 20-39 (24.6), `== CFrame.identity` 15-26 (22.2); the same
 +    //! operations in the op_cost loop of the lobby client read 69, 62 and (not probed). A cut that removes them
 +    //! from per-frame code (a rig's per-frame cuts) is priced from the first set; a loop of thousands of them reads
-+    //! about 40 ns low per operation in ree, as the test place's loop does.
++    //! about 40 ns low per operation in r-engine, as the test place's loop does.
 +    //!
 +    //! `:ToObjectSpace`, `:Lerp`, `.Rotation`, `CFrame.Angles` and `CFrame.fromEulerAngles*` follow: the same
 +    //! rig-frame bench (a match place's client, three runs, six readings each, medians in ns): ToObjectSpace 28.9 (24-64),
@@ -1287,9 +1287,9 @@ index 5c5511e..f530d57 100644
 +    pub const LOOK_AT: i32 = 55;
 +    /// `:FuzzyEq` comparing both parts, and answering from the position alone (a client stops at a position that differs). The
 +    /// parity bench's rows (a rendered client of a game's match place, six sessions of the whole corpus on a busy machine, each
-+    /// row scaled by its session's median ree / client over the datatype family's fit rows, 0.55-0.69, to the reference sessions'
++    /// row scaled by its session's median r-engine / client over the datatype family's fit rows, 0.55-0.69, to the reference sessions'
 +    /// speed): a pair a micro-stud apart 26.5 ns whole (25.0-28.5), a pair a stud apart 15.5 (12.3-17.5), where the call counts
-+    /// 15.9 here; held out, two CFrames apart in both with an eps given 17.7 (ree 16.4).
++    /// 15.9 here; held out, two CFrames apart in both with an eps given 17.7 (r-engine 16.4).
 +    pub const FUZZY_EQ: i32 = 11;
 +    pub const FUZZY_EQ_MOVED: i32 = 0;
 +    /// (not measured)
@@ -1533,7 +1533,7 @@ index 5c5511e..f530d57 100644
 +
 +/// An Enum.RotationOrder argument (the host's Enum items print as "Enum.RotationOrder.XYZ"; none is XYZ): the
 +/// order's name. Angles go by the letters of the name, x y z. Anything else is a playing client's error, without a
-+/// position (Studio 0.747, ree's tools/parity/probes/datatype_errors.luau): `Invalid type 'KeyCode' for enum
++/// position (Studio 0.747, r-engine's tools/parity/probes/datatype_errors.luau): `Invalid type 'KeyCode' for enum
 +/// 'RotationOrder'` for an item of another enum, `Invalid value for enum 'RotationOrder'` for any other value, nil
 +/// passed as one too.
 +fn rotation_order(order: Option<&LuaValue>, function: &str) -> LuaResult<&'static str> {
@@ -1628,7 +1628,7 @@ index 5c5511e..f530d57 100644
      fn create_exports_table(lua: Lua) -> LuaResult<LuaTable> {
 -        let cframe_angles = |_: &Lua, (rx, ry, rz): (f32, f32, f32)| {
 -            Ok(CFrame(Mat4::from_euler(EulerRot::XYZ, rx, ry, rz)))
-+        // The constructors check their arguments as a playing client does (Studio 0.747, ree's
++        // The constructors check their arguments as a playing client does (Studio 0.747, r-engine's
 +        // tools/parity/probes/datatype_errors.luau): Angles, fromEulerAnglesXYZ / YXZ, fromOrientation and fromAxisAngle
 +        // go through its reflection, which casts the last argument first ("Argument 3 missing or nil", "Unable to cast
 +        // string to float"; a boolean is 1 or 0); the others as its Luau checks do, naming the constructor, from the
@@ -1723,7 +1723,7 @@ index 5c5511e..f530d57 100644
 +            let rz = if matches!(args.get(3), None | Some(LuaValue::Nil)) { None } else { Some(vector_arg(lua, &args, 4, "fromMatrix")?) };
 +            charge_host_nanos(lua, price::NEW_MATRIX);
 +            // (a missing Z column is X cross Y, made a unit vector only when its square is above 1e-12: a shorter one,
-+            // a zero one and a not-a-number one stay as they are; Studio 0.747, ree's tools/parity/probes/datatype_edges.luau
++            // a zero one and a not-a-number one stay as they are; Studio 0.747, r-engine's tools/parity/probes/datatype_edges.luau
 +            // and datatype_edges_more.luau `frommatrix`)
 +            let z = rz.map_or_else(
 +                || {
@@ -1781,7 +1781,7 @@ index 5c5511e..f530d57 100644
 +        // new: 0 arguments (the identity), 1 (a position), 2 (a position looking at a point), 3 (three numbers), 7 (a
 +        // position and a quaternion) or 12 (a position and a matrix); any other count is the client's count error. Its
 +        // numbers read as a client reads them: a number or a string Luau reads as one, anything else 0 (CFrame.new(1, 2,
-+        // "x") is at 1, 2, 0, and three Vector3s are the identity: there is no look form with an up; Studio 0.747, ree's tools/parity/probes/datatype_errors.luau)
++        // "x") is at 1, 2, 0, and three Vector3s are the identity: there is no look form with an up; Studio 0.747, r-engine's tools/parity/probes/datatype_errors.luau)
 +        let cframe_new = |lua: &Lua, args: LuaMultiValue| {
 +            charge_host_nanos(lua, match (args.len(), args.front()) {
 +                (1, _) => price::NEW_VECTOR,
@@ -1934,7 +1934,7 @@ index 5c5511e..f530d57 100644
 -        fields.add_field_method_get("UpVector", |_, this| Ok(Vector3(this.orientation().y_axis)));
 -        fields.add_field_method_get("LookVector", |_, this| {
 -            Ok(Vector3(-this.orientation().z_axis))
-+        // (and the lowercase x / y / z, measured in a client: ree's tools/parity/probes/camelcase.luau)
++        // (and the lowercase x / y / z, measured in a client: r-engine's tools/parity/probes/camelcase.luau)
 +        for name in ["X", "x"] {
 +            fields.add_field_method_get(name, |lua, this| {
 +                charge_host_nanos(lua, price::MEMBER);
@@ -2009,7 +2009,7 @@ index 5c5511e..f530d57 100644
 -                translation,
 -            )))
 +        // Methods, and the deprecated lowercase names Roblox still answers, with a playing client's argument errors (Studio
-+        // 0.747, ree's tools/parity/probes/datatype_errors.luau): Inverse and Lerp go through its reflection ("Argument 1
++        // 0.747, r-engine's tools/parity/probes/datatype_errors.luau): Inverse and Lerp go through its reflection ("Argument 1
 +        // missing or nil", "Unable to cast double to CoordinateFrame"), Lerp checking self, then the alpha, then the goal;
 +        // the others are checked as its Luau checks them, from the calling line (self named as a `.` call names it, a later
 +        // argument as a `:` call does), and the spaces take any number of frames or points after self
@@ -2216,7 +2216,7 @@ index 5c5511e..f530d57 100644
 -        methods.add_method("ToEulerAnglesYXZ", |_, this, ()| {
 -            let (ry, rx, rz) = Quat::from_mat4(&this.0).to_euler(EulerRot::YXZ);
 -            Ok((rx, ry, rz))
-+        // (and their lowercase names, measured in a client: ree's tools/parity/probes/camelcase.luau)
++        // (and their lowercase names, measured in a client: r-engine's tools/parity/probes/camelcase.luau)
 +        aliased_named!(methods, ["ToEulerAnglesYXZ", "toEulerAnglesYXZ"], |name| move |lua: &Lua, args: LuaMultiValue| {
 +            let this = luau_self::<CFrame>(&args, name, "CFrame")?;
 +            charge_host_nanos(lua, price::EULER);
@@ -2354,7 +2354,7 @@ index 5c5511e..f530d57 100644
 +        .skip(1)
 +        .map(|(index, value)| VectorArg::from_lua(value.clone(), lua).map(|v| v.0).map_err(|_| invalid_method_arg(index + 1, name, "Vector3", value)))
 +        .collect::<LuaResult<Vec<_>>>()?;
-+    // (nothing after self is one zero vector, as a playing client answers: Studio 0.747, ree's datatype_errors.luau)
++    // (nothing after self is one zero vector, as a playing client answers: Studio 0.747, r-engine's datatype_errors.luau)
 +    Ok((this, if points.is_empty() { vec![Vec3::ZERO] } else { points }))
 +}
 +
@@ -2479,7 +2479,7 @@ index 51b6a43..e579b1c 100644
 -        let color3_from_hsv = |_: &Lua, (h, s, v): (f32, f32, f32)| {
 -            // https://axonflux.com/handy-rgb-to-hsl-and-rgb-to-hsv-color-model-c
 +        // (fewer than three arguments is the client's own message, without a position; the three read as a client reads
-+        // them, a string Luau reads as a number included and anything else 0: Studio 0.747, ree's tools/parity/probes/datatype_errors.luau)
++        // them, a string Luau reads as a number included and anything else 0: Studio 0.747, r-engine's tools/parity/probes/datatype_errors.luau)
 +        let color3_from_hsv = |lua: &Lua, args: LuaMultiValue| {
 +            if args.len() < 3 {
 +                return Err(script_error("Color3.fromHSV requires three arguments", false));
@@ -2499,7 +2499,7 @@ index 51b6a43..e579b1c 100644
  
 -        let color3_from_hex = |_: &Lua, hex: String| {
 +        // (no argument is the client's own message; a number is its text, as Luau turns one into a string; any other value is
-+        // malformed text: Studio 0.747, ree's tools/parity/probes/datatype_errors.luau)
++        // malformed text: Studio 0.747, r-engine's tools/parity/probes/datatype_errors.luau)
 +        let color3_from_hex = |lua: &Lua, args: LuaMultiValue| {
 +            let hex = match args.front() {
 +                None => return Err(script_error("Color3.fromHex requires one argument", false)),
@@ -2560,7 +2560,7 @@ index 51b6a43..e579b1c 100644
          fields.add_field_method_get("R", |_, this| Ok(this.r));
          fields.add_field_method_get("G", |_, this| Ok(this.g));
          fields.add_field_method_get("B", |_, this| Ok(this.b));
-+        // (Roblox's deprecated lowercase names, measured in a client: ree's tools/parity/probes/camelcase.luau)
++        // (Roblox's deprecated lowercase names, measured in a client: r-engine's tools/parity/probes/camelcase.luau)
 +        fields.add_field_method_get("r", |_, this| Ok(this.r));
 +        fields.add_field_method_get("g", |_, this| Ok(this.g));
 +        fields.add_field_method_get("b", |_, this| Ok(this.b));
@@ -2606,7 +2606,7 @@ index 51b6a43..e579b1c 100644
 -            Ok((hue, sat, max))
 +        // a + (b - a) * t per channel in floats (Studio 0.744, tools/parity/probes/datatypes.luau)
 +        // (a playing client's reflection checks self, then the alpha, then the goal: "Argument 3 missing or nil", "Unable
-+        // to cast double to Color3"; ToHSV and ToHex check self in Luau, from the calling line; Studio 0.747, ree's
++        // to cast double to Color3"; ToHSV and ToHex check self in Luau, from the calling line; Studio 0.747, r-engine's
 +        // tools/parity/probes/datatype_errors.luau)
 +        let lerp = |lua: &Lua, args: LuaMultiValue| {
 +            let this = reflected_arg::<Color3>(&args, 1, "Color3")?;
@@ -2761,7 +2761,7 @@ index 030be16..d8c791f 100644
 +                // Studio's message for a missing or non-table argument
                  Err(LuaError::RuntimeError(
 -                    "Invalid arguments to constructor".to_string(),
-+                    // (with its full stop, as a playing client's: Studio 0.747, ree's datatype_errors.luau)
++                    // (with its full stop, as a playing client's: Studio 0.747, r-engine's datatype_errors.luau)
 +                    "ColorSequence.new(): table expected.".to_string(),
                  ))
              }
@@ -2816,7 +2816,7 @@ index 101a1f4..e37921d 100644
  
      fn create_exports_table(lua: Lua) -> LuaResult<LuaTable> {
 +        // (the time checked as a client's Luau checks it, naming the constructor; a color that is no Color3 is the client's
-+        // own message, without a position: Studio 0.747, ree's tools/parity/probes/datatype_errors.luau)
++        // own message, without a position: Studio 0.747, r-engine's tools/parity/probes/datatype_errors.luau)
          let color_sequence_keypoint_new =
 -            |_: &Lua, (time, color): (f32, LuaUserDataRef<Color3>)| {
 +            |lua: &Lua, args: LuaMultiValue| {
@@ -3125,7 +3125,7 @@ index 8c561eb..7784c6d 100644
 +    /// float steps inside 1 and -1 (|m| < 0.9999996), asinf of it and atan2f for the other two; at gimbal lock (`m` nearer, at
 +    /// or past 1 or -1, and not-a-number, which fails `m < lock`), the middle angle is a quarter turn (the float of pi / 2,
 +    /// signed as asin would sign it), the last axis's angle is +0 and the first axis's angle carries the free rotation, atan2f
-+    /// of two terms the lock leaves. Measured to the bit for all six orders (Studio 0.747, ree's datatype_edges.luau `euler`,
++    /// of two terms the lock leaves. Measured to the bit for all six orders (Studio 0.747, r-engine's datatype_edges.luau `euler`,
 +    /// datatype_edges_more.luau `lock`, `quarter`; euler_lock.luau: 1 - 7 float steps locks, 1 - 8 does not, wherever m is).
 +    pub fn to_euler(order: &str, r: &Rot) -> (f32, f32, f32) {
 +        let (half, lock) = (std::f64::consts::FRAC_PI_2 as f32, 0.9999996_f32);
@@ -3261,7 +3261,7 @@ index 8c561eb..7784c6d 100644
 +    /// the first two columns), `right = (look x up).Unit`; when `|look x up|^2` is below 2.5e-13 (|look x up| below 5e-7,
 +    /// measured to the float step on both sides), `look x X` instead, and `look x Y` when that is below it too;
 +    /// `up = right x look`; the columns right, up, -look. A zero direction gives not-a-number, as in Roblox (Studio 0.747,
-+    /// ree's tools/parity/probes/cframe_order.luau, datatype_edges.luau `lookat` and datatype_edges_more.luau `lookat`).
++    /// r-engine's tools/parity/probes/cframe_order.luau, datatype_edges.luau `lookat` and datatype_edges_more.luau `lookat`).
 +    pub fn look_along(direction: Vec3, up: Vec3) -> Rot {
 +        const PARALLEL: f32 = 2.5e-13;
 +        let look = unit3(direction);
@@ -3479,7 +3479,7 @@ index dad586f..dd9a5de 100644
 +        // Roblox's documentation: "The minimum must be less than or equal to maximum" (not measured
 +        // in Studio; the message is rbxmk's wording). Lune swapped the two instead.
 +        // (the minimum checked as a client's Luau checks it, naming the constructor; a maximum that is no number is none:
-+        // Studio 0.747, ree's tools/parity/probes/datatype_errors.luau)
++        // Studio 0.747, r-engine's tools/parity/probes/datatype_errors.luau)
 +        let number_range_new = |lua: &Lua, args: LuaMultiValue| {
 +            let min = ctor_number(lua, &args, 1, "new")? as f32;
 +            match args.get(1).and_then(|value| luau_number(lua, value)).map(|max| max as f32) {
@@ -3523,7 +3523,7 @@ index d817d06..79f148c 100644
 +pub(crate) const MAX_SEQUENCE_KEYPOINTS: usize = 20;
 +
 +/// How far the first and last times may be from 0 and 1, in float32 (Studio 0.747: 0.0001 and 0.99995 pass, 0.9999
-+/// fails; ree's tools/parity/probes/datatype_edges.luau).
++/// fails; r-engine's tools/parity/probes/datatype_edges.luau).
 +const SEQUENCE_END_TOLERANCE: f32 = 1e-4;
 +
 +/// The keypoints of a sequence constructor's table, read as Roblox reads them: at most 20, each a
@@ -3707,7 +3707,7 @@ index 17218fe..d959b43 100644
  
      fn create_exports_table(lua: Lua) -> LuaResult<LuaTable> {
 +        // (time and value checked as a client's Luau checks them, naming the constructor; an envelope that is no number is
-+        // 0: Studio 0.747, ree's tools/parity/probes/datatype_errors.luau)
++        // 0: Studio 0.747, r-engine's tools/parity/probes/datatype_errors.luau)
          let number_sequence_keypoint_new =
 -            |_: &Lua, (time, value, envelope): (f32, f32, Option<f32>)| {
 +            |lua: &Lua, args: LuaMultiValue| {
@@ -3716,7 +3716,7 @@ index 17218fe..d959b43 100644
 +                let envelope = args.get(2).and_then(|value| luau_number(lua, value)).map(|envelope| envelope as f32);
 +                super::charge_host_nanos(lua, super::datatype_price::KEYPOINT_NEW);
 +                // (a negative envelope is kept, though Roblox's documentation says it "must be a non-negative number":
-+                // -1 reads -1 in Studio 0.747, ree's datatype_edges.luau)
++                // -1 reads -1 in Studio 0.747, r-engine's datatype_edges.luau)
 +                let envelope = envelope.unwrap_or_default();
                  Ok(NumberSequenceKeypoint {
                      time,
@@ -4103,7 +4103,7 @@ index 5d172af..5e50cec 100644
 -                })
 -            };
 +        // (two Vector3s checked as a client's Luau checks them, naming the constructor; one not passed is the zero vector:
-+        // Studio 0.747, ree's tools/parity/probes/datatype_errors.luau)
++        // Studio 0.747, r-engine's tools/parity/probes/datatype_errors.luau)
 +        let ray_new = |lua: &Lua, args: LuaMultiValue| {
 +            let origin = optional_vector_arg(lua, &args, 1, "new")?;
 +            let direction = optional_vector_arg(lua, &args, 2, "new")?;
@@ -4132,7 +4132,7 @@ index 5d172af..5e50cec 100644
 +        fields.add_meta_field("__namecall", members.namecall());
 +        fields.add_field_method_get("Origin", |_, this| Ok(native_vector(this.origin)));
 +        fields.add_field_method_get("Direction", |_, this| Ok(native_vector(this.direction)));
-+        // (and Roblox's deprecated lowercase name, measured in a client: ree's tools/parity/probes/camelcase.luau)
++        // (and Roblox's deprecated lowercase name, measured in a client: r-engine's tools/parity/probes/camelcase.luau)
 +        for name in ["Unit", "unit"] {
 +            fields.add_field_method_get(name, |_, this| {
 +                Ok(Ray {
@@ -4223,7 +4223,7 @@ index e6d2b8b..51afc91 100644
 -                ))
 +        // Rect.new() (empty), Rect.new(min, max) with two Vector2s checked as a client's Luau checks them, or Rect.new(x0,
 +        // y0, x1, y1) with four numbers read as a client reads them (a string Luau reads as one, anything else 0), the corners
-+        // put in order; any other count is the client's count error, without a position (Studio 0.747, ree's tools/parity/probes/datatype_errors.luau)
++        // put in order; any other count is the client's count error, without a position (Studio 0.747, r-engine's tools/parity/probes/datatype_errors.luau)
 +        let rect_new = |lua: &Lua, args: LuaMultiValue| match args.len() {
 +            0 => Ok(Rect::new(Vec2::ZERO, Vec2::ZERO)),
 +            2 => {
@@ -4260,7 +4260,7 @@ index e6d2b8b..51afc91 100644
 -        methods.add_meta_method(LuaMetaMethod::Add, userdata_impl_add);
 -        methods.add_meta_method(LuaMetaMethod::Sub, userdata_impl_sub);
 +        // (no arithmetic: a client's -rect, rect + x and rect - x are the VM's 'attempt to perform arithmetic (unm) on Rect',
-+        // and an operand that is a Vector2 or a CFrame runs its own operator; Studio 0.747, ree's tools/parity/probes/datatype_errors.luau)
++        // and an operand that is a Vector2 or a CFrame runs its own operator; Studio 0.747, r-engine's tools/parity/probes/datatype_errors.luau)
      }
  }
  
@@ -4298,7 +4298,7 @@ index ec843ac..b1f2986 100644
 -                    max: max.0,
 -                })
 +        // (two Vector3s checked as a client's Luau checks them, naming the constructor; one not passed is the zero vector:
-+        // Studio 0.747, ree's tools/parity/probes/datatype_errors.luau)
++        // Studio 0.747, r-engine's tools/parity/probes/datatype_errors.luau)
 +        let region3_new = |lua: &Lua, args: LuaMultiValue| {
 +            let vector_at = |index: usize| -> LuaResult<Vec3> {
 +                match args.get(index - 1) {
@@ -4336,7 +4336,7 @@ index ec843ac..b1f2986 100644
          // Methods
 -        methods.add_method("ExpandToGrid", |_, this, resolution: f32| {
 +        // (a playing client's reflection checks the resolution, then self: "Argument 2 missing or nil", "Unable to cast
-+        // string to float", "Unable to cast double to Region3"; Studio 0.747, ree's tools/parity/probes/datatype_errors.luau)
++        // string to float", "Unable to cast double to Region3"; Studio 0.747, r-engine's tools/parity/probes/datatype_errors.luau)
 +        methods.add_function("ExpandToGrid", |lua, args: LuaMultiValue| {
 +            let resolution = reflected_float_arg(lua, &args, 2)? as f32;
 +            let this = reflected_arg::<Region3>(&args, 1, "Region3")?;
@@ -4361,7 +4361,7 @@ index ec843ac..b1f2986 100644
 +    /// The region's corners as a remote carries them: a client holds a region as its centre and size and sends the
 +    /// corners centre -/+ half the size, in float32, which the receiver makes its region of (Region3.new(Vector3.new(-1, 0,
 +    /// 0), Vector3.new(1.1, 1, 1)) arrives centred at x 0.049999982, not 0.050000012, and unequal to the one made there:
-+    /// Roblox 0.747, ree's tools/parity/probes/loopback/remote_datatypes.luau). `From<Region3> for DomRegion3`
++    /// Roblox 0.747, r-engine's tools/parity/probes/loopback/remote_datatypes.luau). `From<Region3> for DomRegion3`
 +    /// rounds each fractional part to 1/65536 instead (for files).
 +    pub fn sent(&self) -> DomRegion3 {
 +        let (center, half) = ((self.min + self.max) * 0.5, (self.max - self.min) * 0.5);
@@ -4394,7 +4394,7 @@ index 27859c5..e0b5ea5 100644
 -                })
 -            };
 +        // (two Vector3int16s checked as a client's Luau checks them, naming the constructor; one not passed is zero:
-+        // Studio 0.747, ree's tools/parity/probes/datatype_errors.luau)
++        // Studio 0.747, r-engine's tools/parity/probes/datatype_errors.luau)
 +        let region3int16_new = |_: &Lua, args: LuaMultiValue| {
 +            let min = optional_ctor_arg::<Vector3int16>(&args, 1, "new", "Vector3int16")?.map_or(Default::default(), |v| v.0);
 +            let max = optional_ctor_arg::<Vector3int16>(&args, 2, "new", "Vector3int16")?.map_or(Default::default(), |v| v.0);
@@ -4477,7 +4477,7 @@ index 3859bcf..f6cba4b 100644
 +            userdata_impl_unm(lua, this, ())
 +        });
 +        // (two UDims, whichever side: a client raises "invalid argument #2 (UDim expected, got number)" from the calling
-+        // line, Studio 0.747, ree's tools/parity/probes/datatype_errors.luau)
++        // line, Studio 0.747, r-engine's tools/parity/probes/datatype_errors.luau)
 +        methods.add_meta_function(LuaMetaMethod::Add, |lua, (lhs, rhs): (LuaValue, LuaValue)| {
 +            let (a, b) = same_operands::<UDim>(&lhs, &rhs, "UDim")?;
 +            super::charge_host_nanos(lua, super::datatype_price::ARITHMETIC);
@@ -4623,11 +4623,11 @@ index f285fce..47b051f 100644
 -                })
 -            },
 -        );
-+        // (and Roblox's deprecated lowercase name, measured in a client: ree's tools/parity/probes/camelcase.luau)
++        // (and Roblox's deprecated lowercase name, measured in a client: r-engine's tools/parity/probes/camelcase.luau)
 +        // Each scale is a + (b - a) * t in floats, each offset the same rounded half away from zero (Studio 0.744,
 +        // tools/parity/probes/datatypes.luau)
 +        // (a playing client's reflection checks self, then the alpha, then the goal: "Argument 3 missing or nil", "Unable
-+        // to cast double to UDim2"; Studio 0.747, ree's tools/parity/probes/datatype_errors.luau)
++        // to cast double to UDim2"; Studio 0.747, r-engine's tools/parity/probes/datatype_errors.luau)
 +        let lerp = |lua: &Lua, args: LuaMultiValue| {
 +            let this = reflected_arg::<UDim2>(&args, 1, "UDim2")?;
 +            let alpha = reflected_float_arg(lua, &args, 3)? as f32;
@@ -4733,7 +4733,7 @@ index 3cae60e..485b514 100644
 -        // Methods
 -        methods.add_method("Angle", |_, this, rhs: LuaUserDataRef<Vector2>| {
 -            Ok(this.0.angle_to(rhs.0))
-+        // Methods, with a playing client's argument errors (Studio 0.747, ree's tools/parity/probes/datatype_errors.luau).
++        // Methods, with a playing client's argument errors (Studio 0.747, r-engine's tools/parity/probes/datatype_errors.luau).
 +        // Abs, Ceil, Floor, Sign, Angle, FuzzyEq, Max and Min are checked as the client's Luau checks them, from the calling
 +        // line (self named as a `.` call names it, a later argument as a `:` call does); Cross, Dot and Lerp go through its
 +        // reflection ("Argument 2 missing or nil", "Unable to cast double to Vector2"), each in the order it checks.
@@ -4816,7 +4816,7 @@ index 3cae60e..485b514 100644
 -        methods.add_method("Ceil", |_, this, ()| Ok(Vector2(this.0.ceil())));
 -        methods.add_method("Floor", |_, this, ()| Ok(Vector2(this.0.floor())));
 -        methods.add_method("Sign", |_, this, ()| Ok(Vector2(this.0.signum())));
-+        // (and Roblox's deprecated lowercase name, measured in a client: ree's tools/parity/probes/camelcase.luau)
++        // (and Roblox's deprecated lowercase name, measured in a client: r-engine's tools/parity/probes/camelcase.luau)
 +        // a + (b - a) * t in floats (Studio 0.744, tools/parity/probes/cframe_order.luau); the reflection checks self, then
 +        // the alpha, then the goal
 +        let lerp = |lua: &Lua, args: LuaMultiValue| {
@@ -4941,7 +4941,7 @@ index 178dfc2..28fd18f 100644
      fn create_exports_table(lua: Lua) -> LuaResult<LuaTable> {
 -        let vector2int16_new = |_: &Lua, (x, y): (Option<i16>, Option<i16>)| {
 +        // (each component read as a client reads it: a number or a string Luau reads as one, anything else 0;
-+        // Studio 0.747, ree's tools/parity/probes/datatype_errors.luau)
++        // Studio 0.747, r-engine's tools/parity/probes/datatype_errors.luau)
 +        let vector2int16_new = |lua: &Lua, args: LuaMultiValue| {
 +            let x = args.get(0).and_then(|value| luau_number(lua, value));
 +            let y = args.get(1).and_then(|value| luau_number(lua, value));
@@ -4963,7 +4963,7 @@ index 178dfc2..28fd18f 100644
 +        fields.add_meta_field("__index", crate::datatypes::script_error::UnknownMembers::without_methods("Vector2int16"));
          fields.add_field_method_get("X", |_, this| Ok(this.0.x));
          fields.add_field_method_get("Y", |_, this| Ok(this.0.y));
-+        // (Roblox's lowercase names, measured in a client: ree's tools/parity/probes/camelcase.luau)
++        // (Roblox's lowercase names, measured in a client: r-engine's tools/parity/probes/camelcase.luau)
 +        fields.add_field_method_get("x", |_, this| Ok(this.0.x));
 +        fields.add_field_method_get("y", |_, this| Ok(this.0.y));
      }
@@ -4977,7 +4977,7 @@ index 178dfc2..28fd18f 100644
 -        methods.add_meta_method(LuaMetaMethod::Mul, userdata_impl_mul_i32);
 -        methods.add_meta_method(LuaMetaMethod::Div, userdata_impl_div_i32);
 +        // (two Vector2int16s, whichever side: a client raises "invalid argument #2 (Vector2int16 expected, got number)" from the
-+        // calling line, Studio 0.747, ree's tools/parity/probes/datatype_errors.luau)
++        // calling line, Studio 0.747, r-engine's tools/parity/probes/datatype_errors.luau)
 +        methods.add_meta_function(LuaMetaMethod::Add, |_, (lhs, rhs): (LuaValue, LuaValue)| {
 +            let (a, b) = same_operands::<Vector2int16>(&lhs, &rhs, "Vector2int16")?;
 +            Ok(a + b)
@@ -4989,7 +4989,7 @@ index 178dfc2..28fd18f 100644
 +        // * and / take a number on either side or another Vector2int16, as Vector3int16's do, but a number multiplies and
 +        // divides each component in doubles (Vector2int16(10, -10) * 1.5 is 15, -15, where a Vector3int16 truncates the
 +        // 1.5), and a division by a number 0 (or an operand that reads as 0) raises 'Divide by zero exception'
-+        // (Studio 0.747, ree's tools/parity/probes/datatype_errors.luau)
++        // (Studio 0.747, r-engine's tools/parity/probes/datatype_errors.luau)
 +        methods.add_meta_function(LuaMetaMethod::Mul, |lua, (lhs, rhs): (LuaValue, LuaValue)| {
 +            let scale = |v: Vector2int16, n: f64| Vector2int16(v.0.map(|c| x86_i32(f64::from(c) * n) as i16 as i32));
 +            Ok(match (userdata_of::<Vector2int16>(Some(&lhs)), userdata_of::<Vector2int16>(Some(&rhs))) {
@@ -5255,7 +5255,7 @@ index b273044..5031450 100644
      fn create_exports_table(lua: Lua) -> LuaResult<LuaTable> {
 -        let vector3int16_new = |_: &Lua, (x, y, z): (Option<i16>, Option<i16>, Option<i16>)| {
 +        // (each component read as a client reads it: a number or a string Luau reads as one, anything else 0;
-+        // Studio 0.747, ree's tools/parity/probes/datatype_errors.luau)
++        // Studio 0.747, r-engine's tools/parity/probes/datatype_errors.luau)
 +        let vector3int16_new = |lua: &Lua, args: LuaMultiValue| {
 +            let x = args.get(0).and_then(|value| luau_number(lua, value));
 +            let y = args.get(1).and_then(|value| luau_number(lua, value));
@@ -5281,7 +5281,7 @@ index b273044..5031450 100644
          fields.add_field_method_get("X", |_, this| Ok(this.0.x));
          fields.add_field_method_get("Y", |_, this| Ok(this.0.y));
          fields.add_field_method_get("Z", |_, this| Ok(this.0.z));
-+        // (Roblox's lowercase names, measured in a client: ree's tools/parity/probes/camelcase.luau)
++        // (Roblox's lowercase names, measured in a client: r-engine's tools/parity/probes/camelcase.luau)
 +        fields.add_field_method_get("x", |_, this| Ok(this.0.x));
 +        fields.add_field_method_get("y", |_, this| Ok(this.0.y));
 +        fields.add_field_method_get("z", |_, this| Ok(this.0.z));
@@ -5296,7 +5296,7 @@ index b273044..5031450 100644
 -        methods.add_meta_method(LuaMetaMethod::Mul, userdata_impl_mul_i32);
 -        methods.add_meta_method(LuaMetaMethod::Div, userdata_impl_div_i32);
 +        // (two Vector3int16s, whichever side: a client raises "invalid argument #2 (Vector3int16 expected, got number)" from the
-+        // calling line, Studio 0.747, ree's tools/parity/probes/datatype_errors.luau)
++        // calling line, Studio 0.747, r-engine's tools/parity/probes/datatype_errors.luau)
 +        methods.add_meta_function(LuaMetaMethod::Add, |_, (lhs, rhs): (LuaValue, LuaValue)| {
 +            let (a, b) = same_operands::<Vector3int16>(&lhs, &rhs, "Vector3int16")?;
 +            Ok(a + b)
@@ -5309,7 +5309,7 @@ index b273044..5031450 100644
 +        // and wrapped to 16) or another Vector3int16 (component by component); an operand of any other kind reads as 0,
 +        // without an error. A Vector3int16 divided by a number divides each component in doubles (x86's conversion: by 0
 +        // it is 0); a division by a Vector3int16 is an integer one, which raises the client's 'Divide by zero exception'
-+        // for a zero component (Studio 0.747, ree's tools/parity/probes/datatype_errors.luau)
++        // for a zero component (Studio 0.747, r-engine's tools/parity/probes/datatype_errors.luau)
 +        methods.add_meta_function(LuaMetaMethod::Mul, |lua, (lhs, rhs): (LuaValue, LuaValue)| {
 +            let scale = |v: Vector3int16, n: f64| {
 +                let k = x86_i32(n);
@@ -5351,13 +5351,13 @@ index b273044..5031450 100644
  
 +/// x86's conversion of a double to a 32-bit integer (cvttsd2si), which a client's int16 vector arithmetic goes through:
 +/// toward zero, and 0x80000000 for a value out of range or not a number (whose 16 low bits are 0: Vector3int16(10, -10, 7)
-+/// * 1e10 is 0, 0, 0; Studio 0.747, ree's tools/parity/probes/datatype_errors.luau).
++/// * 1e10 is 0, 0, 0; Studio 0.747, r-engine's tools/parity/probes/datatype_errors.luau).
 +pub(crate) fn x86_i32(value: f64) -> i32 {
 +    if value.is_nan() || value >= 2_147_483_648.0 || value <= -2_147_483_649.0 { i32::MIN } else { value as i32 }
 +}
 +
 +/// The number an operand of an int16 vector's * or / reads as: a number or a string Luau reads as one, anything else 0
-+/// (Vector3int16 * "x" is 0, 0, 0 in a client: Studio 0.747, ree's tools/parity/probes/datatype_errors.luau).
++/// (Vector3int16 * "x" is 0, 0, 0 in a client: Studio 0.747, r-engine's tools/parity/probes/datatype_errors.luau).
 +pub(crate) fn operand_number(lua: &Lua, value: &LuaValue) -> f64 {
 +    luau_number(lua, value).unwrap_or(0.0)
 +}

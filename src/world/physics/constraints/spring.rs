@@ -29,7 +29,7 @@ pub(super) fn emit(pair: &Pair, rows: &mut Rows<'_>, rest: f32, gains: Gains, tr
     } else if pair.next_generation && idle_springs_on() {
         // Studio 0.749 counts a SpringConstraint left at its default gains (Stiffness and Damping 0, FreeLength the start
         // distance) as a constraint: in the solver trace of measure-contact/hinge-pairs2's spring lane, frame 1 solve 285:1
-        // is [bodies 2, constraints 3, linear 7, angular 0, unilateral 2] (its two contacts and the spring), where ree, with
+        // is [bodies 2, constraints 3, linear 7, angular 0, unilateral 2] (its two contacts and the spring), where r-engine, with
         // no row, had [2, 2, 6, 0, 2]. That lane measures Stiffness 0 with Damping 0 only; a MaxForce 0 spring with gains
         // takes the same row by assumption. Like the idle rope row, the row joins its two bodies into one NextGen island
         // (the step joins the bodies of every row), so a zero-gain spring that is their only link now solves them together

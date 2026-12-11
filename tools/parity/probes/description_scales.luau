@@ -1,6 +1,6 @@
 -- How Players:CreateHumanoidModelFromDescription(Async) scales the R15 body by a HumanoidDescription's scales (src/lua/rigs.luau,
 -- "Characters" in docs/engine.md): for each description, the Humanoid's scale values and HipHeight, each part's Size, Color and
--- attachments' positions, and the ball sockets' friction torques (HipHeight and the torques on lines of their own: ree computes
+-- attachments' positions, and the ball sockets' friction torques (HipHeight and the torques on lines of their own: r-engine computes
 -- them within a float step or two).
 local Players = game:GetService("Players")
 local function Vec(V)

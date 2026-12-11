@@ -148,7 +148,7 @@ fn locate_canvas(record: &mut Record) -> (f64, f64) {
 /// in local units less the canvas's padding there, `pad` (local units), back through the scale, f32(f32(o' - pad) x s).
 /// Measured (fixtures/layout-canvas-padding.luau, a 0.747 client at 1x, 1.5x and 2x: UIPadding offsets, scales and both
 /// under UIScale 0.6 to 1.45, five scrolls): 1,245 of 1,260 child positions (the padding taken through the scale apart,
-/// as before, 1,160; one frame's 15 children are an ulp off, rur.md CANVAS-PADDING-ORIGIN). Without padding it is
+/// as before, 1,160; one frame's 15 children are an ulp off, r-interface.md CANVAS-PADDING-ORIGIN). Without padding it is
 /// `canvas_offset`.
 fn content_offset(offset: f64, pad: f64, scale: f64) -> f64 {
     if pad == 0.0 {
@@ -208,7 +208,7 @@ fn local_units(value: f64, scale: f64) -> f64 {
 /// TextSize / FontFace / Size writes, at device scales 1, 1.5 and 2): the read is stale when the float32 change of the
 /// unrounded TextBounds.X (logical px) is exactly the advance in device px of the last run of spaces or tabs on the new
 /// text's last line, so at 1x "Hello" -> "Hello " and "a  " -> "a ", at other scales a rare coincidence (two runs on one
-/// line and wrapped 30 px labels: the parity backlog's probe/rur-R100-LAYOUT-2 tb_runs, 1x and 1.5x). The next read,
+/// line and wrapped 30 px labels: the parity backlog's probe/r-interface-R100-LAYOUT-2 tb_runs, 1x and 1.5x). The next read,
 /// or the frame's layout, gives the new value. Never for rich text, nor (`Pass::text_bounds_may_hold`) a TextBox, TextScaled
 /// text or an AutomaticSize label the write resizes. A label never laid out compares with 0 (it reports (0, 0) until then).
 fn holds_text_bounds(old: Option<&TextMeasure>, info: &TextMeasure, dpi: f64) -> bool {
@@ -226,7 +226,7 @@ fn holds_text_bounds(old: Option<&TextMeasure>, info: &TextMeasure, dpi: f64) ->
     }
     // (only the last line's last run counts, `TextMeasure::last_run`: in a narrow wrapped label "aa bb" -> "aa bb " is stale,
     // "aa" -> "aa \nbb" not, and a run a wrap ends a line with is not the last line's (the parity backlog's
-    // probe/rur-R100-LAYOUT-2 tb_runs: a 30 px wrapped label's "a  b" -> " a b", "a  b  " -> "a  b" read fresh; of two runs
+    // probe/r-interface-R100-LAYOUT-2 tb_runs: a 30 px wrapped label's "a  b" -> " a b", "a  b  " -> "a  b" read fresh; of two runs
     // on one line the last counts, "ab " -> "a b\t" is stale by the tab's 20 px)
     info.last_run > 0.0 && change == info.last_run
 }
@@ -754,7 +754,7 @@ impl<'a> Pass<'a> {
 
     /// AbsolutePosition as scripts read it: Roblox measures it from below the top-bar inset, so a ScreenGui's content
     /// reads `inset` higher than where it is drawn (an IgnoreGuiInset ScreenGui at (0, -inset), one below the inset at
-    /// (0, 0); measured in a playing client, Studio 0.744, with a 58 px inset: ree tools/parity/probes/ui_signals.luau).
+    /// (0, 0); measured in a playing client, Studio 0.744, with a 58 px inset: r-engine tools/parity/probes/ui_signals.luau).
     /// Layout records, drawing and hit tests stay in screen pixels; other layers' content is in its own canvas.
     fn set_absolute_position(&mut self, id: InstanceId, x: f64, y: f64) {
         let mut y = y;
@@ -786,7 +786,7 @@ impl<'a> Pass<'a> {
         true
     }
 
-    /// Stores an object's AbsoluteSize, which the StyleQueries below it compare at the next style pass (ree
+    /// Stores an object's AbsoluteSize, which the StyleQueries below it compare at the next style pass (r-engine
     /// styles::size_changed: skipped unless `id` has a real StyleQuery child)
     fn set_absolute_size(&mut self, id: InstanceId, width: f64, height: f64) {
         if self.set_vector(id, self.l.ids.n.AbsoluteSize, width, height)
@@ -3259,7 +3259,7 @@ impl<'a> Pass<'a> {
         let (n_rotation, n_bounds, n_fits, n_auto) = (n.AbsoluteRotation, n.TextBounds, n.TextFits, n.AutomaticSize);
         let (absolute_x, absolute_y) = absolute_position(&record);
         self.set_absolute_position(id, absolute_x, absolute_y);
-        // Measured (the parity backlog's probe/rur-R100-LAYOUT-2 coregui_layout, a 0.747 client, a label made and its Text
+        // Measured (the parity backlog's probe/r-interface-R100-LAYOUT-2 coregui_layout, a 0.747 client, a label made and its Text
         // written, in CoreGui and in the PlayerGui): an AutomaticSize text object's TextBounds changes before its
         // AbsoluteSize, its text laid out first; a fixed one's after
         let text_object = self.is_text_object(id);
@@ -3544,7 +3544,7 @@ impl<'a> Pass<'a> {
         let grown = record.local_sizing_w.is_some();
         let local_frame_w = if grown { None } else { record.local_outer_w.get() }.unwrap_or(frame_w / scale);
         let local_frame_h = if grown { None } else { record.local_outer_h.get() }.unwrap_or(frame_h / scale);
-        // Measured (the parity backlog's probe/rur-R100-LAYOUT-2 window sweep: 1,120 frames under UIScale 0.5 to 2 at fine steps
+        // Measured (the parity backlog's probe/r-interface-R100-LAYOUT-2 window sweep: 1,120 frames under UIScale 0.5 to 2 at fine steps
         // and random places, bars 1 to 24 px with borders, each plain, scrolled to its end and inset on either axis, a 0.747
         // client at 1x and 1.5x: 8,960 of 8,960 values; and fixtures/layout-canvas-basis, -basis2, -window.luau,
         // layout-f32-lists2.luau: 404 of 404): AbsoluteWindowSize reads back through the frame's far corner twice and never
@@ -3746,7 +3746,7 @@ impl<'a> Pass<'a> {
     }
 
     /// A BillboardGui root sized in pixels alone (no studs in its Size): its AbsoluteSize, its offsets as a client reads them
-    /// at this device scale, round(scale x offset) / scale (ror's gui-billboard-basics probes in a 0.747 client: a billboard
+    /// at this device scale, round(scale x offset) / scale (r-object's gui-billboard-basics probes in a 0.747 client: a billboard
     /// reads round(1.5 x (studs x pixels per stud + offset)) / 1.5 at device scale 1.5). One sized in studs takes its size
     /// from its depth before the camera each frame, which this layout does not follow: None (it keeps 800 x 600).
     fn billboard_pixels(&self, root: InstanceId, class: ClassId) -> Option<[f64; 2]> {
@@ -3787,7 +3787,7 @@ impl<'a> Pass<'a> {
                 let insets = self.get(root, n.ScreenInsets).map(|value| value.as_enum());
                 let below_topbar = insets.is_none_or(|item| item == self.l.ids.core_ui_safe_insets);
                 // (TopbarSafeInsets with Roblox's top bar shown: the band right of its buttons, the inset's height; measured
-                // in a 0.747 client, ror P9b and notes/interaction.md "Roblox's own GUI")
+                // in a 0.747 client, r-object P9b and notes/interaction.md "Roblox's own GUI")
                 let band = self.l.topbar_start.filter(|_| insets.is_some_and(|item| item.is_some() && item == self.l.ids.topbar_safe_insets));
                 let inset = if below_topbar { self.l.top_inset } else { 0.0 };
                 if let Some(start) = band {

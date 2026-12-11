@@ -75,7 +75,7 @@ impl LuaExportsTable for Ray {
 
     fn create_exports_table(lua: Lua) -> LuaResult<LuaTable> {
         // (two Vector3s checked as a client's Luau checks them, naming the constructor; one not passed is the zero vector:
-        // Studio 0.747, ree's tools/parity/probes/datatype_errors.luau)
+        // Studio 0.747, r-engine's tools/parity/probes/datatype_errors.luau)
         let ray_new = |lua: &Lua, args: LuaMultiValue| {
             let origin = optional_vector_arg(lua, &args, 1, "new")?;
             let direction = optional_vector_arg(lua, &args, 2, "new")?;
@@ -98,7 +98,7 @@ impl LuaUserData for Ray {
         fields.add_meta_field("__namecall", members.namecall());
         fields.add_field_method_get("Origin", |_, this| Ok(native_vector(this.origin)));
         fields.add_field_method_get("Direction", |_, this| Ok(native_vector(this.direction)));
-        // (and Roblox's deprecated lowercase name, measured in a client: ree's tools/parity/probes/camelcase.luau)
+        // (and Roblox's deprecated lowercase name, measured in a client: r-engine's tools/parity/probes/camelcase.luau)
         for name in ["Unit", "unit"] {
             fields.add_field_method_get(name, |_, this| {
                 Ok(Ray {

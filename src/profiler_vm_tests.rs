@@ -61,7 +61,7 @@ fn profile(name: &str, kinds: Kinds, frames: u32, source: &str) -> (String, Json
     let engine = Engine::new(Options { mode: "play".into(), ..Options::default() }).expect("engine");
     let lua = Lua::new();
     engine_lua::start(&lua, &engine).expect("start");
-    // (interpreted, as `ree run` and `ree record` run modules)
+    // (interpreted, as `r-engine run` and `r-engine record` run modules)
     engine_lua::modules::interpret_all(&lua, &engine);
     let config = Config { print: false, ..Config::new(kinds, temp_dir(name)) };
     let session = profiler::Session::begin(config.clone());
@@ -119,7 +119,7 @@ fn counts(pairs: &[(&str, u64)]) -> rustc_hash::FxHashMap<String, u64> {
 }
 
 /// Luau 0.746's loader rewrites a GETTABLEKS, SETTABLEKS or NAMECALL whose key is a member name (`Name`, `GetAttribute`) into
-/// GETUDATAKS, SETUDATAKS or NAMECALLUDATA, which ree's VM, with no direct access registered, rewrites back to the table access at
+/// GETUDATAKS, SETUDATAKS or NAMECALLUDATA, which r-engine's VM, with no direct access registered, rewrites back to the table access at
 /// its first run: the profile records the access as it ran, so a member-named key and a plain one read the same opcode and the
 /// same outcomes, and the per-kind totals (the marks' and the summary's) hold both
 #[test]
@@ -429,7 +429,7 @@ fn time_profile_dyn(name: &str, frames: u32, source: &str, manual: bool, between
     (summary, json)
 }
 
-/// A function row by its exact name (an engine step's frame: `(ree engine step: recorder)`)
+/// A function row by its exact name (an engine step's frame: `(r-engine engine step: recorder)`)
 #[inline(never)]
 fn named<'a>(json: &'a Json, name: &str) -> Option<&'a Json> {
     json["functions"].as_array().unwrap().iter().find(|f| f["name"] == name)
@@ -1081,7 +1081,7 @@ fn a_booking_at_an_api_call_leaves_the_safepoint_its_tick() {
 }
 
 /// Host time the engine spends between frames is its own: a step it marks (the recorder's sampling) is booked to the step's
-/// frame, the rest of what runs outside the interpreter to `(ree engine: outside scripts)`, and the first handler after them keeps
+/// frame, the rest of what runs outside the interpreter to `(r-engine engine: outside scripts)`, and the first handler after them keeps
 /// its own cost (it used to take all of it, on its first loop edge), an error it catches each frame or not (the VM unwinds the
 /// interpreter's frames for it without running their destructors: the catch tells the profile). On the test's own clock: the
 /// recorder's step moves it 6 ticks a frame, the engine 4 more outside any step, the handler 1 (its `tick(1)`), so each booking
@@ -1288,7 +1288,7 @@ fn short_names_are_qualified_where_two_modules_share_one() {
     assert_eq!(shorts["r-interface.record"], "record");
 }
 
-/// The harness of a run a tool of ree's made (the what-if runner sets R_ENGINE_PROFILE_TOOL_HARNESS) is ree's own code (`tool`), as the
+/// The harness of a run a tool of r-engine's made (the what-if runner sets R_ENGINE_PROFILE_TOOL_HARNESS) is r-engine's own code (`tool`), as the
 /// engine's chunks that drive a harness are; a user's harness and the game's code are not
 #[test]
 fn a_tools_harness_is_rees_own_code() {
@@ -1316,7 +1316,7 @@ fn a_tools_harness_is_rees_own_code() {
     assert_eq!((spin_of("ReplicatedStorage.RInterfaceFixtures.WhatIf")["tool"].as_bool(), spin_of("ReplicatedStorage.RInterfaceFixtures.WhatIf")["short"].as_str()), (Some(true), Some("RInterfaceFixtures.WhatIf")), "{summary}");
     assert_eq!((spin_of("ReplicatedStorage.WhatIf")["tool"].as_bool(), spin_of("ReplicatedStorage.WhatIf")["short"].as_str()), (Some(false), Some("ReplicatedStorage.WhatIf")));
     assert_eq!(spin_of("r-interface.record")["tool"].as_bool(), Some(true));
-    // ree's own code's builtin calls and lookups are apart from the user's: the user's table and its advice hold the user's
+    // r-engine's own code's builtin calls and lookups are apart from the user's: the user's table and its advice hold the user's
     // module's 1,000 calls, not the tools' 2,000
     let byte = |rows: &Json| rows.as_array().unwrap().iter().find(|row| row["name"] == "string.byte").map_or(0, |row| row["calls"].as_u64().unwrap());
     assert_eq!((byte(&json["builtins"]), byte(&json["builtins_tool"])), (1000, 2000), "{summary}");

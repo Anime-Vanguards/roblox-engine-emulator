@@ -7,7 +7,7 @@
 //!   fallback's instructions and the C function it reached).
 //! - Uncharged: the interpreter does more than a hit, and no counter sees it: a key found at another slot (repredicted), an
 //!   absent key, a new key a table had room for, `__index` tables walked, an `__index` function's call (its own instructions
-//!   are charged where they run). Those are priced here: a ratio measured on ree's interpreter (profiler_prices_tests.rs's
+//!   are charged where they run). Those are priced here: a ratio measured on r-engine's interpreter (profiler_prices_tests.rs's
 //!   calibrate_prices, run by hand: medians across several processes, each the median of interleaved rounds) times the work
 //!   clock's price for the base opcode (cost::INTERPRETED_OPS: a global read's for a global, a keyed read's for a table key and
 //!   a method's lookup, as the work clock puts a method call's lookup into its CALL). A profile reports them as work beyond the

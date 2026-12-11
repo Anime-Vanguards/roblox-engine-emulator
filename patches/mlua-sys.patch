@@ -121,9 +121,9 @@ diff --git a/src/luau/lua.rs b/src/luau/lua.rs
  }
  
 +//
-+// The error hook (ree's): a function the host sets, run before `lua_error` raises the value at the top of the stack. mlua
++// The error hook (r-engine's): a function the host sets, run before `lua_error` raises the value at the top of the stack. mlua
 +// raises a Rust callback's error through `lua_error`, as a userdata that holds the Rust error; the host's hook may replace
-+// that value (ree's engine datatypes raise a script's plain string error, as a client does, from inside a callback)
++// that value (r-engine's engine datatypes raise a script's plain string error, as a client does, from inside a callback)
 +//
 +static ERROR_HOOK: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
 +

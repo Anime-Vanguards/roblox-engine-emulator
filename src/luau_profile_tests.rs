@@ -123,7 +123,7 @@ fn sampling_estimates_the_bytes_within_five_percent_and_the_counts_within_their_
     }
 }
 
-/// ree's own engine step is not game code: the host-time profile books native time to the next Luau safepoint,
+/// r-engine's own engine step is not game code: the host-time profile books native time to the next Luau safepoint,
 /// so the Animator, joint and physics steps the scheduler runs between a frame's handlers made a spring module's
 /// PreSimulation and PostSimulation handlers look like 25-57 % of a frame. Inside `engine_step`
 /// the same 100 ms goes to its own row; outside it the next Luau function carries it, as before.

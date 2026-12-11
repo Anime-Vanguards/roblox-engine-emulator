@@ -3,7 +3,7 @@
 -- memory beyond the VM's own). The cycles stalled on loads must land on the chases, not on the computes, both when
 -- every call is read around (calls longer than the threshold) and when one call in several is (shorter calls). Run it
 -- with
---   ree run --harness tools/hw-counters/attribution.luau --profile hw --seconds 0.1 --profile-out <dir>
+--   r-engine run --harness tools/hw-counters/attribution.luau --profile hw --seconds 0.1 --profile-out <dir>
 -- and read the summary's top functions (docs/cli.md "Hardware counters", checking it).
 --
 -- (the functions are a table's fields: Luau's -O2 inlines a small local function into its caller, and an inlined call

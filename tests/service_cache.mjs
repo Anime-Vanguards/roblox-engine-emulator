@@ -1,4 +1,4 @@
-// An installed ree stays standalone when --repo names input data. Its jobs, service and workers share one state dir.
+// An installed r-engine stays standalone when --repo names input data. Its jobs, service and workers share one state dir.
 import assert from "node:assert/strict";
 import fs from "node:fs";
 import os from "node:os";
@@ -39,7 +39,7 @@ function spawnAsync(executable, args, { cwd, env, timeout = 120_000 }) {
 	});
 }
 
-// Environment variables with these prefixes steer ree and its helpers, so the check starts without them
+// Environment variables with these prefixes steer r-engine and its helpers, so the check starts without them
 const STEERING_VARIABLES = /^(R_ENGINE_|R_INTERFACE_|R_OBJECT_)/i;
 
 const HARNESS = `return function()
@@ -52,13 +52,13 @@ assets:CreateSurfaceAppearanceAsync({ColorMap = Content.fromObject(image)})
 print("standalone project ok")
 end`;
 
-// A check's folder: ree installed outside its checkout, an input repo, the client's project and a temporary folder, and the
+// A check's folder: r-engine installed outside its checkout, an input repo, the client's project and a temporary folder, and the
 // environment that redirects the user folders into it
 function checkFolder() {
-	// the real path of the temp folder: ree reports paths with links resolved, and the checks compare against them
+	// the real path of the temp folder: r-engine reports paths with links resolved, and the checks compare against them
 	const root = realPath(fs.mkdtempSync(path.join(os.tmpdir(), "r-engine-service-cache-")));
 	const executable = path.join(root, WINDOWS ? "r-engine.exe" : "r-engine");
-	// (a hard link to the staged ree: tests/install.mjs)
+	// (a hard link to the staged r-engine: tests/install.mjs)
 	installREngine(executable);
 	const inputs = path.join(root, "inputs");
 	const project = path.join(root, "project");
@@ -85,7 +85,7 @@ function checkFolder() {
 	return { root, executable, inputs, project, env };
 }
 
-// Installs ree outside its checkout, redirects user folders, and removes all files after a passing check.
+// Installs r-engine outside its checkout, redirects user folders, and removes all files after a passing check.
 function check(name, body) {
 	test(name, async () => {
 		const { root, executable, inputs, project, env } = checkFolder();
@@ -143,7 +143,7 @@ async function runningServices(rEngine, cwd) {
 const VARIANTS ='return { sizes = {1}, variants = {{name = "one", run = function(n) return n end}} }';
 const MISSING_CACHE_ERROR = "cannot find a per-user cache folder; set R_INTERFACE_STATE_DIR to a writable folder";
 
-// Where the per-user cache of ree is on this platform, given the redirected user folders in `env`
+// Where the per-user cache of r-engine is on this platform, given the redirected user folders in `env`
 function perUserCache(env) {
 	if (process.platform === "win32") return path.join(env.LOCALAPPDATA, "r-engine");
 	if (process.platform === "darwin") return path.join(env.HOME, "Library/Caches/r-engine");
@@ -165,7 +165,7 @@ async function stopAllServices(rEngine, started) {
 describe("service cache", { concurrency: CONCURRENCY }, () => {
 after(removeStage);
 
-// A relative XDG_CACHE_HOME is ignored, so the cache is HOME/.cache/ree on Linux. A service normalizes its environment
+// A relative XDG_CACHE_HOME is ignored, so the cache is HOME/.cache/r-engine on Linux. A service normalizes its environment
 // and changes its folder, so every job it runs must still use the cache the client's environment chose.
 for (const manual of [false, true]) check(`relative XDG_CACHE_HOME keeps the per-user fallback, manual=${manual}`, async ({ root, project, env, rEngine, executable }) => {
 	env.XDG_CACHE_HOME = "relative";

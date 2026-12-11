@@ -445,7 +445,7 @@ Datatypes.Axes = Axes
 
 local Path2DControlPoint = {}
 -- (Path2DControlPoint.new and its values are defined below the traced functions, beside the other
--- additions; these lines keep the count of the ones that built it here: rur's golden traces record
+-- additions; these lines keep the count of the ones that built it here: r-interface's golden traces record
 -- prelude line numbers.)
 --
 --
@@ -708,7 +708,7 @@ end
 --
 
 -- RaycastParams / OverlapParams, as a 0.747 playing client and server take them (tools/parity/probes/query_params.luau;
--- below the traced functions: rur's goldens record prelude lines). The queries read what is stored through ParamsData, one
+-- below the traced functions: r-interface's goldens record prelude lines). The queries read what is stored through ParamsData, one
 -- table for each type (world/query.rs), not through the proxy; RaycastParams.new and OverlapParams.new ignore a table given to
 -- them (the new object reads its defaults).
 -- - The instance lists, FilterDescendantsInstances and Roblox's spatial query filters of April 2026, ExcludeInstances and
@@ -1651,7 +1651,7 @@ local function CapabilitiesOfMask(Mask)
 	end
 	return Capabilities(Set)
 end
--- A DefaultValue of a type ree has no values of: typeof the type, tostring the text, a new value each call that equals another of the
+-- A DefaultValue of a type r-engine has no values of: typeof the type, tostring the text, a new value each call that equals another of the
 -- same text, and any member read raises "<key> is not a valid member of <type>"
 local OpaqueTexts = setmetatable({}, { __mode = "k" })
 local function OpaqueEqual(Left, Right)

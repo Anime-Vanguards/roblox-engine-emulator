@@ -28,7 +28,7 @@ impl LuaExportsTable for Region3int16 {
 
     fn create_exports_table(lua: Lua) -> LuaResult<LuaTable> {
         // (two Vector3int16s checked as a client's Luau checks them, naming the constructor; one not passed is zero:
-        // Studio 0.747, ree's tools/parity/probes/datatype_errors.luau)
+        // Studio 0.747, r-engine's tools/parity/probes/datatype_errors.luau)
         let region3int16_new = |_: &Lua, args: LuaMultiValue| {
             let min = optional_ctor_arg::<Vector3int16>(&args, 1, "new", "Vector3int16")?.map_or(Default::default(), |v| v.0);
             let max = optional_ctor_arg::<Vector3int16>(&args, 2, "new", "Vector3int16")?.map_or(Default::default(), |v| v.0);

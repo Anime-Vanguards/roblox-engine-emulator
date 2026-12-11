@@ -42,7 +42,7 @@ pub(super) fn emit(pair: &Pair, rows: &mut Rows<'_>, gains: Gains, stop: Option<
     // solve; nextgen-triage/r1314-nocontact-nomover's live spring is 1 linear row and 0 angular.
     let idle_spring = |row: Row| Row { min_impulse: 0.0, max_impulse: 0.0, block: 0, logged: Logged::Linear, ..row };
     let Some(axis) = cross.try_normalize() else {
-        // Aligned ends have no axis to turn about and ree solves no row for them, but Studio keeps both rows
+        // Aligned ends have no axis to turn about and r-engine solves no row for them, but Studio keeps both rows
         // (torsion-stop-angle's arms start aligned): zero rows about any axis across them.
         if idle {
             let row = pair.angular(a.any_orthonormal_vector());

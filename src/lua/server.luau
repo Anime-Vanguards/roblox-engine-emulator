@@ -126,7 +126,7 @@ end
 -- The conversion writes a table out each time it appears, its time growing with what it writes (the same server: SetAsync
 -- of one table of 1,000 numbers held 8,000 times took 0.4 s), and a cycle after all of it still raises first. Data counts the
 -- value's JSON length as it walks and stops copying once that passes what the store takes (the value cannot be stored, but
--- the walk goes on for the errors that win over its size), and ree stops the walk past its own guard on a copy
+-- the walk goes on for the errors that win over its size), and r-engine stops the walk past its own guard on a copy
 -- (COPY_VALUES): the store then raises its size error, as a value of that many parts is larger than any store takes.
 
 local function JsonStringLength(Text)
@@ -136,7 +136,7 @@ end
 
 local STACK_LIMIT = 300
 
--- ree's guard on a copy (lua/bindable.rs COPY_VALUES): the values Data and Converted walk at most in one value, each array
+-- r-engine's guard on a copy (lua/bindable.rs COPY_VALUES): the values Data and Converted walk at most in one value, each array
 -- slot and dictionary entry counted, a table each time it appears
 local COPY_VALUES = 4194304
 local PAST_GUARD = `r-engine: this copy would make more than {COPY_VALUES} values (a table is copied once for each place it appears)`
@@ -283,7 +283,7 @@ end
 
 -- Data of a value whose outermost table sits at Height, for a store that takes at most Limit bytes (nil: no limit), the
 -- conversion's errors anywhere in it raised first: its copy (nil when longer than Limit), its JSON length (math.huge past
--- ree's guard, larger than any store takes) and the kind that cannot be stored
+-- r-engine's guard, larger than any store takes) and the kind that cannot be stored
 local function Stored(Value, Height, Limit)
 	local State = { Seen = {}, Size = 0, Limit = Limit or math.huge, Count = 0, Past = false }
 	local Copy, Bad = Data(Value, State, Height)
@@ -628,7 +628,7 @@ end)
 
 -- BatchGetAsync (Roblox's documentation): an OrderedDataStore's values of 1 to 100 keys in one request, a dictionary of each key that
 -- holds a value to `{ value = <its value> }`, the others left out; the options are unused. A standard or the global data store
--- raises; the texts of its errors are ree's own, the documentation gives none.
+-- raises; the texts of its errors are r-engine's own, the documentation gives none.
 local BATCH_KEYS = 100
 Method("GlobalDataStore", "BatchGetAsync", function(Self, Keys, _Options)
 	local Store = Handle(Self, "BatchGetAsync", At)
@@ -1943,7 +1943,7 @@ do
 		end
 		return X
 	end
-	-- What the default Health script does (ree's own Luau; measured: a Humanoid below MaxHealth gains 1 % of MaxHealth for each
+	-- What the default Health script does (r-engine's own Luau; measured: a Humanoid below MaxHealth gains 1 % of MaxHealth for each
 	-- second its one-second waits take, 40 to 41.0166 after 61 frames, until it is full, and waits for a change of Health then)
 	local HEALTH = [[
 local Humanoid = script.Parent:WaitForChild("Humanoid")
@@ -1998,7 +1998,7 @@ end
 	local function F32(Value)
 		return Vector3.new(Value, 0, 0).X
 	end
-	-- The default R15 body's pivot above its lowest point when a server places it: 1.3e-5 above what its parts' boxes say (ree's
+	-- The default R15 body's pivot above its lowest point when a server places it: 1.3e-5 above what its parts' boxes say (r-engine's
 	-- 2.999998), the root so at every height measured (spawns at 0, 10, 50, 100 and 500, none, the centre and a random point: one
 	-- float32 fits all six); a copy of that body as a StarterCharacter lands by its boxes. Every part of the body a server places is
 	-- also turned about 1e-7 (not followed).
@@ -2276,7 +2276,7 @@ end
 -- InsertService:LoadAsset, LoadAssetVersion and AssetService:LoadAssetAsync (above): the asset as the asset worker downloads it
 -- (R.LoadAssetFile, project/model_assets.rs load_asset), its roots in a Model named Model with no parent; the first load of an asset
 -- answers 0.5 s on and a later one of it the next frame (a 0.747 server's LoadAssetAsync then LoadAsset of a public model: 0.5 s,
--- then at once, each a Model holding the asset, two takes alike); what ree cannot get fails as on a server that cannot reach the
+-- then at once, each a Model holding the asset, two takes alike); what r-engine cannot get fails as on a server that cannot reach the
 -- web, `HttpError: ConnectFail` after 2.2 s (measured, every route, two takes alike)
 local LoadedAssets = {}
 R.LoadedAsset = function(Kind, Id)

@@ -2,11 +2,11 @@
 -- settings() as a plugin's code gets it: the GlobalSettings object, the same every call, its eight settings services, their
 -- values, writes and Changed, and its errors. Captured at script identity 4 in a playing client (the command bar's identity,
 -- which has the Plugin capability a game script lacks: global_settings.luau); GlobalSettings is one object a process, and a
--- server's identity 4 reads the same but for its live readings. ree runs this probe in its edit run context (a plugin's
+-- server's identity 4 reads the same but for its live readings. r-engine runs this probe in its edit run context (a plugin's
 -- code). Live readings (counts of instances and players, free memory, the machine's thread pool) print their type only.
 local Root = settings()
 local function Game(Text)
-	-- the DataModel's name in an error: the real engine's place and ree's are named differently
+	-- the DataModel's name in an error: the real engine's place and r-engine's are named differently
 	return (string.gsub(Text, "parented to " .. string.gsub(game.Name, "%p", "%%%0") .. " %.", "parented to <game> ."))
 end
 local function Show(Value)
@@ -272,7 +272,7 @@ for _, Name in { "GameSettings", "LuaSettings", "DebugSettings", "PhysicsSetting
 	end))
 end
 
--- Studio's settings service is there; ree does not emulate its members
+-- Studio's settings service is there; r-engine does not emulate its members
 print("studio " .. P.try(function()
 	local Studio = Root.Studio
 	return typeof(Studio.Theme), typeof(Studio["Tab Width"]), typeof(Studio.ScriptTimeoutLength)

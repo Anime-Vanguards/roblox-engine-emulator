@@ -554,7 +554,7 @@ fn templates_parse_and_numbers_write_as_printf_does() {
 
 /// The work clock's prices (cost.rs LOCALIZATION_* and method): what a 0.747 client spent, each within its measured range (two
 /// sessions: SetEntries of 100 entries with two values 259-295 us, GetEntries 175-213, FormatByKey of a key with no parameters
-/// 0.36-0.64, with two named arguments one a number 2.3-3.2, Translate 9.1-9.7 on a loaded machine). ree charged 0.07 us for
+/// 0.36-0.64, with two named arguments one a number 2.3-3.2, Translate 9.1-9.7 on a loaded machine). r-engine charged 0.07 us for
 /// each before.
 #[test]
 fn localization_calls_cost_what_a_client_spends() {

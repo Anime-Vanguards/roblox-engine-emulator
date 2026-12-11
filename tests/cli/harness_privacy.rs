@@ -2,7 +2,7 @@
 //! a game Script, a game ModuleScript or anything else of the game's that requires the harness module or one mounted under it gets
 //! a copy of its own, never the harness's values (its entry functions, a helper it set up). The game's modules the harness
 //! requires stay the game's, one copy for both; an Actor's VM and the Studio VM (identities 4 and 5) are as they were. Through the
-//! built `ree`, with an inert counter for a helper: no Context is ever handed to the game's code.
+//! built `r-engine`, with an inert counter for a helper: no Context is ever handed to the game's code.
 
 use std::{
     path::{Path, PathBuf},
@@ -228,7 +228,7 @@ end",
 }
 
 /// What an environment's metatable says of its VM is believed only for a metatable the engine made for that VM: a game Script that
-/// sets a function's environment to a table whose metatable names the Studio VM (`ree.vm`) requires the game's copies, not the
+/// sets a function's environment to a table whose metatable names the Studio VM (`r-engine.vm`) requires the game's copies, not the
 /// harness's (a play run at identity 4, with an Actor, so the cached path walks the stack too). Before, the forged name selected
 /// the Studio VM's records and the harness's own values.
 #[test]

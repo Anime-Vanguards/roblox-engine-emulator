@@ -2,7 +2,7 @@
 //! reflection-backed properties and defaults, Roblox's datatypes, deferred signals, a virtual-time
 //! scheduler with RunService's frame phases, services, `require` over a Rojo project, the 3D world
 //! scripts see (CFrame views, spatial queries, emits and sound plays) and a recorder that writes
-//! what a script does to the Workspace as a scene and a playback ror draws. One [`Engine`] per
+//! what a script does to the Workspace as a scene and a playback r-object draws. One [`Engine`] per
 //! mounted project, with the game's Luau running in an embedded, patched Luau VM (mlua).
 //!
 //! State that never runs Luau code lives in [`State`] behind one `RefCell`; operations that run
@@ -214,10 +214,10 @@ pub struct Options {
     /// ([`Options::local_file`]): launch.rs gives `--project`, else the folder holding the first root,
     /// else the current directory. None: the current directory.
     pub project: Option<PathBuf>,
-    /// The places whose clients pay more than ree's default prices (a Text write's localization lookup, a match place's
+    /// The places whose clients pay more than r-engine's default prices (a Text write's localization lookup, a match place's
     /// geometry writes): cost.rs's list, plus `R_ENGINE_LOCALIZED_PLACES` / `R_ENGINE_MATCH_PLACES` on a command line (launch.rs)
     pub place_prices: cost::PlacePrices,
-    /// A sub-frame timing check's probe (`ree record --timing-check`, record/run.rs): the in-frame clock runs on this many
+    /// A sub-frame timing check's probe (`r-engine record --timing-check`, record/run.rs): the in-frame clock runs on this many
     /// times the modelled work (a faster client below 1, a slower one above) and is never frozen (a frozen run's wall clock
     /// stays pinned), so a recording that changes with it hinges on when within a frame a script reads os.clock. None: the
     /// clock as modelled
@@ -282,7 +282,7 @@ impl Options {
         self.run_context == RunContext::Server
     }
 
-    /// The file content `uri` names on disk, by ror's rules (its ror-assets uri.rs): `file://<path>`
+    /// The file content `uri` names on disk, by r-object's rules (its r-object-assets uri.rs): `file://<path>`
     /// (`file:///C:/x` too, `%xx` decoded), or text that is no asset id or URI and is a path
     /// (`output/x.mesh`, `C:/x.mesh`, `./x.png`) or a file the project holds. A relative path is the
     /// project's ([`Options::project`]): a game's asset id modules can hold an asset's repo-relative file
@@ -311,7 +311,7 @@ impl Options {
     }
 }
 
-/// A drive or UNC path, one starting `./` or `../`, or any holding a separator (ror-assets'
+/// A drive or UNC path, one starting `./` or `../`, or any holding a separator (r-object-assets'
 /// looks_like_path; URIs are told apart before)
 fn looks_like_path(text: &str) -> bool {
     let bytes = text.as_bytes();
@@ -342,8 +342,8 @@ fn percent_decode(text: &str) -> String {
 /// and `Stack End`, a line per frame of the script's own code (`Script '<chunk>', Line <n> - function <name>`, or no
 /// function for an anonymous one), each indented four spaces. Measured in a playing client (Studio 0.744,
 /// tools/parity/probes/logservice_text.luau): `task.spawn(error, "x")` has no frame between the two. `trace` is the
-/// Luau traceback the scheduler took (`<chunk>:<line>[ function <name>]` a line); the engine's own Luau (`rur.*`) is
-/// Roblox's C++ and has no frame. (ree compiles scripts with inlining, so a function inlined into its caller has no frame
+/// Luau traceback the scheduler took (`<chunk>:<line>[ function <name>]` a line); the engine's own Luau (`r-interface.*`) is
+/// Roblox's C++ and has no frame. (r-engine compiles scripts with inlining, so a function inlined into its caller has no frame
 /// of its own; Studio's playing client keeps one per call.)
 fn client_error_text(message: &str, trace: &str) -> String {
     let mut text = format!("{message}\n    Stack Begin");
@@ -522,13 +522,13 @@ impl RunContext {
     }
 }
 
-/// Runs before `ree serve` exits on its own (its process exit skips the program's own ending: a
+/// Runs before `r-engine serve` exits on its own (its process exit skips the program's own ending: a
 /// `--features dhat-heap` build writes its heap profile here)
 pub static BEFORE_EXIT: std::sync::OnceLock<fn()> = std::sync::OnceLock::new();
 
 /// The checkout a host runs from: a service's starter's, else the nearest `Cargo.lock` above the
 /// executable (trying the unresolved launch path before the resolved executable path), else `.`.
-/// This is the lookup library hosts (rur and others) were written against. Ree's own binary does
+/// This is the lookup library hosts (r-interface and others) were written against. r-engine's own binary does
 /// not use it: [`init_binary`] / [`init_binary_exe`] sets its defaults first.
 pub fn default_repo() -> PathBuf {
     if let Some(repo) = STARTER_REPO.get() {
@@ -544,7 +544,7 @@ pub fn default_repo() -> PathBuf {
         .clone()
 }
 
-/// Whether ree's binary started outside its own checkout. [`init_binary`] decides this once, for every job
+/// Whether r-engine's binary started outside its own checkout. [`init_binary`] decides this once, for every job
 /// of the process. A release binary never switches to host mode for a job: `--repo` only names inputs, so
 /// letting it pick the mode would move caches into that folder and give one service different keys per job.
 /// A library host never calls [`init_binary`] and always stays in host mode. `repo` is unused; it keeps the
@@ -553,7 +553,7 @@ pub fn is_standalone(_repo: &Path) -> bool {
     is_standalone_binary()
 }
 
-/// [`is_standalone`] for code with no repo to ask about, such as `ree serve` and its client.
+/// [`is_standalone`] for code with no repo to ask about, such as `r-engine serve` and its client.
 pub(crate) fn is_standalone_binary() -> bool {
     STANDALONE_STATE.get().is_some()
 }
@@ -684,8 +684,8 @@ pub(crate) fn exe_candidates(exe: &Path) -> Vec<PathBuf> {
 }
 
 /// Candidate executable paths for a given `--source` / binary path: the normalized path itself first,
-/// then its canonical target when it differs (for example `~/.local/bin/ree` symlinked to
-/// `<checkout>/target/release/ree`).
+/// then its canonical target when it differs (for example `~/.local/bin/r-engine` symlinked to
+/// `<checkout>/target/release/r-engine`).
 fn source_candidates(source: &Path) -> Vec<PathBuf> {
     if source.as_os_str().is_empty() {
         return Vec::new();
@@ -700,9 +700,9 @@ fn source_candidates(source: &Path) -> Vec<PathBuf> {
     sources
 }
 
-/// The executable path handed to `ree serve --source`: the candidate that matched a checkout (so a
+/// The executable path handed to `r-engine serve --source`: the candidate that matched a checkout (so a
 /// junctioned `target` keeps its checkout path and a symlink outside the checkout such as
-/// `~/.local/bin/ree -> <checkout>/target/release/ree` hands over the checkout path), or else the
+/// `~/.local/bin/r-engine -> <checkout>/target/release/r-engine` hands over the checkout path), or else the
 /// first candidate (unresolved launch path if any, else `exe`).
 pub(crate) fn service_source(exe: &Path) -> PathBuf {
     let arg0 = std::env::args_os().next();
@@ -720,12 +720,12 @@ fn service_source_from(arg0: Option<&std::ffi::OsStr>, exe: &Path, path_env: Opt
         .unwrap_or_else(|| clean_path(exe))
 }
 
-/// For ree's own binary, not for hosts: picks the binary's defaults before anything reads them, so
+/// For r-engine's own binary, not for hosts: picks the binary's defaults before anything reads them, so
 /// call it first thing in `main`. A host that never calls it keeps [`default_repo`] and `<repo>/.cache`.
 ///
-/// `source` is the executable, or the starter of a service (`serve --source`). If a ree checkout holds
+/// `source` is the executable, or the starter of a service (`serve --source`). If an r-engine checkout holds
 /// it (or its canonical target: a `Cargo.lock` beside a `Cargo.toml` that names this package), that
-/// checkout is the default repo. Otherwise ree is standalone: the default repo is the empty path and
+/// checkout is the default repo. Otherwise r-engine is standalone: the default repo is the empty path and
 /// the cache is `state` (`serve --state-dir`) or else the per-user folder. Selecting the mode does not
 /// resolve that folder: metadata and other stateless commands need no cache. `--repo` never changes
 /// this mode.
@@ -762,13 +762,13 @@ fn init_binary_sources(sources: &[PathBuf], state: Option<PathBuf>) -> Result<()
     Ok(())
 }
 
-/// The checkout a host's executable belongs to: the nearest ancestor holding a `Cargo.lock`, whatever package it is. rur
+/// The checkout a host's executable belongs to: the nearest ancestor holding a `Cargo.lock`, whatever package it is. r-interface
 /// and other hosts call this, so it keeps the lookup they were written against.
 pub fn checkout_of(exe: &Path) -> Option<PathBuf> {
     checkout_matching(exe, |dir| dir.join("Cargo.lock").is_file())
 }
 
-/// Ree's own checkout, which also needs ree's manifest beside the lockfile: an installed ree can sit under any Cargo
+/// r-engine's own checkout, which also needs r-engine's manifest beside the lockfile: an installed r-engine can sit under any Cargo
 /// project, and its defaults and the copies it runs as a service must not take that project for a checkout.
 pub(crate) fn r_engine_checkout_of(exe: &Path) -> Option<PathBuf> {
     checkout_matching(exe, is_r_engine_checkout)
@@ -776,7 +776,7 @@ pub(crate) fn r_engine_checkout_of(exe: &Path) -> Option<PathBuf> {
 
 /// The nearest ancestor of `exe` (not `exe` itself) that `is_checkout` accepts, without a verbatim prefix.
 /// Collapses lexical `.` / `Normal + ..` segments first and refuses any remaining `..` so a path like
-/// `/w/A/../ree-1.2/ree` never visits `/w/A` as an ancestor.
+/// `/w/A/../r-engine-1.2/r-engine` never visits `/w/A` as an ancestor.
 fn checkout_matching(exe: &Path, is_checkout: impl Fn(&Path) -> bool) -> Option<PathBuf> {
     let normalized = normalize_lexical(&strip_verbatim(exe.to_path_buf()));
     if normalized.components().any(|c| matches!(c, std::path::Component::ParentDir)) {
@@ -786,7 +786,7 @@ fn checkout_matching(exe: &Path, is_checkout: impl Fn(&Path) -> bool) -> Option<
     Some(strip_verbatim(dir.to_path_buf()))
 }
 
-/// Whether `dir` is ree's own checkout: a `Cargo.lock` beside a `Cargo.toml` whose package is this crate. A lockfile
+/// Whether `dir` is r-engine's own checkout: a `Cargo.lock` beside a `Cargo.toml` whose package is this crate. A lockfile
 /// alone is not enough, since an installed binary can sit under any Cargo project.
 fn is_r_engine_checkout(dir: &Path) -> bool {
     if !dir.join("Cargo.lock").is_file() {
@@ -838,13 +838,13 @@ struct Standalone {
     sources: Vec<PathBuf>,
 }
 
-/// Set only by [`init_binary`] / [`init_binary_exe`], and only for a standalone ree. The inner lock holds
+/// Set only by [`init_binary`] / [`init_binary_exe`], and only for a standalone r-engine. The inner lock holds
 /// `serve --state-dir`, or the first successful cache lookup when a command needs state. Every later job
 /// shares it, even after the service changes its environment and working directory. `--help` needs no cache at all.
 static STANDALONE_STATE: std::sync::OnceLock<Standalone> = std::sync::OnceLock::new();
 
 /// The state dir: R_INTERFACE_STATE_DIR, else R_INTERFACE_CACHE_DIR, else `<repo>/.cache` for a host's checkout,
-/// or, for every job of a standalone ree ([`init_binary`]), the per-user `ree` cache. Caches
+/// or, for every job of a standalone r-engine ([`init_binary`]), the per-user `r-engine` cache. Caches
 /// live here, so a checkout can be used without writing into it. (The variables keep the names they
 /// have in r-interface, which shares this engine's caches.)
 pub fn state_dir(repo: &Path) -> PathBuf {
@@ -1334,11 +1334,11 @@ pub struct Engine {
     pub(crate) has_parallel_pending: Cell<bool>,
     /// Roblox's default player scripts this run's server put in (player_scripts.rs): the default Animate's code comes from them
     pub(crate) player_animate: RefCell<Option<Arc<player_scripts::Defaults>>>,
-    /// This run's server put Roblox's default RbxCharacterSounds in (player_scripts.rs): its clients' character sounds are ree's
+    /// This run's server put Roblox's default RbxCharacterSounds in (player_scripts.rs): its clients' character sounds are r-engine's
     /// own (world/character_sounds.rs), which count it as Roblox's and not the place's
     pub(crate) default_sounds: Cell<bool>,
     /// Raw pointer to the game VM's shared script-environment metatable (lua/modules.rs env_meta), so VM checks
-    /// on game threads skip looking up `ree.vm` even when Actor VMs exist
+    /// on game threads skip looking up `r-engine.vm` even when Actor VMs exist
     pub(crate) game_env_meta: Cell<*const std::ffi::c_void>,
 }
 
@@ -1479,7 +1479,7 @@ impl Engine {
         (stored.as_ref() as &dyn Any).downcast_ref::<T>().expect("the extension just stored")
     }
 
-    /// Where `rur.json` `modelAssets` / `--assets` bundles load from in this engine (default: the
+    /// Where `r-interface.json` `modelAssets` / `--assets` bundles load from in this engine (default: the
     /// asset worker, project::model_assets::AssetWorker). Set before the project mounts.
     #[cfg(feature = "bundles")]
     pub fn set_bundle_source(&self, source: Box<dyn project::model_assets::BundleSource>) {

@@ -60,7 +60,7 @@ const SWIM_BRAKE_FORCE: f32 = 1_000.0;
 /// reads HitFrame 0.65238, 1.60476 and 3.50952 below the centre for roots 1, 2 and 4 tall; width, depth, GroundOffset,
 /// the distance to the truss, SearchDistance, UpDirection and FacingDirection change nothing. climb-truss-over-top lets go
 /// of a truss whose top is 1.6048 below the centre. A root pitched 20° reads 1.2408 (j13), which fits neither its own up
-/// axis (ree's choice) nor world up.
+/// axis (r-engine's choice) nor world up.
 fn ladder_drop(height: f32) -> f32 { height / 1.05 - 0.3 }
 
 /// Where along a box face's edge Studio's GroundSensor puts its hit when the root's centre is past that edge and the

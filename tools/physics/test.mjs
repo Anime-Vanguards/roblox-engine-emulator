@@ -298,8 +298,8 @@ test("cold and warm follow native process order and require complete measurement
 	assert.equal(score(a,[a,b],[{},{}]).error,"branch unconfirmed");
 	assert.equal(score(a,[a,b],[cold("first"),warm]).error,"branch unconfirmed");
 	assert.equal(score(a,[a],[{}]).error,"branch unconfirmed");
-	// Takes that agree through PH1 and split at PH2: ree leaving them at PH1 diverged
-	// where Roblox repeats itself; ree leaving them only at the split stays unconfirmed.
+	// Takes that agree through PH1 and split at PH2: r-engine leaving them at PH1 diverged
+	// where Roblox repeats itself; r-engine leaving them only at the split stays unconfirmed.
 	const path2 = (x1, x2) => clocked(trace([row(0), row(1, x1), row(2, x2)]));
 	const splitTakes = [path2(1,1), path2(1,5)];
 	const early = score(path2(9,9), splitTakes, [{},{}]);
@@ -1867,7 +1867,7 @@ test("a loopback remote view is inferred from its lag, kept out of the exact com
 	assert.equal(remote[0], 6); // (the first frame the views part: the client still holds the spawn pose)
 	assert.deepEqual(views.labels.Body[0].lags.filter(l => l.measured).map(l => l.lag).filter((v, i, a) => a.indexOf(v) === i), [7]);
 	const band = { server: { lo: 14, hi: 25 }, client: { lo: 5, hi: 10 } };
-	// ree showing the body 7 frames late is within the band; showing it at once (no receive buffer) is not.
+	// r-engine showing the body 7 frames late is within the band; showing it at once (no receive buffer) is not.
 	const within = scoreRemoteViews(scene, views, decoded, { server, client: late(7) }, band);
 	assert.equal(within.row.status, "pass");
 	assert.deepEqual(within.row, { status: "pass", bodies: 1, frames: remote.length });
@@ -1878,7 +1878,7 @@ test("a loopback remote view is inferred from its lag, kept out of the exact com
 	assert.ok(instant.sides.client.bodies.Body.worst.distance > 0.4);
 	// No measured band in a direction fails that direction's views.
 	assert.equal(scoreRemoteViews(scene, views, decoded, { server, client: late(7) }, { server: band.server, client: null }).row.status, "fail");
-	// Masking: ree's and every take's remote samples become the first take's; the rest and the original stay.
+	// Masking: r-engine's and every take's remote samples become the first take's; the rest and the original stay.
 	const rEngine = late(0), masked = withSamplesFrom(rEngine, decoded.client[0], views.remote.client, frames);
 	assert.equal(masked.items.get("Body").rows.get(20)[0], x(13));
 	assert.equal(masked.items.get("Body").rows.get(4)[0], rEngine.items.get("Body").rows.get(4)[0]);
@@ -2295,14 +2295,14 @@ test("solve-diff pairs a solve one side lacks as a gap, and its CLI reads frame 
 	assert.equal(anchored.anchored, true);
 	assert.deepEqual(anchored.differing.map(d => d.stage), ["missing in r-engine", "missing in Studio"]);
 	assert.match(diffText(anchored, { all: true }), /Studio frame 1 \(Studio solve 1:0, r-engine solve -\): missing in r-engine/);
-	// A solve on one side only is named by its cause: ree wakes the island a frame late, Studio puts it to sleep first.
+	// A solve on one side only is named by its cause: r-engine wakes the island a frame late, Studio puts it to sleep first.
 	assert.deepEqual(anchored.differing.map(d => d.cause), ["wake", "sleep"]);
 	assert.match(anchored.differing[0].what, /wake: r-engine first solves an island of 2 bodies at frame 2$/);
 	assert.match(anchored.differing[1].what, /sleep: Studio last solves an island of 2 bodies at frame 2$/);
 	const gap = solveDiff([1, 2, 3, 4].map(f => solve(f, 6, f)), [solve(1, 6, 1), solve(2, 6, 4)]);
 	assert.deepEqual(gap.differing.map(d => [d.studioFrame, d.cause]), [[2, "sleep"], [3, "sleep"]]);
 	assert.match(gap.first.what, /r-engine solves no island of 2 bodies from frame 2 to 3$/);
-	// ree splits Studio's 3-body island into 2 + 1; ree steps an island once where Studio steps it twice.
+	// r-engine splits Studio's 3-body island into 2 + 1; r-engine steps an island once where Studio steps it twice.
 	const split = solveDiff([solve(1, 6, 1, 3), solve(2, 6, 2, 3)], [solve(1, 6, 1, 3), solve(2, 3, 2, 2), solve(3, 1, 2, 1)]);
 	assert.deepEqual(split.differing.map(d => [d.stage, d.cause ?? null]), [["row set", null], ["missing in Studio", "island split"]]);
 	assert.match(split.differing[1].what, /island split: Studio solves those 3 bodies as 3 that frame, not 2 \+ 1$/);
@@ -2316,7 +2316,7 @@ test("solve-diff pairs a solve one side lacks as a gap, and its CLI reads frame 
 	const twin = f => [solve(f, 6, f), { ...solve(f, 6, f), island: 1 }];
 	const asleep = solveDiff([1, 2, 3].flatMap(twin), [...twin(1), ...twin(2), solve(3, 6, 3)]);
 	assert.deepEqual(asleep.differing.map(d => [d.studioFrame, d.cause]), [[3, "sleep"]]);
-	// Both sides sleep from frame 4; Studio wakes at 7, ree only at 9: frames 7 and 8 are a late wake, not a sleep.
+	// Both sides sleep from frame 4; Studio wakes at 7, r-engine only at 9: frames 7 and 8 are a late wake, not a sleep.
 	const frames = list => list.map(f => solve(f, 6, f));
 	const late = solveDiff(frames([1, 2, 3, 7, 8, 9]), frames([1, 2, 3, 9]));
 	assert.deepEqual(late.differing.map(d => [d.studioFrame, d.cause]), [[7, "wake"], [8, "wake"]]);
@@ -2345,7 +2345,7 @@ test("solve-diff pairs a solve one side lacks as a gap, and its CLI reads frame 
 test("solve-diff pairs a frame's islands by mass before shape, and leaves r-engine's Prescribed rows out of its counts", () => {
 	const isl = (solve, mass, constraints, bodies = 2) => ({ frame: 1, solve, island: 0, dt: 1 / 240, bodies, constraints, mass: { total: mass, min: mass / bodies, max: mass / bodies },
 		rows: { linear: 3 * constraints, angular: 0, unilateral: 0 }, its: [], end: null });
-	// Studio solves the heavy island first, ree last; by order the shapes would pair the wrong islands.
+	// Studio solves the heavy island first, r-engine last; by order the shapes would pair the wrong islands.
 	const studio = [isl(10, 22.881, 5, 3), isl(11, 1.4, 1), isl(12, 2.8, 2)];
 	const rEngine = [isl(0, 1.4, 1), isl(1, 2.8, 2), isl(2, 22.881000001, 6, 3)];
 	const pairs = pairFrame(studio, rEngine);
@@ -2364,7 +2364,7 @@ test("solve-diff pairs a frame's islands by mass before shape, and leaves r-engi
 	const joint = (solve, island, constraints, term) => ({ ...arm(solve, island, term), constraints });
 	const joints = pairFrame([joint(5, 0, 1, 3), joint(5, 1, 2, 4)], [joint(0, 0, 2, 3), joint(0, 1, 1, 4)]);
 	assert.deepEqual(joints.map(([s, r]) => `${s.island}-${r.island}`), ["0-1", "1-0"]);
-	// A solve only ree has, first in ree's order, is the first difference (rocket-propulsion-77's extra island).
+	// A solve only r-engine has, first in r-engine's order, is the first difference (rocket-propulsion-77's extra island).
 	const extra = pairFrame([isl(5, 2, 1), isl(6, 3, 1)], [isl(0, 9, 0, 3), isl(1, 2, 1), isl(2, 9, 0, 3), isl(3, 3, 1)]);
 	assert.deepEqual(extra.map(([s, r]) => [s?.solve ?? null, r?.solve ?? null]), [[null, 0], [5, 1], [null, 2], [6, 3]]);
 	// Without masses (older traces) the frame aligns by shape as before.
@@ -2409,7 +2409,7 @@ test("solve-diff reads PRE lines naming the take's clock, compares the AL term a
 	assert.deepEqual(Object.values(compareSolve(studioAl, solve([it(0, 0.047), it(0.2, 0.0004)]))), ["iteration 0", "AL term after the dual update", 0.1415, 0.2]);
 	assert.deepEqual(Object.values(compareSolve(studioAl, solve([it(0, 0.047), it(0.1415, 0.0009)]))), ["iteration 1", "AL term after the Newton step", 0.0004, 0.0009], "the last iteration counts too");
 	// --skip-limit-al: Studio logs an engaged limit's AL term at a factor of its own; a solve with a unilateral joint row
-	// compares its inertial terms only (nextgen-triage/limit-rest-one-load f1: Studio 0.00365, ree 0.00743).
+	// compares its inertial terms only (nextgen-triage/limit-rest-one-load f1: Studio 0.00365, r-engine 0.00743).
 	const limited = { ...solve([it(0, 0.0074), it(0.0223, 0.0001)]), limitRows: 1 };
 	const studioLimit = solve([it(0, 0.0036), it(0.0141, 0)]);
 	assert.deepEqual(Object.values(compareSolve(studioLimit, limited)), ["iteration 0", "AL term after the Newton step", 0.0036, 0.0074]);
@@ -2420,7 +2420,7 @@ test("solve-diff reads PRE lines naming the take's clock, compares the AL term a
 	assert.notEqual(solveDiff([studioLimit], [limited]).first, null);
 	assert.deepEqual(Object.values(compareSolve(studioLimit, { ...limited, its: [{ ...it(0, 0.0074), inertialAfter: 2 }] }, 1e-6, { skipLimitAl: true })).slice(0, 2), ["iteration 0", "inertial term after"]);
 	assert.deepEqual(Object.values(compareSolve(studioAl, solve([it(0, 0.1415), it(0.1415, 0.0004)]), 1e-6, { skipLimitAl: true })).slice(0, 2), ["iteration 0", "AL term after the Newton step"], "no limit row: AL still counts");
-	// ree's float32 path logs no iterations and a wrong speed: only the correction and displacement count.
+	// r-engine's float32 path logs no iterations and a wrong speed: only the correction and displacement count.
 	const end = (maxSpeed, maxCorr) => ({ maxSpeed, maxCorr, maxDisp: 0.1 });
 	assert.equal(compareSolve(solve([it(0, 0)], end(2, 0.01)), solve([], end(15, 0.01))), null);
 	assert.equal(compareSolve(solve([it(0, 0)], end(2, 0.01)), solve([], end(15, 0.02))).what, "maxCorr");

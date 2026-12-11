@@ -3,7 +3,7 @@
 -- part's Transparency or a NumberValue's Value costs more there. os.clock around 200-20,000 rounds of two writes a sample, the rows
 -- sampled in turn, the least of 15 samples less an empty loop's, against a write that changes nothing (a part's Transparency written
 -- what it holds). Only comparisons are printed: with a client a server spends 0.17-0.19 us more on most writes it replicates, 0.34-0.38
--- on a part's Color, 0.375-0.40 on its Anchored, 0.31-0.345 on an ObjectValue's Value (with no client 0.12, 0.31, 0.33 and 0.165: ree's
+-- on a part's Color, 0.375-0.40 on its Anchored, 0.31-0.345 on an ObjectValue's Value (with no client 0.12, 0.31, 0.33 and 0.165: r-engine's
 -- server run has none).
 P.sync()
 local Server = game:GetService("RunService"):IsServer()

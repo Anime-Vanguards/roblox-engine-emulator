@@ -145,7 +145,7 @@ impl Limit {
 /// R_ENGINE_ZERO_AXIS_ROWS=0: a BodyVelocity or BodyAngularVelocity axis with MaxForce or MaxTorque 0 gets no row, as before.
 /// Studio 0.749 keeps the row: movers/velocity-first-steps' first solve (harness-scale trace, solve 265: 25 bodies, 20
 /// constraints) logs 25 linear and 15 angular rows, three for each of its five BodyVelocity (MaxForce (cap, 0, 0)) and five
-/// BodyAngularVelocity (MaxTorque (cap, 0, 0)) and one for each of its ten LinearVelocity lines; ree emitted 15 and 5. A
+/// BodyAngularVelocity (MaxTorque (cap, 0, 0)) and one for each of its ten LinearVelocity lines; r-engine emitted 15 and 5. A
 /// row bounded to 0 is inert in the solve (Kind::Prescribed with impulse 0) but counts in the island's row set.
 fn zero_axis_rows() -> bool {
     static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();

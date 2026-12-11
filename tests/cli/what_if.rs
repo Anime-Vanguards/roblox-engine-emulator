@@ -1,4 +1,4 @@
-//! `ree profile try` (src/profiler/whatif.rs, docs/cli.md "What-if comparisons") through the built `ree`: the folder and
+//! `r-engine profile try` (src/profiler/whatif.rs, docs/cli.md "What-if comparisons") through the built `r-engine`: the folder and
 //! compare.json a comparison writes, the table shapes and growth of each variant's run, the check of their results, the
 //! figures that are the same every run and the hardware counters when they count; and a profile of every kind, table
 //! shapes and growth included, leaves a recording and what a script reads as they were.
@@ -21,7 +21,7 @@ fn scratch(name: &str) -> PathBuf {
     root
 }
 
-/// The built `ree` in `root`, with none of the environment's profiles or guards
+/// The built `r-engine` in `root`, with none of the environment's profiles or guards
 fn r_engine(root: &Path) -> Command {
     let mut command = Command::new(env!("CARGO_BIN_EXE_r-engine"));
     command.current_dir(root);
@@ -153,7 +153,7 @@ fn a_comparison_writes_profiles_and_an_index_of_what_they_show() {
     assert_eq!(compare["sizes"], serde_json::json!([8.0, 64.0]));
     assert!(compare["fidelity"].as_str().unwrap().starts_with("fidelity:"));
     assert!(compare["metrics"].as_array().unwrap().iter().any(|metric| metric["key"] == "work_ms" && metric["exact"] == true));
-    // a profile folder a run, read by ree's other profile commands
+    // a profile folder a run, read by r-engine's other profile commands
     for run in compare["runs"].as_array().unwrap() {
         assert_eq!(run["status"], "ok", "{run}");
         assert!(root.join("out").join(run["profile"].as_str().unwrap()).join("profile.json").is_file(), "{run}");

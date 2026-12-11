@@ -1,4 +1,4 @@
-//! Test-only reference: the narrowphase exactly as it was before its fast paths (ree e7d6bdc0 / 79c22e35),
+//! Test-only reference: the narrowphase exactly as it was before its fast paths (r-engine e7d6bdc0 / 79c22e35),
 //! with its own `Shape`, `Pose`, `Manifold` and `Hull` types. `differential.rs` calls it and the live module on the
 //! same inputs and requires every output bit to match. Never edit the arithmetic here: a contact rule change goes into
 //! the live module and is copied here verbatim in the same commit (see "Changing contact rules" in `../mod.rs`).

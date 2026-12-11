@@ -1,7 +1,7 @@
-//! Standalone Lune-compatible Luau runner (`ree lune <script.luau> [args...]` and `ree lune --batch <jobs.json>`).
+//! Standalone Lune-compatible Luau runner (`r-engine lune <script.luau> [args...]` and `r-engine lune --batch <jobs.json>`).
 //!
 //! Runs Luau scripts against the seven core `@lune/*` built-in libraries (`@lune/fs`, `@lune/luau`,
-//! `@lune/process`, `@lune/roblox`, `@lune/serde`, `@lune/stdio`, `@lune/task`) using `ree`'s
+//! `@lune/process`, `@lune/roblox`, `@lune/serde`, `@lune/stdio`, `@lune/task`) using `r-engine`'s
 //! patched Luau JIT VM, hybrid fast `longjmp` error recovery, native SIMD `Vector3`, thread-local
 //! `lune-roblox` DOM, and `mimalloc`. In `--batch` mode, worker threads share compiled bytecode
 //! and immutable `git show <hash>:<path>` results across every job in one process and emit a
@@ -280,7 +280,7 @@ struct CachedProcessOutput {
 
 static GIT_SHOW_CACHE: OnceLock<RwLock<FxHashMap<String, CachedProcessOutput>>> = OnceLock::new();
 
-// 64-way sharded read-only filesystem cache scoped to a single `ree lune --batch` run.
+// 64-way sharded read-only filesystem cache scoped to a single `r-engine lune --batch` run.
 // Avoids repeating hundreds of thousands of Windows NTFS opens across repo-walking census tests.
 // Automatically disabled if any job writes/removes/moves inside the repository.
 const FS_CACHE_SHARDS: usize = 64;
@@ -1061,7 +1061,7 @@ fn install_native_vector3(lua: &Lua, roblox: &LuaTable) -> LuaResult<()> {
 
 /// The standalone place or model behind `bytes`: a Roblox archive (.rbx) flattened first, since the parser would read
 /// its stored scene without the values it keeps outside it (crate::project::decode_model). What the archive's reader
-/// noted goes to stderr, as `ree lune`'s other warnings do; an archive it refuses is the call's error.
+/// noted goes to stderr, as `r-engine lune`'s other warnings do; an archive it refuses is the call's error.
 fn unwrap_archive(bytes: Vec<u8>, function: &str) -> LuaResult<Vec<u8>> {
     let flattened = match r_object_archive::unwrap(&bytes) {
         Ok(scene) if scene.package.is_none() => None,
@@ -2828,7 +2828,7 @@ fn run_one(
 }
 
 // ---------------------------------------------------------------------------
-// CLI entrypoints: `ree lune <script> [args...]` and `ree lune --batch <jobs.json>`
+// CLI entrypoints: `r-engine lune <script> [args...]` and `r-engine lune --batch <jobs.json>`
 // ---------------------------------------------------------------------------
 
 #[derive(Deserialize)]
@@ -3038,7 +3038,7 @@ print("OK")
         assert_eq!(out.output.trim(), "OK");
     }
 
-    /// `ree lune`'s native Vector3 table keeps `vector_methods`'s distinct lowercase `lerp` C function
+    /// `r-engine lune`'s native Vector3 table keeps `vector_methods`'s distinct lowercase `lerp` C function
     /// (named `"lerp"`, not `rawequal` to `Lerp`, naming `'lerp'` in dotted errors) matching the engine.
     #[test]
     fn lune_runner_vector3_lowercase_lerp_matches_client() {

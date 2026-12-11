@@ -1,6 +1,6 @@
 -- table.insert or t[#t+1]: appending n values to a new list.
 -- Run: build the list four ways; the result is the list.
--- ree profile try tools/what-if/append.luau
+-- r-engine profile try tools/what-if/append.luau
 
 return {
 	title = "table.insert or t[#t+1]",

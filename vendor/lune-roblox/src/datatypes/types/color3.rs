@@ -43,7 +43,7 @@ impl LuaExportsTable for Color3 {
         };
 
         // (fewer than three arguments is the client's own message, without a position; the three read as a client reads
-        // them, a string Luau reads as a number included and anything else 0: Studio 0.747, ree's tools/parity/probes/datatype_errors.luau)
+        // them, a string Luau reads as a number included and anything else 0: Studio 0.747, r-engine's tools/parity/probes/datatype_errors.luau)
         let color3_from_hsv = |lua: &Lua, args: LuaMultiValue| {
             if args.len() < 3 {
                 return Err(script_error("Color3.fromHSV requires three arguments", false));
@@ -74,7 +74,7 @@ impl LuaExportsTable for Color3 {
         };
 
         // (no argument is the client's own message; a number is its text, as Luau turns one into a string; any other value is
-        // malformed text: Studio 0.747, ree's tools/parity/probes/datatype_errors.luau)
+        // malformed text: Studio 0.747, r-engine's tools/parity/probes/datatype_errors.luau)
         let color3_from_hex = |lua: &Lua, args: LuaMultiValue| {
             let hex = match args.front() {
                 None => return Err(script_error("Color3.fromHex requires one argument", false)),
@@ -155,7 +155,7 @@ impl LuaUserData for Color3 {
         fields.add_field_method_get("R", |_, this| Ok(this.r));
         fields.add_field_method_get("G", |_, this| Ok(this.g));
         fields.add_field_method_get("B", |_, this| Ok(this.b));
-        // (Roblox's deprecated lowercase names, measured in a client: ree's tools/parity/probes/camelcase.luau)
+        // (Roblox's deprecated lowercase names, measured in a client: r-engine's tools/parity/probes/camelcase.luau)
         fields.add_field_method_get("r", |_, this| Ok(this.r));
         fields.add_field_method_get("g", |_, this| Ok(this.g));
         fields.add_field_method_get("b", |_, this| Ok(this.b));
@@ -165,7 +165,7 @@ impl LuaUserData for Color3 {
         // Methods
         // a + (b - a) * t per channel in floats (Studio 0.744, tools/parity/probes/datatypes.luau)
         // (a playing client's reflection checks self, then the alpha, then the goal: "Argument 3 missing or nil", "Unable
-        // to cast double to Color3"; ToHSV and ToHex check self in Luau, from the calling line; Studio 0.747, ree's
+        // to cast double to Color3"; ToHSV and ToHex check self in Luau, from the calling line; Studio 0.747, r-engine's
         // tools/parity/probes/datatype_errors.luau)
         let lerp = |lua: &Lua, args: LuaMultiValue| {
             let this = reflected_arg::<Color3>(&args, 1, "Color3")?;

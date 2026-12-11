@@ -407,7 +407,7 @@ export function ledgerMarkdown(windows, { start = START, exactOrWithin = null } 
 	return lines.join("\n") + "\n\n";
 }
 
-// Where the train keeps its results: --train, AV_MERGE_TRAIN_HOME, or ../../merge-train/ree from the published results
+// Where the train keeps its results: --train, AV_MERGE_TRAIN_HOME, or ../../merge-train/r-engine from the published results
 // folder.
 export function trainHome(resultsDir, explicit = null, env = process.env) {
 	if (explicit) return explicit;

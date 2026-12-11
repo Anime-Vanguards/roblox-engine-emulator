@@ -1,6 +1,6 @@
 -- A Logger from LogService:GetLogger in a playing client and a server: every member its class and Object's list, read and
 -- written; IsA and GetPropertyChangedSignal; the child loggers GetLogger makes; what MessageOut gets from Info, Warn and Error
--- (not Output's: its print line counts as the probe's own in ree, not in the capture; src/tests.rs logger_output_lines_*).
+-- (not Output's: its print line counts as the probe's own in r-engine, not in the capture; src/tests.rs logger_output_lines_*).
 local LogService = game:GetService("LogService")
 P.sync()
 local Escaped = string.gsub(P.chunk(), "[%^%$%(%)%%%.%[%]%*%+%-%?]", "%%%0")

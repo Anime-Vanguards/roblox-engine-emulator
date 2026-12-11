@@ -1,4 +1,4 @@
-//! Colour, one job each (the data-viz method ree's report page follows): a heat scale for how much of the run
+//! Colour, one job each (the data-viz method r-engine's report page follows): a heat scale for how much of the run
 //! something costs (in every view), a blue-red pair with a grey middle for less or more than before, categorical
 //! slots in a fixed order for a comparison's variants and a run's phases, and the status colours, always with an
 //! icon and a word, for the issues. Text stays in the ink colours; a coloured mark beside it carries the meaning.

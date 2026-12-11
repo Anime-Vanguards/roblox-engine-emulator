@@ -1409,7 +1409,7 @@ fn raycast_results_and_dock_widget_infos_print_and_compare_as_a_client_does() {
 }
 
 /// The User library and its values as a 0.747 playing client and server have them in a place with no GameId
-/// (tools/parity/probes/user_values.luau; a game's, client_profile_script_tests users_follow_the_games_id). ree had no User.
+/// (tools/parity/probes/user_values.luau; a game's, client_profile_script_tests users_follow_the_games_id). r-engine had no User.
 #[test]
 fn users_follow_a_client() {
     assert_script(
@@ -1685,7 +1685,7 @@ assert(CFrame.identity.FuzzyEq and Region3.new(Vector3.zero, Vector3.one).Size =
 /// `X member of Vector2 is read-only and cannot be assigned to` for a property, `Nope is not a valid member of UDim`
 /// (unquoted on every type) for a method, a key the type lacks or a number key, `invalid argument #2 (string expected, got
 /// boolean)` from the calling line for another key; a Vector3 says `X cannot be assigned to` for any key, and a library is
-/// a frozen table. ree raised the VM's "attempt to index Vector2 with 'X'" or "X cannot be assigned to".
+/// a frozen table. r-engine raised the VM's "attempt to index Vector2 with 'X'" or "X cannot be assigned to".
 #[test]
 fn datatype_assignments_raise_a_playing_clients_errors() {
     assert_script(
@@ -1718,7 +1718,7 @@ assert(Face.Family == "1")
 
 /// The operators a client's datatypes have and lack (Studio 0.747, tools/parity/probes/datatype_errors.luau): Rect has no
 /// arithmetic and DateTime no < or <= (the VM's errors), and Vector3int16 and Vector2int16 read an operand of another kind
-/// as 0 and raise "Divide by zero exception" for an integer division by 0. ree's Rect negated and added, its DateTime
+/// as 0 and raise "Divide by zero exception" for an integer division by 0. r-engine's Rect negated and added, its DateTime
 /// compared, and its int16 vectors raised mlua's conversion error.
 #[test]
 fn datatype_operators_are_a_playing_clients() {

@@ -365,7 +365,7 @@ T("ForPlayerAsync workspace", function() return LS:GetTranslatorForPlayerAsync(w
 T("ForPlayerAsync number", function() return LS:GetTranslatorForPlayerAsync(5) end)
 T("GetTableEntries number", function() return LS:GetTableEntries(5) end)
 T("GetTableEntries none", function() return #LS:GetTableEntries() end)
--- (a client offline has no country region for its player: ree answers "US" for one, as before)
+-- (a client offline has no country region for its player: r-engine answers "US" for one, as before)
 T("GetCountryRegionForPlayerAsync workspace", function() return LS:GetCountryRegionForPlayerAsync(workspace) end)
 T("GetCountryRegionForPlayerAsync number", function() return LS:GetCountryRegionForPlayerAsync(5) end)
 

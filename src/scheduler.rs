@@ -16,7 +16,7 @@
 //!
 //! A render is a pure function of its inputs and the hour: the wall clock starts at the current
 //! whole hour and math.random at a fixed seed. A recorded Studio clock (R_INTERFACE_CLOCK, written by
-//! `rur compare`) replaces the ideal frame clock with the Heartbeats and render steps of that
+//! `r-interface compare`) replaces the ideal frame clock with the Heartbeats and render steps of that
 //! Studio run, its os.clock / tick / DateTime / GetServerTimeNow values and its random seed, and
 //! ends the run where Studio captured (see [`Scheduler::use_recorded_clock`]).
 
@@ -78,7 +78,7 @@ impl Rounds {
 /// The longest simulation step of a running game ([`Scheduler::game_delta`]): 16 of Roblox's 240 a second.
 const LONGEST_GAME_STEP: f64 = 1.0 / 15.0;
 
-/// The shortest dt a step begun right behind a late one gets ([`Scheduler::step_delta`]; a client's read 0 to 0.001 s there, and ree's
+/// The shortest dt a step begun right behind a late one gets ([`Scheduler::step_delta`]; a client's read 0 to 0.001 s there, and r-engine's
 /// would be 0 exactly, which a script's division by it would not expect).
 const SHORTEST_STEP: f64 = 0.001;
 
@@ -542,7 +542,7 @@ pub struct Scheduler {
     /// threads that each read it (copies timed on os.clock) all read the frame's time, as the bench's frame-locked clock gives
     /// them however many there are
     pub frozen_clock: bool,
-    /// Roblox's script execution timeout for this VM's resumptions (watchdog.rs; installed by `ree run` / `ree record`)
+    /// Roblox's script execution timeout for this VM's resumptions (watchdog.rs; installed by `r-engine run` / `r-engine record`)
     pub timeout: Option<crate::watchdog::ScriptTimeout>,
     /// The Heartbeat step's resumption point of the script timeout's, open from the pass after the task.wait / task.delay
     /// resumptions to the end of the flush after the Heartbeat handlers (run_timers_in, heartbeat_handlers)
@@ -1080,7 +1080,7 @@ impl Scheduler {
     /// that long; the frames themselves stay at their fixed or replayed times), so it never runs
     /// backwards. A running game's frame takes it in at its start ([`Self::open_frame`]), an edit-mode one at its first read.
     /// Work before the first frame (a story's or harness's build) is not charged: Studio's build
-    /// takes time ree does not model (a recorded clock's build placement does).
+    /// takes time r-engine does not model (a recorded clock's build placement does).
     fn begin_frame_work(&mut self) {
         self.settle_drift();
         let end = self.cpu.max(self.now + self.stretch) + self.take_work();
@@ -1510,7 +1510,7 @@ impl Scheduler {
     /// what elapsedTime() reads: the host's coarse tick (about 1 ms on the PC measured, so up to 4 ms behind os.clock; 15.6 ms
     /// where no process asked for a finer one), which ends a few of them a frame before or after a task.delay of the same length
     /// (Roblox 0.747, a client and a server, 1,200 lifetimes: the frames elapsedTime() gives match 98 %, os.clock's 95 %; one
-    /// server run of 2026-11-29 ended 14 up to 10.9 ms early). ree's clock has no tick: they end where os.clock says.
+    /// server run of 2026-11-29 ended 14 up to 10.9 ms early). r-engine's clock has no tick: they end where os.clock says.
     fn schedule_engine(&mut self, delay: f64, job: EngineJob) {
         let started = self.call_time();
         self.timer_sequence += 1;
@@ -1728,7 +1728,7 @@ impl Scheduler {
 
     // Recorded clock (R_INTERFACE_CLOCK): a Studio run's frame clock replaces the ideal one.
     //
-    // Version 2 (`rur compare`: cli/compare.mjs records it from the story mount to the capture):
+    // Version 2 (`r-interface compare`: cli/compare.mjs records it from the story mount to the capture):
     //   { version = 2, time, seed, mount = { start, end, instances }, unix, tick, server, elapsed, events }
     // with Studio's os.clock() at the start and end of the story build (its end is virtual time 0
     // here) and the instances the build left under the target, the Unix time (ms), tick(),
@@ -3632,7 +3632,7 @@ fn render(lua: &Lua, engine: &Rc<Engine>, delta: f64) -> LuaResult<()> {
         super::lua::actors::parallel_point(lua, engine)?;
     }
     run_hooks(lua, engine, Phase::PreRender, delta)?;
-    // (the input state a PreRender hook stored this frame (a touch screen's, rur) restyles now, before the frame is laid out and
+    // (the input state a PreRender hook stored this frame (a touch screen's, r-interface) restyles now, before the frame is laid out and
     // drawn; its StyledPropertiesChanged comes in the flush below, before Heartbeat; styles/resolve.rs state_pass)
     if !server {
         crate::styles::state_pass(engine);

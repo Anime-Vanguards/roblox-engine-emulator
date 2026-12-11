@@ -1,5 +1,5 @@
 //! `--rojo <file.project.json>` (src/rojo.rs, launch.rs, mount.rs): runs of a Rojo project file's tree through
-//! `record::run`, as `ree run --rojo` makes them, read from their output.
+//! `record::run`, as `r-engine run --rojo` makes them, read from their output.
 
 use std::path::{Path, PathBuf};
 
@@ -21,7 +21,7 @@ fn write(root: &Path, files: &[(&str, &str)]) {
     }
 }
 
-/// `ree run` of `words`: its summary and its output lines as `[side ]kind: message`
+/// `r-engine run` of `words`: its summary and its output lines as `[side ]kind: message`
 fn run_words(words: &[&str]) -> (serde_json::Value, Vec<String>) {
     let words: Vec<String> = words.iter().map(|word| word.to_string()).collect();
     let args = run::parse(&words, false).unwrap();
@@ -416,7 +416,7 @@ fn properties_case(case: &str) -> PathBuf {
     root
 }
 
-/// Each fixture's project mounted by `ree run --rojo` has the values `rojo build` 7.6.1 wrote into its place, property by
+/// Each fixture's project mounted by `r-engine run --rojo` has the values `rojo build` 7.6.1 wrote into its place, property by
 /// property (the --rojo mounts, and a folder's own default.project.json that a `$path` names: "nested"), and says what Rojo warns
 /// of (a `Name` given); an empty Tags or Attributes given over a meta or model file's empties them ("emptyValues"); a node
 /// whose optional `$path` is missing is its `$className`'s instance, or a service's, with its values and children ("optional");
@@ -457,7 +457,7 @@ fn a_rojo_projects_properties_and_attributes_are_what_rojo_build_writes() {
         let expected = std::fs::read_to_string(root.join("expected.txt")).unwrap().replace("\r\n", "\n");
         let _ = std::fs::remove_dir_all(&root);
         assert_eq!(summary["status"], "ok", "{case}: {lines:?}");
-        // (compared where Rojo's place says something: ree's own instances (a Camera, the run's player) and the properties Lune
+        // (compared where Rojo's place says something: r-engine's own instances (a Camera, the run's player) and the properties Lune
         // reads none of (a part's Position, which its CFrame holds; ContentId properties) are left out)
         let key = |line: &str| -> String { if line.contains(" = ") { line.split(" = ").next().unwrap_or(line).to_string() } else { line.split(' ').next().unwrap_or(line).to_string() } };
         let expected: Vec<&str> = expected.lines().collect();

@@ -1,4 +1,4 @@
-//! What a library host and ree's own binary each get as defaults.
+//! What a library host and r-engine's own binary each get as defaults.
 //!
 //! The defaults are once per process, so every case runs in a child process: `a_consumer_keeps_its_checkout_and_dot_fallback`
 //! copies this test executable into a made-up host checkout and runs the other two tests there with an environment
@@ -34,7 +34,7 @@ fn assert_service_paths_are_absolute() {
     assert_eq!(absolute_paths(&inline), inline);
 }
 
-/// Child process: ree's binary defaults, after `init_binary` finds no ree checkout above `R_ENGINE_TEST_BINARY_SOURCE`.
+/// Child process: r-engine's binary defaults, after `init_binary` finds no r-engine checkout above `R_ENGINE_TEST_BINARY_SOURCE`.
 #[test]
 fn binary_defaults() {
     let Some(source) = std::env::var_os("R_ENGINE_TEST_BINARY_SOURCE") else { return };
@@ -79,7 +79,7 @@ fn binary_defaults() {
     assert!(prepared.snapshot_dir.is_none());
 }
 
-/// Child process: a host that depends on ree keeps the defaults it had, where `R_ENGINE_TEST_HOST` is the repo they name.
+/// Child process: a host that depends on r-engine keeps the defaults it had, where `R_ENGINE_TEST_HOST` is the repo they name.
 #[test]
 fn consumer_defaults() {
     let Some(expected) = std::env::var_os("R_ENGINE_TEST_HOST") else { return };
@@ -104,7 +104,7 @@ fn consumer_defaults() {
     assert_eq!(Host::default().repo, explicit);
 }
 
-/// Child process: ree's binary with no cache folder anywhere. Making an engine directly gives the same plain error as a
+/// Child process: r-engine's binary with no cache folder anywhere. Making an engine directly gives the same plain error as a
 /// launch does.
 #[test]
 fn binary_without_cache() {
@@ -163,7 +163,7 @@ fn a_consumer_keeps_its_checkout_and_dot_fallback() {
         let h_locked = scope.spawn(|| child(&binary, "consumer_defaults").env("R_ENGINE_TEST_HOST", &host).output().unwrap());
         // without a lockfile it is `.`
         let h_dot = scope.spawn(|| child(&binary_without_lock, "consumer_defaults").env("R_ENGINE_TEST_HOST", Path::new(".")).output().unwrap());
-        // ree's own binary, with the per-user folders redirected into the made-up root
+        // r-engine's own binary, with the per-user folders redirected into the made-up root
         let h_binary = scope.spawn(|| {
             child(&binary_without_lock, "binary_defaults")
                 .env("R_ENGINE_TEST_BINARY_SOURCE", &binary_without_lock)

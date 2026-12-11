@@ -82,15 +82,15 @@ pub(super) fn exact(x: f64) -> serde_json::Value {
 /// - Unilateral counts contact normals and a joint's one-sided rows with a finite bound: a winch's row counts
 ///   (measure-constraints/loaded-winch: 3 for 3 winches), a taut rope or an engaged limit is a linear row with
 ///   unilateral 0 (nextgen-mech-fix/cradle-tangent-start, nextgen-triage/servo-limit-start-slack). An engaged rod cone
-///   or angular limit counts unilateral (measure-constraints/rod-cones: 0 to 5 for five rods, as many as ree engages;
+///   or angular limit counts unilateral (measure-constraints/rod-cones: 0 to 5 for five rods, as many as r-engine engages;
 ///   solver-probes/joint-rows: 0 to 2 for two limited hinges; torsion-stop-angle: one per arm on its stop).
-/// - A limit Studio keeps while inactive (`Logged::Idle`, a fixed zero impulse in ree) is a row of its limit's
+/// - A limit Studio keeps while inactive (`Logged::Idle`, a fixed zero impulse in r-engine) is a row of its limit's
 ///   constraint: a limited rod is 2 constraints with 3 linear rows on every solve (rod-cones: 10 and 15 for five rods),
 ///   a limited spring 2 with 2 (constraint-props/spring-stop-inactive, spring-stop-outside), a limited hinge's pair of
 ///   limits 1 constraint with 1 angular row (joint-rows).
 /// - A torsion spring's row, kept at zero gains, and an angular servo's row count linear (`Logged::Linear`); so does a
 ///   SpringConstraint's row kept at zero gains, one constraint of its own (measure-contact/hinge-pairs2).
-/// - A legacy velocity mover's axis with no capacity (`Logged::ZeroAxis`, a fixed zero impulse in ree) is a row of its
+/// - A legacy velocity mover's axis with no capacity (`Logged::ZeroAxis`, a fixed zero impulse in r-engine) is a row of its
 ///   mover's own block: a BodyVelocity with MaxForce (cap, 0, 0) is 1 constraint with 3 linear rows
 ///   (movers/velocity-first-steps: 25 linear and 15 angular rows).
 fn unilateral(eq: &Eq) -> bool {
@@ -118,7 +118,7 @@ fn studio_counts(eqs: &[Eq]) -> (Vec<Option<usize>>, [usize; 3], usize) {
         if unilateral(eq) { rows[2] += 1; }
         if eq.joint {
             // A limit's rows (a rod's two cones, a spring's stop, a hinge's lower and upper limit) are one constraint to
-            // Studio, engaged or not; ree gives them their own blocks for the block penalty. A cylinder's linear and
+            // Studio, engaged or not; r-engine gives them their own blocks for the block penalty. A cylinder's linear and
             // angular limits stay two (R_ENGINE_IDLE_LIMIT_ROWS=0: one, as before).
             let key = (eq.owner, match eq.logged {
                 Logged::AsSolved | Logged::Linear | Logged::ZeroAxis => eq.block,

@@ -1,6 +1,6 @@
-# Fits src/cost.rs `luau` weights: ree's work counters a run (Bench.luau's output) against Studio's os.clock a run
+# Fits src/cost.rs `luau` weights: r-engine's work counters a run (Bench.luau's output) against Studio's os.clock a run
 # (StudioDriver.luau's JSON), and prints each workload's model beside Studio's time.
-#   python -I tools/luau-cost/fit.py ree.json studio.json [--weights '{"op": 1.6, ...}']
+#   python -I tools/luau-cost/fit.py r-engine.json studio.json [--weights '{"op": 1.6, ...}']
 # Without --weights it fits them (non-negative least squares on relative error, the game-like workloads weighted
 # 4x, library-bound workloads and those studio.json has no time for left out) and needs numpy and scipy. The
 # weights in src/cost.rs were fitted with a game's own code in `wavefill` and `waveouter`; this tree's stand-ins

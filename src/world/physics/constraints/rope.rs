@@ -7,8 +7,8 @@ use super::distance::{idle_limit, upper_stop};
 /// excess at PenaltyScaling 2 with no curvature, penalty raised by the lagged force).
 /// Whether NextGen keeps a row for a slack rope, as it does for an inactive limit (`idle_limit`): a fixed zero impulse
 /// that moves nothing, one constraint with one linear row in the trace. Studio 0.749 nextgen-edge2/startup-slack-to-taut
-/// solves its slack rope's island from f1 (1 constraint, 1 linear row, 0 unilateral) where ree first solved it at f12, and
-/// nextgen-mech-games/bridge-hanger-loss counts all 46 ropes at solve 0 (70 constraints) where ree, with 16 ropes born at
+/// solves its slack rope's island from f1 (1 constraint, 1 linear row, 0 unilateral) where r-engine first solved it at f12, and
+/// nextgen-mech-games/bridge-hanger-loss counts all 46 ropes at solve 0 (70 constraints) where r-engine, with 16 ropes born at
 /// their Length a rounding short, counted 54. R_ENGINE_IDLE_ROPE_ROWS=0 drops the row again.
 pub fn idle_ropes_on() -> bool {
     static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
@@ -62,7 +62,7 @@ pub(super) fn emit(pair: &Pair, rows: &mut Rows<'_>, limit: f32, restitution: f3
         // Studio 0.749 keeps a slack rope's row, idle until it pulls (`idle_ropes_on`): nextgen-edge2/startup-slack-to-taut
         // matches on all 45 solves, nextgen-mech-games/bridge-hanger-loss on f1 solve 0, and machines/rotor-pendulum keeps
         // its island whole when the rope slackens. A slack rope now joins its island, so the island is solved at its own
-        // rate where ree skipped it before. A winch that isn't pulling (below) and coincident ends (no axis, above) are
+        // rate where r-engine skipped it before. A winch that isn't pulling (below) and coincident ends (no axis, above) are
         // unmeasured and push no row, as before.
         if pair.next_generation && idle_ropes_on() { rows.push(idle_limit(pair.point(axis), 0)); }
         return;

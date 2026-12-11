@@ -1,6 +1,6 @@
 -- Vector3 math or plain numbers: moving n particles one step.
 -- Run: position += velocity * dt for every particle, with Vector3 values or with three numbers each.
--- ree profile try tools/what-if/vector-math.luau
+-- r-engine profile try tools/what-if/vector-math.luau
 
 local DT = 1 / 60
 

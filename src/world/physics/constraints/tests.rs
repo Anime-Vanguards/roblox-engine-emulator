@@ -380,7 +380,7 @@ fn nextgen_animation_constraint_is_a_capped_spring_damper_toward_its_goal() {
     "#);
 }
 
-/// ree public issue 101: a Rotate holds its two parts as a free hinge about its frames' Z axis under both solvers (Studio 0.747
+/// r-engine public issue 101: a Rotate holds its two parts as a free hinge about its frames' Z axis under both solvers (Studio 0.747
 /// and 0.749, tools/physics/scenarios/legacy-joints/rotate-hand-hung.luau): a part hung under an anchored one stays, keeps a
 /// spin about the axis and loses one across it, also when it enters the Workspace after its Rotate; a disabled Rotate holds nothing
 #[test]

@@ -1,18 +1,18 @@
 <#
 .SYNOPSIS
-Checks that ree's hardware-counter profile books the cycles stalled on loads to the Luau functions that paid them.
+Checks that r-engine's hardware-counter profile books the cycles stalled on loads to the Luau functions that paid them.
 
 .DESCRIPTION
 Run from an ordinary (not elevated) PowerShell once the counter service is installed (setup.ps1). It runs
-tools/hw-counters/attribution.luau through ree (this checkout's target\release\ree.exe, or -REngine): two functions chase
+tools/hw-counters/attribution.luau through r-engine (this checkout's target\release\r-engine.exe, or -REngine): two functions chase
 pointers through 64 MB of array slots and two compute, once with calls long enough to be read every time and once with
 shorter calls read one in several. The chases must hold 90 % or more of the four functions' stall cycles.
 
-It refuses to run elevated: ree is a program the account can rebuild, which an elevated shell must never run. Exit 0
+It refuses to run elevated: r-engine is a program the account can rebuild, which an elevated shell must never run. Exit 0
 when the check passed, 1 when it failed, 2 when it could not run or count.
 
 .PARAMETER REngine
-The ree.exe to run (default: this checkout's target\release\ree.exe).
+The r-engine.exe to run (default: this checkout's target\release\r-engine.exe).
 #>
 param([string]$REngine)
 
@@ -29,9 +29,9 @@ if (-not (Test-Path -LiteralPath $REngine)) {
 }
 $REngine = (Resolve-Path -LiteralPath $REngine).Path
 
-# Runs ree with `ArgumentLine`, writes what it printed (standard output, then standard error) to `LogPath` and returns its
+# Runs r-engine with `ArgumentLine`, writes what it printed (standard output, then standard error) to `LogPath` and returns its
 # exit code. The output is read here, not through PowerShell's streams: in Windows PowerShell 5.1 a native command's
-# standard error becomes error records, which ErrorActionPreference Stop turns into a terminating error at ree's first
+# standard error becomes error records, which ErrorActionPreference Stop turns into a terminating error at r-engine's first
 # line, and which decorate the message when it is redirected to a file
 function Invoke-REngineCapturingOutput([string]$REnginePath, [string]$ArgumentLine, [string]$LogPath) {
     $start = New-Object System.Diagnostics.ProcessStartInfo
@@ -46,7 +46,7 @@ function Invoke-REngineCapturingOutput([string]$REnginePath, [string]$ArgumentLi
     $process.StartInfo = $start
     try {
         $null = $process.Start()
-        # (both read at once: a full pipe on one would stop ree while this waits on the other)
+        # (both read at once: a full pipe on one would stop r-engine while this waits on the other)
         $stdout = $process.StandardOutput.ReadToEndAsync()
         $stderr = $process.StandardError.ReadToEndAsync()
         $process.WaitForExit()

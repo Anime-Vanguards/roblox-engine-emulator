@@ -1,7 +1,7 @@
 //! Profiles built for the tests: a frame loop whose numbers are chosen so each issue detector has one clear case
 //! (a sort every frame, allocation in the steady state, tables grown a step at a time, a collector spike, a frame
 //! spike, connections that keep growing, a growing heap, an inline cache that misses, a property read again in a
-//! frame), written as ree writes a profile directory: profile.json, the folded stacks and boundary.json.
+//! frame), written as r-engine writes a profile directory: profile.json, the folded stacks and boundary.json.
 
 #![allow(dead_code)]
 
@@ -10,7 +10,7 @@ use std::path::{Path, PathBuf};
 use serde_json::{Map, Value};
 
 pub const MODULE: &str = "ReplicatedStorage.Fixture.Main";
-/// The harness's module, where ree mounts a run's --harness (its code is not the game's)
+/// The harness's module, where r-engine mounts a run's --harness (its code is not the game's)
 pub const HARNESS_MODULE: &str = "ReplicatedStorage.RInterfaceFixtures.Fixture";
 
 /// Parses a JSON string into a `Value`, avoiding `serde_json::json!` macro LLVM IR expansion across large test fixtures.
@@ -379,7 +379,7 @@ pub fn write_profile(dir: &Path, shape: Shape) -> PathBuf {
         s["biggest"] = biggest;
         s
     };
-    // what the scripts asked the engine to do, so far at each mark and at the end (ree 64fb6e6): the mount makes the
+    // what the scripts asked the engine to do, so far at each mark and at the end (r-engine 64fb6e6): the mount makes the
     // grid, the frames add a little, and the steady state clones, destroys and writes a frame's worth each frame (a
     // tenth of it after the change, and half the writes)
     let names = ["cloned", "created", "destroyed", "entered", "writes", "changed", "geometry", "toggles", "pivots", "bulk_moved", "emits", "queries"];

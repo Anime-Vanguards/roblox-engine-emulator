@@ -1172,7 +1172,7 @@ index ae83859..b849acf 100644
 +    bookcallee(s);
  }
  
- // The C stack grows down on every target ree builds for: a frame called later sits at a lower address
+ // The C stack grows down on every target r-engine builds for: a frame called later sits at a lower address
 @@ -2005,6 +2243,23 @@ void luaP_threadgone(lua_State* L, lua_State* L1)
          if (s->namecalls[i].L == L1)
              s->namecalls.erase(s->namecalls.begin() + i);

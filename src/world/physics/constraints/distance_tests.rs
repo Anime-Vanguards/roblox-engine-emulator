@@ -273,7 +273,7 @@ fn damped_spring_keeps_its_preload_beyond_both_travel_limits() {
     }
 }
 
-/// ree public issue 102: only the Next Generation solver simulates a spring, rod, rope, torsion spring or plane constraint.
+/// r-engine public issue 102: only the Next Generation solver simulates a spring, rod, rope, torsion spring or plane constraint.
 /// Under the legacy solver the run's unemulated report lists each one that would act, once however often it is edited; one
 /// that is disabled, out of the Workspace or in a WorldModel is not listed, and under the Next Generation solver none is
 #[test]

@@ -1,4 +1,4 @@
-//! `ree serve`: a warm process that runs `ree record` / `ree run` jobs, so a recording does not
+//! `r-engine serve`: a warm process that runs `r-engine record` / `r-engine run` jobs, so a recording does not
 //! pay for starting the engine, the bundle worker and the caches each time. It keeps the
 //! reflection database, module sources and their bytecode ([`modules::reuse_compiled_modules`])
 //! and asset manifest bundles converted (one store its workers share:
@@ -8,17 +8,17 @@
 //! same command and arguments ahead, up to that call, and the job that asks for it goes on from there
 //! when what it read is unchanged (crate::record::prepare).
 //!
-//! `ree serve` listens on 127.0.0.1 (a port the OS assigns) and records itself in
+//! `r-engine serve` listens on 127.0.0.1 (a port the OS assigns) and records itself in
 //! `<state dir>/services/<build>-<env>.json` (`build`: the binary, [`build_id`]; `env`: the
 //! environment variables a run reads, [`env_digest`]), so a client finds the service that runs
-//! its own build with its own environment. [`client`] (`ree record --service ...`) starts one when
+//! its own build with its own environment. [`client`] (`r-engine record --service ...`) starts one when
 //! it is missing. Requests need an `X-R-Engine: 1` header, a local Host and an `X-R-Engine-Token` made for the service from
 //! this account's token ([`token`]), all told from the request's head before any of its body is read.
 //!
 //! - `GET /health`: build, pid, uptime, job counters, prepared recordings (made, used, stale, held)
 //! - `POST /job`: `{"command": "record" | "run" | "warm", "args": [...]}` (paths absolute) →
 //!   `{"code", "stdout", "stderr"}`: what the command would have printed and its exit code (`warm`:
-//!   `ree serve --warm`, record::run::warm)
+//!   `r-engine serve --warm`, record::run::warm)
 //! - `POST /shutdown`: exits once running jobs finish
 //!
 //! It runs in its state dir and exits after `--idle` seconds without jobs (default 20, [`IDLE_EXIT`]);
@@ -83,7 +83,7 @@ pub fn build_id() -> String {
 }
 
 /// The environment variables a run can read, hashed: a job runs in a service started with the same.
-/// (The engine's R_INTERFACE_* / R_ENGINE_*, ror's R_OBJECT_* and LOCALAPPDATA.)
+/// (The engine's R_INTERFACE_* / R_ENGINE_*, r-object's R_OBJECT_* and LOCALAPPDATA.)
 /// Only an unkeyed 64-bit hash of their values reaches disk (the service record's name), never the values.
 pub fn env_digest() -> String {
     use std::hash::{Hash, Hasher};
@@ -110,7 +110,7 @@ pub fn env_digest() -> String {
     format!("{:016x}", hasher.finish())
 }
 
-/// The state dir of the default repo, for a command that has no explicit one. A standalone ree can lack a per-user
+/// The state dir of the default repo, for a command that has no explicit one. A standalone r-engine can lack a per-user
 /// cache folder: this prints that as `<command>: <reason>` and returns `None`, and the caller exits with code 2.
 fn default_state_dir(command: &str) -> Option<PathBuf> {
     match crate::try_state_dir(&crate::default_repo()) {
@@ -140,11 +140,11 @@ const USAGE: &str = "usage: r-engine serve [--idle <s>] [--workers <n>] [--state
                                                                      project reads (compiled modules, the bundles recent recordings imported, the
                                                                      project scan, the Studio hierarchy); records nothing; prints a JSON summary";
 
-/// `ree serve`'s options, and whether a value follows each.
+/// `r-engine serve`'s options, and whether a value follows each.
 const OPTIONS: [(&str, bool); 8] = [("--state-dir", true), ("--build", true), ("--env", true), ("--source", true), ("--idle", true), ("--workers", true), ("--status", false), ("--stop", false)];
 
-/// `ree serve [--state-dir <dir>] [--build <id>] [--env <digest>] [--source <exe>] [--idle <s>]
-/// [--workers <n>]`, `ree serve --status`, `ree serve --stop`, `ree serve --help`.
+/// `r-engine serve [--state-dir <dir>] [--build <id>] [--env <digest>] [--source <exe>] [--idle <s>]
+/// [--workers <n>]`, `r-engine serve --status`, `r-engine serve --stop`, `r-engine serve --help`.
 pub fn cli(argv: &[String]) -> i32 {
     let args = launch::split_equals(argv);
     // (`--warm` takes record's engine options, not serve's)
@@ -163,7 +163,7 @@ pub fn cli(argv: &[String]) -> i32 {
         Ok(false) => {}
     }
     let value = |key: &str| args.iter().position(|a| a == key).and_then(|i| args.get(i + 1)).cloned();
-    // It may run from a link or a copy in its state dir: its checkout is its starter's. Ree's own binary already chose that
+    // It may run from a link or a copy in its state dir: its checkout is its starter's. r-engine's own binary already chose that
     // in `init_binary` (and the first choice stands), so this is for a library host that calls `cli` itself,
     // which finds the starter's checkout the way a host does: the nearest `Cargo.lock`.
     let starter_checkout = value("--source").and_then(|source| crate::checkout_of(std::path::Path::new(&source)));
@@ -213,7 +213,7 @@ pub fn cli(argv: &[String]) -> i32 {
     }
 }
 
-/// `Ok(true)` when the arguments ask for the usage; an error names an option `ree serve` does not take
+/// `Ok(true)` when the arguments ask for the usage; an error names an option `r-engine serve` does not take
 /// or one missing its value (it would otherwise start a service that waits for jobs).
 fn check(args: &[String]) -> Result<bool, String> {
     if args.iter().any(|a| a == "--help" || a == "-h") {
@@ -438,7 +438,7 @@ pub fn serve(options: ServeOptions) -> Result<(), String> {
     size_pool();
     // Keep freed pages warm across back-to-back jobs in a burst instead of decommitting every 100 ms;
     // idle workers still collect after IDLE_COLLECT_DELAY to return memory when quiet (the program's
-    // allocator does both: crate::alloc::Controls, mimalloc's in ree's binary, none in a dhat-heap build)
+    // allocator does both: crate::alloc::Controls, mimalloc's in r-engine's binary, none in a dhat-heap build)
     if std::env::var_os("MIMALLOC_PURGE_DELAY").is_none() {
         crate::alloc::set_purge_delay(1500);
     }
@@ -611,7 +611,7 @@ fn refusal(service: &Service, head: &http::Head) -> Option<serde_json::Value> {
     let error = match head.header(token::HEADER) {
         Some(proof) if token::same(proof, &service.proof) => return None,
         Some(_) => "the X-R-Engine-Token header is not this service's: it was made with another token, or for another service",
-        None => "requests need an X-R-Engine-Token header made from this account's service token (docs/cli.md, \"The warm service\"): a r-engine older than its service sends none, so update it",
+        None => "requests need an X-R-Engine-Token header made from this account's service token (docs/cli.md, \"The warm service\"): an r-engine older than its service sends none, so update it",
     };
     Some(json!({ "error": error, "nonce": service.nonce }))
 }
@@ -891,7 +891,7 @@ fn prepare_next(service: &Service, index: usize, ahead: &Ahead) -> Option<prepar
     made
 }
 
-/// One `ree record` / `ree run` command as [`command::cli`] runs it, its output captured: the
+/// One `r-engine record` / `r-engine run` command as [`command::cli`] runs it, its output captured: the
 /// reply, the emulator to drop once the reply is sent, and the command whose harness has a checkpoint
 /// (to prepare the next one). A recording or run `parked` holds prepared is used when it is for this
 /// command and these arguments and still current; it is dropped otherwise.
@@ -1006,7 +1006,7 @@ mod tests {
         (reply, emulator)
     }
 
-    /// `--help` asks for the usage, and a word `ree serve` does not take is refused, instead of starting a service.
+    /// `--help` asks for the usage, and a word `r-engine serve` does not take is refused, instead of starting a service.
     #[test]
     fn help_and_unknown_options_do_not_start_a_service() {
         let check = |words: &[&str]| check(&words.iter().map(|word| word.to_string()).collect::<Vec<_>>());
@@ -1067,7 +1067,7 @@ mod tests {
     }
 
     /// A served job's summary lists the unemulated members its harness used, as the command's does, and its status line
-    /// counts them; a run and a recording alike (`ree run --service`, `ree record --service`).
+    /// counts them; a run and a recording alike (`r-engine run --service`, `r-engine record --service`).
     #[test]
     fn a_served_job_lists_the_unemulated_members() {
         let root = std::env::temp_dir().join(format!("r-engine-serve-unemulated-{}-{}", std::process::id(), SystemTime::now().duration_since(UNIX_EPOCH).unwrap().as_nanos()));
@@ -1432,7 +1432,7 @@ mod tests {
         let _ = std::fs::remove_dir_all(&root);
     }
 
-    /// A `ree run` job is prepared as a recording is (a prepared run serves runs of its arguments, never a
+    /// An `r-engine run` job is prepared as a recording is (a prepared run serves runs of its arguments, never a
     /// recording), in a server run context too, and a line `@done` ends its frames: the job prints what a
     /// run from the start prints, with the frames it ran.
     #[test]

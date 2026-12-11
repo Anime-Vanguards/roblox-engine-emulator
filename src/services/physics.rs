@@ -48,24 +48,24 @@
 //!   (inside a model too), when its CollisionGroup changes there, and for every part there when a group is registered,
 //!   created, renamed, unregistered or removed, over an id a script wrote; CollisionGroupSetCollidable leaves it. Out of
 //!   the Workspace it keeps what it had, and a name written there leaves it. Each change fires Changed as a write does.
-//!   ree works it out once the run has touched collision groups (a group registered or created, or a script's write to
+//!   r-engine works it out once the run has touched collision groups (a group registered or created, or a script's write to
 //!   either property): until then a part keeps the id it was loaded with.
 //! - What a group change costs: a server spends 1.7 ns on each part in the Workspace and 0.38 us more on each whose id
 //!   changes (cost.rs COLLISION_GROUP_PART, COLLISION_GROUP_CHANGED), charged as the parts are worked out. A tree coming into
 //!   the Workspace pays the same for the parts it brings, as they take their ids. The Workspace's other instances cost it next
 //!   to nothing (0.747 server, a register and an unregister timed together, the median of 11: 1.8-3.4 us beside nothing,
 //!   4.0-6.8 beside 100,000 Folders flat or in chains of 100, 5.5 beside 1,000 parts, 8.4-9.5 beside both, 94 beside 20,000
-//!   parts), so ree takes the parts from the spatial queries' broadphase, which holds them (world/query.rs `placed_parts`), and
+//!   parts), so r-engine takes the parts from the spatial queries' broadphase, which holds them (world/query.rs `placed_parts`), and
 //!   the Terrain, which it leaves out, and looks at no other instance. The parts whose ids change take them in the order the
 //!   Workspace's descendants are listed (broadphase.rs `sort_by_order`), and the walk up from them that orders them costs what
 //!   a spatial query's does past its allowance (cost.rs QUERY_ORDER_STEP: parts whose paths meet only far up). The broadphase
 //!   holds the parts of the WorldModels in the Workspace too, which follow their own world: the Workspace's change looks at
 //!   each, at a part's price, and leaves it out.
-//! - ree charges the same for a WorldModel's own group change on the parts it works out (those of the WorldModel, not those of
+//! - r-engine charges the same for a WorldModel's own group change on the parts it works out (those of the WorldModel, not those of
 //!   a WorldModel inside it), for a change of UseWorkspaceCollisionGroups on the parts that works out again, and for a tree
 //!   that comes into a WorldModel's world, or moves between worlds, on the parts that take their ids (both passes for the parts
 //!   of a WorldModel that uses the Workspace's groups); none of these was measured apart. A group change reads no index of a
-//!   WorldModel's parts (world/broadphase.rs `WorldIndex`, made at its world's first spatial query or physics step): ree finds
+//!   WorldModel's parts (world/broadphase.rs `WorldIndex`, made at its world's first spatial query or physics step): r-engine finds
 //!   them by a walk of its descendants, which pays for each other instance it looks at what a recursive find pays for a
 //!   node (cost.rs FIND_NODE, a price borrowed: where a server's change of the Workspace's groups costs next to nothing
 //!   beside its other instances, a WorldModel's was not measured), a loopback client's copy included. Whether a WorldModel
@@ -375,7 +375,7 @@ impl Groups {
     /// CollisionGroupSetCollidable leaves them on the server. One rule for both kinds of snapshot. A snapshot of the groups the
     /// client holds that leaves its tracking as it was (the join's Default alone from a server that never touched its groups)
     /// changes nothing and looks at no part. The parts it works out cost what a client spends on them (cost.rs CLIENT_GROUP_PART,
-    /// CLIENT_GROUP_CHANGED), and a WorldModel's walk to them, ree's own work, what the server's change pays for it.
+    /// CLIENT_GROUP_CHANGED), and a WorldModel's walk to them, r-engine's own work, what the server's change pays for it.
     fn apply(&self, engine: &Engine, world: Owner, snapshot: Snapshot) {
         let followed = self.tracking.get();
         let touched = snapshot.touched;
@@ -675,21 +675,21 @@ fn looked_at(_count: usize) {
     LOOKED_AT.with(|looked| looked.set(looked.get() + _count as u64));
 }
 
-/// The parts a group change looked at, those whose CollisionGroupId it changed, and ree's own walks for them.
+/// The parts a group change looked at, those whose CollisionGroupId it changed, and r-engine's own walks for them.
 #[derive(Default, Clone, Copy, Debug, PartialEq)]
 struct Resolved {
     parts: usize,
     changed: usize,
     /// What the walks that put the changed parts in the Workspace's order cost past their allowance (broadphase.rs
-    /// `order_cost`: ree's own work, for parts whose paths meet only far up), in seconds
+    /// `order_cost`: r-engine's own work, for parts whose paths meet only far up), in seconds
     ordered: f64,
-    /// The other instances a walk of a WorldModel's descendants looked at for its parts ([`Groups::parts_of`]: ree's own work,
+    /// The other instances a walk of a WorldModel's descendants looked at for its parts ([`Groups::parts_of`]: r-engine's own work,
     /// at a recursive find's price for a node, cost.rs FIND_NODE)
     walked: usize,
 }
 
 impl Resolved {
-    /// What a server spends on them beyond the call (cost.rs COLLISION_GROUP_PART, COLLISION_GROUP_CHANGED), and ree's walks
+    /// What a server spends on them beyond the call (cost.rs COLLISION_GROUP_PART, COLLISION_GROUP_CHANGED), and r-engine's walks
     /// that order them and that find a WorldModel's parts.
     fn charge(self, engine: &Engine) {
         self.charge_in(&engine.state.borrow());
@@ -701,7 +701,7 @@ impl Resolved {
     }
 
     /// What a client spends on them taking in a snapshot of its server's groups (cost.rs CLIENT_GROUP_PART, CLIENT_GROUP_CHANGED),
-    /// and ree's walks.
+    /// and r-engine's walks.
     fn charge_client(self, engine: &Engine) {
         self.charge_at(&engine.state.borrow(), crate::cost::CLIENT_GROUP_PART, crate::cost::CLIENT_GROUP_CHANGED);
     }

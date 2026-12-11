@@ -644,13 +644,13 @@ pub struct Row {
 pub enum Logged {
     #[default]
     AsSolved,
-    /// A limit Studio keeps a row for on every solve while it is inactive: ree solves it as a fixed zero impulse, and the
+    /// A limit Studio keeps a row for on every solve while it is inactive: r-engine solves it as a fixed zero impulse, and the
     /// trace counts it as a row of its limit's constraint (rod cones, spring stops, hinge, prismatic and torsion limits,
     /// an AnimationConstraint's rows under a zero MaxForce or MaxTorque).
     Idle,
     /// An engaged rod cone: Studio counts it unilateral and leaves it out of `constraint_al` (measure-constraints/rod-cones).
     RodCone,
-    /// A BodyVelocity or BodyAngularVelocity axis with MaxForce or MaxTorque 0 (movers/axes.rs `zero_axis_rows`): ree solves
+    /// A BodyVelocity or BodyAngularVelocity axis with MaxForce or MaxTorque 0 (movers/axes.rs `zero_axis_rows`): r-engine solves
     /// it as a fixed zero impulse, and the trace counts it as a row of its mover's constraint, in the mover's block
     /// (movers/velocity-first-steps: 25 linear and 15 angular rows for ten LinearVelocity lines and five of each mover with
     /// one capped axis).

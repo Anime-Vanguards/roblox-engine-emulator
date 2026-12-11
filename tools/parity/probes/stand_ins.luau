@@ -1,5 +1,5 @@
--- What a method ree does not emulate answers: how many values, of which types, in the call or later, and the ones that wait refused in a
--- thread that cannot yield. The values are a client's own (and ree's a zero of the type): the types alone are printed.
+-- What a method r-engine does not emulate answers: how many values, of which types, in the call or later, and the ones that wait refused in a
+-- thread that cannot yield. The values are a client's own (and r-engine's a zero of the type): the types alone are printed.
 local function Reach(Class)
 	if Class == "Terrain" then
 		return workspace.Terrain

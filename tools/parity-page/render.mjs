@@ -67,7 +67,7 @@ export function validate(data) {
 	return problems;
 }
 
-// A category may carry a coverage matrix (ree's physics: tools/physics/coverage-matrix.mjs): the scenes it counts, and
+// A category may carry a coverage matrix (r-engine's physics: tools/physics/coverage-matrix.mjs): the scenes it counts, and
 // cells in groups, each with a level, its scenes (indices into the scenes) and how many of them are exact. A cell may
 // also name boards this page does not show that score scenes for it (`elsewhere`: { boards, scenes }, names).
 const LEVELS = { 0: 'none', thin: 'thin', covered: 'covered', parked: 'parked' };

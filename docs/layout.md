@@ -5,7 +5,7 @@ Directory and module overview for `r-engine`.
 ```text
 src/
   lib.rs               Engine, Options, State, Hooks, Layer, Extension, compiled-in data
-  alloc.rs             Long-lived heap for warm-service shared state, and the allocator controls `ree serve` uses (both
+  alloc.rs             Long-lived heap for warm-service shared state, and the allocator controls `r-engine serve` uses (both
                        answered by main.rs's mimalloc; the library calls no allocator itself)
   emulator.rs          High-level Emulator wrapper owning Engine, Lua VM, and mounted project
   launch.rs            CLI engine option parsing -> Options, roots, mounts; Host trait
@@ -34,17 +34,17 @@ src/
   loopback/            `--run-context loopback`: paired server + client replication and remotes, their C-API copier, lazily
                        paired Studio-only instances (tests in loopback_tests.rs; tests/library/alloc_counts.rs, tests/loopback_bench.rs
                        and tools/bench/loopback/ hold its allocation guard and bench)
-  serve/               `ree serve` daemon and `--service` client
+  serve/               `r-engine serve` daemon and `--service` client
   timing.rs, files.rs  `--profile` phase timers and cache file stamps
   watchdog.rs          Script timeout, wall-clock cap, and parent-death watchdog
   hostcall.rs          Context.HostCall: a harness's connection to the program that started the run
   lua/                 Luau-facing API: Instance userdata, datatypes, globals, require, Luau stubs
   world/               3D world transforms, spatial queries and their broadphase, Camera projections, fields of view and moves, Humanoids
-  record/              3D scene & timeline recorder (`ree record`)
+  record/              3D scene & timeline recorder (`r-engine record`)
   animation/           AnimationTracks, Animator stepping, KeyframeSequence & CurveAnimation loaders
   meshes.rs            EditableMesh and FileMesh snapshot export
   profile.rs           Simulation profiler (plus microprofile.rs, luau_profile.rs)
-  profiler/            Profiling suite (`--profile <kinds>`), HTML/JSON reports, `ree profile diff`,
+  profiler/            Profiling suite (`--profile <kinds>`), HTML/JSON reports, `r-engine profile diff`,
                        and `hw/` hardware-counter service client
   trace.rs             Context.TraceWrites (Luau call sites of Parent/property writes)
   census.rs            Context.Census (live threads, connections, timers, instances by source line)
@@ -54,13 +54,13 @@ data/                  Compiled-in Studio reflection dump (reflection.json; tool
                        tools/reflection-diff.mjs), font enums, text metrics, and the canonical normalization table
                        utf8.nfcnormalize / nfdnormalize read (unicode-normalization.rs; tools/unicode-normalization.mjs)
 vendor/, patches/      Vendored patched Luau VM, mlua-sys, and Lune datatypes (rebuilt by tools/vendor.mjs)
-profile-view/          Separate workspace crate & binary (`ree-profile-view`) for terminal UI and
+profile-view/          Separate workspace crate & binary (`r-engine-profile-view`) for terminal UI and
                        PNG/SVG/text profile rendering (bundles JetBrains Mono under fonts/)
 tools/
   cost-parity/         Work-clock parity benchmark against real Roblox clients, fits, reference sessions
   luau-cost/           Historical Studio-playtest work-clock fit
-  hw-counters/         Separate Windows service crate (`ree-hw-counters`) and setup.ps1 for `--profile hw`
-  what-if/             Variant benchmark scripts for `ree profile try`
+  hw-counters/         Separate Windows service crate (`r-engine-hw-counters`) and setup.ps1 for `--profile hw`
+  what-if/             Variant benchmark scripts for `r-engine profile try`
   profile-demo/        Intentionally slow demo harness for trying the profiler (see README)
   resources/           Resource budgets: heavy workloads measured for disk writes, disk space, memory and page faults
                        against baseline.json (measure.mjs, history.mjs; AGENTS.md "Resource budgets")

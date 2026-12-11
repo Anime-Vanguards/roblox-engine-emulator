@@ -1,5 +1,5 @@
 //! Differential tests against the real engine (tools/parity, README.md there): every probe with a captured expected
-//! output runs through the built `ree`, and every expected line it does not print must be listed in known.json as a
+//! output runs through the built `r-engine`, and every expected line it does not print must be listed in known.json as a
 //! known difference. A fix that makes a known line match passes too; `node tools/parity/run.mjs` says which entries
 //! to remove. The server's set (expected/server, known-server.json) runs the same way with `--run-context server`, and the
 //! paired set (probes/loopback: a server and its client in one play session; expected/loopback, known-loopback.json) with
@@ -16,8 +16,8 @@ use std::{
 
 static SCRATCH_SEQ: AtomicU64 = AtomicU64::new(0);
 
-/// What one probe printed against the real engine's lines: the expected lines, in order, and the ones ree did not
-/// print (known differences included), each with the line ree printed in its place ([`differences`]).
+/// What one probe printed against the real engine's lines: the expected lines, in order, and the ones r-engine did not
+/// print (known differences included), each with the line r-engine printed in its place ([`differences`]).
 struct Row {
     name: String,
     expected: Vec<String>,
@@ -26,8 +26,8 @@ struct Row {
 
 /// Writes what a set of probes printed to `$R_ENGINE_PARITY_RECORDS/probes-<set>.json`, for the parity page
 /// (tools/parity-page): per probe `{name, total, missing, lines, differ}`, where `total` and `missing` count the
-/// expected lines and those ree did not print, `lines` are the expected lines and `differ` lists the missing ones as
-/// `[index, ree's line or null]`. Without the variable nothing is written.
+/// expected lines and those r-engine did not print, `lines` are the expected lines and `differ` lists the missing ones as
+/// `[index, r-engine's line or null]`. Without the variable nothing is written.
 fn record(set: &str, rows: &[Row]) {
     let Some(dir) = std::env::var_os("R_ENGINE_PARITY_RECORDS") else { return };
     let rows: Vec<serde_json::Value> = rows
@@ -58,7 +58,7 @@ fn scratch_dir(label: &str) -> PathBuf {
 /// The wall-clock cap of a probe's second run, alone, after it hit its 60 s cap in the batch ([`run_batch`])
 const RETRY_WALL_SECONDS: &str = "600";
 
-/// Runs a batch of `ree run` jobs in one process so probes share compiled caches and run across worker threads.
+/// Runs a batch of `r-engine run` jobs in one process so probes share compiled caches and run across worker threads.
 ///
 /// A probe that hit its wall-clock cap (exit 124) ran out of the host's time, not its run's clock: on a loaded machine (8
 /// CPUs shared with other builds while every probe of the batch runs at once) a busy probe such as `timeout_points` got so
@@ -111,7 +111,7 @@ fn a_batch_starts_its_probes_with_a_script_timeout_first() {
     let _ = std::fs::remove_dir_all(&scratch);
 }
 
-/// One `ree run --batch` of `jobs` on `workers` worker threads (`None`: the batch's default, one per CPU up to the number of jobs),
+/// One `r-engine run --batch` of `jobs` on `workers` worker threads (`None`: the batch's default, one per CPU up to the number of jobs),
 /// taken in [`longest_first`]'s order; the results come back in `jobs`' order
 fn run_batch_once(scratch: &Path, jobs: &[serde_json::Value], workers: Option<usize>) -> Vec<serde_json::Value> {
     if jobs.is_empty() {
@@ -201,9 +201,9 @@ fn missing(expected: &[String], actual: &[String]) -> Vec<String> {
     differences(expected, actual).into_iter().map(|(index, _)| expected[index].clone()).collect()
 }
 
-/// The expected lines a longest common subsequence with `actual` leaves out, by index, each with the line ree printed
-/// in its place: between two lines both printed, the expected lines left out and ree's lines left out pair up in order
-/// (`None` for an expected line past the last of ree's there). ree's lines past the last expected one in a gap pair
+/// The expected lines a longest common subsequence with `actual` leaves out, by index, each with the line r-engine printed
+/// in its place: between two lines both printed, the expected lines left out and r-engine's lines left out pair up in order
+/// (`None` for an expected line past the last of r-engine's there). r-engine's lines past the last expected one in a gap pair
 /// with nothing.
 fn differences(expected: &[String], actual: &[String]) -> Vec<(usize, Option<String>)> {
     let (n, m) = (expected.len(), actual.len());
@@ -239,23 +239,23 @@ fn differences(expected: &[String], actual: &[String]) -> Vec<(usize, Option<Str
     out
 }
 
-/// Each expected line ree left out pairs with ree's line in its gap between lines both printed, in order
+/// Each expected line r-engine left out pairs with r-engine's line in its gap between lines both printed, in order
 #[test]
 fn differences_pair_each_lost_line_with_rees_line_in_the_same_gap() {
     let lines = |text: &str| text.split(' ').filter(|line| !line.is_empty()).map(str::to_owned).collect::<Vec<_>>();
     let some = |line: &str| Some(line.to_owned());
-    // one changed line in each of two gaps; ree's extra line in the second gap pairs with nothing
+    // one changed line in each of two gaps; r-engine's extra line in the second gap pairs with nothing
     assert_eq!(differences(&lines("a b c d"), &lines("a x c y z")), vec![(1, some("x")), (3, some("y"))]);
-    // ree printed fewer lines in the gap than it left out
+    // r-engine printed fewer lines in the gap than it left out
     assert_eq!(differences(&lines("a b c d"), &lines("a x d")), vec![(1, some("x")), (2, None)]);
-    // ree stopped early
+    // r-engine stopped early
     assert_eq!(differences(&lines("a b c"), &lines("a")), vec![(1, None), (2, None)]);
-    // ree printed nothing
+    // r-engine printed nothing
     assert_eq!(differences(&lines("a b"), &[]), vec![(0, None), (1, None)]);
-    // ree's extra lines alone are no difference
+    // r-engine's extra lines alone are no difference
     assert!(differences(&lines("a b"), &lines("x a y b z")).is_empty());
     assert!(differences(&lines("a b c"), &lines("a b c")).is_empty());
-    // two lines swapped: one of them is left out, and ree printed it earlier, so nothing pairs with it
+    // two lines swapped: one of them is left out, and r-engine printed it earlier, so nothing pairs with it
     assert_eq!(differences(&lines("a b c d"), &lines("a c b d")), vec![(2, None)]);
     // the same lines as missing() leaves out, in the same order
     let (expected, actual) = (lines("p q r s t u"), lines("q x r y t u"));
@@ -274,14 +274,14 @@ fn probe_job(scratch: &Path, empty: &Path, name: &str, source: &str, server: boo
     let harness = scratch.join(format!("{name}.luau"));
     std::fs::write(&harness, format!("return function(Context)\n{HARNESS_PRINT}\n{source}\n{HARNESS_FLUSH}\nend\n")).unwrap();
     // (the server capture's place has ServerScriptService.LoadStringEnabled on; a probe's "flag=" names an engine flag it needs on;
-    // "context=edit" runs it as a plugin's code, in the edit run context: run.mjs runInRee)
+    // "context=edit" runs it as a plugin's code, in the edit run context: run.mjs runInREngine)
     let directive = |word: &str| source.lines().any(|line| line.starts_with("-- parity:") && line.split_whitespace().any(|part| part == word));
     let mut args: Vec<String> = vec![
         "--harness".into(),
         harness.to_string_lossy().into_owned(),
         "--roots".into(),
         empty.to_string_lossy().into_owned(),
-        // (300 s of the run's clock, the capture's cap on one job: run.mjs runInRee)
+        // (300 s of the run's clock, the capture's cap on one job: run.mjs runInREngine)
         "--seconds".into(),
         "300".into(),
         "--max-wall-seconds".into(),
@@ -297,17 +297,17 @@ fn probe_job(scratch: &Path, empty: &Path, name: &str, source: &str, server: boo
         args.push("--load-module".into());
     }
     // ("identity=4": the harness's own code at the command bar's identity, as the capture's job ran; "identity=2" with
-    // "context=edit": an edit run whose code is a game script's: run.mjs runInRee)
+    // "context=edit": an edit run whose code is a game script's: run.mjs runInREngine)
     for identity in ["4", "2"] {
         if directive(&format!("identity={identity}")) {
             args.extend(["--identity".to_owned(), identity.to_owned()]);
         }
     }
-    // ("studio=false": what a running game refuses that Studio allows: run.mjs runInRee)
+    // ("studio=false": what a running game refuses that Studio allows: run.mjs runInREngine)
     if directive("studio=false") {
         args.extend(["--studio", "false"].map(str::to_owned));
     }
-    // ("timeout=<seconds>": the script timeout the capture set with ScriptContext:SetTimeout: run.mjs runInRee)
+    // ("timeout=<seconds>": the script timeout the capture set with ScriptContext:SetTimeout: run.mjs runInREngine)
     let timeout = source.lines().filter(|line| line.starts_with("-- parity:")).flat_map(str::split_whitespace).find_map(|part| part.strip_prefix("timeout="));
     if let Some(seconds) = timeout {
         args.extend(["--script-timeout", seconds, "--max-script-timeouts", "0"].map(str::to_owned));
@@ -320,7 +320,7 @@ fn probe_job(scratch: &Path, empty: &Path, name: &str, source: &str, server: boo
     if directive("topbar=gamepad") && !server {
         args.extend(["--client-profile".to_owned(), r#"{"device":{"kind":"gamepad","topbarInset":58,"viewport":[1280,720]}}"#.to_owned()]);
     }
-    // ("device=phone": the sim's phone, an 844 x 390 touch screen, is ree's phone preset: run.mjs runInRee)
+    // ("device=phone": the sim's phone, an 844 x 390 touch screen, is r-engine's phone preset: run.mjs runInREngine)
     if directive("device=phone") && !server {
         args.extend(["--client-profile", "phone"].map(str::to_owned));
     } else if directive("rendered") && !directive("topbar") && !directive("topbar=gamepad") && !server {
@@ -387,7 +387,7 @@ fn loopback_text(prelude: &str, helpers: &str, probe: &str, side: &str) -> Strin
     )
 }
 
-/// Whether a paired probe runs with ree's physics (tools/parity/run.mjs `loopbackPhysics`): its parity line's `physics=on`
+/// Whether a paired probe runs with r-engine's physics (tools/parity/run.mjs `loopbackPhysics`): its parity line's `physics=on`
 fn loopback_physics(probe: &str) -> bool {
     probe
         .lines()
@@ -395,7 +395,7 @@ fn loopback_physics(probe: &str) -> bool {
         .is_some_and(|options| options.split_whitespace().any(|word| word == "physics=on"))
 }
 
-/// A paired probe's batch job for `ree run --run-context loopback`, with what its parity line asks (several real clients: a
+/// A paired probe's batch job for `r-engine run --run-context loopback`, with what its parity line asks (several real clients: a
 /// roster of them, client 1 ending the run once it printed every side's lines)
 fn loopback_probe_job(scratch: &Path, empty: &Path, name: &str, probe: &str, server: &str, client: &str) -> serde_json::Value {
     let clients = loopback_clients(probe);
@@ -427,7 +427,7 @@ fn loopback_probe_job(scratch: &Path, empty: &Path, name: &str, probe: &str, ser
 }
 
 /// The paired probes (probes/loopback): a server and its client in one play session, as a real play session's two sides ran
-/// them (capture_sim.py), ree with --run-context loopback. Every probe has its captured output.
+/// them (capture_sim.py), r-engine with --run-context loopback. Every probe has its captured output.
 #[test]
 fn paired_probes_print_what_a_real_server_and_client_printed() {
     let dir = parity_dir();
@@ -517,7 +517,7 @@ fn probes_print_what_the_real_engine_printed() {
     check(false, false);
 }
 
-/// The probes run as a server's script (a Studio 0.744 play session's server: capture_sim.py), ree with --run-context server
+/// The probes run as a server's script (a Studio 0.744 play session's server: capture_sim.py), r-engine with --run-context server
 #[test]
 fn probes_print_on_a_server_what_a_real_server_printed() {
     check(true, false);
@@ -533,7 +533,7 @@ fn probes_print_with_the_real_animation_assets_what_they_print_with_the_stand_in
     check(true, true);
 }
 
-/// Runs the probes with a captured output and fails on any expected line ree does not print that the known list does not
+/// Runs the probes with a captured output and fails on any expected line r-engine does not print that the known list does not
 /// allow: with the stand-in animation clips, or (`real_assets`) only the probes that name a stand-in's id, without them.
 fn check(server: bool, real_assets: bool) {
     let dir = parity_dir();

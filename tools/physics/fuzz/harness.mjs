@@ -206,7 +206,7 @@ export class Harness {
 					const row = lookup.get(selected[i]);
 					if (!row) throw new Error("Missing runner row for " + selected[i]);
 					const matched = !phase || observedCreationResidue(row, phase.side) === phase.residue;
-					// A failed ree trace can have no take count even when Studio returned a valid pair.
+					// A failed r-engine trace can have no take count even when Studio returned a valid pair.
 					if ((matched && row.takes >= 2) || (row.status === "error" && paired(items[i]))) {
 						const fixture = path.join(truthDir, names[i] + ".json");
 						const meta = read(fixture);

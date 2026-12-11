@@ -1,6 +1,6 @@
 -- A server's cameras (world/camera.rs viewport_size): the start camera and a script's cameras read 1 x 1 at NearPlaneZ -0.5, a
 -- camera the engine makes for a CurrentCamera that left the Workspace or was destroyed 800 x 600, one it makes for a
--- CurrentCamera written nil 1 x 1. (A headless client's read the same; ree's client has a screen, as a rendered client does, so
+-- CurrentCamera written nil 1 x 1. (A headless client's read the same; r-engine's client has a screen, as a rendered client does, so
 -- only a server prints them: camera_current_screen.luau has the rendered client's.)
 P.sync()
 if not game:GetService("RunService"):IsServer() then

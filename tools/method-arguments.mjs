@@ -54,7 +54,7 @@ const OPTIONAL_DOCS = {
 };
 
 // Methods that check their arguments their own way, not parameter by parameter (measured likewise: their errors are other words, or
-// come in another order, or never). ree leaves an unemulated one's arguments unchecked.
+// come in another order, or never). r-engine leaves an unemulated one's arguments unchecked.
 const OWN_CHECKS = new Set([
 	"AudioEmitter.SetAngleAttenuation", "AudioEmitter.SetDistanceAttenuation", "AudioListener.SetAngleAttenuation",
 	"AudioListener.SetDistanceAttenuation", "AudioStreamReader.Peek", "AudioStreamReader.Read", "AudioStreamWriter.Write", "CollectionService.AddTag",

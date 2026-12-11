@@ -420,7 +420,7 @@ impl Registry {
 
     /// Only the Next Generation solver simulates a spring, rod, rope, torsion spring, plane or non-kinematic AnimationConstraint.
     /// Under the legacy solver one that would act (Enabled, both attachments on two parts of the Workspace's world, not a
-    /// WorldModel's, settings read) holds nothing, so the run's `unemulated` report lists it, once for each constraint (ree
+    /// WorldModel's, settings read) holds nothing, so the run's `unemulated` report lists it, once for each constraint (r-engine
     /// public issue 102: a lone SpringConstraint let its part fall with no word of it). Kill switch
     /// `R_ENGINE_LEGACY_UNSIMULATED_REPORT=0`.
     fn report_unsimulated(&mut self, state: &mut State, engine: &Engine, id: InstanceId, kind: Kind) {
@@ -999,7 +999,7 @@ fn rope_past_birth() -> bool {
 /// step first, and the correction promotion (`rate::CorrectionRates::promote`) decides the fine ticks after it. Studio
 /// 0.749 measure-constraints/rope-hidden-endpoints (r0 solver trace): four ropes enabled on frame 12 at 5.05 studs
 /// against a Length of 4, on loads in free fall since frame 0, step 1/60 on tick 0 and then 240 Hz on ticks 1 to 3
-/// (4b5, 1b4, 1b4, 1b4); ree took 240 Hz from tick 0. The same ropes enabled again on frame 48, after a mechanism from
+/// (4b5, 1b4, 1b4, 1b4); r-engine took 240 Hz from tick 0. The same ropes enabled again on frame 48, after a mechanism from
 /// frame 12 to 40 and eight frames of free fall, step 240 Hz from tick 0 with no hold (1b4 x4, then 4b5), as the
 /// rope-past birth gives: a mobile end that has stepped in a mechanism before (`mechanism_seen`) keeps that rule.
 /// The rule reads `born_mobile`, not `first`: an anchored part is never prepared, so it never clears `meta.first`, and

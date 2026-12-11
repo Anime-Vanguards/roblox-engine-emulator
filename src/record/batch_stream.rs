@@ -1,4 +1,4 @@
-//! `ree run --batch-stream`: the jobs of `--batch` ([`super::run::batch_cli`]) as a stream. One process runs a caller's jobs
+//! `r-engine run --batch-stream`: the jobs of `--batch` ([`super::run::batch_cli`]) as a stream. One process runs a caller's jobs
 //! for as long as it gives them: each comes as one line of JSON on standard input and starts as soon as a worker is free, and its
 //! result goes out as one line on standard output the moment it ends (no job waits for another, no result is kept). At the end
 //! of the input the jobs taken finish and the process exits 0.
@@ -144,7 +144,7 @@ fn write_line(shared: &Shared, text: &str) {
     }
 }
 
-/// `ree run --batch-stream [--workers <n>] [--threads <n>] [--no-parent-watch]` (the module's doc)
+/// `r-engine run --batch-stream [--workers <n>] [--threads <n>] [--no-parent-watch]` (the module's doc)
 pub fn cli(args: &[String], host: &Host) -> i32 {
     let value = |key: &str| args.iter().position(|arg| arg == key).and_then(|index| args.get(index + 1));
     let count = |key: &str| -> Result<Option<usize>, String> {

@@ -158,13 +158,13 @@ pub fn ensure_with_state(engine: &Engine, state: &mut crate::State, id: Instance
 }
 
 /// The sizes StyleQueries compare, laid out before the engine's style pass. A client's queries take the AbsoluteSize a change
-/// made before the pass gives (measured in a 0.747 client, ree tools/parity/probes/style_queries.luau: IsActive follows a Size
+/// made before the pass gives (measured in a 0.747 client, r-engine tools/parity/probes/style_queries.luau: IsActive follows a Size
 /// write, a UIScale and a condition change at the first pass after them), where this layout's per-frame pass runs after the
 /// style pass. A playing client's style pass comes after the render step's bindings, the tween step and the frame's layout
-/// point (ree's `Phase::Tween`), so there, after `Layout::mark_frame_layout`, while a StyleQuery exists, the trees holding one
+/// point (r-engine's `Phase::Tween`), so there, after `Layout::mark_frame_layout`, while a StyleQuery exists, the trees holding one
 /// are laid out: their stored sizes reach the queries through `styles::size_changed`, a size written in a binding, by the
 /// tween step, in Heartbeat or in deferred work before it included (measured in a 0.747 client, the parity backlog's
-/// probe/rur-U03 style_late job: IsActive reads true at the same frame's RenderStepped for each of those writes,
+/// probe/r-interface-U03 style_late job: IsActive reads true at the same frame's RenderStepped for each of those writes,
 /// data/studio/style-query-late/). What this lays out of a change since the frame's layout point (none, at that point) stays
 /// owed to the tree's next read (as in [`update_all`]). One count a frame while no StyleQuery exists.
 fn query_layout(engine: &Engine, query: ClassId) {
@@ -324,7 +324,7 @@ pub fn stats_snapshot(engine: &Engine) -> super::Stats {
     engine.layout().borrow().as_ref().map(|layout| layout.total_stats()).unwrap_or_default()
 }
 
-/// Enables or disables per-instance layout churn tracking (`rur cost` sequences) and clears any buffered churn.
+/// Enables or disables per-instance layout churn tracking (`r-interface cost` sequences) and clears any buffered churn.
 pub fn set_track_churn(engine: &Engine, enabled: bool) {
     if let Ok(mut guard) = engine.layout().try_borrow_mut() && let Some(layout) = guard.as_mut() {
         layout.track_churn = enabled;
@@ -445,7 +445,7 @@ pub fn displayed_roots(engine: &Engine) -> Vec<InstanceId> {
 }
 
 /// The screen resized (a window's: a `resize` event, session.rs), GUI pixels: the engine's screen and the cameras that show it
-/// (ree's `world::camera::resize_screen`: ViewportSize and GuiService.TopbarInset with their Changed), and the layout's viewport,
+/// (r-engine's `world::camera::resize_screen`: ViewportSize and GuiService.TopbarInset with their Changed), and the layout's viewport,
 /// everything laid out again at the next update, as a client lays its GUI out again when its window is resized (the ScreenGuis'
 /// AbsoluteSize and their content's, with their Changed). The GUI's scene takes the new size in its header (export.rs
 /// `viewport_json`).
@@ -464,7 +464,7 @@ pub fn resize_screen(engine: &Engine, width: f64, height: f64) {
     }
 }
 
-/// ree's top bar moved its band (services/mod.rs TopBar: chat turned off or on): a TopbarSafeInsets ScreenGui is laid out in
+/// r-engine's top bar moved its band (services/mod.rs TopBar: chat turned off or on): a TopbarSafeInsets ScreenGui is laid out in
 /// the band where it is now. A host that keeps a bar of its own (`Layout::topbar_host`) is not followed.
 pub fn topbar_moved(engine: &Engine, start: f64) {
     if let Ok(mut guard) = engine.layout().try_borrow_mut()
@@ -815,7 +815,7 @@ fn install_members(engine: &Rc<Engine>) {
             if let Ok(mut guard) = engine.layout().try_borrow_mut() && let Some(layout) = guard.as_mut() {
                 layout.mark_frame_layout();
             }
-            // (a server's queries read only the sizes its scripts' reads laid out, as ree's do)
+            // (a server's queries read only the sizes its scripts' reads laid out, as r-engine's do)
             if let Some(query) = query {
                 query_layout(engine, query);
             }

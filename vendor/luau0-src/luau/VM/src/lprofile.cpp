@@ -2494,7 +2494,7 @@ void luaP_nativeenter(lua_State* L, Closure* cl)
     bookcallee(s);
 }
 
-// The C stack grows down on every target ree builds for: a frame called later sits at a lower address
+// The C stack grows down on every target r-engine builds for: a frame called later sits at a lower address
 static bool deeper(uintptr_t sp, uintptr_t than)
 {
     return sp < than;

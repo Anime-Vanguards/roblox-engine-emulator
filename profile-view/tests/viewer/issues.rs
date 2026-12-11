@@ -75,7 +75,7 @@ fn each_pattern_is_named_with_its_numbers() {
     assert!(gc[0].title.contains("1 frame, worst 400 steps (frame 90)"), "{}", gc[0].title);
     assert!(gc[0].evidence[0].starts_with("not priced: "), "{}", gc[0].evidence[0]);
     assert!(gc[0].evidence[1].contains("400 collector steps, 878.9 KB freed, 3.000 ms of host time; a frame's median is 2 steps"), "{}", gc[0].evidence[1]);
-    // frame 60's 2 ms of work against a mean frame of 0.106 ms: a burst, whose makers this profile (from before ree recorded
+    // frame 60's 2 ms of work against a mean frame of 0.106 ms: a burst, whose makers this profile (from before r-engine recorded
     // each function's work a frame) cannot say, so it is not priced; its severity is its hitch, and 2 ms fits in a 16.67 ms
     // frame
     let spike = find(&issues, "frame spike");
@@ -195,7 +195,7 @@ fn a_function_holding_most_of_the_games_work_is_named_with_its_cost_and_lines() 
     assert!(text.contains("its lines (lines are counted over the whole run): Main:31 70.8% of it (GETTABLEKS 6,000 · ADD 2,000)"), "{text}");
     assert!(text.contains("needs C call rows"), "{text}");
     assert!(unchecked.iter().any(|note| note.starts_with("sorts without a comparator: need C call rows")), "{unchecked:?}");
-    // with lines counted per phase (a newer ree's), its lines are the steady phase's: no note on the whole run
+    // with lines counted per phase (a newer r-engine's), its lines are the steady phase's: no note on the whole run
     let path = dir.join("profile.json");
     let mut json: serde_json::Value = serde_json::from_str(&std::fs::read_to_string(&path).unwrap()).unwrap();
     for line in json["lines"].as_array_mut().unwrap() {
@@ -217,7 +217,7 @@ fn a_quiet_profile_names_no_hot_code() {
     assert!(issues.iter().all(|issue| !issue.kind.starts_with("hot")), "{issues:#?}");
 }
 
-/// The fixture as a newer ree writes it: C functions recorded at their call sites by library name, with the calling line
+/// The fixture as a newer r-engine writes it: C functions recorded at their call sites by library name, with the calling line
 /// on each node (`work.c_calls`), and a function C calls counted once a run (`work.c_invocations`)
 fn c_rows_profile(dir: &std::path::Path, invocations: bool, comparator: bool) -> std::path::PathBuf {
     let dir = write_profile(dir, Shape::BEFORE);
@@ -303,7 +303,7 @@ fn a_hot_function_lists_the_c_functions_it_called() {
 
 #[test]
 fn a_what_if_run_is_not_read_frame_by_frame() {
-    // a run of ree profile try: its variant runs once, in one frame, so no spike, sort, hot code or growth across frames
+    // a run of r-engine profile try: its variant runs once, in one frame, so no spike, sort, hot code or growth across frames
     // is read from it; the comparison reads it per call
     let temp = Temp::new("what-if");
     let dir = write_profile(&temp.path().join("run"), Shape::BEFORE);
@@ -404,7 +404,7 @@ fn a_quadratic_scan_is_named_by_its_growth_at_large_n() {
     let issues = r_engine_profile_view::compare::Compare::load(&dir).unwrap().issues();
     let scan = issues.iter().find(|issue| issue.title.contains("t[v][k]: work grows")).expect("the version 1 scan is named");
     assert!(scan.title.contains("n^1.76") && scan.severity == Severity::Warning, "{scan:#?}");
-    // version 2: the exponent at large n, the growing part's slope with the fixed cost apart (ree's stats::growth on
+    // version 2: the exponent at large n, the growing part's slope with the fixed cost apart (r-engine's stats::growth on
     // these points: 1.90 with a fixed 3.97 us), and each segment's own slope in the evidence
     compare["version"] = serde_json::Value::from(2);
     compare["scaling"][1] = parse_json(
@@ -421,7 +421,7 @@ fn a_quadratic_scan_is_named_by_its_growth_at_large_n() {
 
 #[test]
 fn line_allocations_are_the_lines_own() {
-    // (ree's lines[].alloc_bytes adds what a line's calls allocated and counts the allocating line twice: the viewer
+    // (r-engine's lines[].alloc_bytes adds what a line's calls allocated and counts the allocating line twice: the viewer
     // books each allocation once, to the line that made it)
     let temp = Temp::new("lines");
     let dir = write_profile(&temp.path().join("run"), Shape::BEFORE);
@@ -535,7 +535,7 @@ fn the_harnesss_own_code_is_left_out_of_the_issues() {
     assert!(find(&issues, "repeat reads").iter().all(|issue| issue.title.contains("Main:31")));
     assert!(unchecked.iter().any(|note| note == "the harness's code (1 function): the issues cover the game's code"), "{unchecked:?}");
     // (a timeline without the game's and the harness's work a frame: a spike says it reads the frame's whole work, and what
-    // a newer ree would tell)
+    // a newer r-engine would tell)
     let spikes = find(&issues, "frame spike");
     assert!(spikes[0].title.ends_with("of work"), "{}", spikes[0].title);
     assert!(spikes[0].evidence[0].contains("a newer r-engine splits a frame's work between the game's code, the harness's and the engine, and records each function's"), "{:?}", spikes[0].evidence);
@@ -604,7 +604,7 @@ fn a_folder_that_kept_profile_json_alone_says_steady_allocation_is_not_checked()
 
 #[test]
 fn repeat_reads_say_where_the_value_was_read_again_and_every_unchanged_write_is_found() {
-    // a newer ree splits a site's repeats: 15,000 of the 20,000 in later calls of layout in the frame, so the advice is to
+    // a newer r-engine splits a site's repeats: 15,000 of the 20,000 in later calls of layout in the frame, so the advice is to
     // read it once in the caller; and it lists every site whose writes changed nothing, here one the site tables leave out
     let temp = Temp::new("repeat-split");
     let dir = hot_profile(&temp.path().join("run"));
@@ -641,7 +641,7 @@ fn repeat_reads_say_where_the_value_was_read_again_and_every_unchanged_write_is_
 
 #[test]
 fn a_cache_miss_takes_the_advice_of_what_happened_most() {
-    // a newer ree names each lookup's outcome and what removes it; the harness's own sites are marked
+    // a newer r-engine names each lookup's outcome and what removes it; the harness's own sites are marked
     let temp = Temp::new("outcomes");
     let dir = write_profile(&temp.path().join("run"), Shape::BEFORE);
     let path = dir.join("profile.json");
@@ -660,7 +660,7 @@ fn a_cache_miss_takes_the_advice_of_what_happened_most() {
 
 #[test]
 fn rees_own_code_is_never_an_issue() {
-    // a newer ree marks its own code (`tool`: its rur.* and ree.* chunks, a what-if run's harness): with the run's code all
+    // a newer r-engine marks its own code (`tool`: its r-interface.* and r-engine.* chunks, a what-if run's harness): with the run's code all
     // the harness's (reported whole), the tool's sort and misses are still left out
     let temp = Temp::new("tool");
     let dir = write_profile(&temp.path().join("run"), Shape::HARNESS);

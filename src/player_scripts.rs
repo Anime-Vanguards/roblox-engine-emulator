@@ -1,7 +1,7 @@
 //! Roblox's default player scripts: the `PlayerModule` (its CameraModule and ControlModule), `PlayerScriptsLoader` and
 //! `RbxCharacterSounds` a server puts into `StarterPlayer.StarterPlayerScripts`, and the code of the `Animate` a character
-//! gets. They are Roblox's code: ree holds none of it. It reads them at run time from the user's own Roblox Studio install
-//! (found as rur finds Studio's fonts: [`install`]), and a run with no install runs as before and says so once.
+//! gets. They are Roblox's code: r-engine holds none of it. It reads them at run time from the user's own Roblox Studio install
+//! (found as r-interface finds Studio's fonts: [`install`]), and a run with no install runs as before and says so once.
 //!
 //! Measured on a 0.747 playing client and its server (Roblox, headless and phone clients, R15 and R6 places, two
 //! sessions each, 2026-12-03; docs/engine.md "Default player scripts"):
@@ -16,7 +16,7 @@
 //!   `PlayerScriptsLoader.rbxp` and `PlayerScriptsCommon.rbxp` for the other two: every script's `Source` was the
 //!   install's file, byte for byte (each client script's hash, read at identity 8). A character's `Animate` holds the
 //!   `Animate` of `content/avatar/scripts/humanoidAnimateR15_DEPRECATED_20260813.rbxm` (R15) or
-//!   `humanoidAnimatePlayEmote.rbxm` (R6); its `Health` is `humanoidHealthRegenScript.rbxmx`'s, which ree's own `Health`
+//!   `humanoidAnimatePlayEmote.rbxm` (R6); its `Health` is `humanoidHealthRegenScript.rbxmx`'s, which r-engine's own `Health`
 //!   already does (server.luau).
 //! - **Order:** the server's `PlayerModule` lists its children in an order of its own, not the files': [`ORDER`].
 use std::collections::HashMap;
@@ -72,7 +72,7 @@ const ORDER: &[(&str, &[&str])] = &[
     ),
 ];
 
-/// The folder of the user's Roblox Studio install that holds its `content` and `ExtraContent` folders, found as rur finds
+/// The folder of the user's Roblox Studio install that holds its `content` and `ExtraContent` folders, found as r-interface finds
 /// Studio's fonts: the parent of the `content` folder `R_INTERFACE_ROBLOX_CONTENT` names, else the newest
 /// `%LOCALAPPDATA%/Roblox/Versions/*` holding Studio, else macOS's `RobloxStudio.app` (its `Contents/Resources`). Only a
 /// folder whose `ExtraContent/scripts/PlayerScripts` is there counts.
@@ -263,8 +263,8 @@ fn animate_source(path: &Path) -> Option<Arc<[u8]>> {
     }
 }
 
-/// Whether `engine`'s run gets the defaults: its client profile's `playerScripts`, else whether it is a play `session`: ree's own
-/// loopback run with no harness on either side. A host's loopback (rur's stories, whose client is the host's own) gets them only
+/// Whether `engine`'s run gets the defaults: its client profile's `playerScripts`, else whether it is a play `session`: r-engine's own
+/// loopback run with no harness on either side. A host's loopback (r-interface's stories, whose client is the host's own) gets them only
 /// when its profile asks, so a story's output stays as it was.
 pub fn wanted(engine: &Engine, session: bool) -> bool {
     engine.options.profile.player_scripts.unwrap_or(session)
@@ -307,7 +307,7 @@ pub fn insert(engine: &Rc<Engine>) -> bool {
         if crate::lua::instance::find_first_child(engine, folder, Some(root.name.as_bytes()), false).is_some() {
             continue;
         }
-        // (RbxCharacterSounds' work is ree's own, world/character_sounds.rs: as true to a client's sound log as Roblox's script and
+        // (RbxCharacterSounds' work is r-engine's own, world/character_sounds.rs: as true to a client's sound log as Roblox's script and
         // cheaper, so its LocalScript comes without the code)
         let sounds = &*root.name == "RbxCharacterSounds";
         if let Some(made) = make(engine, root, !sounds) {

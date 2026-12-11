@@ -1,10 +1,10 @@
-//! ree's profile viewer: a keyboard-driven terminal UI over the profile directories `--profile` writes (one, a
+//! r-engine's profile viewer: a keyboard-driven terminal UI over the profile directories `--profile` writes (one, a
 //! before/after pair, or a what-if comparison's), and the same screens rendered headless to PNG, SVG or text, so an
 //! agent can take a screenshot of any state the keys reach (docs/cli.md "The profile viewer").
 //!
 //! It only reads profile directories: profile.json, the folded stacks, boundary.json and compare.json. The engine's
-//! crate does not depend on it; `ree profile view|render` runs its binary (ree-profile-view, built with the workspace),
-//! and a host that embeds the engine (rur) links this library and calls [`cli::view`] and [`cli::render`].
+//! crate does not depend on it; `r-engine profile view|render` runs its binary (r-engine-profile-view, built with the workspace),
+//! and a host that embeds the engine (r-interface) links this library and calls [`cli::view`] and [`cli::render`].
 //!
 //! The screen is drawn into a cell buffer (ratatui's) by [`ui::draw_buffer`]: the terminal shows that buffer, and
 //! [`export`] writes the same buffer as a file, so a screenshot is exactly what the terminal shows.
@@ -31,7 +31,7 @@ pub mod tree;
 pub mod ui;
 
 /// `view` or `render` with their arguments (`args[0]` the subcommand): `program` names the command in messages
-/// (`ree profile`, `rur profile`)
+/// (`r-engine profile`, `r-interface profile`)
 pub fn main(program: &str, args: &[String]) -> i32 {
     match args.first().map(String::as_str) {
         Some("view") => cli::view(program, &args[1..]),

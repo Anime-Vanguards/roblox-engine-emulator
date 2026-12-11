@@ -230,9 +230,9 @@ pub struct Allocations {
     node_bytes: u64,
 }
 
-/// The type of the table storage the engine's own bookkeeping grows ([`bookkeeping`]): ree's cache of the Instance userdata scripts
+/// The type of the table storage the engine's own bookkeeping grows ([`bookkeeping`]): r-engine's cache of the Instance userdata scripts
 /// hold (lua/raw.rs push_instance). A client keeps a cache like it in its Luau heap too (an Instance a script holds is a 48-byte
-/// userdata in both), but its table grows in rare large steps where ree's grows a slot at a time: memory a script's
+/// userdata in both), but its table grows in rare large steps where r-engine's grows a slot at a time: memory a script's
 /// collectgarbage("count") sees, booked here apart from what the script's own code allocates.
 pub const ENGINE_CACHE: &str = "table storage: r-engine's Instance cache";
 

@@ -1,4 +1,4 @@
-//! Two profiles side by side (before and after): the headline figures `ree profile diff` prints, and the functions,
+//! Two profiles side by side (before and after): the headline figures `r-engine profile diff` prints, and the functions,
 //! lines and allocation sites paired across the two. Functions pair by their key (module and name); lines only in
 //! modules whose source is the same in both (the profile's source hashes), since a line number means nothing across an
 //! edit; allocation sites by line in unchanged modules, else by function.
@@ -49,8 +49,8 @@ pub struct Pair {
     pub moved: Option<(i64, i64)>,
 }
 
-/// The phases two profiles both report, as `ree profile diff` picks them: the same scope in both, else `steady` when
-/// both marked one; None for profiles without figures per phase (from before ree c692e40), which are compared whole
+/// The phases two profiles both report, as `r-engine profile diff` picks them: the same scope in both, else `steady` when
+/// both marked one; None for profiles without figures per phase (from before r-engine c692e40), which are compared whole
 pub fn shared_scope(b: &Profile, a: &Profile) -> Option<Vec<String>> {
     if !b.has_phase_figures() || !a.has_phase_figures() {
         return None;
@@ -101,7 +101,7 @@ pub fn headline(b: &Profile, a: &Profile) -> (Vec<Figure>, Vec<String>) {
     let mut add = |name: &str, before: f64, after: f64, unit: Unit, exact: bool, cost: bool| out.push(Figure { name: name.into(), before, after, unit, exact, cost });
     let frames = (timeline_stats(b), timeline_stats(a));
     // the game's code in the phases both report, apart from the harness's (whose work moves with what it watches, not
-    // with the game), first, as ree profile diff leads with them
+    // with the game), first, as r-engine profile diff leads with them
     let shared = shared_scope(b, a);
     if let (Some(names), true) = (&shared, same) {
         let (scope_b, scope_a) = (b.scope_of(names), a.scope_of(names));
@@ -113,7 +113,7 @@ pub fn headline(b: &Profile, a: &Profile) -> (Vec<Figure>, Vec<String>) {
         }
     }
     // the engine's side of the same phases (the whole run without them): what the scripts asked it to do, counted,
-    // whatever the work clock prices it at, in ree profile diff's groups (the note says which phases)
+    // whatever the work clock prices it at, in r-engine profile diff's groups (the note says which phases)
     let (scope_b, scope_a) = match &shared {
         Some(names) => (b.scope_of(names), a.scope_of(names)),
         None => (crate::model::Scope { phases: None, label: String::new() }, crate::model::Scope { phases: None, label: String::new() }),
@@ -263,20 +263,20 @@ struct FuncFig {
     cold: Option<f64>,
 }
 
-/// What a price-only change may leave unexplained, as `ree profile diff` allows: this share of the larger warm part (the
+/// What a price-only change may leave unexplained, as `r-engine profile diff` allows: this share of the larger warm part (the
 /// self work less its cold and first-use charges), and at least this much (ms). The work clock is deterministic, so a move
 /// of who pays the cold charges leaves nothing unexplained but float rounding
 pub const PRICE_SHARE: f64 = 0.0001;
 pub const PRICE_FLOOR_MS: f64 = 0.002;
 
-/// Whether a figure moved, by the one rule `ree profile diff` uses: a ms figure by more than 1 ns (two sums of the same
+/// Whether a figure moved, by the one rule `r-engine profile diff` uses: a ms figure by more than 1 ns (two sums of the same
 /// charges in another order part in their last bits), a count or bytes by a whole one
 pub fn moved_by(unit: Unit, before: f64, after: f64) -> bool {
     let same = if matches!(unit, Unit::Ms) { 1e-6 } else { 0.5 };
     (after - before).abs() > same
 }
 
-/// Whether a function's change in self work is a change of price only, as `ree profile diff` decides it: it ran the same
+/// Whether a function's change in self work is a change of price only, as `r-engine profile diff` decides it: it ran the same
 /// path (the same calls, instructions and opcodes) and its cold and first-use charges account for the change, to within
 /// [`PRICE_SHARE`] of the warm part and [`PRICE_FLOOR_MS`]. The same instructions prove nothing on their own (an engine call's charges grow
 /// with what it is given: a model of 200 parts cloned costs twenty times one of 10), so without the work clock's cold
@@ -336,7 +336,7 @@ fn function_figures(app: &App, profile: usize, metric: Metric) -> BTreeMap<Strin
         }
     };
     if let (true, Some(scope)) = (scoped, &scope) {
-        // (a harness function's whole self work; the rest only the game's side of it, as ree profile diff counts them)
+        // (a harness function's whole self work; the rest only the game's side of it, as r-engine profile diff counts them)
         for (index, f) in p.funcs.iter().enumerate() {
             let (mut own, mut calls, mut cold) = (0.0, 0.0, None::<f64>);
             for (&phase, figures) in &f.phases {
@@ -378,7 +378,7 @@ fn function_figures(app: &App, profile: usize, metric: Metric) -> BTreeMap<Strin
     out
 }
 
-/// Pairs the anonymous functions of before and after, whose keys carry their line, across an edit that moved them, as ree
+/// Pairs the anonymous functions of before and after, whose keys carry their line, across an edit that moved them, as r-engine
 /// profile diff does: per module, the same code and text, then the same code, then (between those anchors, in order) the
 /// rest where both sides hold as many; a profile without hashes pairs by line first. before key -> after key
 fn pair_anonymous(before: &BTreeMap<String, FuncFig>, after: &BTreeMap<String, FuncFig>) -> BTreeMap<String, String> {

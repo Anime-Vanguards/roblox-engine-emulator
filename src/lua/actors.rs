@@ -13,7 +13,7 @@
 //! PreSimulation, PostSimulation and Heartbeat, whether or not any ConnectParallel handler is connected there. The work is the
 //! `ConnectParallel` handlers of signals that fired since the last point, the messages of `BindToMessageParallel` bindings, and the
 //! threads of an Actor's scripts that called `task.desynchronize()` in serial code (a script's first lines, a serial handler: they
-//! yield and resume there). Studio runs the Actors' threads at the same time; ree runs them one after the other on the one Luau state,
+//! yield and resume there). Studio runs the Actors' threads at the same time; r-engine runs them one after the other on the one Luau state,
 //! in Studio's order: every parallel thread runs up to its first `task.synchronize()`, then the synchronized threads run serially in
 //! that order up to their next `task.desynchronize()`, then the desynchronized ones, and so on until all have finished (the order a
 //! Studio client printed for two Actors: both "parallel", both "synchronized", both "desynchronized"). Parallel messages sent during
@@ -164,7 +164,7 @@ pub fn parallel_waiting(engine: &Engine) -> bool {
     engine.has_parallel_pending.get()
 }
 
-/// How many rounds one parallel point runs before it leaves the rest to the next point (ree's guard against parallel work that
+/// How many rounds one parallel point runs before it leaves the rest to the next point (r-engine's guard against parallel work that
 /// sends itself forever, which a client runs until it stops responding)
 const MAX_ROUNDS: usize = 100_000;
 
@@ -443,7 +443,7 @@ fn bind(lua: &Lua, engine: &Rc<Engine>, id: InstanceId, args: &Args, member: &st
 }
 
 /// What SendMessage costs a client past a method call's price (a 0.747 playing client, two sessions of 9-sample medians of 200 calls,
-/// in the rounds where a plain method call read 46-49 ns, as ree charges 58; tools/parity actor message price rows): 65 ns when it
+/// in the rounds where a plain method call read 46-49 ns, as r-engine charges 58; tools/parity actor message price rows): 65 ns when it
 /// has arguments and 16 ns an argument (one number 81 over none, three 116, ten 224), 105 ns a table it copies and 45 more for the
 /// call's first (a table of one number 248 over none, of ten 384, of a hundred 1,617; three tables of one in a table 635), 15 ns an
 /// array value, 82 ns a dictionary entry (ten string keys 1,056); a string's or a buffer's bytes [`MESSAGE_BYTE`], its topic's

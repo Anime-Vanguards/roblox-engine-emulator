@@ -170,7 +170,7 @@ pub struct Prefetch {
 /// bytecode that did not load.
 ///
 /// Whether a file's text is held with it or left in the file is a matter of who may write the file meanwhile
-/// ([`holds_text`]). A batch runs on files that stay as they are (`ree run --batch`: [`set_batch_frozen`]): its kept
+/// ([`holds_text`]). A batch runs on files that stay as they are (`r-engine run --batch`: [`set_batch_frozen`]): its kept
 /// sources hold bytecode (mapped from the module store) and no source text, and a file the module store knows by its
 /// stamp is never opened ([`load_file`]). Any other run holds the text its bytecode was compiled from, read with the
 /// require, so that `.Source`, a clone and an Actor's VM keep giving that text when the file is written during the run.
@@ -528,7 +528,7 @@ fn read_file(engine: &Engine, path: &str) -> std::io::Result<(std::sync::Arc<[u8
 }
 
 /// Module sources and their bytecode kept by a process that runs many VMs (the render service,
-/// serve.rs, or `ree run --batch`): a file that is in the state it was read in ([`Known`]) is
+/// serve.rs, or `r-engine run --batch`): a file that is in the state it was read in ([`Known`]) is
 /// neither read nor compiled again.
 struct CompiledSources {
     entries: std::sync::RwLock<std::collections::HashMap<String, CompiledSource>>,
@@ -632,7 +632,7 @@ static BJSON_CACHE: std::sync::OnceLock<std::sync::RwLock<std::collections::Hash
 static PATCHED_BYTECODE: std::sync::OnceLock<
     std::sync::RwLock<FxHashMap<String, (std::sync::Arc<[u8]>, StoredBytes)>>,
 > = std::sync::OnceLock::new();
-/// Single-flight deduplication for cold bytecode compiles during `ree run --batch` so parallel
+/// Single-flight deduplication for cold bytecode compiles during `r-engine run --batch` so parallel
 /// workers starting together compile each shared module once instead of N times simultaneously.
 struct SingleFlight<V> {
     inflight: std::sync::Mutex<FxHashMap<String, FlightSlot<V>>>,
@@ -706,7 +706,7 @@ impl<V: Clone> SingleFlight<V> {
 
 static COMPILED_FLIGHT: std::sync::OnceLock<SingleFlight<std::sync::Arc<Kept>>> = std::sync::OnceLock::new();
 static LOADMODULE_FLIGHT: std::sync::OnceLock<SingleFlight<StoredBytes>> = std::sync::OnceLock::new();
-/// True during `ree run --batch`: files on disk stay constant for the batch, skipping redundant `stat()`
+/// True during `r-engine run --batch`: files on disk stay constant for the batch, skipping redundant `stat()`
 /// checks and duplicate precompile threads across parallel workers.
 static BATCH_FROZEN: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
 
@@ -880,7 +880,7 @@ pub fn precompile(paths: Vec<String>) {
     });
 }
 
-/// [`precompile`] on the thread pool, returning when every file is read and compiled (`ree serve
+/// [`precompile`] on the thread pool, returning when every file is read and compiled (`r-engine serve
 /// --warm`): how many were read now.
 pub fn precompile_now(paths: &[String]) -> usize {
     use rayon::prelude::*;
@@ -1000,8 +1000,8 @@ pub fn defer_codegen(engine: &Engine) {
     engine.modules.borrow_mut().deferred.get_or_insert_with(Default::default);
 }
 
-/// Loads this engine's module chunks without native code generation, for good (`ree record` /
-/// `ree run`: compiling a game's hundreds of modules to native code cost a recording ~1.2 s of its
+/// Loads this engine's module chunks without native code generation, for good (`r-engine record` /
+/// `r-engine run`: compiling a game's hundreds of modules to native code cost a recording ~1.2 s of its
 /// ~1.5 s module loading and its frames ran no faster; the interpreter gives the same results).
 pub fn interpret_modules(engine: &Engine) {
     engine.modules.borrow_mut().interpreted = true;
@@ -1243,8 +1243,8 @@ pub fn flush_module_store() {
 /// sides) serves every engine.
 /// A field read through one of [`FIELD_GLOBALS`] is read each time the code runs, as a client reads it.
 pub fn compiler() -> Compiler {
-    // (typeof is a builtin, as in Roblox, whose client runs a script's `typeof(x)` as a fast call: the VM's builtin names ree's
-    // values as ree's typeof does, raw.rs typeof_function; measured in tools/cost-parity's env rows. The compiler leaves the
+    // (typeof is a builtin, as in Roblox, whose client runs a script's `typeof(x)` as a fast call: the VM's builtin names r-engine's
+    // values as r-engine's typeof does, raw.rs typeof_function; measured in tools/cost-parity's env rows. The compiler leaves the
     // typeof of a constant vector to the VM, which names it Vector3, rather than folding it to "vector": Luau has done so
     // since LuauCompileTypeofFold's behaviour became its only one)
     FIELD_GLOBALS.iter().fold(
@@ -1579,7 +1579,7 @@ pub(crate) fn warm_engine_luau(repo: &std::path::Path, server: bool, loopback: b
                 let _ = ensure_engine_bytecode(source, false, || disk);
             }));
             // What the compiler took was this pool thread's for the one compile (its result is the long-lived heap's): it
-            // goes back to the system now. Left to the allocator's purge delay, which a run sets to seconds (the `ree`
+            // goes back to the system now. Left to the allocator's purge delay, which a run sets to seconds (the `r-engine`
             // binary's, src/main.rs), the four threads' freed pages stayed committed to the end of a short run.
             crate::alloc::collect();
         });
@@ -3162,7 +3162,7 @@ pub(crate) fn require_begin_in(lua: &Lua, engine: &Rc<Engine>, target: LuaValue,
         LuaValue::Number(_) | LuaValue::Integer(_) => {
             let text = lua.coerce_string(target.clone())?.map(|s| s.to_string_lossy()).unwrap_or_default();
             // (a playing client's text, measured, Studio 0.744: tools/parity/probes/errors.luau; a server downloads the asset,
-            // which ree cannot offline)
+            // which r-engine cannot offline)
             if !engine.options.server() {
                 return error_result(lua, format!("require(assetId) cannot be called from a client.  assetId = {text}"), 0);
             }

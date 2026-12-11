@@ -102,8 +102,8 @@ fn emit_clip_identity(root: &Path, out_dir: &Path, conversion: &[u8]) {
     write_if_changed(&out_dir.join("clip_identity.rs"), &format!("\"{high:016x}{low:016x}\"\n"));
 }
 
-/// Compiles `src/cpp_heap.cpp` on x86-64 Windows MSVC for the `ree` CLI binary (when `dhat-heap` is off). Its object
-/// is linked into the `ree` binary alone (and that binary's own tests), never into the library: a host that links the
+/// Compiles `src/cpp_heap.cpp` on x86-64 Windows MSVC for the `r-engine` CLI binary (when `dhat-heap` is off). Its object
+/// is linked into the `r-engine` binary alone (and that binary's own tests), never into the library: a host that links the
 /// crate keeps its own allocator, and the crate's other test targets link no mimalloc for the object to call.
 /// `src/main.rs` declares the object's functions under the same condition (`windows`, `target_env = "msvc"`,
 /// `target_arch = "x86_64"`): on any other target, ARM64 Windows among them, neither side refers to the object.

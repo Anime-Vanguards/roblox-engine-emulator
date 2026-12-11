@@ -12,7 +12,7 @@ description = "An emulated Roblox engine that runs a game's own Luau offline: in
 name = "r_engine"
 path = "src/lib.rs"
 
-# `ree`: the command line (src/main.rs; docs/cli.md)
+# `r-engine`: the command line (src/main.rs; docs/cli.md)
 [[bin]]
 name = "r-engine"
 path = "src/main.rs"
@@ -32,12 +32,12 @@ default = ["jit", "bundles", "meshes", "cli"]
 jit = ["mlua/luau-jit"]
 # Asset manifest bundle mounts through an asset worker (a child process: not on the web)
 bundles = ["dep:sha2"]
-# EditableMesh from mesh assets: their FileMesh bytes decoded by ror's ror-mesh (src/meshes.rs); without it
+# EditableMesh from mesh assets: their FileMesh bytes decoded by r-object's r-object-mesh (src/meshes.rs); without it
 # CreateEditableMeshAsync of an asset starts empty with a warning
 meshes = ["dep:r-object-mesh"]
-# The `ree` binary (sha2: the service token's HMAC, src/serve/token.rs)
+# The `r-engine` binary (sha2: the service token's HMAC, src/serve/token.rs)
 cli = ["dep:mimalloc", "dep:sha2"]
-# A heap profile of a `ree` command (dhat-heap.json in the working directory, for DHAT's viewer)
+# A heap profile of an `r-engine` command (dhat-heap.json in the working directory, for DHAT's viewer)
 # instead of mimalloc: `cargo build --release --features dhat-heap`
 dhat-heap = ["dep:dhat"]
 
@@ -59,7 +59,7 @@ lune-roblox = { path = "vendor/lune-roblox", version = "=0.3.4" }
 # resolves an mlua-sys other than the vendored one the [patch] below supplies, nor an mlua that needs another.
 mlua = { version = "=0.12.2", features = ["luau", "serde", "async"] }
 mlua-sys = "=0.13.0"
-# EditableImage pixels: assets decoded, snapshots of drawn images written (src/images.rs); ror's version
+# EditableImage pixels: assets decoded, snapshots of drawn images written (src/images.rs); r-object's version
 png = "0.18.1"
 rayon = "1.11.0"
 rbx_binary = "3.0.1"
@@ -80,13 +80,13 @@ mimalloc = { version = "0.1.52", default-features = false, features = ["v2"], op
 dhat = { version = "0.3.3", optional = true }
 r-object-mesh = { package = "ror-mesh", git = "https://github.com/Anime-Vanguards/r-object", rev = "29328df2a776d450acd808ca787fdcb0758858ac", optional = true }
 # Roblox archives (.rbx) read as the .rbxl / .rbxm they hold, with the values they keep outside the scene put back
-# (project::decode_model): ror's reader, from the same commit as ror-mesh. Not optional: rbx_binary reads an archive's
+# (project::decode_model): r-object's reader, from the same commit as r-object-mesh. Not optional: rbx_binary reads an archive's
 # stored scene with every value kept outside it dropped and no error, so a build without it would run scripts empty.
 r-object-archive = { package = "ror-archive", git = "https://github.com/Anime-Vanguards/r-object", rev = "29328df2a776d450acd808ca787fdcb0758858ac" }
 # A project's data files read with the readers `rojo build` 7.6.1 uses (its Cargo.lock), so their edge cases read as in a
 # place it built (src/project/data_files.rs): JSON as lenient JSONC (modules, models, meta and project files), TOML and
 # YAML modules. (yaml-rust2 0.10.3 does not build without its default `encoding` feature, which adds encoding_rs for a byte
-# decoder neither Rojo nor ree calls.) jsonc-parser is exact: 0.27.1 reads a surrogate pair escape ("\ud83d\ude00") that
+# decoder neither Rojo nor r-engine calls.) jsonc-parser is exact: 0.27.1 reads a surrogate pair escape ("\ud83d\ude00") that
 # 7.6.1's 0.27.0 refuses (data_files.rs json_reads_as_rojo_reads_it_and_refuses_what_it_refuses).
 jsonc-parser = { version = "=0.27.0", features = ["serde"] }
 toml = "0.5.11"
@@ -111,7 +111,7 @@ serde_json = { version = "1.0.145", features = ["float_roundtrip", "raw_value"] 
 
 [workspace]
 resolver = "3"
-# profile-view: the profile viewer (`ree profile view|render` runs its binary), a crate of its own so the engine's has
+# profile-view: the profile viewer (`r-engine profile view|render` runs its binary), a crate of its own so the engine's has
 # no terminal UI; a plain `cargo build` or `cargo test` here covers both
 members = ["profile-view", "tests/host", "tests/planted"]
 default-members = [".", "profile-view", "tests/host", "tests/planted"]

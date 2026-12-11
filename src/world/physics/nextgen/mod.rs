@@ -46,7 +46,7 @@ const PENALTY: f64 = 750.0;
 /// DebugSimPrimalPenaltyMin 1000: a contact's start penalty is at least 1000/240², whatever the body's mass. Studio's
 /// trace of a 0.0028-mass cube leaving the floor the step after its impact (drop/block-flat-low, NEXTGEN-MEASURE s63)
 /// has 1000.0004 on each of its four rows, against 750·|λ_prev| = 797 and 750·Mg = 412; density ×0.1 gives 1000.000
-/// again and density ×10 gives 750·Mg = 4120. The cube's vy over the 28 AL iterations then ends at 3.4795518 (ree had
+/// again and density ×10 gives 750·Mg = 4120. The cube's vy over the 28 AL iterations then ends at 3.4795518 (r-engine had
 /// 3.2273576).
 const PENALTY_FLOOR: f64 = 1000.0;
 /// DebugSimPrimalPenaltyMax 1e9, a force, caps a contact twice. Its penalty term `Penalty · F` is clamped to it in
@@ -59,21 +59,21 @@ const PENALTY_FLOOR: f64 = 1000.0;
 /// With the position stage capped too, every lane's position matches to 1.2e-7 over three frames; uncapped there,
 /// the heavy lanes were up to 1.5e-4 off.
 /// drop/ball-scale-corner LargeLow: a 200-stud ball hitting a floor corner at 55 stud/s still approaches at −12.64
-/// after the impact (ree had +17.93).
+/// after the impact (r-engine had +17.93).
 const PENALTY_MAX: f64 = 1e9;
 /// DebugSimPrimalPenaltyScaling 250: a joint or mover row's penalty is `PenaltyScaling · μ̄`, μ̄ its block's scalar
 /// effective mass (NEXTGEN-MEASURE §13; Penalty and gravity had no effect).
 const JOINT_PENALTY: f64 = 250.0;
 /// DebugSimPrimalPenaltyAngular 1000 (Studio 0.749's compiled value, beside DebugSimPrimalPenalty 750): an angular joint
 /// row's lagged penalty is `PenaltyAngular · |λ_prev| / 240²`, a linear row's `Penalty · |λ_prev| / 240²`. On
-/// vehicles/sprung-buggy's first lagged solve (Studio AL before 5658, ree 4670) the prismatic lock's and the hinge motor's
+/// vehicles/sprung-buggy's first lagged solve (Studio AL before 5658, r-engine 4670) the prismatic lock's and the hinge motor's
 /// angular rows at 1000 bring the first three iterates' logged terms from 12.9% to 2.0% rms of Studio's. The other
-/// angular flags of 0.749: PenaltyMinAngular 1000 and PenaltyMaxAngular 1e9 equal their linear siblings (ree's joint rows
+/// angular flags of 0.749: PenaltyMinAngular 1000 and PenaltyMaxAngular 1e9 equal their linear siblings (r-engine's joint rows
 /// take neither; contacts have no angular rows), and FixedPenaltyAngular 1e6 (Linear 1e5) belongs to a fixed-penalty
-/// mode ree does not model. PenaltyScaling has no angular sibling: angular rows keep the 250·μ̄ floor, which no
+/// mode r-engine does not model. PenaltyScaling has no angular sibling: angular rows keep the 250·μ̄ floor, which no
 /// angular-only case has measured. Open, apart from this rule: the remaining 2.0% on that sprung-buggy solve, and
 /// fuzz-reduce-c1/r1337-nocontact's velocity-stage start from Studio's second solve on (al_start feasibility 0.0256
-/// against ree's 0.0017, converged inertial term 4.066 against 4.333, before any angular row is lag-raised), which a
+/// against r-engine's 0.0017, converged inertial term 4.066 against 4.333, before any angular row is lag-raised), which a
 /// stiffer angular penalty only hides.
 const PENALTY_ANGULAR: f64 = 1000.0;
 
@@ -128,7 +128,7 @@ const RESOLUTION: f64 = 0.1;
 /// the overlap at the start of the step: Roblox's trace of a 3x1x2 box written to 30 stud/s gave -0.0025262 at 60 Hz
 /// and at 240 Hz alike (shares 0.95025 to 0.95029, residuals under 1e-8 stud), and the 240 Hz slide-plastic takes need
 /// -0.0025265 (FRICTION-O). The earlier -0.002472 was fitted to the overlap after the velocity stage's creep. The last
-/// digits come from Studio's own position shift (maxCorr plus its final constitutive residual) at ree's depth on the first
+/// digits come from Studio's own position shift (maxCorr plus its final constitutive residual) at r-engine's depth on the first
 /// sliding solve: friction/weights-equal and slide-plastic at residues 0 and 3, 60 and 240 Hz, imply -0.0025263177 to
 /// 1.2e-10 (FRICTION-O L5). -0.0025262 tipped py's float32 write-back by one ulp there. That fit holds with the split pose
 /// step only: with the single add (`R_ENGINE_POSE_SPLIT=0`) -0.0025263177 moves friction/weights-body-zero and weights-both-zero
@@ -155,7 +155,7 @@ const BOUNCE_FLOOR: f32 = 1.0;
 /// sleeping 2-stud block set straight up off the floor it rested on keeps its rows at 0, 5e-7, 2e-6, 2.5e-6, 3e-6 and 3.5e-6,
 /// and loses them at 4e-6, 5e-6, 6e-6, 7e-6, 8e-6 and above, falling a 240 Hz tick first. Float32's 1 + 3.5e-6 and 1 + 4e-6
 /// put the bound between gaps of 3.46e-6 and 4.05e-6. Awake, the same lift loses them at any gap, 0 included, and a new
-/// contact gets no margin (`first_contact_tolerance`). ree drops a sleeping body's pairs, so the margin applies on the
+/// contact gets no margin (`first_contact_tolerance`). r-engine drops a sleeping body's pairs, so the margin applies on the
 /// first contact pass after such a write (`Contacts::held`), to new and kept pairs alike.
 const HELD_MARGIN: f32 = 3.8e-6;
 /// The fine step: penalties are per 1/240 s².
@@ -595,7 +595,7 @@ fn two_body_order() -> bool {
 
 /// R_ENGINE_TWO_BODY_PLANE=1: the plane form eliminates the body Studio numbers last, not attachment 0's. Studio's plane island
 /// numbers its bodies like a pin's, and on measure-constraints/plane-offset-clock's free pair (equal parts, attachment 0's
-/// made first) it eliminates the last. Where the two rules part (zz-probe/pin-order-size pbig1, pbig2, plate) ree's plane
+/// made first) it eliminates the last. Where the two rules part (zz-probe/pin-order-size pbig1, pbig2, plate) r-engine's plane
 /// form is a few dozen ulps off Studio either way, so the default stays with attachment 0.
 fn plane_by_rank() -> bool {
     static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
@@ -629,8 +629,8 @@ fn pin_penalty(scale: f32, block: f32, rigid: bool, dt: f64) -> [f32; 3] {
 /// Whether a solve starts without the frame's script impulses: its v0, and the start velocity that sizes the slide
 /// allowance, the approach and the restitution target, leave out what ApplyImpulse or ApplyAngularImpulse added. That
 /// is Studio's start (FRICTION-O t12-t16 on resting bodies; t27: the first solve of two blocks unanchored and kicked
-/// apart in one frame logs 1/2 m |v~|^2 = 3066.57 for both, so v0 = 0). Off by default because ree's solve does not yet
-/// release such a pair: Studio's dual rounds leave every row inactive by the third, ree's keep the normal rows pushing
+/// apart in one frame logs 1/2 m |v~|^2 = 3066.57 for both, so v0 = 0). Off by default because r-engine's solve does not yet
+/// release such a pair: Studio's dual rounds leave every row inactive by the third, r-engine's keep the normal rows pushing
 /// with zero multipliers, and the friction between the blocks turns half of each launch into spin
 /// (far-origin/cutscene-props-50k, Debris4 at f10: vx 14.6 and 7.2 rad/s, Studio 30.0 and none). `Assembly::unkicked`
 /// is recorded either way, because the damp-then-add of an angular impulse reads its written spin.
@@ -672,12 +672,12 @@ impl NextGen {
     /// cache's match (feature id, then anchors within SLOP on both bodies, and a normal turned less than 25.8°) would drop
     /// it. The carry needs the one point on both steps and has no turn limit: Studio carried every probed turn up to 90°
     /// and started none cold. fo-probe/turn-write-θ (an anchored block's CFrame turned θ about the resting ball's centre,
-    /// so its loaded contact turns θ in one step), start stationarity at the turned step, Studio / ree cold / ree carried:
+    /// so its loaded contact turns θ in one step), start stationarity at the turned step, Studio / r-engine cold / r-engine carried:
     /// 10° 0.5700 / 3.270 / 0.5700, 45° 2.503 / 3.270 / 2.503, 70° 3.751 / 3.270 / 3.751, 90° 4.624 / 3.270 / 4.624 (the
-    /// 10° write is the control: a write does not reset Studio's contact). A box pair or two points keep ree's cache as
+    /// 10° write is the control: a write does not reset Studio's contact). A box pair or two points keep r-engine's cache as
     /// before, untraced in Studio. FRICTION-O fo-probe/link-* (a belt-train link landing on its
     /// 3.8-stud roller) and belt-train-transfer f3, Studio's kkt al_start stationarity (inertia, J and start multipliers
-    /// only, linear/angular), replayed with ree's previous-step final multipliers. Studio, ree cold, ree carried:
+    /// only, linear/angular), replayed with r-engine's previous-step final multipliers. Studio, r-engine cold, r-engine carried:
     /// link-slide-off f13 (3.8° turn) 1.152/11.84, 1.636/0.0125, 1.148/11.83; link-pair-land f13 (both links, 16.1°)
     /// 1.156/30.35, 8.225/26.11, 1.154/30.27; belt-train f3 (7.5°) 0.6427/4.085, 1.003/3.173, 0.6414/4.107. Each is a
     /// link's face contact that became its edge as the roller turned (lever 0.008 → 0.362 stud at belt-train f3).
@@ -693,7 +693,7 @@ impl NextGen {
     /// from them as they are, also where the basis has turned. Where it flips between n × X and n × Z (as the
     /// larger of |n.x| and |n.y| changes, which a roller does every few steps) the warm start points the
     /// friction in an unrelated direction for one step. That is Studio's, not a bug to fix: kkt al_start
-    /// stationarity, Studio / ree projected / ree components, fo-probe/link-land-motor f20 1.520/1.291,
+    /// stationarity, Studio / r-engine projected / r-engine components, fo-probe/link-land-motor f20 1.520/1.291,
     /// 0.9435/0.5909, 1.520/1.290; belt-train-transfer f4 1.022/12.17, 0.8727/12.26, 1.022/12.12. The warm
     /// tangent penalty (share_tangent_penalties) sizes from these μ, so a turned contact's |F_t| is the
     /// components' length, not its projection's (shorter by the normal's turn). That matches Studio if Studio
@@ -952,7 +952,7 @@ impl NextGen {
             // gravity and spin damping, while v0, the first iterate, stays without it (a near body's v0 is the snapshot
             // before contact forces; any other body's comes from `unfolded`, its velocity before the first fold); a body
             // with nothing else to solve has no solve. Studio 0.749 harness-scale traces: movers/rigid-position-size's first solve logs
-            // inertial_term_before 0.1340000023 at gravity 0 with no row for its 20 Torques (as rows ree logged 0), and
+            // inertial_term_before 0.1340000023 at gravity 0 with no row for its 20 Torques (as rows r-engine logged 0), and
             // fuzz/rocket-propulsion-77 solves only the steps where the rocket's body touches its target (solves 671 and
             // 673 of 670-673, 27.20006 and 153.76589 before iteration 0).
             if row.applied && !solved_forces() {
@@ -970,10 +970,10 @@ impl NextGen {
                     bodies.velocity.linear[id] += Vec3::from(linear);
                     bodies.velocity.spin[id] += Vec3::from(spin);
                 }
-                // Kept on purpose from the row form: `constrained` and the island join keep ree's old sleep (sleep.rs
+                // Kept on purpose from the row form: `constrained` and the island join keep r-engine's old sleep (sleep.rs
                 // free fall), rate (rate.rs) and integration (`integrated` in physics/mod.rs) and island membership for a
                 // force-only body. Studio's treatment of those is not measured yet; they are the first suspects for
-                // movers/rocket-contact-start's first solve (Studio 9 bodies and 4 constraints, ree 2 and 4).
+                // movers/rocket-contact-start's first solve (Studio 9 bodies and 4 constraints, r-engine 2 and 4).
                 bodies.meta[a].constrained = true;
                 bodies.meta[b].constrained = true;
                 row.impulse = row.min_impulse;
@@ -1124,7 +1124,7 @@ impl NextGen {
     }
 
     /// Whether each new box–box pair of this substep is admitted (FLOAT-O C7; `None` for every other pair, which keeps
-    /// `first_contact_tolerance`). ree's box–box depth reads 0 < d < 1 ulp at an exact zero gap where Studio's reads 0
+    /// `first_contact_tolerance`). r-engine's box–box depth reads 0 < d < 1 ulp at an exact zero gap where Studio's reads 0
     /// (TRIAGE-O floor3; EVENTS-O floor3 and servo3; perf-baseline/tower-ten-high top 0.754 against 6.2e-4). After the
     /// framed float32 reading (`round_to_faces`), a pair with any overlap is admitted when it is deeper than 1e-4,
     /// when an end is anchored or kinematic (`inv_mass` 0: strict admission, as friction rule 1 and the birth
@@ -1209,7 +1209,7 @@ impl NextGen {
     /// measure-contact/box-cofall-admit (pairs of boxes falling together, Studio solver trace): a pair gets rows on the
     /// solves where float32 rounding leaves the top box inside the lower one and loses them on the next solve that leaves
     /// a gap of 0 or more, e.g. the pair meeting at y = 8 has rows on frame 1's second solve, none on frames 2 to 4, and
-    /// rows on every solve from frame 5; ree matches every lane's solves with this rule.
+    /// rows on every solve from frame 5; r-engine matches every lane's solves with this rule.
     /// In perf-baseline/tower-ten-high the same rule gives Studio's islands solve for solve on frames 1 to 6; kept rows
     /// would chain the co-falling pairs a tick early (top 0.754 against 6.2e-4). Matches measure-contact/lift-margin's
     /// awake lanes, which lose their rows at any gap, 0 included. A held contact keeps `HELD_MARGIN`.
@@ -1378,7 +1378,7 @@ impl NextGen {
             // (MOVERS-O r1138-birth-aniso: Studio's dual-0 inertial term is ½ Δωᵀ I Δω with Δω = ω·(1 − e^(−0.0512949·dt)),
             // once per solve at its own dt, to 4-5 digits on solves 2 and 5-7).
             if let Some((_, Some(written))) = bodies.meta[id].unkicked {
-                // Studio damps the written spin and then adds the angular impulse I⁻¹L; ree damped both. CONTACT-O
+                // Studio damps the written spin and then adds the angular impulse I⁻¹L; r-engine damped both. CONTACT-O
                 // measure-contact/impulse-start take 1: solve 229 (240 Hz, ω 3, I⁻¹L 3) logs 17.992313 against
                 // 17.99231 damp-then-add and 17.98462 add-then-damp; solve 233 (120 Hz, ω −4, I⁻¹L 9) 198.428126
                 // against 198.42808 and 198.2666.
@@ -1651,10 +1651,10 @@ impl NextGen {
         }
         if let Some(log) = log && let Some(trace) = &mut self.trace {
             // A body with no pair, row or connection (not `near`) rides in the block-diagonal island at its velocity from
-            // the frame's start: ree gives it the frame's gravity at the free-flight finish, while Studio integrates it on
+            // the frame's start: r-engine gives it the frame's gravity at the free-flight finish, while Studio integrates it on
             // every step. The step's end logs it as Studio does, with gravity through this step (logging only). Studio
             // 0.749 fuzz/block-contact-221, the harness's birth witness at 15 stud/s and g 10: step end max_speed
-            // 15.0000579 on the frame's first 240 Hz solve and 15.0009259 on its fourth, where ree logged 15. Only a body
+            // 15.0000579 on the frame's first 240 Hz solve and 15.0009259 on its fourth, where r-engine logged 15. Only a body
             // prepared at the frame's start whose clock starts a step there: its frame-start velocity is then the velocity
             // at the frame's first step. A coarse body off its grid at the frame's start already carries gravity through
             // its first start in the frame (free flight gives a straddling step's gravity to the earlier frame), and one
@@ -1693,10 +1693,10 @@ impl NextGen {
 
     /// A contact point's two tangent rows take one penalty sized like a contact's, by the friction force the pair
     /// carried last step: ρ_t = max(min(Penalty·max(m·|g|, |F_t|), PenaltyMax)/240², 1/w_t), F_t the pair's warm start
-    /// over dt (none on a cold contact), m the normal's mass (ree's lighter-end mass), 1/w_t the tangent row's own
+    /// over dt (none on a cold contact), m the normal's mass (r-engine's lighter-end mass), 1/w_t the tangent row's own
     /// effective mass; PenaltyMax caps it as it caps the normal's start penalty, PenaltyMin does not floor it. The cap
     /// binds only above m·g or |F_t| = PenaltyMax/Penalty ≈ 1.33e6 (a 21-stud plastic cube's weight). Studio 0.749
-    /// traces at world phase 3 of a 28-stud cube (mass 15366, m·g 3.0e6, μ 0.4), offline replays of ree's dumped solves
+    /// traces at world phase 3 of a 28-stud cube (mass 15366, m·g 3.0e6, μ 0.4), offline replays of r-engine's dumped solves
     /// (FRICTION-O fit/heavy.mjs, worst relative gap of the inertial term over the 28 rounds): written across the floor
     /// (fo-probe/heavy-slide), its 34 warm solves 1.2e-2 uncapped -> 3.2e-7 capped; landing from 0.5 stud above at −20
     /// stud/s (fo-probe/heavy-land), its 32 warm solves 2.9e-2 -> 3.9e-7. A 15-stud cube under the cap matches to 5e-7
@@ -1711,7 +1711,7 @@ impl NextGen {
     ///
     /// A cold contact (its normal has no lagged force) is the exception: its normal's ρ is sized by the impact, its
     /// tangents by the weight alone, ρ_t = max(min(Penalty·m·|g|, PenaltyMax)/240², 1/w_t). m is the normal's mass,
-    /// ree's lighter-end mass, measured; 1/w_t is the tangent row's own effective mass, computed once per step here,
+    /// r-engine's lighter-end mass, measured; 1/w_t is the tangent row's own effective mass, computed once per step here,
     /// when the rows are prepared. Studio 0.749 solver traces at world phase 3 (FRICTION-O fo-probe, worst relative gap
     /// of the impact solve's inertial term over every iterate, R_ENGINE_COLD_CONTACT=0 -> on, which switches both halves of
     /// the cold law): a cube freed and written into the floor 2.2e-1 -> 2.5e-6, with bounce 0 2.7e-1 -> 3.1e-6, over a
@@ -1727,7 +1727,7 @@ impl NextGen {
     /// A warm contact's tangents are sized by their own lagged force too, not the normal's: a contact pressed harder
     /// than its weight (an impact's second step, a stack) gets its normal ρ from the lagged normal force and its tangent
     /// ρ from the lagged friction force, floored at the weight. Studio 0.749 traces at world phase 3, offline replays of
-    /// ree's dumped solves (FRICTION-O fit/multi.mjs, worst relative gap of the inertial term over every iterate, 23
+    /// r-engine's dumped solves (FRICTION-O fit/multi.mjs, worst relative gap of the inertial term over every iterate, 23
     /// traced probes): fo-probe/impact-launch-e0's first warm solve after the impact (sliding, lagged normal 5816 against
     /// m·g 662, friction 2326) 4.8e-3 -> 9.9e-6, which Studio's iterates pin on the start of the friction multiplier
     /// against the curvature; fo-probe/cold-pair-drop f11 (a cube resting on a dropped plate, sticking) 1.9e-2 -> 7.4e-5,
@@ -2155,7 +2155,7 @@ impl NextGen {
             if matches!(eq.kind, Kind::Force | Kind::Prescribed) { continue; }
             // Studio leaves an engaged rod cone out of the term: measure-constraints/rod-cones solve 509 (five cones
             // pushing back, μ 0.06 to 18.5) logs 8.90518e-5, -8.90417e-5, -4.21888e-9 after its first three Newton steps,
-            // and ree's rod length rows alone give 8.90511e-5, -8.90410e-5, -4.21874e-9 (with the cones 0.0179).
+            // and r-engine's rod length rows alone give 8.90511e-5, -8.90410e-5, -4.21874e-9 (with the cones 0.0179).
             if eq.logged == Logged::RodCone { continue; }
             let c = Self::jv(local, eq, v) - eq.target;
             if eq.kind == Kind::Normal && c - eq.mu / eq.rho >= 0.0 && eq.mu == 0.0 { continue; }
@@ -2189,7 +2189,7 @@ impl NextGen {
             if eq.kind == Kind::Normal && c > 0.0 { continue; }
             // A bounded row held at its bound by a residual pushing past it is satisfied: the dual update keeps it there.
             // Studio leaves it out (nextgen-mech-games/bridge-hanger-loss solve 0: its 12 hinge friction rows at their
-            // bound gave ree 4.3e-3, Studio 3e-12).
+            // bound gave r-engine 4.3e-3, Studio 3e-12).
             if eq.kind == Kind::Bounded && ((eq.mu <= eq.lo && c > 0.0) || (eq.mu >= eq.hi && c < 0.0)) { continue; }
             feasibility = feasibility.max(c.abs() * dt);
         }
@@ -2347,7 +2347,7 @@ impl NextGen {
         // INTERIM: a step with a new contact (no carried force) keeps the float64 stage too. Studio's position stage takes
         // a new contact's impact force in its own float32 order, μ·((t − Jṽ)·rate) (or (μ·rate)·(t − Jṽ)), an ulp above
         // the velocity stage's (μ·(t − Jṽ))·rate on float-probes/first-landing-h5 residue 1 (traced: Studio's u and
-        // residual need 5939.9560546875 for 5939.95556640625); with ree's inputs the float32 stage is exact on the
+        // residual need 5939.9560546875 for 5939.95556640625); with r-engine's inputs the float32 stage is exact on the
         // landings at h5 residue 0 and filters/groups-collide. Lifted when this stage forms that force itself (FLOAT-O).
         // Re-check set (land-check: moved a pose the float64 stage left on Studio's): bounce/materials-leather f23,
         // bounce/weights-floor-dominant f24, material-pairs/sample-bounce f18, seed/stack f7, measure-contact/recovery-clock

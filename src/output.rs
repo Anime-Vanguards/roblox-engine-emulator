@@ -10,7 +10,7 @@ thread_local! {
 }
 
 /// Writes an engine diagnostic line (verbose script output, mount timings) to stderr, or to this
-/// thread's capture while one is open ([`capture`]: `ree serve` returns a job's lines to its client).
+/// thread's capture while one is open ([`capture`]: `r-engine serve` returns a job's lines to its client).
 pub fn diagnostic(line: &str) {
     let captured = CAPTURED.with(|captured| match captured.borrow_mut().as_mut() {
         Some(text) => {
@@ -57,7 +57,7 @@ pub struct Entry {
 }
 
 impl Entry {
-    /// The line as `ree run` prints it in its `output` array.
+    /// The line as `r-engine run` prints it in its `output` array.
     pub fn json(&self) -> serde_json::Value {
         let mut line = serde_json::json!({ "kind": self.kind, "message": self.message, "time": self.time });
         if let Some(trace) = &self.trace {
@@ -85,7 +85,7 @@ pub struct Output {
     missing_index: FxHashMap<String, usize>,
     /// Where lines go instead of `entries` while one is set ([`Output::spool`])
     spool: Option<Box<Spool>>,
-    /// A script printed a line that is exactly [`DONE`]: `ree run` / `ree record` stop at the end of the frame
+    /// A script printed a line that is exactly [`DONE`]: `r-engine run` / `r-engine record` stop at the end of the frame
     pub done: bool,
     /// A loopback run's side: its lines carry it ([`Entry::side`])
     pub side: Option<&'static str>,
@@ -173,14 +173,14 @@ impl Output {
         }
     }
 
-    /// From now on, lines (and those kept so far) are written to a temporary file as `ree run` prints
+    /// From now on, lines (and those kept so far) are written to a temporary file as `r-engine run` prints
     /// them ([`Entry::json`]) instead of kept in `entries`, and [`Output::take_spool`] returns them.
     /// False (and lines kept as before) when no temporary file can be made.
     pub fn spool(&mut self) -> bool {
         self.spool_as(run_line, b",")
     }
 
-    /// [`Output::spool`] with each line written by `format`, `separator` between two (`ree record`'s
+    /// [`Output::spool`] with each line written by `format`, `separator` between two (`r-engine record`'s
     /// events.json holds them otherwise).
     pub fn spool_as(&mut self, format: LineFormat, separator: &'static [u8]) -> bool {
         if self.spool.is_none() {
@@ -230,7 +230,7 @@ impl Output {
         self.deliver(Entry { kind: MISSING, message, time, trace: at, side: self.side, user_id: self.user_id });
     }
 
-    /// The unemulated members used, as `ree run` and `ree record` summaries list them ([`unemulated`]).
+    /// The unemulated members used, as `r-engine run` and `r-engine record` summaries list them ([`unemulated`]).
     pub fn unemulated(&self) -> Vec<Unemulated> {
         self.missing.iter().zip(&self.missing_first).map(|((member, count), (at, time))| Unemulated { member: member.clone(), count: *count, first: at.clone(), time: *time }).collect()
     }
@@ -274,7 +274,7 @@ pub fn unemulated(sides: &[Vec<Unemulated>]) -> Option<serde_json::Value> {
 }
 
 /// Output lines written to a temporary file as they come, each as [`Entry::json`] with commas between:
-/// the inside of `ree run`'s `output` array. A run printing a write trace (~600k lines) kept ~0.25-0.6
+/// the inside of `r-engine run`'s `output` array. A run printing a write trace (~600k lines) kept ~0.25-0.6
 /// GB of lines and built a JSON of them several times that size at its end; a file's pages are the
 /// system's cache, not the process's memory. The file is deleted when it is closed (Windows), or as
 /// soon as it is open (elsewhere).
@@ -293,7 +293,7 @@ pub struct Spool {
 /// How a spooled line is written ([`Output::spool_as`]).
 pub type LineFormat = fn(&Entry, &mut Vec<u8>);
 
-/// A line as `ree run` prints it in its `output` array.
+/// A line as `r-engine run` prints it in its `output` array.
 fn run_line(entry: &Entry, out: &mut Vec<u8>) {
     let _ = serde_json::to_writer(out, &entry.json());
 }

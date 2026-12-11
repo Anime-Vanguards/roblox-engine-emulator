@@ -28,7 +28,7 @@
 //!
 //! Not matched: six cells of a wedge rolled by π (voxels-fillwedge upside-down), where the slope or an edge lands on a rounding
 //! tie that Studio's float order breaks the other way; and CountCells after voxels-edges' writes, where Studio counts 282 and
-//! the cells read back hold 261 non-empty ones (ree counts those).
+//! the cells read back hold 261 non-empty ones (r-engine counts those).
 use std::rc::Rc;
 use std::sync::OnceLock;
 

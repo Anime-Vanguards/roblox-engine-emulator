@@ -74,7 +74,7 @@ pub fn draw(buf: &mut Buffer, area: Rect, app: &mut App, theme: &Theme) {
     let run_total = tree.total();
     let stat = tree.funcs.get(&func).copied().unwrap_or_default();
     let f = &p.funcs[func as usize];
-    // (a line's work in the profile's reported phases when the profile counts lines per phase, a newer ree's; else over
+    // (a line's work in the profile's reported phases when the profile counts lines per phase, a newer r-engine's; else over
     // the run, which the panel says)
     let scope = p.scope();
     let per_phase = app.metric == Metric::Work && p.lines_of(func as usize).any(|(_, fig)| !fig.phases.is_empty());

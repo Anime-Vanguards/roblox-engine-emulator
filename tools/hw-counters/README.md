@@ -1,6 +1,6 @@
-# `ree-hw-counters` (Windows hardware-counter service)
+# `r-engine-hw-counters` (Windows hardware-counter service)
 
-Local Windows service used by `ree ... --profile hw` to read CPU performance monitoring counters. Because normal user processes cannot open a kernel PMU trace session (which requires `SeSystemProfilePrivilege`), this lightweight service runs elevated once installed and serves counter samples strictly to the account that installed it.
+Local Windows service used by `r-engine ... --profile hw` to read CPU performance monitoring counters. Because normal user processes cannot open a kernel PMU trace session (which requires `SeSystemProfilePrivilege`), this lightweight service runs elevated once installed and serves counter samples strictly to the account that installed it.
 
 ## How it works
 
@@ -14,8 +14,8 @@ For granted permissions, counter descriptions, and function attribution details,
 
 ```powershell
 cargo test --release --manifest-path tools/hw-counters/Cargo.toml   # Unit & live-trace tests
-ree-hw-counters probe                                               # Verify counter accuracy on known kernels
-ree-hw-counters sources                                             # List counters exposed by this CPU
+r-engine-hw-counters probe                                               # Verify counter accuracy on known kernels
+r-engine-hw-counters sources                                             # List counters exposed by this CPU
 
 # Non-elevated installer verification (hash checks, ACLs, symlink rejection, PATH hardening)
 powershell -NoProfile -ExecutionPolicy Bypass -File tools/hw-counters/setup-test.ps1

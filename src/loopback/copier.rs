@@ -16,7 +16,7 @@ use crate::{Engine, InstanceId, lua::bindable::{self, Refused, Tally}, value::St
 const PENDING: u32 = u32::MAX;
 
 /// Captures the tables among `values` (the rest as wire.rs captures them) into wire values, tables starting above the call's
-/// frame of `height` values (wire.rs `capture_all`), the call's copy counted against ree's guard (bindable.rs [`Tally`])
+/// frame of `height` values (wire.rs `capture_all`), the call's copy counted against r-engine's guard (bindable.rs [`Tally`])
 pub fn capture_all(lua: &Lua, engine: &Engine, values: &[LuaValue], height: usize) -> Result<Box<[Wire]>, Refused> {
     capture_iter(lua, engine, values.iter(), height)
 }

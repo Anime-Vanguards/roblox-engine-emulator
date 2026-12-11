@@ -18,7 +18,7 @@ fn with_counters(dir: &std::path::Path, counters: Value, folded: &[(&str, &str)]
     }
 }
 
-/// The counters of a profile ree writes now: the default set, read around sampled calls; `rank` (function 2) waits on
+/// The counters of a profile r-engine writes now: the default set, read around sampled calls; `rank` (function 2) waits on
 /// memory, `layout` (4) computes
 fn new_counters() -> Value {
     let names = ["instructions", "cycles", "load-stall-cycles", "miss-buffer-occupancy", "miss-buffer-allocs", "branch-misses"];
@@ -139,7 +139,7 @@ fn a_profile_with_the_old_counter_names_opens_with_their_names_now() {
     assert_eq!(p.lines_of(rank).find(|(line, _)| *line == 21).map(|(_, fig)| fills.line_self(fig)), Some(30.0));
     let figures = c.figures(&c.names.iter().map(|name| c.run.counts[name]).collect::<Vec<_>>());
     assert!(figures.iter().any(|figure| figure.key == "demand fills per 1000 instructions" && figure.value == 10.0), "{figures:?}");
-    // a diff against a profile ree writes now: the fills matched, by their name now
+    // a diff against a profile r-engine writes now: the fills matched, by their name now
     let new = write_profile(&temp.path().join("new"), Shape::AFTER);
     let mut new_counters = parse_json(
         r#"{

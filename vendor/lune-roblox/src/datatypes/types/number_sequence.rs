@@ -25,7 +25,7 @@ pub struct NumberSequence {
 pub(crate) const MAX_SEQUENCE_KEYPOINTS: usize = 20;
 
 /// How far the first and last times may be from 0 and 1, in float32 (Studio 0.747: 0.0001 and 0.99995 pass, 0.9999
-/// fails; ree's tools/parity/probes/datatype_edges.luau).
+/// fails; r-engine's tools/parity/probes/datatype_edges.luau).
 const SEQUENCE_END_TOLERANCE: f32 = 1e-4;
 
 /// The keypoints of a sequence constructor's table, read as Roblox reads them: at most 20, each a

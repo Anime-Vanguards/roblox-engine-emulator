@@ -34,7 +34,7 @@ pub fn wedge_unrounded() -> bool {
 /// two traced takes (Studio 0.749) the block's two corners 8.74e-8 into the same turned face make 2 contacts on frame
 /// 1's first solve, and with the wedge's face left unrounded all 60 solves pair with Studio's and their row sets agree.
 /// shapes/turned-support-probe (traced) puts the same block on a turned Wedge, CornerWedge and Block: on frame 1 the
-/// blocks on the Wedge and the CornerWedge are bit-identical and keep the tilt (ree's first solve has Studio's peak
+/// blocks on the Wedge and the CornerWedge are bit-identical and keep the tilt (r-engine's first solve has Studio's peak
 /// angular speed, 0.413428575), and the block on the Block stays level. On the board, block and truss on a turned
 /// wedge or corner wedge then track Studio to 2.9e-6 studs (0.027 rounded), while a wedge or corner wedge resting on
 /// one tracks it only when rounded (7e-6 and 1.2e-5 studs; 1.7e-3 and 0.030 unrounded). So the key is the pair: a box

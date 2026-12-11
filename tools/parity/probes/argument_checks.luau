@@ -1,4 +1,4 @@
--- How a client checks the arguments of a reflected method before the method does anything, on methods ree does not emulate: what each
+-- How a client checks the arguments of a reflected method before the method does anything, on methods r-engine does not emulate: what each
 -- parameter type takes, nil and no argument, the order, what a table's copy raises, what a string parameter warns about, self, and a
 -- thread that cannot yield. An accepted value is shown by another parameter's error (the one before it is given what no cast takes), so
 -- nothing runs.

@@ -1,6 +1,6 @@
-//! `ree profile try <file.luau>`: other ways to write the same thing, measured side by side (docs/cli.md "What-if
+//! `r-engine profile try <file.luau>`: other ways to write the same thing, measured side by side (docs/cli.md "What-if
 //! comparisons"). The variant file names the variants, the input sizes and how to check their results; every variant at
-//! every size runs in a fresh `ree run` of a generated harness (whatif.luau) under the profiler, host time is read in runs
+//! every size runs in a fresh `r-engine run` of a generated harness (whatif.luau) under the profiler, host time is read in runs
 //! of its own (interleaved rounds with an A/A pair), and `compare.json` indexes what the profiles show: each run's figures
 //! by phase, the reachable tables' shapes by the site that made them, how each figure grows with n and which variant wins
 //! on each.
@@ -212,7 +212,7 @@ pub struct Options {
     pub keep_timed: bool,
     /// The options every run gets: engine options, the guards'
     pub passed: Vec<String>,
-    /// The ree that runs them (this one)
+    /// The r-engine that runs them (this one)
     pub exe: PathBuf,
     pub command: String,
 }
@@ -221,7 +221,7 @@ fn numbers(key: &str, text: &str) -> Result<Vec<f64>, String> {
     text.split(',').map(str::trim).filter(|word| !word.is_empty()).map(|word| word.parse::<f64>().ok().filter(|n| n.is_finite() && *n >= 0.0).ok_or_else(|| format!("{key}: {word:?} is not a size"))).collect()
 }
 
-/// `ree profile try`'s command line
+/// `r-engine profile try`'s command line
 pub fn parse(args: &[String]) -> Result<Options, String> {
     let args = crate::launch::split_equals(args);
     // A comparison writes its harness and contexts before starting an engine, even with an explicit --out.
@@ -369,7 +369,7 @@ pub struct Spec {
     pub variants: Vec<Variant>,
 }
 
-/// What a `ree run` of the harness printed: its exit code, its summary (stdout), the harness's `@try-` lines, the tail of
+/// What an `r-engine run` of the harness printed: its exit code, its summary (stdout), the harness's `@try-` lines, the tail of
 /// its stderr
 struct Ran {
     code: Option<i32>,
@@ -403,7 +403,7 @@ fn r_engine_run(options: &Options, args: &[String], timed: bool) -> Ran {
     for variable in UNSET {
         command.env_remove(variable);
     }
-    // (the harness is ree's own: its code is never the game's, nor a user's harness: report.rs tool_module)
+    // (the harness is r-engine's own: its code is never the game's, nor a user's harness: report.rs tool_module)
     command.env(crate::profiler::report::TOOL_HARNESS_ENV, "1");
     command.stdin(Stdio::null()).stdout(Stdio::piped()).stderr(Stdio::piped());
     #[cfg(windows)]
@@ -440,7 +440,7 @@ fn r_engine_run(options: &Options, args: &[String], timed: bool) -> Ran {
     }
 }
 
-// Harness context JSON written for each `ree run` (`harness/context/<name>.json`).
+// Harness context JSON written for each `r-engine run` (`harness/context/<name>.json`).
 // Fields are declared in strict ASCII ascending order to match `serde_json::Map` output byte-for-byte.
 json_struct! {
     #[allow(non_snake_case)]
@@ -1270,7 +1270,7 @@ fn ratio_text(ratio: Option<f64>) -> String {
     }
 }
 
-/// `ree profile try ...`: the exit code (0: every run finished and every check held; 1: a run failed or a check did not
+/// `r-engine profile try ...`: the exit code (0: every run finished and every check held; 1: a run failed or a check did not
 /// hold, compare.json still written; 2: the command line)
 pub fn cli(args: &[String]) -> i32 {
     // checked here as well as in `parse`: a missing cache is an exit 1 without the usage text, as for a run

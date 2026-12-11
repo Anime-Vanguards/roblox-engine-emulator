@@ -38,7 +38,7 @@ pub enum WriteGate {
     Granted,
 }
 
-/// Properties reflection.rs CAPABILITY_PROPERTIES gates that ree leaves as they were (measured in Roblox 0.747, a client and a server):
+/// Properties reflection.rs CAPABILITY_PROPERTIES gates that r-engine leaves as they were (measured in Roblox 0.747, a client and a server):
 /// - GuiService.CoreGuiNavigationEnabled reads and writes for a game script though its Read permit names RobloxScript, and
 ///   VoiceChatInternal.VoiceChatState refuses a read with "VoiceChatInternal API security check failed" and a write as read only: their
 ///   own behaviours say so (reflection.rs PROPERTY_SUPPLEMENT, services/mod.rs install_gui_and_input);
@@ -284,7 +284,7 @@ const MADE_SERVICES: &[&str] = &["HeightmapImporterService", "MemoryStoreService
 /// Classes whose making needs capabilities a script may lack, with them: the class's New permit (data/reflection-security.json), for
 /// the three services its GetService permit. A client's `Instance.new` raises "The current thread cannot create 'Breakpoint' (lacking
 /// capability RobloxScript)" for code that lacks one, naming the first it lacks (measured likewise, a game script's set; a plugin's
-/// code, ree's edit run context, holds Plugin). Player's (WritePlayer) is refused at identity 4 too, before the parent argument is
+/// code, r-engine's edit run context, holds Plugin). Player's (WritePlayer) is refused at identity 4 too, before the parent argument is
 /// looked at (measured likewise, the command bar's identity: tools/parity/probes/player_new.luau): a play run's harness lets players
 /// in with Context.Join (record/run.rs). The edit run context still makes one (Studio's edit mode is not measured).
 const NEW_PERMITS: &[(&str, &str)] = &[

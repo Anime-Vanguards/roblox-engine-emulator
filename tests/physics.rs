@@ -16,7 +16,7 @@ fn describe(args: &[&str], output: &Output) -> String {
 /// same time: neither reads what the other writes (the scoring works in a temporary folder of its own; the tests in
 /// theirs), and the scoring is the longer of the two by far, so the tests no longer wait for it or it for them. With
 /// R_ENGINE_PHYSICS_CI_RECEIPT=<file>, the scoring shares a receipt with the merge train's gates, which score the same way
-/// ([`Receipt`]): a receipt there of a passing scoring of this ree, tools/physics and arguments stands for the scoring,
+/// ([`Receipt`]): a receipt there of a passing scoring of this r-engine, tools/physics and arguments stands for the scoring,
 /// and a passing scoring of this test's writes one.
 #[test]
 fn physics_traces_and_parity() {
@@ -55,8 +55,8 @@ fn physics_traces_and_parity() {
 
 /// The receipt of a passing `run.mjs --ci` that this test and the merge train's gates share through
 /// R_ENGINE_PHYSICS_CI_RECEIPT=<file>, whichever scores first writing it and the other reading it: one JSON object holding the
-/// SHA-256 of the ree scored (`exeSha256`), `code` 0, the git tree id of tools/physics (`toolsPhysicsSha`), run.mjs's
-/// arguments less `--ree <exe>` (`args`), the end of what it printed (`stdoutTail`), when (`at`, ISO) and who wrote it
+/// SHA-256 of the r-engine scored (`exeSha256`), `code` 0, the git tree id of tools/physics (`toolsPhysicsSha`), run.mjs's
+/// arguments less `--r-engine <exe>` (`args`), the end of what it printed (`stdoutTail`), when (`at`, ISO) and who wrote it
 /// (`by`). AV_DEDUP_PHYSICS_CI=0 neither reads nor writes it.
 struct Receipt {
     file: std::path::PathBuf,
@@ -65,7 +65,7 @@ struct Receipt {
 }
 
 impl Receipt {
-    /// The receipt asked for, for this ree and this tools/physics: none without R_ENGINE_PHYSICS_CI_RECEIPT, with
+    /// The receipt asked for, for this r-engine and this tools/physics: none without R_ENGINE_PHYSICS_CI_RECEIPT, with
     /// AV_DEDUP_PHYSICS_CI=0, or with no tree id for tools/physics. The id is the one git gives the files here
     /// ([`git_tree`]), so a build's copy of the tree without git has it too. R_ENGINE_PHYSICS_TOOLS_SHA, the id a caller read
     /// in its checkout, must be the same when it is set: else this copy is not of that checkout, and no receipt is read
@@ -85,7 +85,7 @@ impl Receipt {
         Some(Receipt { file: file.into(), exe_sha, tools })
     }
 
-    /// run.mjs's arguments as a receipt names them: without the script and `--ree <exe>`
+    /// run.mjs's arguments as a receipt names them: without the script and `--r-engine <exe>`
     fn named<'a>(scores: &[&'a str]) -> Vec<&'a str> {
         let mut named = Vec::new();
         let mut rest = scores[1..].iter();
@@ -99,7 +99,7 @@ impl Receipt {
         named
     }
 
-    /// The line to print when the file holds the receipt of a passing scoring of this ree, this tools/physics and these
+    /// The line to print when the file holds the receipt of a passing scoring of this r-engine, this tools/physics and these
     /// arguments, which then stands for the scoring; None (score) for anything else, a missing or unreadable file too
     fn reusable(&self, scores: &[&str]) -> Option<String> {
         let found: serde_json::Value = serde_json::from_str(&std::fs::read_to_string(&self.file).ok()?).ok()?;
@@ -283,8 +283,8 @@ fn the_receipts_tree_ids_are_gits() {
     assert_eq!(id.as_deref(), Some(TREE_OF_A_AND_B));
 }
 
-/// A receipt stands for the scoring only when it is of a passing run of the same ree, tools/physics and arguments
-/// (`--ree <exe>` aside), whoever wrote it; anything else, a missing or unreadable file too, means scoring. What this
+/// A receipt stands for the scoring only when it is of a passing run of the same r-engine, tools/physics and arguments
+/// (`--r-engine <exe>` aside), whoever wrote it; anything else, a missing or unreadable file too, means scoring. What this
 /// test writes, it reads back, and the temporary file is gone.
 #[test]
 fn a_receipt_stands_for_the_scoring_only_when_it_matches() {

@@ -24,7 +24,7 @@
 //!
 //! The patch is given whichever way its normal points, so a block resting on a lying cylinder has it too
 //! (shapes/block-on-cylinder and truss-on-cylinder: Studio one point for the first 14 solves where the rounded contact
-//! gives two; ree's contact counts match Studio's from f1 to f12). Studio's points spreading along the whole axis from
+//! gives two; r-engine's contact counts match Studio's from f1 to f12). Studio's points spreading along the whole axis from
 //! the second tick under some resting blocks (t23 ot1/ot2, 2049, 2109) are not modelled yet. `R_ENGINE_NG_CYL_FIRST=0`
 //! gives the patch only where its normal points up, as before.
 //!
@@ -39,7 +39,7 @@
 //! solve, as the clipped contact gives. A wedge or corner wedge resting on a lying cylinder has the patch too, as a
 //! block does, and Studio grows it (traced takes r0, L2 v13): shapes/wedge-on-cylinder's resting wedge has 1 point at
 //! f1 and f2, 2 from f3 and 3 from f8; cornerwedge-on-cylinder's corner wedge 1 at its first solve, then 2, 3 and 4 by
-//! f7. The rerun trigger (`TURN`) is interim, not fitted to Studio: with it ree's dropped cylinder has 1 point for its
+//! f7. The rerun trigger (`TURN`) is interim, not fitted to Studio: with it r-engine's dropped cylinder has 1 point for its
 //! first 12 solves, then 2, and does not reach Studio's 3 and 4 (L2 v12), and the resting wedge has 1 point to f4,
 //! then 2; drop/cylinder-corner-low and hinge-pairs2 do not reach this patch.
 use glam::{DMat3, DVec3, Quat, Vec3};
@@ -119,7 +119,7 @@ impl Solid {
             _ => return None,
         };
         let mut solid = Self { corners: [DVec3::ZERO; 6], len: 0, half, corner_wedge };
-        // ree's corners (poly.rs): a wedge's top edge is at +z, a corner wedge's apex at (+x, +y, −z).
+        // r-engine's corners (poly.rs): a wedge's top edge is at +z, a corner wedge's apex at (+x, +y, −z).
         for i in 0..8 {
             let s = DVec3::new(if i & 1 == 0 { -1.0 } else { 1.0 }, if i & 2 == 0 { -1.0 } else { 1.0 }, if i & 4 == 0 { -1.0 } else { 1.0 });
             let top = if corner_wedge { s.x > 0.0 && s.z < 0.0 } else { s.z > 0.0 };

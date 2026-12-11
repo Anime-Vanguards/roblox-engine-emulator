@@ -1,4 +1,4 @@
-//! The statistics a comparison's verdicts rest on (whatif.rs, `ree profile try`), kept apart so each is checked on its own:
+//! The statistics a comparison's verdicts rest on (whatif.rs, `r-engine profile try`), kept apart so each is checked on its own:
 //! a paired test of two variants' timed rounds with the interval of their difference, the noise an A/A pair (the same code
 //! run twice) shows at a number of rounds, and how a figure grows with n, with a fixed cost each call fitted apart.
 //!
@@ -10,7 +10,7 @@
 /// A run above this many times what its round and its arm lead one to expect was slowed by the machine, not by the code. A
 /// run's own noise is a few percent (a fresh process each: where its heap and code land); the machine's other work slows
 /// runs by 5-30 %, stretches of them 2-25x, and sometimes every run for a while (another program's build), which a round
-/// shares and a pair's ratio cancels. Measured on a shared desktop under load (`ree profile try` on identical variants):
+/// shares and a pair's ratio cancels. Measured on a shared desktop under load (`r-engine profile try` on identical variants):
 /// past 1.3x the A/A noise at 9 rounds read 6-12 %, past 1.15x 2-5 % on a quiet stretch, with no identical pair called
 /// apart either way; judged against the arm's fastest run alone, a stretch where every run was 50 % slower left 22 of 90
 /// runs, so the expectation is the round's own level (below).

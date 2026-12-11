@@ -1,6 +1,6 @@
 # Physics scoreboard
 
-675 scenarios on Studio 0.747.0.7471481 and ree (physics on, binary SHA-256 `9756a500c9a8`). 3 exact, 0 within spread, 490 diverged, 0 missing captures, 4 incomplete time comparisons, 178 incomplete birth-phase comparisons, 0 other errors.
+675 scenarios on Studio 0.747.0.7471481 and r-engine (physics on, binary SHA-256 `9756a500c9a8`). 3 exact, 0 within spread, 490 diverged, 0 missing captures, 4 incomplete time comparisons, 178 incomplete birth-phase comparisons, 0 other errors.
 
 The largest position error among divergent scenes was 1809 studs in `measure-humanoid/state-transitions`. High host load affected 74 of the timed scenarios.
 
@@ -31,9 +31,9 @@ Peak position counts are cumulative and use strict cutoffs in studs. The PH medi
 
 When a free body measures physical time, each take advances by its observed 1/240-second ticks. Older normal-clock takes use their recorded PostSimulation intervals. Verified 60 Hz clocks provide direct samples. Position and velocity use linear interpolation and rotation follows the shortest quaternion arc between samples. Final error and spread end at the last shared point in simulated time. Notes compare at their authored PH checkpoints. Event offsets include the possible firing interval in seconds. JSON gives native durations, interpolation brackets and coverage.
 
-Errors are relative to Roblox take 1. Spread is the largest distance between Roblox takes. The Takes column marks recordings read from the local archive. A dash means no measurement. The time ratio divides single-worker ree milliseconds per simulated second by Roblox’s. A ree run timed on a reserved core counts when that core stayed quiet. Otherwise, at 75% host CPU use or above in any measured run, the time column flags the load. A diverged scene can do different work on the two engines.
+Errors are relative to Roblox take 1. Spread is the largest distance between Roblox takes. The Takes column marks recordings read from the local archive. A dash means no measurement. The time ratio divides single-worker r-engine milliseconds per simulated second by Roblox’s. An r-engine run timed on a reserved core counts when that core stayed quiet. Otherwise, at 75% host CPU use or above in any measured run, the time column flags the load. A diverged scene can do different work on the two engines.
 
-| Scenario | Status | Takes | Time alignment | First divergent frame | Max / final position error (studs) | Max rotation error (°) | Max velocity error (studs/s / rad/s) | Roblox position spread (studs) | Events matched / missing / extra | ree / Roblox time | Observed Roblox outcomes and recapture |
+| Scenario | Status | Takes | Time alignment | First divergent frame | Max / final position error (studs) | Max rotation error (°) | Max velocity error (studs/s / rad/s) | Roblox position spread (studs) | Events matched / missing / extra | r-engine / Roblox time | Observed Roblox outcomes and recapture |
 | --- | --- | ---: | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | --- |
 | assemblies/compound-weldconstraint | error (incomplete birth-phase coverage) | 2 (archive) | verified 60 Hz, birth unverified | — | — / — | — | — / — | — | 0 / 0 / 0 | — | — |
 | bounce/first-impact-and-rest | error (incomplete birth-phase coverage) | 2 (archive) | verified 60 Hz, birth unverified | — | — / — | — | — / — | — | 0 / 0 / 0 | — | — |

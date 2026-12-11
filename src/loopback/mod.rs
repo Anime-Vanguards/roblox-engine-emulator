@@ -6,7 +6,7 @@
 //! (services/tools.rs).
 //!
 //! The link lives in the client engine ([`Engine::peer`]): a host that steps the client steps the pair, with no change
-//! (`ree run` / `record`, rur's renders and sessions). Each side keeps its own rules: the server's are a server run's
+//! (`r-engine run` / `record`, r-interface's renders and sessions). Each side keeps its own rules: the server's are a server run's
 //! (`RunContext::Server`, server.luau), the client's a client run's.
 //!
 //! A session of several clients (a `--client-profile` roster, [`Options::roster`]): the first client's link holds the server
@@ -177,7 +177,7 @@ impl Engine {
 }
 
 /// A loopback pair: the server's engine made by `new_engine` with the project `spec` mounted, as a server run mounts it (its
-/// module chunks interpreted, as `ree run` loads them), then the client's engine started (Engine.Start only: its DataModel
+/// module chunks interpreted, as `r-engine run` loads them), then the client's engine started (Engine.Start only: its DataModel
 /// comes from the server at the join; its engine Luau interpreted too, which is not charged, so no output changes and
 /// nothing is compiled to native code; its random seed the run's plus one), linked ([`link`]). `setup` runs on each engine
 /// before it starts (a host's bundle source, animations, prefetched modules). With a roster (`options.roster`: the clients after
@@ -193,7 +193,7 @@ pub fn start(new_engine: &dyn Fn(Options) -> Result<Rc<Engine>, String>, options
 
 /// A session's other clients (`options.roster`, the clients after the first), each started as [`start`] starts its own (an
 /// engine made by `new_engine`, `setup` run on it) and linked to the server `first` holds ([`link_other`]), in roster order:
-/// what [`start`] does after [`link`], for a host that makes its first client itself (rur's stories). A client that cannot start
+/// what [`start`] does after [`link`], for a host that makes its first client itself (r-interface's stories). A client that cannot start
 /// fails it, named by its place in the roster and its user id. None in a run of one client.
 pub fn start_others(new_engine: &dyn Fn(Options) -> Result<Rc<Engine>, String>, options: &Options, first: &Rc<Engine>, latency: u32, setup: &dyn Fn(&Rc<Engine>, Side)) -> Result<(), String> {
     for (index, profile) in options.roster.iter().enumerate() {
@@ -223,7 +223,7 @@ fn start_client(new_engine: &dyn Fn(Options) -> Result<Rc<Engine>, String>, opti
 
 /// A loopback pair's server: its engine made by `new_engine` (the server's options of `options`), `setup` run on it, the
 /// project `spec` mounted as a server run mounts it (its module chunks interpreted). A host that makes its own client
-/// (rur's stories) starts this, makes its client from [`side_options`] with [`ready_client`], starts it with no project
+/// (r-interface's stories) starts this, makes its client from [`side_options`] with [`ready_client`], starts it with no project
 /// (its DataModel comes at the join) and [`link`]s the two.
 pub fn start_server(new_engine: &dyn Fn(Options) -> Result<Rc<Engine>, String>, options: &Options, spec: &crate::mount::ProjectSpec, setup: &dyn Fn(&Rc<Engine>)) -> Result<Emulator, String> {
     crate::lua::modules::warm_engine_luau(&options.repo, true, true);
@@ -685,7 +685,7 @@ pub fn step_pair(lua: &Lua, client: &Rc<Engine>, duration: Option<f64>) -> LuaRe
 
 /// A frame of the pair in which the client steps `duration` and its server `server`, or stands when that is None. A live
 /// Roblox server steps 60 times a second whatever its client draws at, so a window drawing faster steps its server only once
-/// a 60th of a second has gathered (rur play's fixed server). What the server sent reaches the client in its next frame as in
+/// a 60th of a second has gathered (r-interface play's fixed server). What the server sent reaches the client in its next frame as in
 /// any frame; what the client sends waits for the server's next one. A session of several clients steps its server in every
 /// frame, by `duration`, as [`step_pair`] does.
 pub fn step_sides(lua: &Lua, client: &Rc<Engine>, server: Option<f64>, duration: f64) -> LuaResult<()> {

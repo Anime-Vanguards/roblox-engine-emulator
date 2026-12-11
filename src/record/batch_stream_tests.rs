@@ -1,4 +1,4 @@
-//! `ree run --batch-stream` ([`super`]): a line a job, each written as it ends; a job's own switches and threads; the same
+//! `r-engine run --batch-stream` ([`super`]): a line a job, each written as it ends; a job's own switches and threads; the same
 //! result whatever ran before it on its thread and whatever its thread count.
 
 use super::*;

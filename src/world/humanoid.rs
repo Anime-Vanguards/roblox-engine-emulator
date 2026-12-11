@@ -45,7 +45,7 @@
 //!   camera, the Workspace's CurrentCamera's look flattened to the ground and made a unit is forward and (-forward.z, 0, forward.x)
 //!   right: the direction's x goes right and its -z forward, its y is dropped (a camera that looks straight up or down leaves none).
 //!   MoveDirection stays until the next Move, MoveTo or WalkToPoint write, which set it to none after WalkToPoint's Changed (a
-//!   client's write of the point it holds too, ree's not); death, Sit, EvaluateStateMachine and leaving the Workspace leave it, and
+//!   client's write of the point it holds too, r-engine's not); death, Sit, EvaluateStateMachine and leaving the Workspace leave it, and
 //!   a clone starts without it.
 //!   (tools/parity/probes/humanoid_move.luau; the unit's last bit differs in about 1 direction of 25, and a camera's turn by up to
 //!   1e-6 near a vertical look: docs/engine.md.)

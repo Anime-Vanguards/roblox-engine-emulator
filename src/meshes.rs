@@ -1,12 +1,12 @@
 //! EditableMesh offline: meshes scripts build or load from mesh assets, and the MeshParts that show
 //! them. A MeshPart bound to an EditableMesh (CreateMeshPartAsync, ApplyMesh) points at a FileMesh
 //! 4.00 snapshot of it under `<state dir>/editable-meshes/`, written again (named by its content)
-//! before each frame the recorder samples after the mesh changed, so ror draws what the script made
+//! before each frame the recorder samples after the mesh changed, so r-object draws what the script made
 //! as Roblox shows it: the mesh's own coordinates from the part's origin, scaled by Size / MeshSize
-//! (InitialSize keeps MeshSize: ror scales by it), and skinned by its bones. A data-model copy of a mesh
+//! (InitialSize keeps MeshSize: r-object scales by it), and skinned by its bones. A data-model copy of a mesh
 //! (CreateDataModelContentAsync) is a snapshot of its own under `<state dir>/mesh-copies/`: a 0.747 client
 //! draws a part bound to an EditableMesh without shadows and a part made from such a copy with them
-//! (ror P4: fixtures/texture-alpha.luau, the sun's and shadowed PointLights' shadows), and ror tells the two
+//! (r-object P4: fixtures/texture-alpha.luau, the sun's and shadowed PointLights' shadows), and r-object tells the two
 //! apart by the folder.
 //!
 //! Measured in Studio (2026-10-16): ids carry their kind in the high 32 bits (vertex 1, normal 2,
@@ -843,7 +843,7 @@ impl Corners {
     }
 }
 
-/// A FileMesh 4.00 of `mesh` (Roblox's layout: ror-mesh's filemesh.rs and skinning.rs read it):
+/// A FileMesh 4.00 of `mesh` (Roblox's layout: r-object-mesh's filemesh.rs and skinning.rs read it):
 /// one file vertex per distinct (vertex, normal, uv, colour) corner, skinned meshes in subsets of
 /// at most 26 bones.
 pub fn encode(mesh: &Mesh) -> Vec<u8> {
@@ -1385,7 +1385,7 @@ fn load_asset(_: &Engine, uri: &str) -> Result<Arc<Mesh>, String> {
     Err(format!("{uri}: this build decodes no mesh assets (feature `meshes`)"))
 }
 
-/// The folder of the snapshots MeshParts bound to an EditableMesh show (ror draws them as an EditableMesh: no shadow)
+/// The folder of the snapshots MeshParts bound to an EditableMesh show (r-object draws them as an EditableMesh: no shadow)
 const BOUND_SNAPSHOTS: &str = "editable-meshes";
 /// The folder of data-model copies' snapshots (CreateDataModelContentAsync: a mesh asset's part, which casts shadows)
 const COPY_SNAPSHOTS: &str = "mesh-copies";
@@ -2065,7 +2065,7 @@ pub fn install(engine: &Rc<Engine>, behaviors: &mut Behaviors) {
         }
         // (an asset's mesh waits for its load: a thread that cannot yield raises before anything is made, by the rule
         // measured for the engine's other yielding calls, lua/mod.rs NOT_YIELDABLE; a client in a place that is not published
-        // raises UnpublishedPlaceNotInStudio here instead, which ree, a published game's engine, does not)
+        // raises UnpublishedPlaceNotInStudio here instead, which r-engine, a published game's engine, does not)
         crate::lua::refuse_unyieldable(&lua.current_thread(), crate::lua::NOT_YIELDABLE)?;
         // (measured in Studio 0.747's client, 2026-11-24: an id of no protocol it knows raises; another it cannot load
         // was refused there for the place, so it is not known what that raises)

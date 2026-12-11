@@ -430,7 +430,7 @@ pub(super) fn install_count_without_physics(engine: &Rc<Engine>) {
 /// ([`crate::meshes_collision::box_half`]). CONTACT-O zz-probe/thin-plate-dense: a 1-stud cube landing on a 60 Hz step
 /// is caught when it starts within (0.05 - t) / 2 of a plate t thick (t = 0.001: 0.0197 caught, 0.0247 missed; 0.01:
 /// 0.0197 / 0.0247; 0.03: 0.0097 / 0.0147), and falls through otherwise; zz-probe/thin-plate-rest: a cube placed 0.02
-/// above a 0.001 plate rests there (0.0183 above the real top at frame 89, where ree let it drop 0.05), and a cube on a
+/// above a 0.001 plate rests there (0.0183 above the real top at frame 89, where r-engine let it drop 0.05), and a cube on a
 /// 0.001, 0.01 or 0.03 plate, or a 0.001 plate on a floor, starts in contact at once, as one overlapping does.
 /// `R_ENGINE_NEXTGEN_THIN_FLOOR=0` collides the part's own size.
 const COLLISION_MIN_HALF: f32 = 0.025;
@@ -452,7 +452,7 @@ fn impact_wakes_loads() -> bool {
 /// Studio 0.749 scratch/cellwake lane A, residues 0 and 3: an impact wake also wakes, in the same frame, every sleeper
 /// whose 0.3-padded bounds touch an eight-stud contact cell of the struck body, touching it or not. Those cell-mates
 /// wake nothing further: a straddler woken from cell 1 leaves its cell-2 neighbour asleep. A velocity write wakes no
-/// cell-mate. ree takes the cells of every body the impact wakes (the struck body's sleep group, riders and loads), as
+/// cell-mate. r-engine takes the cells of every body the impact wakes (the struck body's sleep group, riders and loads), as
 /// lane E needs: its plate strike wakes Qhi, which shares a cell with the upper boxes only. The sleepers a struck body
 /// rests on wake with it and bring their own cells (scratch/cellwake2 lane N: T on the plank Pk wakes Z, which shares a
 /// cell with Pk only). That goes one level down: no Studio take has shown the supports' own supports waking.
@@ -535,7 +535,7 @@ fn defers_registry_wake(sleep: &Sleep, b: &Bodies, id: body::BodyId, written: u3
 
 /// Whether a body that freezes in contact leaves GetNumAwakeParts on its freeze frame instead of a frame later
 /// (`awake_lag`). Studio 0.749 measure-contact/sleep-birth-grid (resting cubes born on frames 0, 5, ... 25, residues 0
-/// to 3) and measure-contact/sleep-{writes,gravity,speeds}: every cube's last position change is ree's freeze frame,
+/// to 3) and measure-contact/sleep-{writes,gravity,speeds}: every cube's last position change is r-engine's freeze frame,
 /// and the count drops on that frame at creation residues 0 and 3 and one frame later at 1 and 2. At residue 2 the
 /// frame-0 cube drops late but cubes born on later frames drop on their freeze frame: this rule decides the world's
 /// first freeze, [`awake_check_tick`] the later ones. A body without contact keeps the lag at every residue
@@ -555,7 +555,7 @@ fn awake_drop_on_freeze(origin: u8) -> bool {
 /// again after each write (f190, f270, ...) at residue 2 as well; events/sleep-entry-release: balls 14 to 29 on their
 /// freeze frame at residues 0, 2 and 3 and a frame later at 1. The world's first freeze keeps [`awake_drop_on_freeze`]:
 /// a fitted proxy, not a mechanism, resting on the frame-0 cubes (late at residue 2) and sleep-entry-release's first
-/// ball (f43), which still leaves a frame later than ree at residues 0 and 3 (one awake note off at f44). No tick grid
+/// ball (f43), which still leaves a frame later than r-engine at residues 0 and 3 (one awake note off at f44). No tick grid
 /// separates that ball from ball 14. Lead: the awake counter's own update clock may start at the world's first freeze.
 /// `R_ENGINE_AWAKE_CHECK_TICK=0` keeps the residue rule for every freeze.
 fn awake_check_tick() -> bool {
@@ -573,7 +573,7 @@ fn moved_load_rule() -> bool {
 
 /// Studio 0.749 wake-triggers/struck-sleeper-sink, 48 lanes over residues 0-3: a sleeper an awake body strikes from
 /// above while already overlapping it loses its pairs with anchored bodies for every step of that frame (they are left
-/// out of the frame's gather), and sinks into the floor (r0 A0.3 and A0.5: without it ree leaves the support 0.18-0.22
+/// out of the frame's gather), and sinks into the floor (r0 A0.3 and A0.5: without it r-engine leaves the support 0.18-0.22
 /// stud high). These lanes don't separate the whole frame from a single substep. A support already awake (a cell-mate
 /// woken a step earlier) keeps its floor, and so does one struck sideways while overlapping (Studio EBallKeptStruck,
 /// 0.015 deep at 7 stud/s, r1 and r3). The wake itself stays a predicted hit: Studio wakes a sleeper the step before

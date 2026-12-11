@@ -1,4 +1,4 @@
--- Every method ree does not emulate (or answers with a stand-in) whose arguments a client checks, called with nothing and with a last
+-- Every method r-engine does not emulate (or answers with a stand-in) whose arguments a client checks, called with nothing and with a last
 -- argument its parameter's type refuses: the text it raises. Nothing runs: each call raises before the method does anything.
 local function Reach(Class)
 	if Class == "Terrain" then

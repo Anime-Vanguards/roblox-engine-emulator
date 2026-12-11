@@ -1,9 +1,9 @@
-//! A `ree run` cannot outlive its job (src/watchdog.rs): the wall-clock cap, the stop after repeated script timeouts and
+//! An `r-engine run` cannot outlive its job (src/watchdog.rs): the wall-clock cap, the stop after repeated script timeouts and
 //! the exit when the parent process is gone; a failed run exits 1 with its summary, while a run's exit follows its status,
 //! not its scripts' errors; and what a script exhausts (the held values of src/lua/refs.rs, the run's
 //! stack) is its error, not the end of the run; and a profile it cannot take (a kind the profiling suite does not know)
 //! stops a run before it starts, while the hardware counters' readings leave a recording as it was; through the built
-//! `ree`.
+//! `r-engine`.
 
 use std::{
     path::{Path, PathBuf},
@@ -173,7 +173,7 @@ fn a_run_exits_by_its_status_not_by_its_script_errors() {
 #[cfg(windows)]
 #[test]
 fn a_run_whose_parent_is_gone_exits() {
-    // cmd starts ree in the background and exits at once: ree's parent is gone
+    // cmd starts r-engine in the background and exits at once: r-engine's parent is gone
     let root = scratch("parent");
     let wait = harness(&root, "return function() while true do task.wait() end end");
     let log = root.join("r-engine.log");

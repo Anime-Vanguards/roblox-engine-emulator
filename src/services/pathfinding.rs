@@ -1,5 +1,5 @@
 //! PathfindingService and its Paths (measured in a Roblox 0.747 playing client and its server, every case twice and alike on
-//! both: tools/parity/probes/pathfinding.luau, pathfinding_compute.luau). ree finds no routes: every computation ends in NoPath with
+//! both: tools/parity/probes/pathfinding.luau, pathfinding_compute.luau). r-engine finds no routes: every computation ends in NoPath with
 //! no waypoints, as a client's does where the points have no route between them, and reports itself (Output `missing`). A route made
 //! up (a straight line) would walk a game's units through walls, where game code handles NoPath.
 //!
@@ -41,7 +41,7 @@ use crate::{
 const REACH: f32 = 3000.0;
 const TOO_LONG: &str = "PathfindingService: path request is too long.";
 /// The seconds between the pathfinding job's steps (measured: the steps of a session keep to a 10 Hz grid, whose phase differs from
-/// session to session; ree's is the game time's own)
+/// session to session; r-engine's is the game time's own)
 const STEP: f64 = 0.1;
 
 /// A thread waiting for its path

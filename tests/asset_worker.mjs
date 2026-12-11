@@ -1,6 +1,6 @@
 // Process tests for the installed asset worker, with a local JSON worker and no downloads.
 //
-// Each check installs the ree binary in a fresh folder (a hard link to one staged copy) and runs it there, so it is a
+// Each check installs the r-engine binary in a fresh folder (a hard link to one staged copy) and runs it there, so it is a
 // standalone install. The worker is a Node launcher that a --require script turns into a mock worker, and it logs every
 // request it gets to a file. The checks read that log to see which executable ran and which paths it was sent.
 import assert from "node:assert/strict";
@@ -44,14 +44,14 @@ function spawnAsync(executable, args, { cwd, env, timeout = 120_000 }) {
 	});
 }
 
-// Environment variables with these prefixes steer ree and its helpers, so a check starts without them
+// Environment variables with these prefixes steer r-engine and its helpers, so a check starts without them
 const STEERING_VARIABLES = /^(R_ENGINE_|R_INTERFACE_|R_OBJECT_)/i;
 
 const WINDOWS = process.platform === "win32";
 const WORKER_FILE = WINDOWS ? "worker.exe" : "worker";
 const HOST_WORKER_VARIABLE = "R_ENGINE_ASSET_WORKER";
 
-// The per-user and temporary folder variables ree resolves against the client's folder before a worker sees them
+// The per-user and temporary folder variables r-engine resolves against the client's folder before a worker sees them
 const USER_FOLDER_VARIABLES = ["HOME", "USERPROFILE", "LOCALAPPDATA", "XDG_CACHE_HOME", "APPDATA", "TMP", "TEMP", "TMPDIR"];
 
 // The model every asset or bundle reply holds
@@ -130,7 +130,7 @@ require("node:readline").createInterface({ input: process.stdin }).on("line", (l
 // would not show which of the files on PATH the OS picked. The empty `-e` program stops node from treating "$0" as a
 // script to run, so stdin is left to the mock that --require loads.
 //
-// ree and node are staged once and each install is a hard link to the staged file (tests/install.mjs).
+// r-engine and node are staged once and each install is a hard link to the staged file (tests/install.mjs).
 function installWorker(file, mode = 0o755) {
 	if (WINDOWS) {
 		installNode(file);
@@ -141,15 +141,15 @@ function installWorker(file, mode = 0o755) {
 	}
 }
 
-// Runs `body` in a fresh folder with an installed ree. It gets:
-//   env       the environment ree runs in; a check may add to it
-//   ree       (cwd, args) runs ree and returns its output
+// Runs `body` in a fresh folder with an installed r-engine. It gets:
+//   env       the environment r-engine runs in; a check may add to it
+//   r-engine       (cwd, args) runs r-engine and returns its output
 //   failed    (cwd, args) the same for a run that fails (status "error", exit 1)
 //   project   (name) makes a project folder holding a worker at helpers/worker
 //   requests  () the requests the worker has logged so far
 function check(name, body) {
 	test(name, async () => {
-		// the real path of the temp folder: ree reports paths with links resolved, and the checks compare against them
+		// the real path of the temp folder: r-engine reports paths with links resolved, and the checks compare against them
 		const root = realPath(fs.mkdtempSync(path.join(os.tmpdir(), "r-engine-worker-test-")));
 		const executable = path.join(root, WINDOWS ? "r-engine.exe" : "r-engine");
 		installREngine(executable);
@@ -213,7 +213,7 @@ function check(name, body) {
 	});
 }
 
-// Waits until every worker that logged a request in `rows` has exited; one deadline covers all of them. ree stops each
+// Waits until every worker that logged a request in `rows` has exited; one deadline covers all of them. r-engine stops each
 // worker before its job counts as done, but Windows soon gives an exited process's id to another process, and a wait on
 // that id lasted as long as the other process (CI runs failed with "process <id> did not stop" after a full 10 s). So on
 // Windows a worker is gone once the file it held open unshared (MOCK_WORKER) can be deleted; elsewhere ids are handed out
@@ -259,7 +259,7 @@ function setVariable(env, name, value) {
 	env[name] = value;
 }
 
-// Writes a harness in `project` that fetches animation `id` through the worker and returns the `ree` arguments that run it,
+// Writes a harness in `project` that fetches animation `id` through the worker and returns the `r-engine` arguments that run it,
 // directly or through the service
 function animationJob(project, id, viaService = false, args = []) {
 	fs.writeFileSync(path.join(project, "Harness.luau"), `return function()
@@ -276,7 +276,7 @@ function assertAnimation(output) {
 	assert.equal(JSON.parse(output).errors, 0, output);
 }
 
-// `ree` as servedRun takes it: only the arguments, run from `directory`
+// `r-engine` as servedRun takes it: only the arguments, run from `directory`
 function inDirectory(rEngine, directory) {
 	return (args) => rEngine(directory, args);
 }
@@ -333,7 +333,7 @@ for (const manual of [false, true]) check(`workers receive the full client envir
 		fs.writeFileSync(path.join(modules, "worker-tools.js"), `module.exports = ${JSON.stringify(name)};`);
 	}
 	env.WORKER_MODULE = "1";
-	// a variable ree does not know holds a relative value: it is passed unchanged and read from the state dir
+	// a variable r-engine does not know holds a relative value: it is passed unchanged and read from the state dir
 	env.WORKER_RELATIVE = "unlisted-relative-value";
 	const environments = [
 		{ nodePath: "first", value: "one", servicesAfter: 1 },
@@ -502,7 +502,7 @@ check("direct, manual and warm workers resolve helper PATH and user folders", as
 	installWorker(helper);
 	env.R_ENGINE_WORKER_USES_HELPER = "1";
 	env.R_ENGINE_ASSET_WORKER = `.${path.sep}helpers${path.sep}${WORKER_FILE}`;
-	// relative spellings: the worker runs in the state dir, so it only finds its helper if ree made them absolute
+	// relative spellings: the worker runs in the state dir, so it only finds its helper if r-engine made them absolute
 	env.PATH = ["helpers", env.PATH].join(path.delimiter);
 	// relative spellings again: each variable must reach the worker resolved against the client's folder (the project)
 	for (const name of USER_FOLDER_VARIABLES) env[name] = name.toLowerCase();
@@ -637,7 +637,7 @@ for (const mode of unrunnableModes()) {
 	});
 }
 
-// Marks `root` as a ree checkout, so a copy of the binary in it is not a standalone run
+// Marks `root` as an r-engine checkout, so a copy of the binary in it is not a standalone run
 function makeCheckout(root) {
 	fs.writeFileSync(path.join(root, "Cargo.lock"), "");
 	fs.writeFileSync(path.join(root, "Cargo.toml"), '[package]\nname = "r-engine"\n');
@@ -869,7 +869,7 @@ for (const stateFlag of [false, true]) check(`a manual service is found by stand
 	}
 });
 
-// A bundle reply is imported from the output ree asked for, in the state dir, however the worker reports it: relative to
+// A bundle reply is imported from the output r-engine asked for, in the state dir, however the worker reports it: relative to
 // its folder, or as a cached file of its own that it may not have copied to `out`. Converting the bundle writes a plan
 // beside the imported model, so the plan must land in state too and never beside the worker's cache file.
 async function bundleRepliesLoad({ root, env, rEngine, project, requests }, { cached, relative, service }) {
@@ -897,7 +897,7 @@ async function bundleRepliesLoad({ root, env, rEngine, project, requests }, { ca
 		let pid;
 		for (let attempt = 0; attempt < 2; attempt++) {
 			const environmentChanges = cached && attempt === 1;
-			// the second job's worker writes nothing at `out`, so ree has to copy the cached file there
+			// the second job's worker writes nothing at `out`, so r-engine has to copy the cached file there
 			if (environmentChanges) env.R_ENGINE_SKIP_OUTPUT = "1";
 			// The worker's environment is part of the service key, so a changed one needs a new service, and that one is
 			// warmed. Its PID is kept so that both the warm-up and the bundle job are held to the same process.
@@ -1012,7 +1012,7 @@ test("a junctioned or symlinked target directory stays in checkout mode directly
 	}
 });
 
-// A checkout binary reached through a symlink outside the checkout (such as `~/.local/bin/ree -> <checkout>/target/release/ree`
+// A checkout binary reached through a symlink outside the checkout (such as `~/.local/bin/r-engine -> <checkout>/target/release/r-engine`
 // on Unix, or a directory junction outside the checkout on Windows) must hand its service the checkout path so both
 // direct and served jobs stay in checkout mode rather than falling into standalone mode.
 test("a checkout binary reached through a link outside the checkout keeps its service in checkout mode", async () => {

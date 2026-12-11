@@ -2,7 +2,7 @@
 //! and who lays the text out ([`TextLayouter`]).
 //!
 //! The layout asks one question of text: `LayoutText` (a TextLabel's, TextButton's or TextBox's text in a content box,
-//! with TextWrapped, TextScaled, a UITextSizeConstraint, LineHeight and the automatic width it measures). ree answers it
+//! with TextWrapped, TextScaled, a UITextSizeConstraint, LineHeight and the automatic width it measures). r-engine answers it
 //! with [`StudioText`], from Studio's measured per-font advances (crate::text_measure, the same tables as
 //! TextService:GetTextSize): no fonts are read. A host that draws text lays it out with its fonts and gives its own
 //! [`TextLayouter`] (`gui::set_text_layouter`, in its `Layer`, as it gives TextService's methods); what it laid out rides
@@ -211,7 +211,7 @@ fn rich_content(text: &str) -> String {
     shown
 }
 
-/// ree's [`TextLayouter`]: the text measured with Studio's per-font advances (crate::text_measure), as
+/// r-engine's [`TextLayouter`]: the text measured with Studio's per-font advances (crate::text_measure), as
 /// TextService:GetTextSize measures it, so TextBounds and the sizes text gives are those of a client to within that
 /// measurement's error (whole-pixel advances fitted per character; a line `floor(ratio x size)` tall). TextScaled takes
 /// the largest whole size whose text fits the box; a UITextSizeConstraint bounds the size; LineHeight spaces the lines

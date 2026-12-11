@@ -67,7 +67,7 @@ impl LuaUserData for UDim {
             userdata_impl_unm(lua, this, ())
         });
         // (two UDims, whichever side: a client raises "invalid argument #2 (UDim expected, got number)" from the calling
-        // line, Studio 0.747, ree's tools/parity/probes/datatype_errors.luau)
+        // line, Studio 0.747, r-engine's tools/parity/probes/datatype_errors.luau)
         methods.add_meta_function(LuaMetaMethod::Add, |lua, (lhs, rhs): (LuaValue, LuaValue)| {
             let (a, b) = same_operands::<UDim>(&lhs, &rhs, "UDim")?;
             super::charge_host_nanos(lua, super::datatype_price::ARITHMETIC);

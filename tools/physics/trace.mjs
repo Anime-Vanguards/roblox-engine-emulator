@@ -198,7 +198,7 @@ function makeFastItem(kind, frames, first) {
 }
 
 // A copy of `trace` whose body samples of the labels in `mask` (label -> Set of frames) are `source`'s at those frames,
-// where both have one. remote-band.mjs takes a loopback side's remote view out of the exact comparison this way: ree
+// where both have one. remote-band.mjs takes a loopback side's remote view out of the exact comparison this way: r-engine
 // and every take carry the same values there, so no comparison (time-aligned, bit-for-bit or between takes) sees them.
 export function withSamplesFrom(trace, source, mask, frames) {
 	if (!mask?.size) return trace;
@@ -791,7 +791,7 @@ function endpointParts(traces, frames) {
 }
 
 // The free witness's physics steps in one PH: every take measured the same count
-// and ree measured another (such as a held witness while Roblox's advances). The
+// and r-engine measured another (such as a held witness while Roblox's advances). The
 // two engines then simulate different time in that PH, which is a divergence even
 // where the remaining comparison has no shared time to sample.
 export function clockDivergence(actual, takes) {
@@ -818,7 +818,7 @@ export function compare(s, actual, takes) {
 	result.precision=precisionOnGrid(aligned.actual,aligned.takes,aligned.frames,angleArr);
 	if (aligned.summary.coverage!=="full") result.precision.bitExact=false;
 	if (result.first) result.first.time = aligned.describe(result.first);
-	// ree's own physics clock leaving Roblox's (a step of a different length after PH1) is reported on every row:
+	// r-engine's own physics clock leaving Roblox's (a step of a different length after PH1) is reported on every row:
 	// from that PH on the trajectories are compared at equal simulated time, across frames that no longer pair up.
 	const clock = clockDivergence(actual, takes);
 	if (clock) result.clockDivergence = clock;

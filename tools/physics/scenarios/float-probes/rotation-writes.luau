@@ -1,6 +1,6 @@
 -- physics: frames=8 context=server tags=properties,float
 -- FLOAT-O probe: what a live, still, rotated body's stored rotation goes through. events/invalid-writes reads Studio's
--- matrix one or two float32 ulps from ree's after a script write to an already-stepped body, and again after the 240 Hz
+-- matrix one or two float32 ulps from r-engine's after a script write to an already-stepped body, and again after the 240 Hz
 -- steps that follow; invalid-mass-motion shows the first step's orthonormalisation with no write. Eight rotations, each
 -- with a part that is only read and parts that take one script write at frame 3 (zero linear velocity, zero angular
 -- velocity, its own CFrame, a fresh CFrame, a moving linear velocity), read before and after the write and on every

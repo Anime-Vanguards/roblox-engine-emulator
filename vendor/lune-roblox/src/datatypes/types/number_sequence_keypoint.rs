@@ -27,7 +27,7 @@ impl LuaExportsTable for NumberSequenceKeypoint {
 
     fn create_exports_table(lua: Lua) -> LuaResult<LuaTable> {
         // (time and value checked as a client's Luau checks them, naming the constructor; an envelope that is no number is
-        // 0: Studio 0.747, ree's tools/parity/probes/datatype_errors.luau)
+        // 0: Studio 0.747, r-engine's tools/parity/probes/datatype_errors.luau)
         let number_sequence_keypoint_new =
             |lua: &Lua, args: LuaMultiValue| {
                 let time = ctor_number(lua, &args, 1, "new")? as f32;
@@ -35,7 +35,7 @@ impl LuaExportsTable for NumberSequenceKeypoint {
                 let envelope = args.get(2).and_then(|value| luau_number(lua, value)).map(|envelope| envelope as f32);
                 super::charge_host_nanos(lua, super::datatype_price::KEYPOINT_NEW);
                 // (a negative envelope is kept, though Roblox's documentation says it "must be a non-negative number":
-                // -1 reads -1 in Studio 0.747, ree's datatype_edges.luau)
+                // -1 reads -1 in Studio 0.747, r-engine's datatype_edges.luau)
                 let envelope = envelope.unwrap_or_default();
                 Ok(NumberSequenceKeypoint {
                     time,

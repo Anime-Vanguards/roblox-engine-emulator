@@ -1,4 +1,4 @@
-//! A profile's figures that a kind would distort, taken through the built `ree`: the CPU's figures, host time a frame and the run
+//! A profile's figures that a kind would distort, taken through the built `r-engine`: the CPU's figures, host time a frame and the run
 //! thread's cycles of a run that `work` (stepping), `alloc`, `heap`, `time` or `boundary` slows come from a pass of their own
 //! (`<profile>/cpu-pass`, `--profile cpu` alone), so `--profile all` reports the host time a frame a run without them takes.
 
@@ -16,7 +16,7 @@ fn scratch(name: &str) -> PathBuf {
     root
 }
 
-/// The built `ree` in `root`, with none of the environment's profiles or guards
+/// The built `r-engine` in `root`, with none of the environment's profiles or guards
 fn r_engine(root: &Path) -> Command {
     let mut command = Command::new(env!("CARGO_BIN_EXE_r-engine"));
     command.current_dir(root);
@@ -189,7 +189,7 @@ fn a_modules_main_chunk_is_a_function_of_the_profile() {
 }
 
 /// A recording's host time stays where it was spent: the recorder's walk of 12,000 parts and its samples each frame are the
-/// recorder's frame (`(ree engine step: recorder)`), not the first handler's loop line after them. The handler's own time is
+/// recorder's frame (`(r-engine engine step: recorder)`), not the first handler's loop line after them. The handler's own time is
 /// ~0.05 ms, also with every CPU busy: there a ticker that came late gave it the first frame's 3-5 ms of engine work
 /// (luau_profile::start_suite_ticker)
 #[test]

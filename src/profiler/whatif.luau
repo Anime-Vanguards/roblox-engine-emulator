@@ -1,4 +1,4 @@
--- The harness `ree profile try` runs (src/profiler/whatif.rs, docs/cli.md "What-if comparisons"). It mounts the variant file,
+-- The harness `r-engine profile try` runs (src/profiler/whatif.rs, docs/cli.md "What-if comparisons"). It mounts the variant file,
 -- then, by Context.Mode: lists its variants (list), profiles one variant at one size (profile), times one (time), or runs
 -- every variant at every size and checks their results against the baseline's (check). The runner writes this file into
 -- the comparison's folder on every run.

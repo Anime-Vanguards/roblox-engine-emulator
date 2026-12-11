@@ -1,18 +1,18 @@
 #!/usr/bin/env node
-// Differential tests against the real engine: every probe in tools/parity/probes runs in ree and its printed lines are
+// Differential tests against the real engine: every probe in tools/parity/probes runs in r-engine and its printed lines are
 // compared with what the same probe printed in a Roblox client (tools/parity/expected). README.md says how to read the
 // table and how to capture a new expected set after a Roblox update.
 //
-//   node tools/parity/run.mjs [probe ...] [--ree <exe>] [--diff] [--json <file>] [--lines <file>] [--write-known]
-//   node tools/parity/run.mjs --no-batch [...]               # each probe in a `ree run` process of its own, instead of
-//                                                            # all of them as the jobs of one `ree run --batch`
+//   node tools/parity/run.mjs [probe ...] [--r-engine <exe>] [--diff] [--json <file>] [--lines <file>] [--write-known]
+//   node tools/parity/run.mjs --no-batch [...]               # each probe in an `r-engine run` process of its own, instead of
+//                                                            # all of them as the jobs of one `r-engine run --batch`
 //   node tools/parity/run.mjs --capture [probe ...]          # run the probes in the real engine (R_ENGINE_PARITY_CAPTURE)
-//   node tools/parity/run.mjs ui_signals --rur <checkout>    # through rur, a host that adds a GUI layout
+//   node tools/parity/run.mjs ui_signals --r-interface <checkout>    # through r-interface, a host that adds a GUI layout
 //   node tools/parity/run.mjs --server [...]                 # the probes as a server's script: expected/server and
-//                                                            # known-server.json, ree with --run-context server
+//                                                            # known-server.json, r-engine with --run-context server
 //   node tools/parity/run.mjs --loopback [...]               # the paired probes (probes/loopback): a server and its client
 //                                                            # in one play session, expected/loopback and known-loopback.json,
-//                                                            # ree with --run-context loopback
+//                                                            # r-engine with --run-context loopback
 //   node tools/parity/run.mjs --real-assets [--server] [...] # the probes that load an animation tools/parity/animations
 //                                                            # stands in for, on the real asset (where this machine
 //                                                            # fetches it) instead of the stand-in
@@ -27,20 +27,20 @@ const REPO = path.resolve(HERE, "..", "..");
 const PROBES = path.join(HERE, "probes");
 const EXPECTED = path.join(HERE, "expected");
 const KNOWN = path.join(HERE, "known.json");
-// The server's set: each probe run as a server Script (capture_sim.py), and ree with --run-context server
+// The server's set: each probe run as a server Script (capture_sim.py), and r-engine with --run-context server
 const EXPECTED_SERVER = path.join(EXPECTED, "server");
 const KNOWN_SERVER = path.join(HERE, "known-server.json");
-// The paired set: each probe a server's half and a client's half of one play session (loopback.luau), ree with
+// The paired set: each probe a server's half and a client's half of one play session (loopback.luau), r-engine with
 // --run-context loopback
 const PROBES_LOOPBACK = path.join(PROBES, "loopback");
 const EXPECTED_LOOPBACK = path.join(EXPECTED, "loopback");
 const KNOWN_LOOPBACK = path.join(HERE, "known-loopback.json");
-// The clips the probes' animation ids load (ree's --animations): made for the tests with what the probes read of the real
+// The clips the probes' animation ids load (r-engine's --animations): made for the tests with what the probes read of the real
 // assets, so a run with no asset access (a CI runner) prints what the real engine printed (README.md "Animation assets").
 // tests/parity.rs passes the same folder.
 const ANIMATIONS = path.join(HERE, "animations");
 // Clips made for the tests, no asset's stand-ins: a probe whose line says "-- parity: clips" plays them by their ids, which the
-// capture serves offline (capture_sim.py), and ree from this folder in every run (README.md "Animation assets").
+// capture serves offline (capture_sim.py), and r-engine from this folder in every run (README.md "Animation assets").
 const CLIPS = path.join(HERE, "clips");
 // A paired probe's place with StarterPlayer.AvatarJointUpgrade Disabled ("-- parity: loopback joints=off"; capture_sim.py makes the
 // real session's place so)
@@ -105,7 +105,7 @@ export function loopbackText(name, side) {
 }
 
 // How many real clients a paired probe's session has: "-- parity: loopback clients=<n>" (each running the client's half), else
-// one (a probe's "players=<n>" adds clients that run nothing, which ree's server stands in for with Context.Join)
+// one (a probe's "players=<n>" adds clients that run nothing, which r-engine's server stands in for with Context.Join)
 export function loopbackClients(name) {
 	const probe = fs.readFileSync(path.join(PROBES_LOOPBACK, `${name}.luau`), "utf8");
 	const match = probe.match(/--\s*parity:[^\r\n]*\bclients=(\d+)/);
@@ -119,7 +119,7 @@ export function loopbackJointsOff(name) {
 	return /--\s*parity:[^\r\n]*\bjoints=off\b/.test(probe);
 }
 
-// Whether a paired probe runs with ree's physics (a real session always has it): "-- parity: loopback physics=on"
+// Whether a paired probe runs with r-engine's physics (a real session always has it): "-- parity: loopback physics=on"
 export function loopbackPhysics(name) {
 	const probe = fs.readFileSync(path.join(PROBES_LOOPBACK, `${name}.luau`), "utf8");
 	return /--\s*parity:[^\r\n]*\bphysics=on\b/.test(probe);
@@ -169,7 +169,7 @@ export function readKnown(server = false, loopback = false) {
 	return JSON.parse(fs.readFileSync(file, "utf8"));
 }
 
-// Whether a probe runs on a server too: not one that needs a client's screen (a device or a renderer), nor one ree runs as a
+// Whether a probe runs on a server too: not one that needs a client's screen (a device or a renderer), nor one r-engine runs as a
 // plugin's code ("context=edit")
 export function serverProbe(name) {
 	const options = probeOptions(name);
@@ -178,7 +178,7 @@ export function serverProbe(name) {
 }
 
 // ("topbar": a probe of Roblox's top bar, captured on a client running its core scripts with a 58 px inset on a 1280 x 720 screen;
-// ree runs it with a client profile of that device. capture_sim.py runs no core scripts, so --capture leaves it out: README.md)
+// r-engine runs it with a client profile of that device. capture_sim.py runs no core scripts, so --capture leaves it out: README.md)
 export const TOPBAR_PROFILE = JSON.stringify({ device: { topbarInset: 58, viewport: [1280, 720] } });
 // ("rendered": a probe captured on a rendered desktop client, 1920 x 1080 at device scale 1 under a 58 px top-bar inset, with no
 // core scripts)
@@ -207,13 +207,13 @@ export const HARNESS_FLUSH = `for _, Line in __ParityLines do
 end
 __ParityRealPrint("@done")`;
 
-// A probe's `ree run`: the harness's text, the name of the file it is (the harness's module is named by it, so it is the
+// A probe's `r-engine run`: the harness's text, the name of the file it is (the harness's module is named by it, so it is the
 // same whether the file is written or the text given with a batch's job), and the run's other arguments.
 export function rEngineRun(name, scratch, server = false, realAssets = false) {
 	const harness = path.join(scratch, `${name}.luau`);
 	const text = `return function(Context)\n${HARNESS_PRINT}\n${body(name)}\n${HARNESS_FLUSH}\nend\n`;
 	// (the server capture's place has ServerScriptService.LoadStringEnabled on; a probe's "flag=" names an engine flag it needs on;
-	// "context=edit" runs it as a plugin's code, in ree's edit run context: a probe captured at identity 4, which has the
+	// "context=edit" runs it as a plugin's code, in r-engine's edit run context: a probe captured at identity 4, which has the
 	// Plugin capability a game script lacks)
 	const options = probeOptions(name);
 	const context = server ? ["--run-context", "server", "--load-string"] : options.context === "edit" ? ["--mode", "edit", "--run-context", "edit"] : [];
@@ -223,14 +223,14 @@ export function rEngineRun(name, scratch, server = false, realAssets = false) {
 	// script's, held to a plugin's capture)
 	if (options.identity === "4" || options.identity === "2") context.push("--identity", options.identity);
 	// ("studio=false": a probe of what a running game refuses that Studio allows, as the capture's client and server are one:
-	// `--studio false`, ree's live game)
+	// `--studio false`, r-engine's live game)
 	if (options.studio === "false") context.push("--studio", "false");
 	context.push("--animations", realAssets ? CLIPS : `${ANIMATIONS};${CLIPS}`);
 	// ("timeout=<seconds>": the script timeout the capture set with ScriptContext:SetTimeout, which a game script may not call;
 	// the run goes on past timeouts, as a client does)
 	if (options.timeout) context.push("--script-timeout", String(options.timeout), "--max-script-timeouts", "0");
 	if (options.topbar && !server) context.push("--client-profile", options.topbar === "gamepad" ? TOPBAR_GAMEPAD_PROFILE : TOPBAR_PROFILE);
-	// ("device=phone": captured on the sim's phone, an 844 x 390 touch screen; ree's phone preset is that device)
+	// ("device=phone": captured on the sim's phone, an 844 x 390 touch screen; r-engine's phone preset is that device)
 	if (options.device === "phone" && !server) context.push("--client-profile", "phone");
 	// ("device=desktop rendered": captured on a rendered 1920 x 1080 desktop client at device scale 1, whose GUI sits below a
 	// 58 px top-bar inset)
@@ -239,7 +239,7 @@ export function rEngineRun(name, scratch, server = false, realAssets = false) {
 	return { harness, text, seconds: 300, args: ["--roots", emptyRoot(scratch), "--seconds", "300", ...context] };
 }
 
-// A paired probe's `ree run --run-context loopback`: the harness's Server and Client run the probe's two sides; the client
+// A paired probe's `r-engine run --run-context loopback`: the harness's Server and Client run the probe's two sides; the client
 // prints both sides' lines (loopback.luau), then `@done`.
 export function rEngineRunLoopback(name, scratch) {
 	const harness = path.join(scratch, `${name}.luau`);
@@ -280,7 +280,7 @@ export function aloneTimeoutMs(run, environment = process.env) {
 	return Math.min(2_147_483_647, Math.ceil((own > 0 ? own : fallback) * 1000) + 30_000);
 }
 
-// One run (reeRun's or reeRunLoopback's) in a `ree run` process of its own, its harness written to its file: the printed
+// One run (rEngineRun's or rEngineRunLoopback's) in an `r-engine run` process of its own, its harness written to its file: the printed
 // lines (the run's own `@done` dropped), the errors and warnings scripts and the engine reported (output, not failures: a
 // real engine reports them too), and why the run failed if it did. The process is stopped when it outlasts
 // aloneTimeoutMs: the run is then reported as failed, like one that crashed.
@@ -302,12 +302,12 @@ function runAlone(rEngine, run) {
 	return readSummary(summary);
 }
 
-// One probe through `ree run`, in a process of its own
+// One probe through `r-engine run`, in a process of its own
 export function runInREngine(name, rEngine, scratch, server = false, realAssets = false) {
 	return runAlone(rEngine, rEngineRun(name, scratch, server, realAssets));
 }
 
-// One paired probe through `ree run --run-context loopback`, in a process of its own
+// One paired probe through `r-engine run --run-context loopback`, in a process of its own
 export function runInREngineLoopback(name, rEngine, scratch) {
 	return runAlone(rEngine, rEngineRunLoopback(name, scratch));
 }
@@ -332,7 +332,7 @@ function readSummary(summary) {
 	return { lines, messages, errors };
 }
 
-// The exit codes a `ree run` prints its summary with (docs/cli.md "Exit codes"): it finished, its harness or a frame
+// The exit codes an `r-engine run` prints its summary with (docs/cli.md "Exit codes"): it finished, its harness or a frame
 // failed, or its script timeouts stopped it. With any other a run of its own prints none (a wall-clock cap, a crash).
 const SUMMARY_EXITS = [0, 1, 126];
 
@@ -372,8 +372,8 @@ function withoutOutputCap(args) {
 	return at < 0 ? args : [...args.slice(0, at), ...args.slice(at + 2)];
 }
 
-// Several runs (reeRun's or reeRunLoopback's, either as an array preserving duplicates or as an object keyed by probe
-// name) through ONE `ree run --batch` process, which reads the jobs from its standard input and each job's harness text
+// Several runs (rEngineRun's or rEngineRunLoopback's, either as an array preserving duplicates or as an object keyed by probe
+// name) through ONE `r-engine run --batch` process, which reads the jobs from its standard input and each job's harness text
 // from its job: no file is written, and the process starts once (a run of its own takes a process, on Windows a console
 // host with it, and the engine's start for every probe). Each job is a run of its own in every other way: its own engine,
 // VM and DataModel, the arguments a process of its own gets, an independent per-probe wall-clock cap, and a 256 MiB
@@ -384,7 +384,7 @@ function withoutOutputCap(args) {
 //
 // A probe is read from the batch only when its job ended as a run of its own ends with a summary (SUMMARY_EXITS). Any
 // other probe (its job hit the cap or output cap, the batch timed out, crashed or printed nothing, was killed, or is an
-// older ree's that knows no job text) runs again in a process of its own, so what is reported for it is what `--no-batch`
+// older r-engine's that knows no job text) runs again in a process of its own, so what is reported for it is what `--no-batch`
 // reports.
 export function runBatch(rEngine, runs) {
 	const asArray = Array.isArray(runs);
@@ -424,7 +424,7 @@ export function runBatch(rEngine, runs) {
 			maxBuffer: 1024 * 1024 * 1024,
 			timeout: supervisorTimeoutMs,
 			windowsHide: true,
-			// (Windows: with no console of its own the process needs no console host started for it; ree ends when this
+			// (Windows: with no console of its own the process needs no console host started for it; r-engine ends when this
 			// process is gone, which a console's Ctrl+C would otherwise tell it)
 			detached: process.platform === "win32",
 		});
@@ -453,10 +453,10 @@ export function runBatch(rEngine, runs) {
 	return byId;
 }
 
-// One probe through rur (r-interface), which adds a GUI layout and a renderer to ree: `rur render` of the body as
+// One probe through r-interface, which adds a GUI layout and a renderer to r-engine: `r-interface render` of the body as
 // a fixture, in play mode on the probe's device, on the capture client's screen (1920x1080 at scale 1 under a 58 px
-// top-bar inset, as a probe's coordinates line prints it), for 5 s of game time or the probe's "-- parity: rur-time=<s>".
-// R_INTERFACE_BIN picks a r-interface build, as for rur itself.
+// top-bar inset, as a probe's coordinates line prints it), for 5 s of game time or the probe's "-- parity: r-interface-time=<s>".
+// R_INTERFACE_BIN picks an r-interface build, as for r-interface itself.
 export function runInRInterface(name, checkout, scratch) {
 	const fixture = path.join(scratch, `${name}.luau`);
 	fs.writeFileSync(fixture, `return function(Target)\n${HARNESS_PRINT}\n${body(name)}\n${HARNESS_FLUSH}\nend\n`);
@@ -518,7 +518,7 @@ export function diffLines(expected, actual) {
 	return out;
 }
 
-// Compare a probe's lines with the expected ones: every expected line ree did not print is a difference, unless
+// Compare a probe's lines with the expected ones: every expected line r-engine did not print is a difference, unless
 // known.json lists it (by the start of the expected line) as a known one.
 export function compare(name, expected, actual, known) {
 	const notes = known[name] || [];
@@ -618,11 +618,11 @@ function main() {
 	if (options.rInterface && options.writeKnown) throw new Error("--write-known records r-engine's differences, not r-interface's");
 	if (options.rInterface && options.server) throw new Error("--server runs r-engine as a server; r-interface hosts a client");
 	if (options.rInterface && options.loopback) throw new Error("--loopback runs r-engine's own loopback");
-	// (known.json lists ree's differences: through rur every line must match)
+	// (known.json lists r-engine's differences: through r-interface every line must match)
 	const known = options.rInterface ? {} : readKnown(options.server, options.loopback);
 	const host = options.rInterface ? "r-interface" : "r-engine";
 	const scratch = fs.mkdtempSync(path.join(os.tmpdir(), "r-engine-parity-"));
-	// (ree's probes go through one process: runBatch; `--no-batch` gives each a process of its own, as rur's have.
+	// (r-engine's probes go through one process: runBatch; `--no-batch` gives each a process of its own, as r-interface's have.
 	// Pass an array rather than an object map so duplicate explicit probe names are preserved and run each time.)
 	const batched = options.rInterface || !options.batch
 		? null
@@ -675,7 +675,7 @@ function main() {
 		}
 	}
 	if (options.writeKnown) {
-		// every expected line ree does not print, keeping the reason already written for it (probes not run keep theirs)
+		// every expected line r-engine does not print, keeping the reason already written for it (probes not run keep theirs)
 		const next = Object.fromEntries(Object.entries(known).filter(([name]) => !rows.some(row => row.name === name && row.result)));
 		for (const row of rows) {
 			if (!row.result) continue;

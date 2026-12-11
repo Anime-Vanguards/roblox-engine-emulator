@@ -1,4 +1,4 @@
-//! `<program> view` and `<program> render`: the command lines (ree's `ree profile view|render`, rur's `rur profile
+//! `<program> view` and `<program> render`: the command lines (r-engine's `r-engine profile view|render`, r-interface's `r-interface profile
 //! view|render`), their options, and opening what they name.
 
 use std::path::{Path, PathBuf};

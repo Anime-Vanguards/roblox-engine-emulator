@@ -4,7 +4,7 @@
 -- ones hanging from each, Massless parts, in the Workspace, in a WorldModel and outside every world, just after an Anchored
 -- or Massless write and a frame later, and after each kind of velocity write. Built 300 studs out with no gravity and no
 -- collisions, so nothing moves between reads, and placed where the welds' offsets compose exactly (a client places a welded
--- part through its welds, ree where it was written).
+-- part through its welds, r-engine where it was written).
 P.sync()
 local Gravity = workspace.Gravity
 workspace.Gravity = 0

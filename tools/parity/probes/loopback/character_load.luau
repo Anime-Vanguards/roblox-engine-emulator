@@ -3,7 +3,7 @@
 -- own character, then loads of the default rig (with and without the avatar's appearance), of a StarterCharacter, with a
 -- HumanoidDescription, with a StarterHumanoid and StarterCharacterScripts of the probe's own. The server prints each load's wait
 -- (none or some: the avatar's comes from Roblox's web), its events in the order they fire, what the new character holds, and the
--- old one's end; the client the events it sees and its refusals. The default R15 rig's body is the avatar's (assets ree does not
+-- old one's end; the client the events it sees and its refusals. The default R15 rig's body is the avatar's (assets r-engine does not
 -- build), so of it only what a server makes beside the body is printed.
 local Players = game:GetService("Players")
 local RunService = game:GetService("RunService")

@@ -1,6 +1,6 @@
 -- parity: context=edit capture=studio
 -- LogService.MessageOut and ScriptContext.Error in Studio's edit session, as a plugin's code gets them (captured by a local
--- plugin in a Studio edit session, script identity 5, by hand: README.md; ree runs it in its edit run context): when a logged
+-- plugin in a Studio edit session, script identity 5, by hand: README.md; r-engine runs it in its edit run context): when a logged
 -- line reaches their handlers (against Heartbeat, deferred work and the logging call itself), with what text and MessageType,
 -- how an error and its stack are logged, ScriptContext.Error's three arguments, and what GetLogHistory keeps of each case.
 -- The probe logs through the environment's own print, warn and error: the harnesses that run it shadow print with a collector,

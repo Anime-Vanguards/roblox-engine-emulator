@@ -4,7 +4,7 @@
 -- one was destroyed. What the server sees (the events in the order they fire, where the old character is in the writing thread,
 -- which old characters are destroyed a second on) and what the player's client sees of each write (the old character's
 -- removal, then CharacterRemoving, CharacterAdded and Changed). The server's write also gives the player a new Backpack
--- (StarterPack's tools in it), which ree does not.
+-- (StarterPack's tools in it), which r-engine does not.
 local Players = game:GetService("Players")
 local Storage = game:GetService("ReplicatedStorage")
 --- server

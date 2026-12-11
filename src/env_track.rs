@@ -1,5 +1,5 @@
 //! The `R_ENGINE_*` and `R_INTERFACE_*` switches a run can read, read through one place, so that a job knows which of them it read
-//! and a `ree run --batch-stream` job can carry its own values for them (record/batch_stream.rs).
+//! and an `r-engine run --batch-stream` job can carry its own values for them (record/batch_stream.rs).
 //!
 //! - **What a job read** (`envReads`): every [`Key`] read on the job's thread, or on a physics helper thread working for it
 //!   (world/physics/parallel.rs), and every key read outside any job (at the process's start, on a shared thread), which

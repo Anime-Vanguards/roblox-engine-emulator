@@ -34,7 +34,7 @@ function step({ bodies, rows, pivots = [], distances = [], dt = 1 / 60, switches
 			penaltyMax: 1e9, linearRelative: 0.01, linearAbsolute: 0.001, ...switches }, bodies, rows, pivots, distances }),
 	};
 }
-// The step's log as ree would write it, from a replay: each dual iteration's rows and the end.
+// The step's log as r-engine would write it, from a replay: each dual iteration's rows and the end.
 function logged(s, result) {
 	s.stages.velocity.its = result.its.map(it => ({ al: it.al, kkt: it.kkt, newton: { iterations: it.newton.iterations },
 		obj: { inertial_term_before: it.obj.inertialBefore, inertial_term_after: it.obj.inertialAfter, constraint_al_before: it.obj.alBefore,
@@ -337,7 +337,7 @@ test("a replayed solve is compared with Studio's paired solve as solve-diff comp
 	const differ = compareStudio(studio, own, result);
 	assert.equal(differ.pass, false);
 	assert.deepEqual([differ.first.stage, differ.first.what], ["iteration 0", "AL term after the Newton step"]);
-	// A rule that loosens the bound moves the replay off ree's log and onto other numbers.
+	// A rule that loosens the bound moves the replay off r-engine's log and onto other numbers.
 	const ruled = replayStep(traced, { setup: state => { state.rows[0].hi = 0.5; } });
 	assert.notEqual(compareStudio(studio, own, ruled).its.at(-1).alAfter.replay, same.its.at(-1).alAfter.replay);
 	assert.equal(replayedSolve(own, ruled).end.maxSpeed, ruled.maxSpeed);

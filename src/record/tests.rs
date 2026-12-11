@@ -344,10 +344,10 @@ fn lighting_writes_before_the_first_frame_play_from_it() {
 
 /// A run whose Lighting no place's stands for (a harness alone here) states it in the scene, as a place file holds a Lighting,
 /// as the first frame found it: a 0.747 client's values in a place that saves no Lighting (issue 88; reflection.rs
-/// `default_supplement`), with what the harness's setup wrote, and no Technology, UniqueId or HistoryId. ror drew such a
+/// `default_supplement`), with what the harness's setup wrote, and no Technology, UniqueId or HistoryId. r-object drew such a
 /// recording in its own default light, where a ClockTime-6.5 sun stood 42 degrees off the run's (latitude 0 against 41.7333).
 /// The playback's sets play on it; a world root named Lighting gives the name up. A place's Lighting (a value, a child, an
-/// attribute, or clouds in the Terrain) is ror's stage (`--lighting-from`), and the scene holds none, as before.
+/// attribute, or clouds in the Terrain) is r-object's stage (`--lighting-from`), and the scene holds none, as before.
 #[test]
 fn a_run_that_no_place_lights_states_its_lighting() {
     let source = r#"
@@ -386,7 +386,7 @@ fn a_run_that_no_place_lights_states_its_lighting() {
     for (name, want) in expected {
         assert_eq!(value(name), Some(want), "{name}");
     }
-    // (ClockTime is a view of TimeOfDay, which a place file holds: ror reads a ClockTime first, and a stale one put it at midnight)
+    // (ClockTime is a view of TimeOfDay, which a place file holds: r-object reads a ClockTime first, and a stale one put it at midnight)
     let mut names: Vec<&str> = lighting.properties.keys().map(|name| name.as_str()).collect();
     names.sort_unstable();
     for absent in ["Technology", "UniqueId", "HistoryId", "ClockTime", "ShadowColor"] {
@@ -405,7 +405,7 @@ fn a_run_that_no_place_lights_states_its_lighting() {
     let brightness = sets("Brightness");
     assert!(brightness.len() == 1 && brightness[0].0 > 0.0 && brightness[0].1 == json!(3.0), "{brightness:?}");
 
-    // a place's Lighting is ror's stage
+    // a place's Lighting is r-object's stage
     let lighting_of = |engine: &Engine| crate::services::find_service(engine, engine.world().game, "Lighting").expect("Lighting");
     // (what a place gives, and how the engine gets it before the run)
     type Placed<'a> = (&'a str, &'a dyn Fn(&Engine));
@@ -544,7 +544,7 @@ fn terrain_cloud_writes_play_on_the_stages_clouds() {
     assert!(scene.descendants().all(|instance| instance.class != "Clouds"), "no Clouds is recorded as an instance");
 }
 
-/// A Glass part still draws at Transparency 1 when a Highlight is under it (ror's notes, glass-quirks),
+/// A Glass part still draws at Transparency 1 when a Highlight is under it (r-object's notes, glass-quirks),
 /// so one that appears later and is destroyed leaves the world before and after instead of turning
 /// Transparency 1: the house's distortion bubbles (a disabled Highlight under each) otherwise hung on
 /// at their last size, hiding the windows, particles and GUIs behind them for the rest of the run.
@@ -727,7 +727,7 @@ fn what_a_client_draws_of_cameras_is_recorded() {
     assert!(positions.contains(&[0.0, 50.0, 0.0]), "the loose camera while it is current: {keys:?}");
 }
 
-/// The place's own look parked by the run (as a cutscene parks the map's look) takes ror's
+/// The place's own look parked by the run (as a cutscene parks the map's look) takes r-object's
 /// stage of its class out of Lighting and back with it; one the run made and parked before a frame
 /// showed it does too, and is recorded itself when it comes.
 #[test]
@@ -768,7 +768,7 @@ fn the_places_own_look_leaves_with_the_run() {
 }
 
 /// A part that stays put under a moving part is pinned with a still track, but an attachment or a
-/// bone under it is not: ror carries it with its part (pinned bones left a skinned blade
+/// bone under it is not: r-object carries it with its part (pinned bones left a skinned blade
 /// and cloth rigs at a walking character's spawn).
 #[test]
 fn bones_and_attachments_go_with_their_part() {
@@ -916,7 +916,7 @@ fn a_bone_whose_track_starts_late_rode_its_part_until_then() {
     assert_eq!(last, [18.0, 1.0, 7.0], "{keys:?}");
 }
 
-/// `ree run` prints the same bytes whether its output lines are kept or written to a temporary file
+/// `r-engine run` prints the same bytes whether its output lines are kept or written to a temporary file
 /// as they come (the command line's run: a write trace's ~600k lines are not kept in memory).
 #[test]
 fn a_spooled_run_prints_what_a_kept_one_prints() {
@@ -962,7 +962,7 @@ fn a_spooled_run_prints_what_a_kept_one_prints() {
     assert!(kept.ends_with("}\n") && kept.matches('\n').count() == 1);
 }
 
-/// `ree record --timing-check` probes faster and slower clients: a script whose look turns on a threshold of os.clock within
+/// `r-engine record --timing-check` probes faster and slower clients: a script whose look turns on a threshold of os.clock within
 /// a frame hinges under the probe on the far side of it, whichever direction that is (the check before probed only a clock
 /// twice as slow, so a threshold a faster client misses, or one only a phone crosses, read "no change"), and the work each
 /// frame did is compared too
@@ -1014,7 +1014,7 @@ fn a_timing_check_probes_faster_and_slower_clients() {
     assert_eq!(faster.summary["timing"]["first"]["list"], "actions");
 }
 
-/// `ree record --timing-check`: a recording whose script budgets its work on os.clock within a frame hinges on sub-frame
+/// `r-engine record --timing-check`: a recording whose script budgets its work on os.clock within a frame hinges on sub-frame
 /// timing (a probe recording with the in-frame clock moved differs, from the first changed key, in what it draws and in the
 /// work its frames do), one that does not reads no change; the verdict is in the summary and timing.json, and the probes'
 /// files are gone.
@@ -1078,7 +1078,7 @@ fn a_timing_check_says_whether_a_recording_hinges_on_sub_frame_timing() {
     assert!(probes.iter().any(|probe| probe["differing"]["frame work"].as_u64().unwrap_or(0) > 0), "{}", budgeted.summary["timing"]);
 }
 
-/// `ree record` writes the same files whether its output lines are kept or written to a temporary file
+/// `r-engine record` writes the same files whether its output lines are kept or written to a temporary file
 /// as events.json holds them, as they come (the command line's recording).
 #[test]
 fn a_spooled_recording_writes_what_a_kept_one_writes() {
@@ -1296,7 +1296,7 @@ fn what_a_client_parents_to_its_camera_is_recorded() {
 }
 
 /// A LocalTransparencyModifier set before a part (or decal) appears is drawn from its first frame: files keep no modifier, so
-/// the scene holds the transparency a client draws and shadows it at, 1 - (1 - T)(1 - M) (a 0.747 client: ror P16 SH-2), and
+/// the scene holds the transparency a client draws and shadows it at, 1 - (1 - T)(1 - M) (a 0.747 client: r-object P16 SH-2), and
 /// the playback changes nothing for it; one appearing later shows at that transparency.
 #[test]
 fn a_local_transparency_modifier_set_before_a_part_appears_is_in_the_scene() {
@@ -1591,7 +1591,7 @@ fn a_canvas_groups_fade_and_tint_are_recorded() {
 
 /// A MeshPart bound to an EditableMesh points at a snapshot of it, and a later edit of the mesh is
 /// recorded as the part's MeshContent switching to a new snapshot, InitialSize keeping the size the
-/// part was made at (ror scales by it).
+/// part was made at (r-object scales by it).
 #[test]
 fn an_editable_mesh_edit_reaches_its_part() {
     let (playback, _, scene, _) = record(
@@ -1623,8 +1623,8 @@ fn an_editable_mesh_edit_reaches_its_part() {
     assert!(swaps.len() == 1 && swaps[0]["set"]["MeshContent"].as_str().unwrap().starts_with("file://") && !first.contains(swaps[0]["set"]["MeshContent"].as_str().unwrap()), "{swaps:?}");
 }
 
-/// An R15 body's MeshParts are recorded with the InitialSize of their meshes (each part's unscaled size), which ror scales
-/// each mesh by (Size / InitialSize), a scaled body's too: without one ror took MeshPart's default, 1 x 1 x 1, and drew a
+/// An R15 body's MeshParts are recorded with the InitialSize of their meshes (each part's unscaled size), which r-object scales
+/// each mesh by (Size / InitialSize), a scaled body's too: without one r-object took MeshPart's default, 1 x 1 x 1, and drew a
 /// player's torso twice as wide as its legs, its arms inside it.
 #[test]
 fn an_r15_bodys_meshparts_are_recorded_with_their_meshes_size() {
@@ -1653,7 +1653,7 @@ fn an_r15_bodys_meshparts_are_recorded_with_their_meshes_size() {
 }
 
 /// A world GUI's content records every property its classes save, not only those drawn as they change: a player's name tag
-/// that measured its layout with AutomaticSize and then turned it off (and set its alignment) was drawn auto-sizing in ror,
+/// that measured its layout with AutomaticSize and then turned it off (and set its alignment) was drawn auto-sizing in r-object,
 /// the name 118 GUI pixels right of the head. An enum is set, never keyed between two items.
 #[test]
 fn a_world_guis_layout_writes_are_recorded() {
@@ -1700,8 +1700,8 @@ fn a_world_guis_layout_writes_are_recorded() {
 }
 
 /// ApplyMesh of a smaller mesh onto a part already in the world is recorded with the InitialSize it
-/// gives the part, so ror scales the new mesh by Size / its own size (an effect that applies
-/// a head-only mesh to a clone of a creature's body: ror kept the body's InitialSize and drew the
+/// gives the part, so r-object scales the new mesh by Size / its own size (an effect that applies
+/// a head-only mesh to a clone of a creature's body: r-object kept the body's InitialSize and drew the
 /// head squashed to 0.4 x 0.23 x 0.13).
 #[test]
 fn apply_mesh_records_the_initial_size() {
@@ -1730,7 +1730,7 @@ fn apply_mesh_records_the_initial_size() {
     assert!(sets.len() == 1 && sets[0]["set"]["InitialSize"] == serde_json::json!([2.0, 2.0, 2.0]), "{sets:?}");
 }
 
-/// A MeshPart from a model file is recorded with the file's InitialSize (ror scales its mesh by Size / InitialSize): loaded
+/// A MeshPart from a model file is recorded with the file's InitialSize (r-object scales its mesh by Size / InitialSize): loaded
 /// into the world, cloned, and cloned then moved in, with no set of it in the playback.
 #[test]
 fn a_file_meshparts_initial_size_is_recorded() {
@@ -1780,7 +1780,7 @@ fn a_file_meshparts_initial_size_is_recorded() {
     assert!(find(&playback["actions"], |a| a["set"]["InitialSize"].is_array()).is_empty(), "{playback}");
 }
 
-/// A script that swaps a MeshPart's texture through TextureContent (the Content property ror reads
+/// A script that swaps a MeshPart's texture through TextureContent (the Content property r-object reads
 /// before TextureID) is recorded as a set of TextureContent, so the swap reaches the render.
 #[test]
 fn a_texture_content_swap_is_recorded() {
@@ -1801,7 +1801,7 @@ fn a_texture_content_swap_is_recorded() {
     assert!(values.len() == 1 && (values[0].0 - 0.1).abs() < 0.03 && values[0].1 == "rbxassetid://2", "{values:?}");
 }
 
-/// A ParticleEmitter's Detail & Warp members (0.749's beta, which ree's dump lacks: reflection.rs PROPERTY_SUPPLEMENT) reach
+/// A ParticleEmitter's Detail & Warp members (0.749's beta, which r-engine's dump lacks: reflection.rs PROPERTY_SUPPLEMENT) reach
 /// the render: the scene holds what the emitter appeared with, its defaults too, and the playback sets what a script changes later.
 #[test]
 fn a_particle_emitters_detail_and_warp_members_are_recorded() {
@@ -2027,8 +2027,8 @@ fn particle_beam_and_trail_texture_reaches_scene_texture_content() {
 }
 
 /// A texture naming a relative local file the engine read from the project's folder (`checker.png`, `./maps/other.png`)
-/// is recorded as that file's absolute `file://` URI, in the scene and in a later set, since ror reads a relative path from
-/// where it runs; an asset id stays as it is. Before, `checker.png` went into the scene unchanged and ror refused it.
+/// is recorded as that file's absolute `file://` URI, in the scene and in a later set, since r-object reads a relative path from
+/// where it runs; an asset id stays as it is. Before, `checker.png` went into the scene unchanged and r-object refused it.
 #[test]
 fn a_relative_local_texture_is_recorded_as_the_file_read() {
     let project = std::env::temp_dir().join(format!("r-engine-local-texture-{}-{}", std::process::id(), TEST_DIRS.fetch_add(1, std::sync::atomic::Ordering::Relaxed)));
@@ -2795,7 +2795,7 @@ fn a_part_physics_moves_marks_where_its_motion_turns_physical() {
 /// Each `emit` action carries where its emitter was at the call (`cframe`, `partSize`): an attachment moved to four corners in
 /// one frame, emitting after each move, records four bursts at four corners, and a part resized and moved between two emits
 /// records each over the part as it was then. The frame's motion holds only the last place. (A client spawns all of a frame's
-/// bursts from where the emitter is at the frame's particle step, ror P20; ror reads that from the recording at the action's
+/// bursts from where the emitter is at the frame's particle step, r-object P20; r-object reads that from the recording at the action's
 /// time.)
 #[test]
 fn each_emit_leaves_from_where_its_emitter_was_at_the_call() {
@@ -3853,7 +3853,7 @@ fn a_failed_scene_write_leaves_no_playback_json() {
 
 /// `playback.json` is written as compact JSON (exact `serde_json::to_vec` bytes of its parsed value,
 /// no pretty-print indentation) so recordings keep identical parsed playback data for old and new
-/// `ror` builds while eliminating ~60% whitespace bloat from 12-float motion keys.
+/// `r-object` builds while eliminating ~60% whitespace bloat from 12-float motion keys.
 #[test]
 fn playback_json_is_compact_and_lossless() {
     let engine = Engine::new(Options { mode: "play".into(), ..Options::default() }).expect("engine");
@@ -3920,7 +3920,7 @@ fn playback_json_is_compact_and_lossless() {
     assert!(raw.len() * 2 < pretty.len(), "compact playback.json ({} B) should be <50% of pretty ({} B)", raw.len(), pretty.len());
 }
 
-/// The local player is in the scene as the DataModel holds it (REC-LOCAL-CHARACTER: ror measures name tags from the local
+/// The local player is in the scene as the DataModel holds it (REC-LOCAL-CHARACTER: r-object measures name tags from the local
 /// character, takes its Humanoid's NameOcclusion and never shows its own name): a Player named as the local player in the
 /// scene's Players service `~Players`, its Character the copy of the model it names at the first frame, and a `set` of
 /// Character on `~Players.<name>` (the path of the model's copy, or null) at each frame it names another: a second rig, a model
@@ -4175,11 +4175,11 @@ fn a_recordings_team_colours_are_brick_color_numbers() {
     assert_eq!(mana.properties.get(&rbx_dom_weak::ustr("value")), Some(&Variant::Int64(10)), "{:?}", mana.properties);
 }
 
-/// Which frame a burst or a write made after the render belongs to (REC-EMIT-AFTER-RENDER; measured by ror P20 on the harness's
+/// Which frame a burst or a write made after the render belongs to (REC-EMIT-AFTER-RENDER; measured by r-object P20 on the harness's
 /// rendered 0.747 client on its exact frame clock, four sessions): a client spawns an Emit's particles at the frame's particle
 /// step, after its render-step bindings, so an Emit in a binding leaves in that frame and one after the frame's render (a
 /// Heartbeat handler) in the next, from where that frame's bindings put the emitter; a write in Heartbeat is drawn in the next
-/// frame too. ree steps a frame's Heartbeat before its render step and samples after the render step, so both carry the next
+/// frame too. r-engine steps a frame's Heartbeat before its render step and samples after the render step, so both carry the next
 /// frame's time: a First binding writes the frame's count into Marker, and the playback stamps each with the frame whose count
 /// it holds.
 #[test]
@@ -4259,7 +4259,7 @@ fn a_burst_or_a_write_after_the_render_belongs_to_the_next_frame() {
     assert!(close(at("Bound.ParticleEmitter", &|a| a["emit"].is_number()), frame_at(8.0)), "{}", playback["actions"]);
 }
 
-/// `ree run` of `harness` (a server run when `server`) with `extra` arguments: the printed lines
+/// `r-engine run` of `harness` (a server run when `server`) with `extra` arguments: the printed lines
 fn harness_lines(name: &str, harness: &str, server: bool, extra: &[&str]) -> Vec<String> {
     harness_lines_with(name, harness, &[], server, extra)
 }
@@ -5361,7 +5361,7 @@ fn kept_subtrees_record_what_listing_everything_records() {
 
 /// A FaceControls' values (the face a client poses a dynamic head's mesh with, E18) reach the playback: files keep none (the
 /// scene file's FaceControls holds no value), so the values it has when it appears are `set` at that frame (those at 0 are
-/// not: ror reads 0), a later write is a `set`, and a value written every frame is keyed as a tween.
+/// not: r-object reads 0), a later write is a `set`, and a value written every frame is keyed as a tween.
 #[test]
 fn a_recording_keeps_a_faces_values() {
     let (playback, _, scene, _) = record(

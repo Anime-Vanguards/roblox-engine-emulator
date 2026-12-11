@@ -1,7 +1,7 @@
 -- physics: frames=4 context=server tags=resize,size,edit,probe
 -- CORE-O (L6) probe: which overlap makes BasePart:Resize refuse. Studio's resize-resting grows and shrinks a box that rests
--- 0.005 into its floor and Resize returns true both times; ree checks the whole resized box against every part that can
--- collide and refuses. part_world's resize-blocked (a lid the grown box would cut 1.5 into) refuses in Studio and ree.
+-- 0.005 into its floor and Resize returns true both times; r-engine checks the whole resized box against every part that can
+-- collide and refuses. part_world's resize-blocked (a lid the grown box would cut 1.5 into) refuses in Studio and r-engine.
 -- Three rules fit both:
 --   A  only the added slab must be clear (a shrink always succeeds),
 --   B  the whole resized box must be clear, up to a tolerance t,

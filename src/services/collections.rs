@@ -16,7 +16,7 @@
 //!   point after the collection was made; Destroy's OnRemoved for each member, in the order they joined, at the next one).
 //!   OnChanged(instance, property) runs after each Changed of a member that still is one when it runs, a move's before the move's
 //!   own signals. A client delivers it through a connection it makes to the member's Changed as it comes below the root, so a
-//!   handler connected before that runs after it (Roblox's newest-first order); ree's follows the change's own handlers.
+//!   handler connected before that runs after it (Roblox's newest-first order); r-engine's follows the change's own handlers.
 //! - A collection whose root is destroyed is destroyed at the next deferred point; until then it counts what still matches.
 
 use std::rc::Rc;

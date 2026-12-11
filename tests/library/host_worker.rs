@@ -31,7 +31,7 @@ fn keys_the_service(name: &str) -> bool {
     prefixes.iter().any(|prefix| name.starts_with(prefix)) || name == "LOCALAPPDATA"
 }
 
-/// Whether the environment variable `name` (any case) steers ree, so the child starts without it.
+/// Whether the environment variable `name` (any case) steers r-engine, so the child starts without it.
 fn steers_r_engine(name: &str) -> bool {
     let name = name.to_ascii_uppercase();
     let prefixes = ["R_ENGINE_", "R_INTERFACE_", "R_OBJECT_"];

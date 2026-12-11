@@ -16,7 +16,7 @@
 //!   verified before handing out a slice so torn or corrupted pages are never trusted.
 //! - Root directory identity (`files::dir_id`: volume + 128-bit NTFS file id / Unix dev+ino) of
 //!   the project root and each packed layout/external root, plus anchor file stamps and content
-//!   digests (`.game-commit`, `rur.json`, data-roots manifest, studio places/name map, asset
+//!   digests (`.game-commit`, `r-interface.json`, data-roots manifest, studio places/name map, asset
 //!   manifest), are verified on open. Any mismatch rejects the pack and falls back to loose files.
 //! - Kill switch: `R_INTERFACE_BOOT_PACK=0` disables loading any boot pack.
 

@@ -103,11 +103,11 @@ impl LuaUserData for UDim2 {
 
     fn add_methods<M: LuaUserDataMethods<Self>>(methods: &mut M) {
         // Methods
-        // (and Roblox's deprecated lowercase name, measured in a client: ree's tools/parity/probes/camelcase.luau)
+        // (and Roblox's deprecated lowercase name, measured in a client: r-engine's tools/parity/probes/camelcase.luau)
         // Each scale is a + (b - a) * t in floats, each offset the same rounded half away from zero (Studio 0.744,
         // tools/parity/probes/datatypes.luau)
         // (a playing client's reflection checks self, then the alpha, then the goal: "Argument 3 missing or nil", "Unable
-        // to cast double to UDim2"; Studio 0.747, ree's tools/parity/probes/datatype_errors.luau)
+        // to cast double to UDim2"; Studio 0.747, r-engine's tools/parity/probes/datatype_errors.luau)
         let lerp = |lua: &Lua, args: LuaMultiValue| {
             let this = reflected_arg::<UDim2>(&args, 1, "UDim2")?;
             let alpha = reflected_float_arg(lua, &args, 3)? as f32;

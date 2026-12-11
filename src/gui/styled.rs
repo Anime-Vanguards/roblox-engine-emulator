@@ -1,4 +1,4 @@
-//! What a client draws of styled GUI: the StyleSheets a StyleLink reaches (the engine's style pass, ree `styles`). A script
+//! What a client draws of styled GUI: the StyleSheets a StyleLink reaches (the engine's style pass, r-engine `styles`). A script
 //! reads a property's own value; the GUI a client draws takes each property's styled value where a style gives one ([`get`]),
 //! and the pseudo-instances a rule gives an object (`Frame::UICorner`, `::UIPadding`, `::UIListLayout`) lay out and draw as
 //! children of their class after its real children, a real child of the class winning ([`Part`], [`parts`]).
@@ -20,7 +20,7 @@ use crate::styles;
 use crate::{ClassId, InstanceId, NameId, State, value::Value};
 
 /// A UI component an object reads (a UIPadding, a UICorner, a layout object): one of its children, or a pseudo-instance a
-/// style rule gives it (ree `styles::pseudo`), named by the object and its class. Never an instance a script sees.
+/// style rule gives it (r-engine `styles::pseudo`), named by the object and its class. Never an instance a script sees.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Part {
     /// A real instance
@@ -227,7 +227,7 @@ fn pseudo_get(state: &State, of: InstanceId, class: ClassId, name: NameId) -> Op
 }
 
 /// The pseudo-instances `id` lays out and draws: each class's that no real child of that class stands in for (measured
-/// for a UISizeConstraint: only the real one applied, ree tools/parity/probes/style_pseudo.luau), in the rules' order
+/// for a UISizeConstraint: only the real one applied, r-engine tools/parity/probes/style_pseudo.luau), in the rules' order
 pub fn pseudo_parts(state: &State, id: InstanceId) -> impl Iterator<Item = Part> + '_ {
     let list = styles::pseudo(state, id);
     let children = if list.is_empty() { &[][..] } else { state.dom.at(id).children.slice() };

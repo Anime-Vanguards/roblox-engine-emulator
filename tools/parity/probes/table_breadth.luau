@@ -2,7 +2,7 @@
 -- callback's results), a ValueCurveKey's Value and JSONEncode copy it: once for each place it appears, each receiver a copy
 -- of its own, with no limit of its own (the time grows with the values: lua/bindable.rs). Printed: what arrives from one
 -- table of 1,000 numbers held 1,000 times and from a tree of `{ t, t }` 17 deep, JSONEncode's length of them and of the same
--- table held 10,000 times (10,000,000 values, past ree's own guard on a copy), and on a server what a data store, a memory
+-- table held 10,000 times (10,000,000 values, past r-engine's own guard on a copy), and on a server what a data store, a memory
 -- store and MessagingService make of such a value: a cycle after 4 MB of it, and values past their documented limits.
 local function Fan(Count, Size)
 	return table.create(Count, table.create(Size, 1))

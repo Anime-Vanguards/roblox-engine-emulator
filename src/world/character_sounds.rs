@@ -1,5 +1,5 @@
 //! A playing client's character sounds: the Sounds Roblox's own client script (RbxCharacterSounds, which a client runs from its
-//! PlayerScripts and ree does not hold) puts in each player's character and plays as its Humanoid changes state. Measured in
+//! PlayerScripts and r-engine does not hold) puts in each player's character and plays as its Humanoid changes state. Measured in
 //! Roblox 0.747.0.7471481 headless client and server (script identity 2, Workspace.SignalBehavior Deferred, standard R15
 //! characters loaded without the appearance on a ground part or a SpawnLocation, the client's controls switched off so the probe
 //! moved the Humanoid itself; each case taken twice and kept where both agree; probe loopback/character_sounds.luau):
@@ -36,7 +36,7 @@
 //!
 //! Not followed: the Changed events of a state's writes run in the frame's flush after Stepped's and PreSimulation's handlers on
 //! a client, here in the flush after the Humanoids' step (before Stepped's); the first Freefall's Changed for PlaybackRegion and
-//! a second one for LoopRegion; Swimming, Climbing and Splash (not measured: ree has no water or climbing); a character a client
+//! a second one for LoopRegion; Swimming, Climbing and Splash (not measured: r-engine has no water or climbing); a character a client
 //! script sets as its own player's Character gets its Sounds at the next frame's start. A loopback client's copy of its own
 //! character goes through FallingDown at its first step (world/humanoid.rs), which a client's own does not: its Running stops
 //! and starts again there.
@@ -92,7 +92,7 @@ const FRAME_RULED: u16 = (1 << RUNNING_SOUND) | (1 << FREE_FALLING);
 /// The order a client destroys them in (measured, every take alike)
 const DESTROY_ORDER: [usize; 9] = [0, 1, 2, 8, 6, 5, 3, 7, 4];
 
-/// The lengths a client reads (TimeLength) of its content ids these Sounds play, which ree holds no file of (world/sound.rs)
+/// The lengths a client reads (TimeLength) of its content ids these Sounds play, which r-engine holds no file of (world/sound.rs)
 const LENGTHS: [(&str, f64); 8] = [
     ("rbxasset://sounds/action_footsteps_plastic.mp3", 2.4816326530612245),
     ("rbxasset://sounds/uuhhh.mp3", 0.3322902494331066),

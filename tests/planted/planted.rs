@@ -1,4 +1,4 @@
-//! Harnesses with planted truths, run by the engine in this process (`ree run --profile ...`), and what the issues say
+//! Harnesses with planted truths, run by the engine in this process (`r-engine run --profile ...`), and what the issues say
 //! of each: one function holding the game's work, a sort with no comparator every frame, a comparator sort, a spike
 //! the harness makes, setup work in the frame the steady phase is marked in, a game spike at frame 90, threads that
 //! finish, repeat reads beside unchanged writes, a folder that kept profile.json alone, and a quiet run that must
@@ -878,7 +878,7 @@ fn run_dir_with(temp: &Temp, case: &str, name: &str, source: &str, harness: &str
     let mut args: Vec<String> = ["--harness", file.to_str().unwrap(), "--mount", &mount, "--seconds", options.seconds, "--profile", options.kinds, "--profile-out", out.to_str().unwrap()].iter().map(|s| s.to_string()).collect();
     args.extend(options.extra_arguments.iter().map(|arg| arg.to_string()));
     args.extend(["--max-wall-seconds", "0"].map(str::to_string));
-    // (on a thread with a service worker's stack, as the ree binary runs its commands; the test's folder for its checkout, so the
+    // (on a thread with a service worker's stack, as the r-engine binary runs its commands; the test's folder for its checkout, so the
     // run's state, `.cache/record`, goes with the test: engine.rs run_engine_with)
     let repo = temp.path().to_path_buf();
     let code = std::thread::Builder::new().stack_size(64 << 20).spawn(move || r_engine::record::run::cli_in_process(&args, &r_engine::launch::Host { repo, ..Default::default() }, false)).unwrap().join().unwrap();
@@ -939,7 +939,7 @@ fn a_sort_with_no_comparator_is_named_where_the_profile_records_c_calls_and_said
     let (found, unchecked) = issues(&app);
     let c_rows = app.profile().raw.work.as_ref().is_some_and(|work| work.c_calls);
     if c_rows {
-        // (a ree that records C calls at their call sites: the sort, at its line)
+        // (an r-engine that records C calls at their call sites: the sort, at its line)
         let sorts = of(&found, "sort calls");
         assert_eq!(sorts.len(), 1, "{found:#?}");
         assert!(matches!(sorts[0].target, Target::Line(_, 11)), "{:?}", sorts[0].target);

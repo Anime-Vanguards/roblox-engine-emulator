@@ -2,7 +2,7 @@
 -- Struck-sleeper sink probe (CORE-O, L6). Studio sinks a sleeper struck from above into its anchored support for one step:
 -- wake-triggers/moved-load r0 (support 0.22 stud), FRICTION-O's fo-probe/hold-knock (plate 0.018 r1, 0.055 r3). It keeps
 -- the floor under a ball struck sideways (games/pool-break, corner ball f42: vy -0.004, spin as with its floor contact).
--- ree sinks none of them. Three candidate rules, and the rows that separate them:
+-- r-engine sinks none of them. Three candidate rules, and the rows that separate them:
 --   H1 the striker already overlaps the sleeper when it arrives: the sleeper steps once without its anchored contacts.
 --   H2 a pose write on a sleeping load drops the contacts of the sleeping support under it until it wakes.
 --   H3 the waking impulse acts on the sleeper without its anchored contacts; gravity stays held.

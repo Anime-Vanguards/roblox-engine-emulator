@@ -1,6 +1,6 @@
 -- parity: identity=4 timeout=0.3
 -- Which resumptions share the script timeout's timer (a resumption point), and the error each gets: busy threads of 0.25 s
--- under a 0.3 s limit (ScriptContext:SetTimeout at the capture's identity 4; ree takes the limit from the probe's timeout=).
+-- under a 0.3 s limit (ScriptContext:SetTimeout at the capture's identity 4; r-engine takes the limit from the probe's timeout=).
 -- Each case prints which threads ran to their end and which were cut, in the order they began, and the errors logged.
 local ScriptContext = game:GetService("ScriptContext")
 local LogService = game:GetService("LogService")
@@ -22,8 +22,8 @@ local Listener = LogService.MessageOut:Connect(function(Message, Kind)
 end)
 local Ran = {}
 local Order = {}
--- busy for Seconds of os.clock, reading it every 200 reads of an Instance's Name (engine work, which ree's host runs faster than
--- its work clock charges it: a loop of plain additions costs ree's host several times what it charges, so its host backstop would
+-- busy for Seconds of os.clock, reading it every 200 reads of an Instance's Name (engine work, which r-engine's host runs faster than
+-- its work clock charges it: a loop of plain additions costs r-engine's host several times what it charges, so its host backstop would
 -- end it first)
 local Probe = Instance.new("Folder")
 local function Spin(R, Seconds)

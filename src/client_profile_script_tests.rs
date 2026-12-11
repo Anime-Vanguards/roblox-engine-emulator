@@ -1,7 +1,7 @@
 //! The client profile (client_profile.rs) through the script API: what every reader answers without a profile (the engine as
 //! it was), what each field changes, a server's starting data and its answers for the profile's player, a loopback pair, the
 //! harness's Context.ClientProfile / SetClientProfile and the run's summary. Each test runs a harness through `record::run`
-//! as `ree run` does.
+//! as `r-engine run` does.
 
 use std::path::PathBuf;
 
@@ -19,7 +19,7 @@ fn scratch(name: &str) -> PathBuf {
     dir
 }
 
-/// The arguments of `ree run --harness <file> --mount ReplicatedStorage/Empty=<dir> --seconds 2 --mode play` and `extra`
+/// The arguments of `r-engine run --harness <file> --mount ReplicatedStorage/Empty=<dir> --seconds 2 --mode play` and `extra`
 fn words(file: &std::path::Path, empty: &std::path::Path, extra: &[&str]) -> Vec<String> {
     // (2 seconds unless `extra` names its own: the first `--seconds` is the one read)
     let seconds = if extra.contains(&"--seconds") { None } else { Some(["--seconds", "2"]) };
@@ -32,7 +32,7 @@ fn words(file: &std::path::Path, empty: &std::path::Path, extra: &[&str]) -> Vec
     words
 }
 
-/// `ree run` of `harness` with `extra` arguments: its summary, or the error that kept it from running
+/// `r-engine run` of `harness` with `extra` arguments: its summary, or the error that kept it from running
 #[inline(never)]
 fn try_run(name: &str, harness: &str, extra: &[&str]) -> Result<serde_json::Value, String> {
     let dir = scratch(name);

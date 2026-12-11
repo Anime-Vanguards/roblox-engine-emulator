@@ -1,4 +1,4 @@
--- A dump of instance trees that runs alike in Lune and in ree: every instance below `spec.tops` (children of `game`), its class,
+-- A dump of instance trees that runs alike in Lune and in r-engine: every instance below `spec.tops` (children of `game`), its class,
 -- the properties `spec.all` names and those `spec.at[<its path>]` names (each it has), every attribute and its tags (sorted, as
 -- GetTags gives them in a client). One line each, sorted by path.
 local function num(n: number): string

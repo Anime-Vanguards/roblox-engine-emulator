@@ -1,6 +1,6 @@
 -- GuiState without input (a headless client, a server): every GuiObject is Idle, and NonInteractable while its Interactable
 -- is false (Changed fires "GuiState" at the write); :Idle and :NonInteractable rules follow at the next pass. Hover and
--- Press need input (the rur input kit: probes/input). A non-GuiObject has no state, and no state selector matches it.
+-- Press need input (the r-interface input kit: probes/input). A non-GuiObject has no state, and no state selector matches it.
 local Players = game:GetService("Players")
 local LP = Players.LocalPlayer
 local Root = if LP then LP:WaitForChild("PlayerGui") else workspace

@@ -28,7 +28,7 @@ pub enum MemberOrigin {
     RbxDom,
     /// The engine's own lists: a member the dump leaves out that the engine has (measured, or documented by Roblox), such as
     /// Player's methods (Kick, GetMouse, LoadCharacter), scripts' Source and BindableFunction.OnInvoke. Its name and class are
-    /// known, and a property's type; a method's, event's or callback's parameters and types are not (ree records none: its
+    /// known, and a property's type; a method's, event's or callback's parameters and types are not (r-engine records none: its
     /// `parameters` are empty and its `returns` is `None`), and it has no permits or display data.
     Engine,
 }
@@ -187,7 +187,7 @@ pub struct ParameterInfo {
     pub type_info: TypeInfo,
     /// Its `DefaultValue`, encoded as the dump encodes defaults (docs/engine.md "Data files"): a JSON number, string or
     /// boolean, or an object whose `$t` names the type (`{"$t": "EnumItem", "e": "OutfitType", "n": "All"}`, `{"$t":
-    /// "Vector3", "v": [0, 0, 0]}`; a table's items under `v`, a datatype ree has no encoding for as `tostring` writes it
+    /// "Vector3", "v": [0, 0, 0]}`; a table's items under `v`, a datatype r-engine has no encoding for as `tostring` writes it
     /// under `s`). `None` where ReflectionService gives none, which does not make the parameter required: the dump does not
     /// say which are optional (WaitForChild's timeOut has no default). [`Reflection::parameter_default`] decodes it.
     pub default: Option<serde_json::Value>,

@@ -1038,7 +1038,7 @@ fn nextgen_edge_along_the_other_box_face_normal_does_not_undercut_the_face_prefe
 }
 
 /// nextgen-triage/animation-constraint-pull, solve 2: two unit cubes pulled apart, each turned 0.01 rad, every length
-/// times `s`. Poses rebuilt from ree's logged velocities (dt 1/240). Returns the cube, the body and the pivot.
+/// times `s`. Poses rebuilt from r-engine's logged velocities (dt 1/240). Returns the cube, the body and the pivot.
 fn constraint_pull_pair(s: f32) -> (Shape, Pose, Pose) {
     let body = components([0.159_474_7, -0.159_473_39, -0.006_946_436_6, 0.999_928_06, 7.030_715e-5, -0.011_996_293, 7.360_663e-5,
         0.999_928_06, 0.011_995_657, 0.011_996_274, -0.011_995_677, 0.999_856_1]);
@@ -1221,7 +1221,7 @@ fn nextgen_unit_race_reads_mirrored_ramp_tilts_alike() {
 fn nextgen_unit_race_edge_winner_is_one_point_uphill_on_the_plus_z_side() {
     // Slope26.2_41D: the box's x edge beats the ramp's top face by one float32 step (1.67e-6 against 1.67e-6 + 1 ulp).
     // Studio keeps one point, turning the box about its x and z as a point 7 studs uphill of its centre on its +z side
-    // would: the midpoint of the box's +x, +z corner (local x 50) and the ramp's +x end (60), with the ramp as A (ree's
+    // would: the midpoint of the box's +x, +z corner (local x 50) and the ramp's +x end (60), with the ramp as A (r-engine's
     // pair order there). With the box as A the winner is the box's z edge against the ramp's x edge, whose clamped
     // midpoint is (2, -1, 4) from the box's centre: turns of 1:2 about z and x, where Studio's are 3.7:1.
     let pair = ramp_pair(0.897_258_4, 0.441_505_85, 656.0, Vec3::new(2.0, 1.0, 2.0), [42.185_394, 22.986_797]);
@@ -1251,7 +1251,7 @@ fn nextgen_unit_race_admits_only_a_pair_out_of_contact() {
 
 #[test]
 fn nextgen_unit_race_leaves_near_parallel_edges_to_the_pre_race_reading() {
-    // measure-humanoid/drive-rebuild-probe: an R6 arm above and beside a leg of its rig, at the poses ree reads them at.
+    // measure-humanoid/drive-rebuild-probe: an R6 arm above and beside a leg of its rig, at the poses r-engine reads them at.
     // Their z edges are 5.95e-6 rad apart and read 5.4e-4 apart on that edge axis; every other axis overlaps by 2.25e-4
     // or more. The race leaves the pair to `boxes_with`, which holds it with four points, in either order.
     let arm = Pose {

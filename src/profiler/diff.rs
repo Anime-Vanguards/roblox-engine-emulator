@@ -1,4 +1,4 @@
-//! `ree profile diff <before> <after> [--out <dir>] [--top <n>]`: two profile directories compared (their
+//! `r-engine profile diff <before> <after> [--out <dir>] [--top <n>]`: two profile directories compared (their
 //! profile.json): the headline figures, the functions whose work, instructions, calls, allocations or host time moved,
 //! the lines of modules whose source is the same in both, the caches, the heap and the allocations by type, and the
 //! timeline. Writes `diff.txt` (also printed), `diff.json` and `diff.html` in `--out` (default: the after directory).
@@ -227,7 +227,7 @@ fn price_only(b: &FunctionEntry, a: &FunctionEntry) -> bool {
 }
 
 /// The phases both profiles report the same way (report.rs's `scope`), else `steady` when both marked one; None for
-/// profiles from a ree that kept no per-phase figures, or runs with no phase in common: they are compared whole
+/// profiles from an r-engine that kept no per-phase figures, or runs with no phase in common: they are compared whole
 fn shared_scope(before: &Json, after: &Json) -> Option<Vec<String>> {
     let names = |value: &Json| -> Option<Vec<String>> { value.as_array().map(|items| items.iter().filter_map(|item| item.as_str().map(str::to_string)).collect()) };
     let (b, a) = (names(&before["scope"]["phases"])?, names(&after["scope"]["phases"])?);
@@ -775,7 +775,7 @@ fn diff_headline(before: &Json, after: &Json, versions: (u64, u64), same_version
         let (b_heap, a_heap) = (heap_split(b), heap_split(a));
         for (side, split) in [("before", &b_heap), ("after", &a_heap)] {
             if !split.3 {
-                notes.push(format!("the {side} profile is from a r-engine that did not count reachable memory apart: its reachable heap is estimated, and its own objects and heap by type hold garbage"));
+                notes.push(format!("the {side} profile is from an r-engine that did not count reachable memory apart: its reachable heap is estimated, and its own objects and heap by type hold garbage"));
             }
         }
         // (the reachable heap is what a full collection keeps; the garbage not swept yet depends on where the collector's
@@ -1026,7 +1026,7 @@ fn diff_lines(before: &Json, after: &Json, same_version: bool, top: usize, text:
 #[inline(never)]
 fn diff_caches_and_types(before: &Json, after: &Json, same_version: bool, top: usize, text: &mut String) -> (Vec<(&'static str, String, f64, f64, f64, f64)>, Vec<(&'static str, String, f64, f64)>) {
     // caches
-    // (ree's own caches are profile.json's emulator.caches; a profile before that has them as ree_caches)
+    // (r-engine's own caches are profile.json's emulator.caches; a profile before that has them as r_engine_caches)
     let rates = |profile: &Json, path: &str| -> FxHashMap<String, (f64, f64)> {
         let rows = if path == "r_engine_caches" && profile["emulator"]["caches"].is_array() { &profile["emulator"]["caches"] } else { &profile[path] };
         rows.as_array()
@@ -1100,7 +1100,7 @@ fn diff_caches_and_types(before: &Json, after: &Json, same_version: bool, top: u
     (cache_rows, type_rows)
 }
 
-/// The command: `ree profile diff <before> <after> [--out <dir>] [--top <n>]`; the exit code
+/// The command: `r-engine profile diff <before> <after> [--out <dir>] [--top <n>]`; the exit code
 pub fn cli(args: &[String]) -> i32 {
     let value = |key: &str| args.iter().position(|arg| arg == key).and_then(|index| args.get(index + 1)).cloned();
     let mut positional = Vec::new();
@@ -1173,7 +1173,7 @@ pub fn load_profile(dir: &Path) -> Result<Json, String> {
     load(dir)
 }
 
-/// `ree profile report <dir>`: the summary of a profile directory printed again, and its report page rewritten from its
+/// `r-engine profile report <dir>`: the summary of a profile directory printed again, and its report page rewritten from its
 /// profile.json (a page made by an older build gets this build's page)
 pub fn report_cli(args: &[String]) -> i32 {
     let Some(dir) = args.iter().find(|arg| !arg.starts_with("--")) else {
@@ -1220,7 +1220,7 @@ pub fn report_cli(args: &[String]) -> i32 {
     0
 }
 
-/// Where `profile report` writes its page for the profile at `profile`: `report.html` in `<state>/ree-profile` for a
+/// Where `profile report` writes its page for the profile at `profile`: `report.html` in `<state>/r-engine-profile` for a
 /// standalone binary (the folder is created; an input never names an output folder), else beside the profile
 fn report_page(profile: &Path) -> Result<PathBuf, String> {
     if !crate::is_standalone_binary() {
@@ -1457,7 +1457,7 @@ mod tests {
     }
 
     /// A function whose figures are the same both times is no row, however its work's last bits fell: a profile from an
-    /// older ree against a newer one read `build` 0.039 -> 0.039 ms, 6.9e-18 apart, with the same calls, instructions and
+    /// older r-engine against a newer one read `build` 0.039 -> 0.039 ms, 6.9e-18 apart, with the same calls, instructions and
     /// allocations, and listed it as moved with the note (the viewer, by the same rule, lists nothing)
     #[test]
     fn float_noise_in_a_figure_is_no_move() {

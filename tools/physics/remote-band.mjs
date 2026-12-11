@@ -18,7 +18,7 @@ const matchStuds = 0.05, maxLag = 30, searchLag = 40, agreeStuds = 1e-6;
 const stillStuds = 1e-9;
 // The owner's travel per frame from which a lag counts towards the band (1.8 studs/s).
 const measureStep = 0.03;
-// How far (frames) Studio's own excursion outside the band at one frame excuses ree's at another.
+// How far (frames) Studio's own excursion outside the band at one frame excuses r-engine's at another.
 const envelopeFrames = 2;
 
 const dist = (a, b) => Math.hypot(a[0] - b[0], a[1] - b[1], a[2] - b[2]);
@@ -178,7 +178,7 @@ function excess(view, owner, ownerFirst, f, lo, hi) {
 	return Math.sqrt(sum);
 }
 
-// The composite owner trajectory of one take (or ree's run) from both views and the owners by frame. A frame with no
+// The composite owner trajectory of one take (or r-engine's run) from both views and the owners by frame. A frame with no
 // owner takes the server's view (both views agree there in Studio).
 function composite(server, client, owners, frames) {
 	const out = new Array(frames + 1).fill(null);
@@ -197,9 +197,9 @@ function ownersAcross(perTake, frames) {
 	return out;
 }
 
-// The band check of one label, per side that shows it remotely: ree's view is checked against the band around ree's
+// The band check of one label, per side that shows it remotely: r-engine's view is checked against the band around r-engine's
 // own owner view, frame by frame, with Studio's own distance from its band near that frame as the tolerance.
-// truthPositions holds each take's { server, client } positions; reeServer and reeClient are ree's, from one run.
+// truthPositions holds each take's { server, client } positions; rEngineServer and rEngineClient are r-engine's, from one run.
 // band is the solver's section of remote-band.json. Returns { server?, client? }, each
 // { owner: [[frame, side]...], frames, lag: per take [min, max] or null, allowed, status: "within"|"outside", worst? }.
 export function bandCheck(s, label, views, truthPositions, rEngineServer, rEngineClient, band) {
@@ -220,7 +220,7 @@ export function bandCheck(s, label, views, truthPositions, rEngineServer, rEngin
 			const owner = composite(server, client, ownersBy, frames), first = firstIndex(owner), view = side === "server" ? server : client;
 			return remoteFrames.map(f => view[f] ? excess(view, owner, first, f, range.lo, range.hi) : 0);
 		};
-		// Studio leaves the band too, for a few frames at a handover or after a hold; ree may only where a take does, by
+		// Studio leaves the band too, for a few frames at a handover or after a hold; r-engine may only where a take does, by
 		// as much, within envelopeFrames of it (+1e-3 stud).
 		const studio = truthPositions.map((t, i) => t.server && t.client ? excessAt(t.server, t.client, perTake[i]?.owner ?? owners) : null).filter(Boolean);
 		const allowedAt = remoteFrames.map(f => {

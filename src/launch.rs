@@ -141,8 +141,8 @@ fn unemulated_variable(value: Option<&str>) -> Result<crate::UnemulatedMode, Str
 /// service key hashes. Using one value for all three keeps a direct run and a served run in agreement for any variable,
 /// including ones only a custom worker reads, and a different environment selects a different service.
 ///
-/// Only the variables ree knows to hold paths are resolved against the client's folder (the ones in `path_variables`).
-/// Every other value is passed unchanged: ree cannot tell a path from any other text, so a relative path in an unknown
+/// Only the variables r-engine knows to hold paths are resolved against the client's folder (the ones in `path_variables`).
+/// Every other value is passed unchanged: r-engine cannot tell a path from any other text, so a relative path in an unknown
 /// variable is read from the worker's working folder, the state dir, both directly and through a service.
 pub(crate) fn worker_environment() -> Vec<(OsString, OsString)> {
     let mut variables: rustc_hash::FxHashMap<OsString, OsString> = std::env::vars_os().map(|(name, value)| (environment_name(name), value)).collect();
@@ -476,7 +476,7 @@ fn at_path(path: &str, value: serde_json::Value) -> serde_json::Value {
 /// The command line wins over the environment. A flag that sets a field a `--client-profile` file or inline JSON sets to
 /// another value is refused, naming both: one command line saying two things of one field is a mistake. A preset is a
 /// default the flags go over (`--client-profile phone --viewport 1170x2532` is a phone of that screen). Fields still unset then take the
-/// project's: the place id (rur.json `placeIds`, a declared place id) and the streaming radius (rur.json
+/// project's: the place id (r-interface.json `placeIds`, a declared place id) and the streaming radius (r-interface.json
 /// `streamingTargetRadius`).
 pub fn client_profile(args: &Args, place_roots: &[String]) -> Result<(crate::client_profile::ClientProfile, bool), String> {
     client_profiles(args, place_roots).map(|(profile, names_player, _)| (profile, names_player))
@@ -593,7 +593,7 @@ pub fn client_profiles(args: &Args, place_roots: &[String]) -> Result<(crate::cl
 
 /// What a program running engine commands brings to the engines they start: its name (the prefix
 /// of the status lines on stderr), its checkout (the default [`Options::repo`]) and how an engine
-/// is made (with its layers and bundle source). [`Host::default`] is `ree`'s own: no layers.
+/// is made (with its layers and bundle source). [`Host::default`] is `r-engine`'s own: no layers.
 #[derive(Clone)]
 pub struct Host {
     pub name: &'static str,
@@ -719,7 +719,7 @@ mod tests {
 
     /// `--rojo <file>`: the project file's tree, read into the mounts the roots' place takes, ahead of the command line's
     /// own; no roots (nor an implicit project); the project's folder is the run's (unless `--project` names one) and the
-    /// place's root (rur.json's place id for it). Refused: with `--roots`, `--rojo-at` alone, a file that isn't there.
+    /// place's root (r-interface.json's place id for it). Refused: with `--roots`, `--rojo-at` alone, a file that isn't there.
     #[test]
     fn a_rojo_project_file_is_the_runs_project() {
         let base = std::env::temp_dir().join(format!("r-engine-launch-rojo-{}", std::process::id()));

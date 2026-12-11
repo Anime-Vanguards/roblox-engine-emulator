@@ -127,7 +127,7 @@ fn mp3_stream_at(bytes: &[u8], from: usize, limit: usize) -> Option<(usize, Mp3F
 }
 
 /// An MP3's length as a client plays it (module notes): every frame after the ID3v2 tags (and any junk before the first), the
-/// first one only when it holds no Xing tag. `Err(None)` for bytes that are no MP3; `Err(Some(why))` for one ree reads no length
+/// first one only when it holds no Xing tag. `Err(None)` for bytes that are no MP3; `Err(Some(why))` for one r-engine reads no length
 /// of.
 fn read_mp3(bytes: &[u8]) -> Result<Length, Option<String>> {
     // ID3v2 tags (one or more, each a 10-byte header, a syncsafe size and an optional 10-byte footer)
@@ -632,7 +632,7 @@ fn kind_of(bytes: &[u8]) -> &'static str {
     }
 }
 
-/// What a file's bytes were read as, per process, by file and stamp (a warm `ree serve` reads each sound once). Only lengths
+/// What a file's bytes were read as, per process, by file and stamp (a warm `r-engine serve` reads each sound once). Only lengths
 /// are kept: a file that did not read is read again next time.
 static KEPT: Mutex<Option<FxHashMap<PathBuf, (files::Stamp, Length)>>> = Mutex::new(None);
 

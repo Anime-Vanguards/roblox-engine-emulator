@@ -1,4 +1,4 @@
--- Events ree's source never fires (a static audit of the API dump's events) that a script's own actions may fire in a
+-- Events r-engine's source never fires (a static audit of the API dump's events) that a script's own actions may fire in a
 -- client or a server: CollectionService's tag events, the DataModel's ServiceAdded and ItemChanged, Lighting's
 -- LightingChanged, a Sound's Played / Resumed / Paused / Stopped, a HumanoidDescription's emote events, an input
 -- context's and action's change events, a ParticleEmitter's emit and clear requests, the collision-group events and

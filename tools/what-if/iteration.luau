@@ -1,6 +1,6 @@
 -- ipairs or a numeric for: walking an array of n numbers.
 -- Run: add the array up, four ways.
--- ree profile try tools/what-if/iteration.luau
+-- r-engine profile try tools/what-if/iteration.luau
 
 local function numbers(n)
 	local list = table.create(n)

@@ -31,7 +31,7 @@ impl LuaExportsTable for BrickColor {
     const EXPORT_NAME: &'static str = "BrickColor";
 
     fn create_exports_table(lua: Lua) -> LuaResult<LuaTable> {
-        // BrickColor.new as a playing client parses it (Studio 0.747, ree's tools/parity/probes/datatype_errors.luau):
+        // BrickColor.new as a playing client parses it (Studio 0.747, r-engine's tools/parity/probes/datatype_errors.luau):
         // 0 args -> Really black (1003); 1 arg -> number/numeric string (truncated u16, else Medium stone grey),
         // non-numeric string (by name), Color3, or invalid argument #1 to 'new' (Color3 expected, got <type>);
         // 2+ args -> (r, g, b) components where non-numbers/missing default to 0.
@@ -76,7 +76,7 @@ impl LuaExportsTable for BrickColor {
         // Roblox's documentation: a zero-based index (0 through 127); "An error is thrown if the
         // index is out of bounds" (the message is not measured in Studio)
         // (the index as a playing client's reflection casts it to an int: "Argument 1 missing or nil", "Unable to cast
-        // string to int", a boolean 1 or 0; Studio 0.747, ree's tools/parity/probes/datatype_errors.luau)
+        // string to int", a boolean 1 or 0; Studio 0.747, r-engine's tools/parity/probes/datatype_errors.luau)
         let brick_color_palette = |lua: &Lua, args: LuaMultiValue| {
             let index = match args.front() {
                 None | Some(LuaValue::Nil) => return Err(argument_missing(1)),
@@ -86,7 +86,7 @@ impl LuaExportsTable for BrickColor {
             if index >= 0.0 && index < BRICK_COLOR_PALETTE.len() as f64 {
                 Ok(color_from_number(BRICK_COLOR_PALETTE[index as usize]))
             } else {
-                // (a playing client's message: Studio 0.747, ree's tools/parity/probes/datatype_errors.luau)
+                // (a playing client's message: Studio 0.747, r-engine's tools/parity/probes/datatype_errors.luau)
                 Err(script_error(format!("palette index out of bounds ({})", index as i64), false))
             }
         };
@@ -96,7 +96,7 @@ impl LuaExportsTable for BrickColor {
             Ok(color_from_number(*number.unwrap()))
         };
 
-        // (a client's library answers New too: measured, ree's tools/parity/probes/camelcase.luau)
+        // (a client's library answers New too: measured, r-engine's tools/parity/probes/camelcase.luau)
         let mut builder = TableBuilder::new(lua)?
             .with_function("new", brick_color_new)?
             .with_function("New", brick_color_new)?
@@ -119,7 +119,7 @@ impl LuaUserData for BrickColor {
         // (a member it lacks raises as a client's does: datatypes::script_error::UnknownMembers)
         fields.add_meta_field("__index", crate::datatypes::script_error::UnknownMembers::without_methods("BrickColor"));
         // Roblox answers Number / Name and the deprecated number / name, and only the lowercase r / g / b ('R' is not a valid
-        // member of BrickColor): measured in a client, ree's tools/parity/probes/camelcase.luau
+        // member of BrickColor): measured in a client, r-engine's tools/parity/probes/camelcase.luau
         fields.add_field_method_get("Number", |_, this| Ok(this.number));
         fields.add_field_method_get("number", |_, this| Ok(this.number));
         fields.add_field_method_get("Name", |_, this| Ok(this.name));
@@ -232,7 +232,7 @@ fn color_from_name(name: impl AsRef<str>) -> BrickColor {
 // The brick colour nearest 0-1 components, as a client's BrickColor.new(r, g, b) and BrickColor.new(Color3) pick it: each
 // brick colour as its Color (its bytes times 1/255 in float32), each channel's difference in float32, then |dr| + |dg|,
 // then + |db|, the least over every brick colour in number order and the lowest number on a tie (fitted with no miss
-// over all 8,128 midpoints of two palette colours, Studio 0.747, ree's tools/parity/probes/datatype_edges.luau; a
+// over all 8,128 midpoints of two palette colours, Studio 0.747, r-engine's tools/parity/probes/datatype_edges.luau; a
 // difference with the bytes divided by 255 missed 179). Lune summed the signed differences of 0-255 bytes.
 fn color_from_rgb(r: f32, g: f32, b: f32) -> BrickColor {
     let unit = 1.0f32 / 255.0;

@@ -334,7 +334,7 @@ fn a_track_poses_its_own_rig_and_not_a_rig_carried_inside_it() {
 }
 
 /// `pose` rebuilt each posed rig's joint maps (a walk over every descendant of the model) every step: 0.046 host ms a frame for 60
-/// enemies in ree's `(ree engine step: animation)` row. They are kept per animator while nothing inside the model
+/// enemies in r-engine's `(r-engine engine step: animation)` row. They are kept per animator while nothing inside the model
 /// changed, and rebuilt when a Name, Part0, Part1 or Scale is written inside it or a child is added or removed: renaming the arm's
 /// part stops the track posing the shoulder, naming it back poses it again.
 #[test]

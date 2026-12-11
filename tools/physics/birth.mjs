@@ -54,7 +54,7 @@ export function setupDeltas(witness, creationTimes = [], frameClock = false) {
 // before returning, in call order, from one take's creation table (`creationInventory(...).table`). Roblox cooks
 // the new part's collision asynchronously: a Box or Hull mesh returns at once, a Default or
 // PreciseConvexDecomposition one after one to several frames, a count that varies between takes (Studio 0.749,
-// 2026-12-04: 0/0/1/3-4 frames for the four fidelities; SubtractAsync 2-4). ree makes the part at once, so its
+// 2026-12-04: 0/0/1/3-4 frames for the four fidelities; SubtractAsync 2-4). r-engine makes the part at once, so its
 // replay waits the recorded frames after each call (scenario.mjs setupYieldReplay). Such a part enters the
 // workspace with no constructor reading before it (an entry-only row of its class), so its entry time marks its
 // call's return. null when the recorded setup frames are not all spent in those calls.
@@ -162,7 +162,7 @@ export function classifyIntegrations(ticks, y0, y1, v0, v1, gravity) {
 // q the old and new strides in 1/240 s). Measured on the 6,634 raw Studio 0.749
 // nextgen takes in the truth cache (2026-12-04): each of the 6,442 frames where
 // the two clocks disagreed had an excess of 2 at a 1/60 -> 1/120 change (PH12 at
-// gravity 196.2) or 1 at 1/120 -> 1/240 (PH43). ree's witness does the same. The
+// gravity 196.2) or 1 at 1/120 -> 1/240 (PH43). r-engine's witness does the same. The
 // translation needs no stride model, so it gives the elapsed time. The previous
 // PH must have a measured step count. When its stride is unresolved (a far-away
 // witness's float32 height), the excess alone must fit one such change.
@@ -254,7 +254,7 @@ export function stepMeasurement(witness, frames, callbackDt, horizontalClock = t
 
 // Under a --fluid-forces profile the birth witness's own bodies (the falling __PhysicsBirthWitness and the thrown
 // __PhysicsIndependentClock) are built drag-free: their gravity fit and the independent clock fail under drag. Both the
-// Studio capture and ree's own scoring run take it (ree has fluid forces since AERO-O). The source keeps the checkout's
+// Studio capture and r-engine's own scoring run take it (r-engine has fluid forces since AERO-O). The source keeps the checkout's
 // line endings (CRLF under core.autocrlf), so the line anchor takes either.
 export function dragFreeObserve(source) {
 	const swaps = [[/\tpart\.CastShadow = false(\r?\n)/g, "$&\tpart.EnableFluidForces = false$1"],

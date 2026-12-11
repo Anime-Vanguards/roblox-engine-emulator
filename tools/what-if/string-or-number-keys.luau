@@ -1,6 +1,6 @@
 -- String keys or number keys: a lookup table of n entries by id, read 4n times.
 -- Run: look up every id four times and add the values up.
--- ree profile try tools/what-if/string-or-number-keys.luau
+-- r-engine profile try tools/what-if/string-or-number-keys.luau
 
 local function order(n)
 	-- (a fixed, scattered order of lookups)

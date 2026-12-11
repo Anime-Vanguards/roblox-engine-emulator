@@ -103,7 +103,7 @@ pub(crate) fn memory_category_from(lua: &Lua, thread: &LuaThread, source: Option
 /// (signal.rs take_threads, kept by [`handler_ran`]: a client reuses it, its memory category with it), else a new one, which takes
 /// the memory category of the thread that connected it at this time (measured, a 0.747 client and server, deferred events and
 /// RunService's: tools/parity/probes/engine_threads.luau). A connection made before any script set a category takes its handler's
-/// script's (ree keeps the connecting thread only once categories are in use).
+/// script's (r-engine keeps the connecting thread only once categories are in use).
 pub(crate) fn handler_thread(lua: &Lua, kept: Option<LuaThread>, connector: Option<LuaThread>, maker: Option<LuaThread>, callback: LuaFunction) -> LuaResult<LuaThread> {
     handler_thread_lazy(lua, kept, connector, maker, callback, || None)
 }
@@ -841,7 +841,7 @@ unsafe extern "C-unwind" fn fresh_method(state: *mut mlua::ffi::lua_State) -> st
 /// Hooks.MissingChild (edit mode): the running client's PlayerGui a script waits for or indexes
 /// is created on first use, and PlayerScripts children are copied from StarterPlayerScripts as a
 /// starting client's would be. FindFirstChild never asks. Indexing (`__index`) cannot yield, so
-/// the client gui mount (rur.json clientGui) waits for a lookup that may: see
+/// the client gui mount (r-interface.json clientGui) waits for a lookup that may: see
 /// [`missing_child_yieldable`].
 pub fn missing_child(lua: &Lua, engine: &Rc<Engine>, parent: InstanceId, name: &[u8]) -> LuaResult<Option<InstanceId>> {
     missing_child_in(lua, engine, parent, name, false)
@@ -898,7 +898,7 @@ fn missing_child_in(lua: &Lua, engine: &Rc<Engine>, parent: InstanceId, name: &[
     if !engine.options.edit_mode() {
         // A playing client's PlayerGui holds StarterGui's copies (Roblox copies them when the local
         // player spawns): copied when first looked up, as the edit-mode PlayerGui below. What the
-        // client's own boot builds there (rur.json clientGui) is not mounted: that is the whole client.
+        // client's own boot builds there (r-interface.json clientGui) is not mounted: that is the whole client.
         // A loopback client has a server, whose spawn copies them (services/players.rs reset_player_gui) and sends the
         // copies over, as a client gets them: before the spawn a lookup finds none (WaitForChild waits for the spawn's), and
         // a copy made here would come twice.
@@ -1658,7 +1658,7 @@ fn build_shared(lua: &Lua, engine: &Rc<Engine>) -> LuaResult<LuaTable> {
     // nothing (measured: Roblox 0.747, a client's and a server's job at 4 and the game scripts it starts at 2; a Studio 0.748
     // playtest's local plugin at 5, in edit and play: tools/parity/probes/print_identity.luau). The prefix is the last argument as
     // C's lua_tostring reads it: a number its text, anything else but a string "(null)"; nothing raises. A plugin's call also prints
-    // "Current asset id is -2" (a local plugin's), which ree prints for identity 5.
+    // "Current asset id is -2" (a local plugin's), which r-engine prints for identity 5.
     let print: LuaFunction = exports.get("Print")?;
     let e = engine.clone();
     shared.raw_set(
@@ -1986,7 +1986,7 @@ mod tests {
             (after.0.saturating_sub(before.0), after.1.saturating_sub(before.1))
         };
 
-        // 1) Default mode with interpret_modules (ree run / ree record): hot engine Luau compiles
+        // 1) Default mode with interpret_modules (r-engine run / r-engine record): hot engine Luau compiles
         //    after 16 calls (bounded host instructions), while a module loaded through modules::compile
         //    stays interpreted for the work clock.
         let (default_host, default_mod_user) = run_case(false, true, false, true);
@@ -2018,7 +2018,7 @@ mod tests {
             "--native mode must tier-compile hot engine Luau (got {native_host} host instructions)"
         );
 
-        // 4) interpret_all_from_start (rur / loopback client): engine Luau stays interpreted.
+        // 4) interpret_all_from_start (r-interface / loopback client): engine Luau stays interpreted.
         let (all_host, _all_user) = run_case(false, false, true, true);
         assert!(
             all_host > 100_000,

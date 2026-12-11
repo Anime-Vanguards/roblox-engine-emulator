@@ -1,6 +1,6 @@
 -- Closures or methods: n small objects with state and two operations, made and used.
 -- Run: make n counters, add to each 4 times, read each, keep them (the heap shows what one costs).
--- ree profile try tools/what-if/closures-or-methods.luau
+-- r-engine profile try tools/what-if/closures-or-methods.luau
 
 local Counter = {}
 Counter.__index = Counter

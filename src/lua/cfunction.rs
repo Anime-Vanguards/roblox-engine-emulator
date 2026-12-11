@@ -4,7 +4,7 @@
 //! name (`print`, `wait` for task.wait, `new` for Vector3.new, `GetService` for game.GetService read as a value), `debug.info(f,
 //! "a")` gives 0 and true, and an error raised inside one has no frame of its own: an `xpcall` handler's traceback lists the
 //! handler, the script line that called the engine function, and the frames below it, and an error at level 1 is positioned at
-//! that script line (measured, Studio 0.747, a playing client and a server: tools/parity/probes/engine_functions.luau). ree does
+//! that script line (measured, Studio 0.747, a playing client and a server: tools/parity/probes/engine_functions.luau). r-engine does
 //! an engine function's work in Rust (an mlua callback answering the call protocol of lua/mod.rs) or in its own Luau (the prelude,
 //! the service stubs), so each engine function is a C closure over that work, named as a client names it:
 //!
@@ -296,7 +296,7 @@ unsafe fn finish(state: *mut ffi::lua_State) -> c_int {
     }
 }
 
-/// Charges the work clock what a client spends on an error an engine function raises, from where ree raises one: an engine
+/// Charges the work clock what a client spends on an error an engine function raises, from where r-engine raises one: an engine
 /// function's error ([`raise_at`], and an engine Luau body's raised again by [`luau_continue`]), an Instance metamethod's
 /// (lua/raw.rs raise, raise_top) and require's (lua/builtins.rs). The error is the cost, whatever raised it (a playing client and
 /// a server, Studio 0.747): cost.rs RAISED for a plain error, the engine's own ("Argument 1 missing or nil", a member that is not,
@@ -333,7 +333,7 @@ pub(crate) unsafe fn charge_raised_extra(state: *mut ffi::lua_State, seconds: f6
     }
 }
 
-/// Charges what a client spends on a script's error that ree has no throw for, past the call (cost.rs CONVERSION_FAILED, a failed
+/// Charges what a client spends on a script's error that r-engine has no throw for, past the call (cost.rs CONVERSION_FAILED, a failed
 /// conversion that raises nothing; CONNECT_FAILED_LOGGED, an error the engine logs), as an engine charge: nothing while the clock is
 /// muted.
 pub(crate) fn charge_error_work(engine: &crate::Engine, seconds: f64) {
@@ -345,7 +345,7 @@ pub(crate) fn charge_error_work(engine: &crate::Engine, seconds: f64) {
 }
 
 /// Whether an error the running C function raises now goes back to the engine's own Luau: its caller is a chunk of the engine's
-/// (`rur.*`, `ree.*`, mlua's own), or a C function such a chunk called.
+/// (`r-interface.*`, `r-engine.*`, mlua's own), or a C function such a chunk called.
 unsafe fn raised_into_engine(state: *mut ffi::lua_State) -> bool {
     fn engine_chunk(frame: &ffi::lua_Debug) -> bool {
         if frame.source.is_null() {

@@ -1,4 +1,4 @@
--- parity: rur-time=40
+-- parity: r-interface-time=40
 -- Transition timing past style_motion: a zero time with a delay, a negative delay (with and without time, reversed part way),
 -- a change while the delay runs (to another value, back to the start), every easing style and direction against TweenService's
 -- GetValue, and the signals of a pseudo-instance's transition. Printed: where each case ends, and on a client every frame's

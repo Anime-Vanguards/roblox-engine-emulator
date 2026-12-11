@@ -1,4 +1,4 @@
-//! `ree record --service ...` / `ree run --service ...`: the command run by the service of this
+//! `r-engine record --service ...` / `r-engine run --service ...`: the command run by the service of this
 //! build and environment ([`super`]) when one runs, or when jobs come in a burst ([`BURST`]): then it
 //! is started (once, under a lock, detached from the caller) when missing. The client prints what the
 //! command printed and exits with its code. It runs the command itself otherwise (a lone job), when
@@ -18,7 +18,7 @@ use crate::{launch, record::run as command};
 
 const START_TIMEOUT: Duration = Duration::from_secs(60);
 
-/// `ree record|run --service <args>`: the exit code.
+/// `r-engine record|run --service <args>`: the exit code.
 pub fn cli(argv: &[String], record: bool) -> i32 {
     let started = Instant::now();
     let args: Vec<String> = launch::split_equals(argv).into_iter().filter(|arg| arg != "--service").collect();
@@ -62,7 +62,7 @@ pub fn cli(argv: &[String], record: bool) -> i32 {
 }
 
 /// The command run by this process after all, on a thread with an engine's stack ([`command::on_run_stack`]): the client
-/// itself asks a service and prints its reply, which the thread it was called on is enough for (the `ree` binary calls
+/// itself asks a service and prints its reply, which the thread it was called on is enough for (the `r-engine` binary calls
 /// it on the process's first thread, with 1 MiB). The charge tally (`R_INTERFACE_CHARGE_TALLY`) is the thread's that ran the
 /// engine, so it is printed from there.
 fn run_here(args: &[String], record: bool) -> i32 {
@@ -94,7 +94,7 @@ fn burst(state_dir: &Path, build: &str, env: &str) -> bool {
     previous.is_some_and(|previous| now.saturating_sub(previous) <= BURST.as_millis())
 }
 
-/// `ree serve --warm [engine options]`: this build's service for this environment (started when
+/// `r-engine serve --warm [engine options]`: this build's service for this environment (started when
 /// missing) reads in what a first recording of the project reads (record::run::warm); prints its
 /// JSON summary. The exit code: 0 when warm, 1 when there is no service or the warm-up failed.
 pub fn warm(args: &[String]) -> i32 {
@@ -174,7 +174,7 @@ pub fn absolute_paths(args: &[String]) -> Vec<String> {
     result
 }
 
-/// The service a record names, when its process still runs a ree binary. A record outlives a service
+/// The service a record names, when its process still runs an r-engine binary. A record outlives a service
 /// that did not exit by itself (a crash, a kill, a reboot), and connecting to a port nothing listens
 /// on takes Windows ~0.5 s per attempt.
 fn read_info(path: &Path) -> Option<ServiceInfo> {
@@ -198,7 +198,7 @@ fn alive(pid: u32) -> bool {
     }
     let mut code = 0u32;
     let running = unsafe { GetExitCodeProcess(process, &mut code) } != 0 && code == STILL_ACTIVE;
-    // (a pid another process has since: its image is not a ree binary)
+    // (a pid another process has since: its image is not an r-engine binary)
     let mut name = [0u16; 1024];
     let mut size = name.len() as u32;
     let image = (unsafe { QueryFullProcessImageNameW(process, 0, name.as_mut_ptr(), &mut size) } != 0).then(|| String::from_utf16_lossy(&name[..size as usize]));
@@ -295,7 +295,7 @@ enum ServiceBinary {
     /// The binary itself, at its own path. Unix: a running program's file can be removed and replaced, and the
     /// process keeps the file it started from.
     Itself,
-    /// Another name of the binary's file in the state dir (`<state dir>/bin/ree-<build>.exe`, a hard link), and a
+    /// Another name of the binary's file in the state dir (`<state dir>/bin/r-engine-<build>.exe`, a hard link), and a
     /// copy where no link can be made (another volume, a file system without links). Windows keeps the last name of a
     /// running program's file and lets every other name go: Cargo and an installer that remove or rename the binary
     /// before they write the new one go on working, and the service's own name keeps the old file until it exits
@@ -306,7 +306,7 @@ enum ServiceBinary {
     Link,
     /// A copy in the state dir, the binary's own file left alone: for a binary something writes over in place while
     /// its services run. A virus scanner reads every new copy of an executable in full (Windows Defender: half a
-    /// second of CPU and of wall time for each copy of ree), and a link to a file it has read is no new file to it.
+    /// second of CPU and of wall time for each copy of r-engine), and a link to a file it has read is no new file to it.
     Copy,
 }
 
@@ -397,7 +397,7 @@ fn lock_bin(state_dir: &Path) -> Result<BinLock, String> {
     Ok(BinLock(file))
 }
 
-/// The file a service of `build` runs in the state dir (`<state dir>/bin/ree-<build>.exe`), made when missing: with
+/// The file a service of `build` runs in the state dir (`<state dir>/bin/r-engine-<build>.exe`), made when missing: with
 /// `link` a hard link to the binary `exe` where one can be made, else a copy of it ([`ServiceBinary`]). Other builds'
 /// files there are removed once not running.
 #[cfg(test)]
@@ -412,7 +412,7 @@ fn service_binary(exe: &Path, state_dir: &Path, build: &str, link: bool) -> Resu
 /// process runs from, and elsewhere the process keeps the file whatever happens to its name).
 ///
 /// A file already there under the build's name is used only when it is the binary as asked for ([`usable`]); else it
-/// is replaced, or, when a running service holds it, the build's second name (`ree-<build>-copy.exe`) is used the
+/// is replaced, or, when a running service holds it, the build's second name (`r-engine-<build>-copy.exe`) is used the
 /// same way.
 fn service_binary_held(exe: &Path, state_dir: &Path, build: &str, link: bool) -> Result<(PathBuf, BinLock), String> {
     let bin_lock = lock_bin(state_dir)?;
@@ -496,7 +496,7 @@ fn remove_other_builds(directory: &Path, keep: Option<&str>, live_builds: &[Stri
 fn source() -> Option<String> {
     let exe = std::env::current_exe().ok()?;
     // Hand the service the checkout-matching candidate when either the unresolved launch path (junctioned
-    // or symlinked `target`) or the resolved executable (symlinked binary such as `~/.local/bin/ree`) is
+    // or symlinked `target`) or the resolved executable (symlinked binary such as `~/.local/bin/r-engine`) is
     // inside a checkout; otherwise keep the unresolved launch path.
     Some(crate::service_source(&exe).display().to_string())
 }
@@ -622,7 +622,7 @@ mod tests {
     /// A record whose process is gone, or whose pid another program has now, names no service.
     #[test]
     fn a_dead_or_foreign_pid_is_no_service() {
-        assert!(!alive(std::process::id()), "this test binary is not a r-engine binary");
+        assert!(!alive(std::process::id()), "this test binary is not an r-engine binary");
         let mut child = std::process::Command::new("cmd").args(["/C", "exit 0"]).spawn().unwrap();
         let pid = child.id();
         child.wait().unwrap();

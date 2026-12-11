@@ -1,4 +1,4 @@
-// The release archive: SOURCE.md and ree-<version>-<os>-<arch>.zip.
+// The release archive: SOURCE.md and r-engine-<version>-<os>-<arch>.zip.
 //
 //   node tools/release/package.mjs --binary <path> --version <version> --os <os> --arch <arch> \
 //       --licenses <file> --out <dir> [--commit <SHA>]

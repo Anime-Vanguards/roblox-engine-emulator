@@ -3,7 +3,7 @@
 -- among the call's other checks, on PhysicsService, the Workspace and a WorldModel. Each line is the call's outcome, then
 -- the first line of each warning LogService.MessageOut brought within three frames (the stack's own lines are left out,
 -- and so is the notice a deprecated member gives once a session). In Studio a warning reaches MessageOut within one
--- task.wait(); ree delivers one that has a stack a frame later, and the three frames leave room for that, not for Studio.
+-- task.wait(); r-engine delivers one that has a stack a frame later, and the three frames leave room for that, not for Studio.
 -- Removes every group it makes.
 local LogService = game:GetService("LogService")
 local PhysicsService = game:GetService("PhysicsService")

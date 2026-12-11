@@ -31,7 +31,7 @@
 //! - **Who makes it.** A player's own tool that comes into its character from its Backpack (a new one made there and moved in the
 //!   same frame too) its client grips, in the client's own form (the matrix's last zero -0), and the server takes the client's grip
 //!   2 to 3 frames later, as it crossed the network (+0 there): a frame later than a remote event the client fired as the tool
-//!   arrived. ree's loopback client sends its grip to the server in the frame after it made it ([`send_grips`], [`grip_arrived`]):
+//!   arrived. r-engine's loopback client sends its grip to the server in the frame after it made it ([`send_grips`], [`grip_arrived`]):
 //!   two frames after the server's call at the bridge's latency of one. A server with no client for the player makes the client's
 //!   form at once, and a client run with no server grips every tool itself, its own player's in its own form, any other as the
 //!   server's copy would read. Every other tool the server grips at once (one from the Workspace, ReplicatedStorage or
@@ -41,7 +41,7 @@
 //!   several.
 //! - **Its removal.** As the tool leaves, a server destroys the grip holding its handle in the model's arm (its own, the client's
 //!   that arrived, or one left from before) before Unequipped; a client removes its own, and its copy of the server's, after the
-//!   tool's AncestryChanged ([`moved`]). ree's loopback server sends that removal after the tool's move (which replicate.rs logs at
+//!   tool's AncestryChanged ([`moved`]). r-engine's loopback server sends that removal after the tool's move (which replicate.rs logs at
 //!   the move's end): a client that took the move has taken the grip away already; one whose tool its own move took out (to nil,
 //!   destroyed) takes it away so.
 //! - **Several.** Parent writes may put two tools in one character, each equipped. EquipTool first puts every Tool in the model into
@@ -64,7 +64,7 @@
 //!   one an NPC holds stays), and the client takes that move; one from elsewhere (ReplicatedStorage) it moves itself. Its own grip
 //!   it takes away after the tool's AncestryChanged when the tool goes elsewhere in the DataModel than the Workspace (its Backpack,
 //!   ReplicatedStorage); for a drop, and a grip of the server's, the server's removal reaches it 2 frames on; one whose tool went to
-//!   nil or was destroyed stays. ree's loopback client sends these on its bridge (Msg::Tool); its server sends the client's own move
+//!   nil or was destroyed stays. r-engine's loopback client sends these on its bridge (Msg::Tool); its server sends the client's own move
 //!   back to no client but the others (replicate.rs).
 //!
 //! The engine's own step: the moves EquipTool and UnequipTools make are the calling script's to pay (a reparent's prices); the grip

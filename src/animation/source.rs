@@ -1,5 +1,5 @@
-//! Where an Animation's keyframes come from. A host turns loading on ([`enable`]; `ree record` /
-//! `ree run` do); without it every track plays without keyframes, as before tracks ran (rur's
+//! Where an Animation's keyframes come from. A host turns loading on ([`enable`]; `r-engine record` /
+//! `r-engine run` do); without it every track plays without keyframes, as before tracks ran (r-interface's
 //! golden runs, a WebAssembly host). An AnimationId resolves, first match wins, to:
 //!
 //! 1. a clip registered in this engine: KeyframeSequenceProvider:RegisterKeyframeSequence and
@@ -12,7 +12,7 @@
 //!    which handles any authentication), written into that cache (features `bundles`; not `--offline`
 //!    beyond what the worker's own cache holds).
 //!
-//! Decoded clips are kept per process by file and stamp (a warm `ree serve` decodes each once).
+//! Decoded clips are kept per process by file and stamp (a warm `r-engine serve` decodes each once).
 //! An id that resolves nowhere is warned about once per engine and its tracks have Length 0.
 //!
 //! The file's clip is a KeyframeSequence or a CurveAnimation ([`super::curve_clip`]).

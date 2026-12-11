@@ -28,7 +28,7 @@ impl LuaExportsTable for NumberRange {
         // Roblox's documentation: "The minimum must be less than or equal to maximum" (not measured
         // in Studio; the message is rbxmk's wording). Lune swapped the two instead.
         // (the minimum checked as a client's Luau checks it, naming the constructor; a maximum that is no number is none:
-        // Studio 0.747, ree's tools/parity/probes/datatype_errors.luau)
+        // Studio 0.747, r-engine's tools/parity/probes/datatype_errors.luau)
         let number_range_new = |lua: &Lua, args: LuaMultiValue| {
             let min = ctor_number(lua, &args, 1, "new")? as f32;
             match args.get(1).and_then(|value| luau_number(lua, value)).map(|max| max as f32) {

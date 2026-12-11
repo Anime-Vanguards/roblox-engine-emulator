@@ -1,4 +1,4 @@
-//! The Sound rules of sound.rs as a 0.747 client and server showed them (each test names what it keeps), run as `ree run`
+//! The Sound rules of sound.rs as a 0.747 client and server showed them (each test names what it keeps), run as `r-engine run`
 //! harnesses on own Ogg Vorbis and MP3 tones (tests/data/sounds) placed in the run's download cache, so no asset is fetched.
 
 use std::path::Path;
@@ -58,7 +58,7 @@ local function Frames(N)
 end
 "#;
 
-/// The printed lines of a `ree run` harness (`context`: play's client or server, or loopback with `{ Server, Client }` sides,
+/// The printed lines of an `r-engine run` harness (`context`: play's client or server, or loopback with `{ Server, Client }` sides,
 /// each line then `side: text`), with the tones in its download cache.
 fn lines_of(name: &str, context: &str, source: &str) -> Vec<String> {
     lines_with(name, context, source, &[], &[])

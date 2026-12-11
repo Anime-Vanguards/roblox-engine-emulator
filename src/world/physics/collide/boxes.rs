@@ -19,7 +19,7 @@ fn feature(v: Vec3, omit: usize) -> u32 {
 // Studio 0.747, box-ties: centered face ties prefer local Z, then Y, then X. Off-centre, a bit-equal tie between two
 // off-centre axes goes to the higher one too, as the common-frame path in `boxes_with` breaks it: in
 // nextgen-triage/animation-constraint-pull two unit cubes sit at (-d, d, -0.073) from each other, x and y tie exactly, and
-// Studio pushes them apart along y (frame 1 px 0.228; ree's old pick, x, gave 0.285).
+// Studio pushes them apart along y (frame 1 px 0.228; r-engine's old pick, x, gave 0.285).
 fn minimum_face(depths: Vec3, centers: Vec3, half: Vec3) -> usize {
     let first = depths.min_position();
     if centers[first] == 0.0 {
@@ -356,7 +356,7 @@ pub(super) fn boxes_held(a: Vec3, pa: &Pose, b: Vec3, pb: &Pose, margin: f32, ou
 /// alone, after `round`; an edge winner it admits is `race_edge`'s point, and an admitted face winner keeps `boxes_with`'s
 /// points, read with the margin widened to eps when it touches no closer.
 ///
-/// Open lead, pair order: an admitted edge winner's point depends on which box is A. ree's A is the collider in the
+/// Open lead, pair order: an admitted edge winner's point depends on which box is A. r-engine's A is the collider in the
 /// lower `Bodies::shapes` slot (broad.rs builds `Pair(min, max)`); slots go out as assemblies are installed, and a freed
 /// range is reused first-fit, so A is usually the assembly installed first. On Slope26.2_41D that is the ramp, and the
 /// point turns the box 3.7:1 about z and x as Studio's does; with the box as A it would turn 1:2. Studio's own order is

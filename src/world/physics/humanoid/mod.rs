@@ -606,7 +606,7 @@ impl rows::Source for Motors {
                 r.floor_velocity = linear + angular.cross(r.floor_offset);
                 // NextGen (HUMANOID-O, Studio 0.749): an anchored floor's velocity reaches the controller as the Humanoid
                 // step saw it. platforms/belt-24 writes the belt's velocity at PH40; Studio's rig stays at rest through f40
-                // and takes 14.4207020 in f41, where ree's took it in f40. Off with R_ENGINE_HUMANOID_O_BELT=0.
+                // and takes 14.4207020 in f41, where r-engine's took it in f40. Off with R_ENGINE_HUMANOID_O_BELT=0.
                 r.floor_lag = Vec3::ZERO;
                 if step.next_generation && !mobile && motion::belt_rule_enabled()
                     && let Some((_, _, l, a)) = r.latched_floor.filter(|f| f.0 == step.state.sched.frame && f.1 == s.part) {
@@ -640,7 +640,7 @@ impl rows::Source for Motors {
             // NextGen (L4-HUMANOID): the rule holds without the paired-translation tracker (`isolated_floor` is only set when
             // R_ENGINE_HUMANOID_PAIRED_TRANSLATION=1): Humanoid rigs step 2-tick pairs of their own. measure-humanoid/pose-rate-*
             // (Gravity 0, a Running R6 written 0.125 above its target at +2.8846159 stud/s, the tie of pulls_down): Studio pulls
-            // it back and coasts down at -2.8849559 from f25; without the rule ree held +2.8846159 and rose (cluster S11).
+            // it back and coasts down at -2.8849559 from f25; without the rule r-engine held +2.8846159 and rose (cluster S11).
             // Off with R_ENGINE_HUMANOID_RETURN=0.
             let still_anchored_floor = floor.is_some_and(|s| step.inverse_mass(s.body) == 0.0 && step.velocities(s.body) == (Vec3::ZERO, Vec3::ZERO));
             // The tracker's own exclusions hold here too: no incoming impulse (external-forces kept an impulse's speed for two
@@ -718,7 +718,7 @@ impl rows::Source for Motors {
                 // NextGen (HUMANOID-O, Studio 0.749, with the climb cadence): the walk-off starts in the frame whose
                 // Humanoid step already reports the floor. measure-humanoid/climbing away: FloorMaterial turned Concrete
                 // at h114 in all four residues and the rig turned and drove outward from f114, not in f113's physics,
-                // where ree first senses the floor.
+                // where r-engine first senses the floor.
                 walking_off = sensed && along < 0.0
                     && (r.floor_at_step || !(step.next_generation && motion::climb_cadence_enabled()));
                 let wanted = if walking_off { 0.0 } else { 0.7 * drive.speed * along };
@@ -825,7 +825,7 @@ impl rows::Source for Motors {
                 // rider's velocity against the full floor velocity and puts a tenth of the impulse on the floor.
                 // measure-humanoid/free-floor-reaction: a 4x1x4 block on a k 4000 spring sagged 0.0613 under a 12.6-mass R6
                 // (its full weight would be 0.618). machines/passenger-elevator: the rider kept pace with an 8 stud/s servo
-                // deck. ree's rows are symmetric, so this is a stand-in. The floor end is scaled by 0.1, and for a floor
+                // deck. r-engine's rows are symmetric, so this is a stand-in. The floor end is scaled by 0.1, and for a floor
                 // outside the rig's own model the target adds the other 0.9 of the start-of-tick floor speed. That is exact
                 // for a floor driven from outside. A floor in the rig's own model keeps the plain target, which approximates
                 // the self-supported case. drive-rebuild-probe limbscol: a rig on its own freed, socketed legs rose at
@@ -840,7 +840,7 @@ impl rows::Source for Motors {
                 }
                 // NextGen (L4-HUMANOID, Studio 0.749): Studio solves no row for a rig standing on its own legs (CORE-O's
                 // L6-rowset: drive-rebuild-probe, rock-burst-ghost-player and ground-stand-drop log no Humanoid rows until
-                // f10-16). Its support is a force inside the root's inertial velocity. ree's solved row kept its 1e-7 joint
+                // f10-16). Its support is a force inside the root's inertial velocity. r-engine's solved row kept its 1e-7 joint
                 // compliance, so a standing root held vy -2^-23 (2 ulps of g·h) where Studio holds 0: 79 rows of clusters
                 // S4/S6 on main 20be662ad. On a still anchored floor, with no contact candidate and no incoming impulse, the
                 // speed replaces the root's vertical inertial velocity after gravity, and the row carries no impulse. With a

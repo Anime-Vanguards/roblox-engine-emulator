@@ -1,4 +1,4 @@
-// Clock coordinates below use ree frames (1/60 s). The physics scheduler reports
+// Clock coordinates below use r-engine frames (1/60 s). The physics scheduler reports
 // both rounded forms of its 1/240 s quantum. Other finite steps keep their measured dt.
 const tolerance = 1e-9;
 
@@ -78,7 +78,7 @@ function sampleItems(items, points, lastNative, stats) {
 				sampledSource.add(hi);
 			}
 		}
-		// A body can be born and disappear completely between two ree samples.
+		// A body can be born and disappear completely between two r-engine samples.
 		// Account for every observed present/gone run inside common physical time.
 		let run = null;
 		for (const [ph, row] of source) {

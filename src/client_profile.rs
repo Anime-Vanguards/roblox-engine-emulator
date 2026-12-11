@@ -249,7 +249,7 @@ impl Localization {
 /// The game the client joined (`game`).
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Game {
-    /// game.PlaceId (`--place-id`). Unset: the project's (rur.json `placeIds`, a declared place id), else 0
+    /// game.PlaceId (`--place-id`). Unset: the project's (r-interface.json `placeIds`, a declared place id), else 0
     pub place_id: Option<f64>,
     /// game.GameId. Unset: 0
     pub game_id: Option<f64>,
@@ -266,7 +266,7 @@ pub struct Game {
     /// game.PrivateServerOwnerId. Unset: 0
     pub private_server_owner_id: Option<f64>,
     /// The place streams (Workspace.StreamingEnabled) with this StreamingTargetRadius (`--streaming`). Unset: the project's
-    /// (rur.json `streamingTargetRadius`), else no streaming
+    /// (r-interface.json `streamingTargetRadius`), else no streaming
     pub streaming_target_radius: Option<f64>,
 }
 

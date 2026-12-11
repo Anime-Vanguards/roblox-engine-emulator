@@ -20,7 +20,7 @@ fn start() -> (Lua, Rc<Engine>) {
     let engine = Engine::new(Options::default()).expect("engine");
     let lua = Lua::new();
     engine_lua::start(&lua, &engine).expect("start");
-    // (interpreted, as `ree run` and `ree record` run modules: every instruction is the interpreter's)
+    // (interpreted, as `r-engine run` and `r-engine record` run modules: every instruction is the interpreter's)
     engine_lua::modules::interpret_all(&lua, &engine);
     (lua, engine)
 }
@@ -455,7 +455,7 @@ fn heap_profile_with_garbage(churn: u32) -> serde_json::Value {
     json
 }
 
-/// `ree profile diff` headlines the reachable heap: two runs that hold the same data, one leaving 20,000 tables of
+/// `r-engine profile diff` headlines the reachable heap: two runs that hold the same data, one leaving 20,000 tables of
 /// garbage the collector has not swept, have the same heap at the end, and the garbage is a figure of its own (before,
 /// the headline counted it: +42 % for a UI module whose reachable heap had not moved).
 #[test]
@@ -662,7 +662,7 @@ fn the_timeline_has_a_row_a_frame() {
     assert!(rows.iter().all(|row| row[column("work_ms")].as_f64().unwrap() > 0.0), "each frame's handler did work");
 }
 
-/// Runs `ree run` in this process on a harness (`source`), with a game module mounted at ReplicatedStorage.Game.Spin
+/// Runs `r-engine run` in this process on a harness (`source`), with a game module mounted at ReplicatedStorage.Game.Spin
 /// (`game`), under `--profile <kinds>`: profile.json and the report page
 #[inline(never)]
 fn run_profiled_page(name: &str, source: &str, game: &str, kinds: &str, seconds: &str) -> (serde_json::Value, String) {
@@ -674,7 +674,7 @@ fn run_profiled_page(name: &str, source: &str, game: &str, kinds: &str, seconds:
     let out = dir.join("profile");
     let mount = format!("ReplicatedStorage/Game={}", dir.join("game").to_string_lossy().replace('\\', "/"));
     let args: Vec<String> = ["--harness", harness.to_str().unwrap(), "--mount", &mount, "--seconds", seconds, "--profile", kinds, "--profile-out", out.to_str().unwrap()].iter().map(|arg| arg.to_string()).collect();
-    // (on a thread with a service worker's stack, as the ree binary runs its commands)
+    // (on a thread with a service worker's stack, as the r-engine binary runs its commands)
     let code = std::thread::Builder::new().stack_size(64 << 20).spawn(move || crate::record::run::cli_in_process(&args, &crate::launch::Host::default(), false)).unwrap().join().unwrap();
     assert_eq!(code, 0, "r-engine run {name}");
     let json: serde_json::Value = serde_json::from_str(&std::fs::read_to_string(out.join("profile.json")).unwrap()).unwrap();
@@ -863,7 +863,7 @@ fn inlined_functions_count_their_calls_where_their_copies_run() {
     assert_eq!(inlined_here.len(), 1, "only leaf was inlined: {inlined_here:?}");
 }
 
-/// ree's own caches are counted while a profile asks, under the summary's "emulator": a property read twice hits the member
+/// r-engine's own caches are counted while a profile asks, under the summary's "emulator": a property read twice hits the member
 /// dispatch the second time, and an Instance pushed again hits its userdata; a member name's atom is a miss when the VM looks a
 /// new string up by its bytes (1,000 keys made at run time: 1,000 misses), a hit when read off the string. What they say of the
 /// game itself is listed as its facts: the instances the scripts touched, the datatype property reads.
@@ -951,7 +951,7 @@ fn a_kind_the_suite_does_not_know_is_refused() {
     assert!(!profiler::phases_requested(&args(&["--profile", "memroy"])));
 }
 
-/// A profile of the boundary kind (as rur asks for `--profile boundary`) of a script that writes and reads a part, into
+/// A profile of the boundary kind (as r-interface asks for `--profile boundary`) of a script that writes and reads a part, into
 /// a profile folder that does not exist yet: its summary and the folder
 #[inline(never)]
 fn boundary_profile(name: &str) -> (String, std::path::PathBuf) {
@@ -1068,7 +1068,7 @@ fn harness_profile(name: &str, watched: u32, phases: Option<&str>) -> (String, s
     profiler::phase("steady");
     run(&lua, &engine, "ReplicatedStorage.Scene.Attack", &spin("attack", 20000));
     run(&lua, &engine, "ReplicatedStorage.RInterfaceFixtures.Clip", &spin("watch", watched));
-    // (the engine's chunk that calls a harness, as `ree record` names it)
+    // (the engine's chunk that calls a harness, as `r-engine record` names it)
     run(&lua, &engine, "r-interface.record", &spin("drive", 3000));
     profiler::phase("after");
     run(&lua, &engine, "ReplicatedStorage.Scene.Idle", &spin("idle", 5000));

@@ -161,7 +161,7 @@ end
 -- The default R15 body (StarterPlayer.GameSettingsAvatar R15, no StarterCharacter): what a 0.747 server builds without the
 -- avatar's appearance in a place that upgrades its characters' joints, in its order, each value as read off the live instances
 -- (tools/parity/probes/loopback/character_r15.luau, two captures alike; a value its class has by default is left out). These are measured numbers: the meshes', the face's and the
--- cages' ids are the content ids a client reads as text, and ree stores no asset of them nor fetches one. Each { class, name,
+-- cages' ids are the content ids a client reads as text, and r-engine stores no asset of them nor fetches one. Each { class, name,
 -- values, children }; a value { "<path>" } names another instance of the body (a joint's attachment, a NoCollisionConstraint's
 -- part). The parts take their places from their joints, walked from the root part (R15Rig).
 local V, F = Vector3.new, CFrame.new
@@ -454,7 +454,7 @@ local function BuildR15(Upgraded)
 			end
 		end
 		-- (a body MeshPart's InitialSize, the size its mesh was made at, which MeshSize reads and a client scales the mesh by
-		-- (Size / InitialSize): each part's Size here, its mesh's box to the last float32 bit (each mesh's vertices read in ror);
+		-- (Size / InitialSize): each part's Size here, its mesh's box to the last float32 bit (each mesh's vertices read in r-object);
 		-- a scaled body keeps it. Without it a renderer took MeshPart's default, 1 x 1 x 1, and drew the meshes Size times too big)
 		if Entry[1] == "MeshPart" then
 			RawSet(X, "InitialSize", Entry[3].Size, true)
@@ -546,7 +546,7 @@ end
 
 -- The avatar's appearance put on a default rig: the description's copy (R15's scale values before it, in the order a server
 -- makes them) under the Humanoid and Body Colors after the scripts (an R6 rig's parts coloured so). Offline the avatar is a blank
--- HumanoidDescription; its body, clothes and accessories are assets ree does not load.
+-- HumanoidDescription; its body, clothes and accessories are assets r-engine does not load.
 local SCALES = { { "BodyTypeScale", "BodyTypeScale" }, { "BodyProportionScale", "ProportionScale" }, { "BodyWidthScale", "WidthScale" }, { "BodyHeightScale", "HeightScale" }, { "BodyDepthScale", "DepthScale" }, { "HeadScale", "HeadScale" } }
 function Rigs.Dress(Model, Humanoid, Description, R6)
 	if Humanoid then

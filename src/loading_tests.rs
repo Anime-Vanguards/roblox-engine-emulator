@@ -528,7 +528,7 @@ fn native_loadmodule_template_cache_isolates_envs_and_invalidates_on_change() {
 fn loadmodule_without_native_loads_each_chunk_in_its_own_environment() {
     let engine = Engine::new(Options { load_module: true, ..Options::default() }).expect("engine");
     let lua = Lua::new();
-    // as `ree run` and `ree record` load modules: interpreted, in safe environments whose imports resolve at load
+    // as `r-engine run` and `r-engine record` load modules: interpreted, in safe environments whose imports resolve at load
     engine_lua::modules::interpret_modules(&engine);
     engine_lua::start(&lua, &engine).expect("start");
     let source = format!(

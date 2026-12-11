@@ -2368,7 +2368,7 @@ impl Dom {
         self.shape_changed(to);
     }
 
-    /// Puts `parent`'s children in `order`, a permutation of them (rur replays a place's Studio order: its engine/order.rs), each at
+    /// Puts `parent`'s children in `order`, a permutation of them (r-interface replays a place's Studio order: its engine/order.rs), each at
     /// its new place. Moves nothing's version: the caller bumps `child_version` and `structure_version` when anything moved.
     pub fn reorder_children(&mut self, parent: InstanceId, order: &[InstanceId]) {
         self.forget_child_names(parent);

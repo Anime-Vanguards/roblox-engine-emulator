@@ -65,7 +65,7 @@ impl Metric {
     pub fn label(self, p: &Profile) -> String {
         match self {
             Metric::Work => "Studio work".into(),
-            // (a newer ree weighs host time samples by the run thread's CPU time)
+            // (a newer r-engine weighs host time samples by the run thread's CPU time)
             Metric::Time if p.raw.time.as_ref().and_then(|t| t.weight.as_deref()) == Some("thread CPU") => "host CPU time".into(),
             Metric::Time => "host time".into(),
             Metric::Insns => "instructions".into(),

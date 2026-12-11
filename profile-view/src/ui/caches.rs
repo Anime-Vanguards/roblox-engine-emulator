@@ -1,5 +1,5 @@
 //! Caches: Luau's inline caches by kind and by call site (the hit rate of the lookups a table serves, what the rest did, what
-//! the work clock charged and what the uncharged outcomes cost), and ree's own caches.
+//! the work clock charged and what the uncharged outcomes cost), and r-engine's own caches.
 
 use ratatui::{
     buffer::Buffer,
@@ -153,7 +153,7 @@ pub fn draw(buf: &mut Buffer, area: Rect, app: &mut App, theme: &Theme) {
     if r_engine_height == 0 {
         return;
     }
-    // ree's own caches
+    // r-engine's own caches
     let inner = kit::draw_panel(buf, parts[2], kit::panel(theme, "r-engine's caches", "the emulator's own", false));
     let cols = [col("cache", 20), col_r("hit rate", 9), col_r("lookups", 12), col_r("misses", 10), col_r("evicted", 10), col_fill("what it keeps", 1)];
     let rows = r_engine

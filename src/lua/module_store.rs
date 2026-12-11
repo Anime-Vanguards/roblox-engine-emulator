@@ -85,7 +85,7 @@ const PUBLISH_RETRY_MS: u64 = 500;
 const LIST_INTERVAL_MS: u64 = 200;
 
 static DEFERRED_FLUSH: AtomicBool = AtomicBool::new(false);
-/// True during in-process `ree run --batch`, where all worker threads share one `Store`: a job's end publishes without
+/// True during in-process `r-engine run --batch`, where all worker threads share one `Store`: a job's end publishes without
 /// waiting for the lock (a later job's end, or the batch's, publishes what is left).
 static SUPPRESS_PER_RUN_FLUSH: AtomicBool = AtomicBool::new(false);
 
@@ -920,7 +920,7 @@ fn for_each_store(mut f: impl FnMut(&Store)) {
 }
 
 pub(crate) fn flush_all() {
-    // (between the jobs of an in-process `ree run --batch`, whose worker threads share one Store, or of a long-lived
+    // (between the jobs of an in-process `r-engine run --batch`, whose worker threads share one Store, or of a long-lived
     // worker: publish when no other thread or process is publishing, and leave the rest to a later job's end or to
     // the final flush; a one-shot run waits, its exit is next)
     if SUPPRESS_PER_RUN_FLUSH.load(Ordering::Relaxed) || DEFERRED_FLUSH.load(Ordering::Relaxed) {

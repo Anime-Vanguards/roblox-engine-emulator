@@ -542,9 +542,9 @@ unsafe extern "C-unwind" fn allocating(state: *mut mlua::ffi::lua_State, _block:
     });
 }
 
-/// Runs a step of ree's own engine (the Animator, joint and physics steps the scheduler makes between a
+/// Runs a step of r-engine's own engine (the Animator, joint and physics steps the scheduler makes between a
 /// frame's Luau handlers, the recorder's sampling) and, in the host-time profile, books its time to
-/// `phase;(ree engine step: name)` instead of to the next Luau safepoint, where they made a spring module's
+/// `phase;(r-engine engine step: name)` instead of to the next Luau safepoint, where they made a spring module's
 /// PreSimulation and PostSimulation handlers and a Stepped handler's first native line look like 25-57 % of a frame
 /// (the same time with no springs and no enemies), and a recorder's walk the first handler's loop line. Luau a step
 /// runs is booked as its own (the VM's enter and leave hook).

@@ -1,9 +1,9 @@
-// A recording of NaNs and infinities is one r-object draws: `ree record` writes no `null` for them,
-// and `ror render` and `ror video` take the recording while they are current.
+// A recording of NaNs and infinities is one r-object draws: `r-engine record` writes no `null` for them,
+// and `r-object render` and `r-object video` take the recording while they are current.
 //
-//   node tests/r_object_playback.mjs <ree> <ror>
+//   node tests/r_object_playback.mjs <r-engine> <r-object>
 //
-// Not part of `cargo test`: it needs a built ror, which is a separate repository.
+// Not part of `cargo test`: it needs a built r-object, which is a separate repository.
 
 import { spawnSync } from "node:child_process";
 import { mkdtempSync, readFileSync, rmSync, writeFileSync, statSync } from "node:fs";

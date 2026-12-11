@@ -300,7 +300,7 @@ pub(super) fn birth_bands(bodies: &mut super::Bodies, islands: &mut super::Islan
 /// Studio 0.749 zz-probe/newborn-neighbor (CORE-O, residues 0 and 3): a part unanchored onto a free box resting on the
 /// floor, whose contact with the box solves on the part's fine birth ticks, promotes the box, and their island keeps
 /// 240 Hz until the first coarse start at least 60 ticks after the part's birth boundary. A cube unanchored 0.05 deep in
-/// the box on frame 14 stays fine through frame 29 at r0 and through frame 29's first tick at r3 (ree took 60 Hz from
+/// the box on frame 14 stays fine through frame 29 at r0 and through frame 29's first tick at r3 (r-engine took 60 Hz from
 /// frame 15 and crept 4 times faster, 1.9e-3 stud by frame 29); a cube or ball touching the box holds the same way at r0,
 /// where its contact comes inside the fine frame, and not at r3, where it comes on a coarse step. A newborn on an
 /// anchored floor alone takes its coarse rate on the boundary (unanchor-write-clock Launch). Only free bodies in contact
@@ -374,7 +374,7 @@ impl CorrectionRates {
         }
         // Studio 0.749 fuzz-reduce-c1/r1337-nocontact, r1350-nocontact and r1373-nocontact (r0 solver traces): a body born
         // off its PrismaticConstraint or CylindricalConstraint rail moves 0.2 to 0.28 stud onto it on each fine birth tick,
-        // and its island keeps 240 Hz across the birth boundary where its speed asks for 60 (ree took one 1/60 start there
+        // and its island keeps 240 Hz across the birth boundary where its speed asks for 60 (r-engine took one 1/60 start there
         // and promoted only after it). r1373's corner wedge reaches the rail on its second fine tick of frame 2 and takes
         // 60 Hz from frame 3. A mature joint whose end's last step was fine and corrected it by more than
         // `rows::FINE_CORRECTION_FLOOR` keeps its island fine from the frame start, and `release` frees it as it does an
@@ -521,7 +521,7 @@ const WRITTEN_STOP_CORRECTION: f32 = 0.015;
 /// (WA), a Part1-only write (WB) and both (ZW), and nothing else. Splitting every cut raised the peak error of a
 /// script cut with no write (joint-breaks/weld-break-overlap, 0.032 -> 0.129) and of death joint breaks
 /// (measure-humanoid/death-collision, characters/loose-limbs-stairs) on the full board.
-/// Phase 3 is not fitted: Studio's Part0 carries 3|2 ticks, ree 5|4 with the split and 4|4 without it, and the split
+/// Phase 3 is not fitted: Studio's Part0 carries 3|2 ticks, r-engine 5|4 with the split and 4|4 without it, and the split
 /// moves its position further from Studio there (0.67 against 0.58 stud). R_ENGINE_CUT_BIRTH_CLOCK=0 joins them again.
 fn split_halves(bodies: &super::Bodies, resting: &[super::body::BodyId], [a, b]: [super::body::BodyId; 2],
     first: usize) -> bool {
@@ -603,7 +603,7 @@ pub(super) fn nextgen_linear_stride(bodies: &super::Bodies, id: super::body::Bod
 /// off the four-tick grid take single ticks to it, and on the grid each constraint island takes the rate its own speed
 /// and spin ask for then, not the one its creation velocity gave at the frame start. At r2 the spinning `small` and `weak`
 /// balls keep 240 Hz on the grid tick while `centre` (pulled back to about its creation speed) and `large` take 60, and
-/// `centre` returns to 240 on the next tick by its speed; at r1 all three small balls keep 240. ree stepped all five at
+/// `centre` returns to 240 on the next tick by its speed; at r1 all three small balls keep 240. r-engine stepped all five at
 /// 60 Hz there, and a ball saturated at MaxForce 64 on 0.0038 mass ran away. The flight and contact bands have their own
 /// rules; this one is for newborns on the single-tick birth hold that a constraint links (`RateLink::Source`).
 /// R_ENGINE_NEXTGEN_CONSTRAINT_BIRTH_BAND=0 turns it off.
@@ -658,7 +658,7 @@ fn constraint_half_grid_enabled() -> bool {
 }
 
 /// Studio 0.749 fuzz-reduce-c1/r1121-noballast, -upright and -block (r0): a thin cylinder born at rest, pulled by a
-/// non-kinematic AnimationConstraint saturated at MaxForce 4 toward an anchored part, moves 11/10 of ree's four 1/240
+/// non-kinematic AnimationConstraint saturated at MaxForce 4 toward an anchored part, moves 11/10 of r-engine's four 1/240
 /// steps in frame 1 at the same velocity: Studio steps 1,1,2 (its spin passes the 120 Hz band within two ticks, 58 rad/s
 /// by frame 1). A newborn island a joint row holds that is still on its single-tick birth hold picks its band again on
 /// the even tick before its birth boundary, from the speed and spin its steps left, and on 120 Hz takes one two-tick
@@ -796,7 +796,7 @@ impl super::body::Assembly {
             if stride > self.stride && next <= super::cube_stride(incoming, speed_cut) { return None; }
         } else if matches!(self.flight_shape, super::FlightShape::Ball) {
             // FUZZ r1167-noweld (a 0.2-stud ball under VectorForce 24 and BodyPosition): Studio published five fine
-            // ticks in frame 2, so vx 86.94 there; without this branch ree published four (75.45, 10 studs off by f30).
+            // ticks in frame 2, so vx 86.94 there; without this branch r-engine published four (75.45, 10 studs off by f30).
             // Studio 0.749 mover-props/lineforce-inverse-square, both takes: Ball2 (2 studs) began frame 128 at
             // 31.01 stud/s and left its 60 Hz drive at 119.87, past the ball's 78 stud/s band. Studio kept the whole
             // 1/60 s impulse, moved the ball 1/120 s and stepped the rest of the frame at 120 Hz (x 11.7398415,
@@ -1118,7 +1118,7 @@ mod tests {
     fn nextgen_band_promotion_on_a_spring_does_not_hold() {
         // Studio 0.749 constraint-props/spring-stop-limits-off: a 2-stud block hangs from an anchored hook on a soft
         // SpringConstraint and falls nearly free. Its band narrows on frame 29 at residues 0 and 3, but the spring's rate
-        // source sets its clock: without a hold ree tracks Studio to 4.7e-7, and the hold put the block 0.177 off by
+        // source sets its clock: without a hold r-engine tracks Studio to 4.7e-7, and the hold put the block 0.177 off by
         // frame 40. A body tied to a rate source steps exactly as it does with the hold turned off.
         let runs = [true, false].map(|hold| (0..4u8).map(|residue| {
             let engine = Engine::new(Options { physics: true, physics_solver: Some(PhysicsSolver::NextGeneration),
@@ -1186,7 +1186,7 @@ mod tests {
     #[test]
     fn nextgen_a_thrown_ball_and_a_released_box_wake_the_sleepers_they_hit() {
         // A ball thrown after the boxes have slept, and a box released by Anchored = false onto one, each wake the
-        // sleeping box they hit. A sleeper is a solid obstacle in ree, so a wake that waits for a visitor to sink into it
+        // sleeping box they hit. A sleeper is a solid obstacle in r-engine, so a wake that waits for a visitor to sink into it
         // never fires.
         let engine = Engine::new(Options { physics: true, physics_solver: Some(PhysicsSolver::NextGeneration),
             mode: "play".into(), run_context: RunContext::Server, local_player: false, ..Options::default() }).unwrap();
@@ -1283,7 +1283,7 @@ mod tests {
             assert(workspace:GetNumAwakeParts() == 1, "the carried cube fell asleep")
             workspace.Body.Size = Vector3.new(2, 0.05, 2)
         "#);
-        // ree, like main before the old-weight rule, lands it with a dip to -0.17 on its fifth frame.
+        // r-engine, like main before the old-weight rule, lands it with a dip to -0.17 on its fifth frame.
         for _ in 0..10 {
             step();
             run(&vm, &engine, "assert(workspace.Body.Position.Y > -0.5, workspace.Body.Position)");
@@ -2050,7 +2050,7 @@ mod tests {
         // cubes, mu 0.4, e 0.5, gravity 196.2. Launch rests anchored on the floor and Gap 0.3 studs above it; both are
         // unanchored and written (60, -40, 0) on one frame. Launch solves its impact on a fine step and takes 60 Hz after
         // it. Gap keeps 120 Hz through its landing and joins the 60 Hz grid on the boundary after it. Open: at residues 1
-        // and 2 Studio's Gap keeps 120 Hz from the frame start to the 60 Hz grid, where ree has no step; a rule for every
+        // and 2 Studio's Gap keeps 120 Hz from the frame start to the 60 Hz grid, where r-engine has no step; a rule for every
         // contact island that widens off its grid broke measure-contact/step-flight (a 0.2-stud cube at 240 Hz waits).
         // Per residue, Launch's and Gap's step widths in fine ticks on the write frame and the frame after it.
         type Widths = [&'static [usize]; 2];

@@ -119,7 +119,7 @@ fn chat_active_reads_its_value_from_the_next_place_in_the_queue() {
     assert_eq!(lines, ["print: at once true", "print: deferred before true", "print: deferred after table 1", "print: later table 1", "print: nil nil"]);
 }
 
-/// A prompt for another player is Roblox's dialog, which ree has none of: it reports itself
+/// A prompt for another player is Roblox's dialog, which r-engine has none of: it reports itself
 #[test]
 fn a_prompt_of_another_player_reports_itself() {
     let (lines, missing) = run(r#"

@@ -984,7 +984,7 @@ struct MotionPiece<'a> {
     target: &'a str,
 }
 
-/// The pinning key at 0 of a part that stays put under one that moves (ror carries what is under a moving part).
+/// The pinning key at 0 of a part that stays put under one that moves (r-object carries what is under a moving part).
 fn pin_key(rest: &Affine3A) -> MotionKey {
     MotionKey { at: 0.0, cframe: encode::cframe_numbers(rest) }
 }

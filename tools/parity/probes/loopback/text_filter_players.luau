@@ -2,7 +2,7 @@
 -- Who TextService:FilterStringAsync and a TextFilterResult take for connected (public issue 76): the sender and the target in a
 -- PlayerAdded handler, while both are in the game, in a PlayerRemoving handler, and once the sender or the target has left; a result
 -- kept from before; and that a result does not reach a client. The second player is the real engine's second client, which runs
--- nothing; ree's server's harness lets it in (Context.Join).
+-- nothing; r-engine's server's harness lets it in (Context.Join).
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 --- server

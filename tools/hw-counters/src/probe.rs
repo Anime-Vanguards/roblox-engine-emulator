@@ -1,4 +1,4 @@
-//! `ree-hw-counters probe`: checks that each counter counts what its name says, through the service, on kernels whose
+//! `r-engine-hw-counters probe`: checks that each counter counts what its name says, through the service, on kernels whose
 //! counts are known: a loop of four instructions and one branch an iteration; random branches, half of which mispredict,
 //! beside the same loop always taken; loads that hit the L1 data cache; chases through a random cycle of cache lines in
 //! buffers that fit the L1, the L2, the L3, and none (each step a load that waits on the one before); arithmetic with no

@@ -195,7 +195,7 @@ test('a cell another board scores says elsewhere in place of its counts, and its
 test('a category without a coverage matrix renders the pinned pages', async () => {
 	const { createHash } = await import('node:crypto');
 	// (the pages this file's samples give without coverage, pinned since matching cases became green rows below the
-	// others: ror and rur, which never set coverage, keep them)
+	// others: r-object and r-interface, which never set coverage, keep them)
 	const pages = [renderSite(sample()), renderSite(rich(), results())];
 	assert.equal(createHash('sha256').update(JSON.stringify(pages)).digest('hex'), 'fc14a14f338e1591b4f4d52897dc2313c75dd74e4d523712c56db4a00f75415d');
 });

@@ -1,7 +1,7 @@
 -- parity: context=edit capture=studio identity=2
--- edit_points.luau line for line, run by ree at script identity 2 (`--identity 2`: an edit run whose code is a game script's)
+-- edit_points.luau line for line, run by r-engine at script identity 2 (`--identity 2`: an edit run whose code is a game script's)
 -- and compared with that probe's capture. Studio's edit session runs no identity-2 code; where it runs deferred work is the
--- session's own, whoever's code waits on it, so a game script's code in ree's edit run gets a plugin's order. Keep the two
+-- session's own, whoever's code waits on it, so a game script's code in r-engine's edit run gets a plugin's order. Keep the two
 -- files alike below these six lines: which RunService events fire, a task.defer chain from each resumption point, deferred
 -- events, timers due together and a deferred error, against the Heartbeats.
 local RunService = game:GetService("RunService")

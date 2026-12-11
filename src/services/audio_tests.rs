@@ -1,11 +1,11 @@
-//! The audio graph's rules (services/audio.rs) as a 0.747 client and server showed them, run as `ree run` harnesses; AudioPlayer
+//! The audio graph's rules (services/audio.rs) as a 0.747 client and server showed them, run as `r-engine run` harnesses; AudioPlayer
 //! cases play own tones (tests/data/sounds) placed in the run's download cache, so no asset is fetched.
 
 use std::path::Path;
 
 use crate::{launch::Host, record::run};
 
-/// The printed lines of a `ree run` of `source` (a harness body) in `context`, and its `missing` members
+/// The printed lines of an `r-engine run` of `source` (a harness body) in `context`, and its `missing` members
 fn run_lines(name: &str, context: &str, source: &str) -> (Vec<String>, Vec<String>) {
     let nanos = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_nanos();
     let dir = std::env::temp_dir().join(format!("r-engine-audio-{name}-{}-{nanos}", std::process::id()));

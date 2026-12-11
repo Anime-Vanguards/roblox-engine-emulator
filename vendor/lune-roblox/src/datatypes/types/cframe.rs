@@ -30,11 +30,11 @@ pub struct CFrame(pub Mat4);
 /// What Studio spends on each CFrame operation beyond the instructions that reach it (the loads, the
 /// call, the loop around it), in nanoseconds, so that the work clock's cost for a CFrame operation in a
 /// loop is Studio's (an op_cost probe, one body run in a lobby's playtest client and
-/// in ree). Negative where the call alone already counts more than Studio spent on all of it.
+/// in r-engine). Negative where the call alone already counts more than Studio spent on all of it.
 pub mod price {
     //! Nanoseconds beyond what the instructions that reach the operation count (the loads, the call, the loop
     //! around it). Each is the lobby playtest client's median of four runs (the op_cost probe's
-    //! `datatype` rows, in its client DataModel) less what ree counts for the same
+    //! `datatype` rows, in its client DataModel) less what r-engine counts for the same
     //! loop with no price (the VM's own charge for the call: 1.6 for a member, 15.1 for a method, 28-31 for a
     //! constructor the prelude wraps). A CFrame the operation returns is a userdata the garbage collector
     //! sweeps, which a client with a big heap pays for: the same operations in an empty test place cost
@@ -47,7 +47,7 @@ pub mod price {
     //! 18-42 ns (median 24.5), `* CFrame.identity` 20-39 (24.6), `== CFrame.identity` 15-26 (22.2); the same
     //! operations in the op_cost loop of the lobby client read 69, 62 and (not probed). A cut that removes them
     //! from per-frame code (a rig's per-frame cuts) is priced from the first set; a loop of thousands of them reads
-    //! about 40 ns low per operation in ree, as the test place's loop does.
+    //! about 40 ns low per operation in r-engine, as the test place's loop does.
     //!
     //! `:ToObjectSpace`, `:Lerp`, `.Rotation`, `CFrame.Angles` and `CFrame.fromEulerAngles*` follow: the same
     //! rig-frame bench (a match place's client, three runs, six readings each, medians in ns): ToObjectSpace 28.9 (24-64),
@@ -100,9 +100,9 @@ pub mod price {
     pub const LOOK_AT: i32 = 55;
     /// `:FuzzyEq` comparing both parts, and answering from the position alone (a client stops at a position that differs). The
     /// parity bench's rows (a rendered client of a game's match place, six sessions of the whole corpus on a busy machine, each
-    /// row scaled by its session's median ree / client over the datatype family's fit rows, 0.55-0.69, to the reference sessions'
+    /// row scaled by its session's median r-engine / client over the datatype family's fit rows, 0.55-0.69, to the reference sessions'
     /// speed): a pair a micro-stud apart 26.5 ns whole (25.0-28.5), a pair a stud apart 15.5 (12.3-17.5), where the call counts
-    /// 15.9 here; held out, two CFrames apart in both with an eps given 17.7 (ree 16.4).
+    /// 15.9 here; held out, two CFrames apart in both with an eps given 17.7 (r-engine 16.4).
     pub const FUZZY_EQ: i32 = 11;
     pub const FUZZY_EQ_MOVED: i32 = 0;
     /// (not measured)
@@ -346,7 +346,7 @@ fn charged_method<A, R>(
 
 /// An Enum.RotationOrder argument (the host's Enum items print as "Enum.RotationOrder.XYZ"; none is XYZ): the
 /// order's name. Angles go by the letters of the name, x y z. Anything else is a playing client's error, without a
-/// position (Studio 0.747, ree's tools/parity/probes/datatype_errors.luau): `Invalid type 'KeyCode' for enum
+/// position (Studio 0.747, r-engine's tools/parity/probes/datatype_errors.luau): `Invalid type 'KeyCode' for enum
 /// 'RotationOrder'` for an item of another enum, `Invalid value for enum 'RotationOrder'` for any other value, nil
 /// passed as one too.
 fn rotation_order(order: Option<&LuaValue>, function: &str) -> LuaResult<&'static str> {
@@ -447,7 +447,7 @@ impl LuaExportsTable for CFrame {
 
     #[allow(clippy::too_many_lines)]
     fn create_exports_table(lua: Lua) -> LuaResult<LuaTable> {
-        // The constructors check their arguments as a playing client does (Studio 0.747, ree's
+        // The constructors check their arguments as a playing client does (Studio 0.747, r-engine's
         // tools/parity/probes/datatype_errors.luau): Angles, fromEulerAnglesXYZ / YXZ, fromOrientation and fromAxisAngle
         // go through its reflection, which casts the last argument first ("Argument 3 missing or nil", "Unable to cast
         // string to float"; a boolean is 1 or 0); the others as its Luau checks do, naming the constructor, from the
@@ -509,7 +509,7 @@ impl LuaExportsTable for CFrame {
             let rz = if matches!(args.get(3), None | Some(LuaValue::Nil)) { None } else { Some(vector_arg(lua, &args, 4, "fromMatrix")?) };
             charge_host_nanos(lua, price::NEW_MATRIX);
             // (a missing Z column is X cross Y, made a unit vector only when its square is above 1e-12: a shorter one,
-            // a zero one and a not-a-number one stay as they are; Studio 0.747, ree's tools/parity/probes/datatype_edges.luau
+            // a zero one and a not-a-number one stay as they are; Studio 0.747, r-engine's tools/parity/probes/datatype_edges.luau
             // and datatype_edges_more.luau `frommatrix`)
             let z = rz.map_or_else(
                 || {
@@ -556,7 +556,7 @@ impl LuaExportsTable for CFrame {
         // new: 0 arguments (the identity), 1 (a position), 2 (a position looking at a point), 3 (three numbers), 7 (a
         // position and a quaternion) or 12 (a position and a matrix); any other count is the client's count error. Its
         // numbers read as a client reads them: a number or a string Luau reads as one, anything else 0 (CFrame.new(1, 2,
-        // "x") is at 1, 2, 0, and three Vector3s are the identity: there is no look form with an up; Studio 0.747, ree's tools/parity/probes/datatype_errors.luau)
+        // "x") is at 1, 2, 0, and three Vector3s are the identity: there is no look form with an up; Studio 0.747, r-engine's tools/parity/probes/datatype_errors.luau)
         let cframe_new = |lua: &Lua, args: LuaMultiValue| {
             charge_host_nanos(lua, match (args.len(), args.front()) {
                 (1, _) => price::NEW_VECTOR,
@@ -655,7 +655,7 @@ impl LuaUserData for CFrame {
                 Vec3::ZERO.extend(1.0),
             )))
         });
-        // (and the lowercase x / y / z, measured in a client: ree's tools/parity/probes/camelcase.luau)
+        // (and the lowercase x / y / z, measured in a client: r-engine's tools/parity/probes/camelcase.luau)
         for name in ["X", "x"] {
             fields.add_field_method_get(name, |lua, this| {
                 charge_host_nanos(lua, price::MEMBER);
@@ -704,7 +704,7 @@ impl LuaUserData for CFrame {
     #[allow(clippy::too_many_lines)]
     fn add_methods<M: LuaUserDataMethods<Self>>(methods: &mut M) {
         // Methods, and the deprecated lowercase names Roblox still answers, with a playing client's argument errors (Studio
-        // 0.747, ree's tools/parity/probes/datatype_errors.luau): Inverse and Lerp go through its reflection ("Argument 1
+        // 0.747, r-engine's tools/parity/probes/datatype_errors.luau): Inverse and Lerp go through its reflection ("Argument 1
         // missing or nil", "Unable to cast double to CoordinateFrame"), Lerp checking self, then the alpha, then the goal;
         // the others are checked as its Luau checks them, from the calling line (self named as a `.` call names it, a later
         // argument as a `:` call does), and the spaces take any number of frames or points after self
@@ -848,7 +848,7 @@ impl LuaUserData for CFrame {
             charge_host_nanos(lua, price::EULER);
             Ok(f32m::to_euler("XYZ", &this.rot()))
         });
-        // (and their lowercase names, measured in a client: ree's tools/parity/probes/camelcase.luau)
+        // (and their lowercase names, measured in a client: r-engine's tools/parity/probes/camelcase.luau)
         aliased_named!(methods, ["ToEulerAnglesYXZ", "toEulerAnglesYXZ"], |name| move |lua: &Lua, args: LuaMultiValue| {
             let this = luau_self::<CFrame>(&args, name, "CFrame")?;
             charge_host_nanos(lua, price::EULER);
@@ -957,7 +957,7 @@ fn points_of(lua: &Lua, args: &LuaMultiValue, name: &str) -> LuaResult<(CFrame, 
         .skip(1)
         .map(|(index, value)| VectorArg::from_lua(value.clone(), lua).map(|v| v.0).map_err(|_| invalid_method_arg(index + 1, name, "Vector3", value)))
         .collect::<LuaResult<Vec<_>>>()?;
-    // (nothing after self is one zero vector, as a playing client answers: Studio 0.747, ree's datatype_errors.luau)
+    // (nothing after self is one zero vector, as a playing client answers: Studio 0.747, r-engine's datatype_errors.luau)
     Ok((this, if points.is_empty() { vec![Vec3::ZERO] } else { points }))
 }
 

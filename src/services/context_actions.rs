@@ -41,7 +41,7 @@
 //!   SetImage, SetDescription, SetPosition and GetButton of a name that is not bound warn [`NOT_BOUND`]; UnbindAction does not.
 //! - LocalToolEquipped and LocalToolUnequipped ([`tool_moved`]): a Tool becoming, or ceasing to be, a child of the local player's
 //!   character. GetCurrentLocalToolIcon is the TextureId of the character's first Tool.
-//! - **Activation** (E10: parity-backlog/probe/e10-activate, 0.747 clients, two sessions alike, and ree issue 74's activate.luau
+//! - **Activation** (E10: parity-backlog/probe/e10-activate, 0.747 clients, two sessions alike, and r-engine issue 74's activate.luau
 //!   in three): a MouseButton1 press that no handler sank fires the local player's tool's Activated after the handlers (none for a
 //!   ManualActivationOnly tool), its release Deactivated whatever the press did ([`deliver`]); a disabled or unequipped tool fires
 //!   nothing. The tool is the last that came into the character ([`tool_moved`]); once any tool left it, or Character was written

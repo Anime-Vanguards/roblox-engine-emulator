@@ -1,5 +1,5 @@
 -- physics: frames=60 context=client tags=quasi-games,client,cutscene,free-fall,tiny-part
--- Cut-down of cutscene-slash-fall: five non-colliding 0.0013-stud parts (mass about 1e-8), a 1-stud part and a 33-stud part created together at PH5 and left to fall. In ree's run of the cutscene the tiny parts took one and a half frames of gravity at PH14 and PH25.
+-- Cut-down of cutscene-slash-fall: five non-colliding 0.0013-stud parts (mass about 1e-8), a 1-stud part and a 33-stud part created together at PH5 and left to fall. In r-engine's run of the cutscene the tiny parts took one and a half frames of gravity at PH14 and PH25.
 local V = Vector3.new
 workspace.Gravity = 196.2
 PH.at(5, function()

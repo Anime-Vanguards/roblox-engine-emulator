@@ -1,8 +1,8 @@
 #!/usr/bin/env node
-// Repeats ree's NextGen velocity stage for one island step offline, in float64, from the input ree's solver trace
+// Repeats r-engine's NextGen velocity stage for one island step offline, in float64, from the input r-engine's solver trace
 // records on its row-listed steps, so a rule can be changed and re-solved without a Rust build.
 //
-//   node tools/physics/replay.mjs <ree-trace.jsonl> [--solve n] [--frame f] [--island i] [--tol 1e-9] [--studio <take.flog>]
+//   node tools/physics/replay.mjs <r-engine-trace.jsonl> [--solve n] [--frame f] [--island i] [--tol 1e-9] [--studio <take.flog>]
 //     [--studio-tol 1e-6] [--rule <module.mjs>] [--quiet] [--json | --json=<file>]
 //
 // The trace: R_ENGINE_PHYSICS_SOLVER_TRACE=<file> with R_ENGINE_PHYSICS_SOLVER_TRACE_ROWS=<n> (and R_ENGINE_PHYSICS_SOLVER_TRACE_ROWS_FROM=
@@ -13,7 +13,7 @@
 // iteration (`newton`: the active set in `evaluate`, a dense Cholesky for one or two bodies, block-Jacobi PCR over 6x6
 // blocks for three or more, Direct_BlockDiagonal per body when no row couples two of them), the pivots' and distance rows'
 // step cuts (`Pivot::limit_step`, `distance::step_fraction`), their relinearization at the new iterate, and the dual
-// update. Each piece is ported in the Rust operation order, so a faithful replay matches ree to the last bits or so
+// update. Each piece is ported in the Rust operation order, so a faithful replay matches r-engine to the last bits or so
 // (Math.hypot may differ from the C library's hypot by an ulp).
 //
 // Checked per dual iteration against the step's logged rows (`its[k].rows`: each row's signed residual Jv − target + αμ
@@ -23,11 +23,11 @@
 // (floor 1e-12), 2 on a usage or input error (a step whose input the replay cannot read counts as one).
 //
 // With --studio <take.flog[.zst]> (a take traced by `run.mjs capture --solver-trace`), each replayed solve is also paired
-// with Studio's solve on its frame (solve-diff.mjs's pairFrame; trace ree on the take's own frame schedule with
-// `solve-diff.mjs <group/name> --ree <exe> --keep <trace>`) and compared as solve-diff compares two solves, the velocity
-// stage only: each dual iteration's objective terms side by side (Studio, ree's log, replay) and the first differing
+// with Studio's solve on its frame (solve-diff.mjs's pairFrame; trace r-engine on the take's own frame schedule with
+// `solve-diff.mjs <group/name> --r-engine <exe> --keep <trace>`) and compared as solve-diff compares two solves, the velocity
+// stage only: each dual iteration's objective terms side by side (Studio, r-engine's log, replay) and the first differing
 // stage. --rule <module.mjs> loads `overrides` (or the default export) for replayStep, so a rule is fitted against
-// Studio's solve offline; ree's log is then shown but not a check. Exit 1 also when Studio's solve differs or none pairs.
+// Studio's solve offline; r-engine's log is then shown but not a check. Exit 1 also when Studio's solve differs or none pairs.
 //
 // Not covered: a float32 block-diagonal solve (`replay.float32`, Studio's float32 order in float32.rs) is reported and
 // skipped. The position stage and the float32 write-back are not part of the velocity stage and are not repeated.
@@ -43,7 +43,7 @@
 //                     Hessian weight) to replace the rule, or undefined to keep it. ctx = { state, iteration, index, jv }
 //   dual(row, ctx)    the same row's multiplier after the step: return a number to replace the update, or undefined
 //   force(row, ctx)   a soft (Kind::Force) row's law: return { p, h, mu }; p and h for the Newton step, mu (default p) for
-//                     the multiplier and the KKT force. ree's law: free = −(α + k·(Jv − target)), |free| ≤ hi.
+//                     the multiplier and the KKT force. r-engine's law: free = −(α + k·(Jv − target)), |free| ≤ hi.
 //   dense             true: solve every Newton step with the dense Cholesky, whatever the island's size
 import fs from "node:fs";
 import path from "node:path";
@@ -592,7 +592,7 @@ function projectMagnitude(state, group) {
 	return [trial.map(p => p * scale), scale];
 }
 
-/** ree's soft-row law (Kind::Force): the impulse at Jv and its Hessian weight, and the multiplier the dual update keeps. */
+/** r-engine's soft-row law (Kind::Force): the impulse at Jv and its Hessian weight, and the multiplier the dual update keeps. */
 export function forceLaw(eq, jvValue, forceFlat = true) {
 	const free = -(eq.alpha + eq.k * (jvValue - eq.target));
 	let p, h;
@@ -1073,7 +1073,7 @@ export function readStudioTrace(file) {
 	return (file.endsWith(".zst") ? zstdDecompressSync(raw) : raw).toString("utf8");
 }
 
-/** Studio's solve paired with a ree step on the step's frame (solve-diff's pairFrame over both traces), or null. */
+/** Studio's solve paired with an r-engine step on the step's frame (solve-diff's pairFrame over both traces), or null. */
 export function studioPair(studioSolves, rEngineSolves, step, tol = 1e-6) {
 	const pairs = pairFrame(studioSolves.filter(s => s.frame === step.f), rEngineSolves.filter(r => r.frame === step.f), tol);
 	return pairs.find(([s, r]) => s && r && r.solve === step.solve && r.island === step.island)?.[0] ?? null;
@@ -1083,7 +1083,7 @@ export function studioPair(studioSolves, rEngineSolves, step, tol = 1e-6) {
 // left out on both sides.
 const velocityOnly = solve => ({ ...solve, position: null, end: solve.end ? { maxSpeed: solve.end.maxSpeed } : null });
 
-/** The replayed solve in solve-diff's shape: the ree step's own (parseReeTrace) with the replay's iterates and end. */
+/** The replayed solve in solve-diff's shape: the r-engine step's own (parseREngineTrace) with the replay's iterates and end. */
 export function replayedSolve(rEngineSolve, result) {
 	return velocityOnly({
 		...rEngineSolve,
@@ -1097,7 +1097,7 @@ export function replayedSolve(rEngineSolve, result) {
 
 const TERMS = ["inertialBefore", "alBefore", "inertialAfter", "alAfter"];
 
-/** The replay against Studio's paired solve: each dual iteration's objective terms side by side (Studio, ree's log,
+/** The replay against Studio's paired solve: each dual iteration's objective terms side by side (Studio, r-engine's log,
  * replay) and solve-diff's verdict on the velocity stage (compareSolve: the first differing stage, null when it agrees). */
 export function compareStudio(studio, rEngineSolve, result, tol = 1e-6) {
 	const replayed = replayedSolve(rEngineSolve, result);

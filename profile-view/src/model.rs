@@ -1,5 +1,5 @@
 //! A profile directory as the viewer reads it: `profile.json` (typed: every field the views use, each optional so a
-//! profile from an older ree, or of fewer kinds, loads), the folded stacks the JSON leaves out (`time.folded`,
+//! profile from an older r-engine, or of fewer kinds, loads), the folded stacks the JSON leaves out (`time.folded`,
 //! `alloc.folded`, `alloc.counts.folded`, `heap.folded`, `counters.<name>.folded`) and `boundary.json`.
 //!
 //! Nothing here is computed beyond indexing: the figures are the profile's own.
@@ -33,7 +33,7 @@ pub struct Mark {
     pub frame: u64,
     pub seconds: f64,
     pub work_ms: f64,
-    /// What the scripts had asked the engine to do so far, each count by name (ree 64fb6e6: cloned, created,
+    /// What the scripts had asked the engine to do so far, each count by name (r-engine 64fb6e6: cloned, created,
     /// destroyed, entered, writes, changed, geometry, toggles, pivots, bulk_moved, emits, queries)
     pub engine: Option<BTreeMap<String, f64>>,
 }
@@ -60,7 +60,7 @@ pub struct RawFunction {
     pub module: Option<String>,
     pub line: Option<i64>,
     pub last_line: Option<i64>,
-    /// Its compiled code and its text hashed: what pairs it across an edit that moved it (ree's report.rs)
+    /// Its compiled code and its text hashed: what pairs it across an edit that moved it (r-engine's report.rs)
     pub code_hash: Option<String>,
     pub source_hash: Option<String>,
     pub kind: String,
@@ -71,12 +71,12 @@ pub struct RawFunction {
     #[serde(rename = "self")]
     pub own: Figures,
     pub total: Figures,
-    /// The harness's own code (its module under ReplicatedStorage.RInterfaceFixtures); absent before ree c692e40
+    /// The harness's own code (its module under ReplicatedStorage.RInterfaceFixtures); absent before r-engine c692e40
     pub harness: Option<bool>,
-    /// ree's own code (its rur.* and ree.* chunks, a what-if run's harness), never the game's or a user's harness (a
-    /// newer ree's)
+    /// r-engine's own code (its r-interface.* and r-engine.* chunks, a what-if run's harness), never the game's or a user's harness (a
+    /// newer r-engine's)
     pub tool: Option<bool>,
-    /// The module's short name, qualified where two would read the same (a newer ree's)
+    /// The module's short name, qualified where two would read the same (a newer r-engine's)
     pub short: Option<String>,
     /// Per phase, by name: self and total work, calls, self instructions, and the self work done for the harness
     pub phases: Option<BTreeMap<String, PhaseFigures>>,
@@ -126,7 +126,7 @@ pub struct RawLine {
     pub alloc_bytes: f64,
     pub allocs: f64,
     pub ops: BTreeMap<String, u64>,
-    /// Its figures per phase, by name (a newer ree's; before, a line's figures were the whole run's)
+    /// Its figures per phase, by name (a newer r-engine's; before, a line's figures were the whole run's)
     pub phases: Option<BTreeMap<String, LinePhase>>,
 }
 
@@ -150,7 +150,7 @@ pub struct Edge {
 }
 
 /// A call-tree row: `[parent, function, calls, self work us, self instructions, label]`; older builds appended the calling line.
-/// `line` (a newer ree's) is the calling function's line of the call, -1 when not known
+/// `line` (a newer r-engine's) is the calling function's line of the call, -1 when not known
 #[derive(Clone, Debug, Default, Deserialize)]
 pub struct TreeNode(pub i64, pub i64, pub u64, pub f64, pub f64, #[serde(default)] pub Option<String>, #[serde(default)] pub Option<i64>);
 
@@ -199,15 +199,15 @@ pub struct Work {
     pub engine_insns: f64,
     pub native_functions: Vec<NativeFunction>,
     pub opcodes: Vec<Opcode>,
-    /// C functions are recorded by name at their call sites, whether or not Luau runs under them (a newer ree's): a
+    /// C functions are recorded by name at their call sites, whether or not Luau runs under them (a newer r-engine's): a
     /// `table.sort` with no comparator is a node of the call tree, and no C function in it means none was called
     pub c_calls: bool,
     /// A Luau function a C function calls (a sort's comparator) counts a call per entry from C, not one per C call
     pub c_invocations: bool,
     pub prices: Option<Prices>,
-    /// What the collector's work added to the work clock (a newer ree's), already in every work figure
+    /// What the collector's work added to the work clock (a newer r-engine's), already in every work figure
     pub collector_ms: Option<f64>,
-    /// The units the run's clock ran in (a newer ree's): a phone run's work figures are desktop prices times `scale`
+    /// The units the run's clock ran in (a newer r-engine's): a phone run's work figures are desktop prices times `scale`
     pub units: Option<Units>,
 }
 
@@ -237,8 +237,8 @@ pub struct CacheKind {
     pub extra_work_us_per_frame: f64,
 }
 
-/// The lookups a table serves (every outcome but not_table) and the hits among them: one definition, as ree's summary and
-/// `ree profile diff` read it; a profile before the outcomes counts hits, misses and slow paths
+/// The lookups a table serves (every outcome but not_table) and the hits among them: one definition, as r-engine's summary and
+/// `r-engine profile diff` read it; a profile before the outcomes counts hits, misses and slow paths
 fn lookups_and_hits(outcomes: &BTreeMap<String, f64>, legacy: (f64, f64, f64)) -> (f64, f64) {
     if outcomes.is_empty() {
         let (hits, misses, slow) = legacy;
@@ -274,7 +274,7 @@ pub struct CacheSite {
     pub misses: f64,
     pub slow: f64,
     pub other: f64,
-    /// The outcomes by what happened (a newer ree's): hit, repredicted, absent, inserted, rehashed, metatable_table,
+    /// The outcomes by what happened (a newer r-engine's): hit, repredicted, absent, inserted, rehashed, metatable_table,
     /// metatable_function, unsafe_env, not_table, readonly
     pub outcomes: Option<BTreeMap<String, f64>>,
     /// For `metatable_table` lookups: how many walked each metatable depth (the depth as the key)
@@ -282,7 +282,7 @@ pub struct CacheSite {
     /// The measured host time its outcomes other than a hit cost over the run and a frame (us; not the work clock)
     pub extra_us: Option<f64>,
     pub extra_us_per_frame: Option<f64>,
-    /// A newer ree's (profile.json version 2), in the reported phases and a frame of them (us): what the outcomes the work
+    /// A newer r-engine's (profile.json version 2), in the reported phases and a frame of them (us): what the outcomes the work
     /// clock does not charge cost over hits at the committed prices (another slot, an absent key, an insert with room, a
     /// metatable walk, an `__index` function's call), beyond its work; and what it charged at the site past its dispatch
     /// (a rehash, a looked-up import, its first touch of a table in a frame), part of the function's work
@@ -290,7 +290,7 @@ pub struct CacheSite {
     pub extra_work_us_per_frame: Option<f64>,
     pub charged_work_us: Option<f64>,
     pub charged_work_us_per_frame: Option<f64>,
-    /// How the charge splits (a newer ree's, in the reported phases, us): the part for a table's first touch in a frame,
+    /// How the charge splits (a newer r-engine's, in the reported phases, us): the part for a table's first touch in a frame,
     /// which a fix keeps paying; the part for the outcomes themselves; and, for a rehash, what building the table at its
     /// final size costs instead (`presized_us`), which a fix also keeps paying. A profile without the split leaves them None
     pub first_touch_us: Option<f64>,
@@ -301,13 +301,13 @@ pub struct CacheSite {
     /// The outcomes whose prices are within their noise, left out of `extra_work_us`
     pub within_noise: Option<f64>,
     /// The constant it looks up (a key, a method, a global, an import path), and whether it is in the harness's own code
-    /// (a newer ree's)
+    /// (a newer r-engine's)
     pub key: Option<String>,
     pub harness: Option<bool>,
     pub tool: Option<bool>,
 }
 
-/// What a cache outcome means and what removes it (profile.json `luau_caches.outcome_info`, a newer ree's)
+/// What a cache outcome means and what removes it (profile.json `luau_caches.outcome_info`, a newer r-engine's)
 #[derive(Clone, Debug, Default, Deserialize)]
 #[serde(default)]
 pub struct OutcomeInfo {
@@ -357,7 +357,7 @@ pub struct LuauCaches {
     pub by_kind: Vec<CacheKind>,
     pub sites: Vec<CacheSite>,
     pub outcome_info: BTreeMap<String, OutcomeInfo>,
-    /// The committed prices of the outcomes and of a declined builtin call (a newer ree's, version 2)
+    /// The committed prices of the outcomes and of a declined builtin call (a newer r-engine's, version 2)
     pub prices: Option<CachePrices>,
 }
 
@@ -473,7 +473,7 @@ impl BuiltinSite {
     }
 }
 
-/// A builtin's calls and the times its fast path turned them down (profile.json `builtins`, a newer ree's)
+/// A builtin's calls and the times its fast path turned them down (profile.json `builtins`, a newer r-engine's)
 #[derive(Clone, Debug, Default, Deserialize)]
 #[serde(default)]
 pub struct Builtin {
@@ -485,11 +485,11 @@ pub struct Builtin {
     pub declines: BTreeMap<String, f64>,
     /// The measured host time one declined call costs over a fast one (ns), None when not calibrated
     pub decline_extra_ns: Option<f64>,
-    /// A newer ree's (version 2): what the work clock charged a declined call (ns) and the declines in the reported phases
+    /// A newer r-engine's (version 2): what the work clock charged a declined call (ns) and the declines in the reported phases
     /// (us): part of the work of the functions that made them
     pub decline_charged_ns: Option<f64>,
     pub decline_charged_us: Option<f64>,
-    /// Its call sites (a newer ree's): the function and line, and their declines by reason
+    /// Its call sites (a newer r-engine's): the function and line, and their declines by reason
     pub sites: Vec<BuiltinSite>,
     /// For a reason an equivalent call avoids: what to write instead
     pub advice: BTreeMap<String, String>,
@@ -499,7 +499,7 @@ pub struct Builtin {
 #[serde(default)]
 pub struct Time {
     pub sampled_ms: f64,
-    /// What a sample weighs: "thread CPU" (the run thread's CPU time, a newer ree's) or "wall"
+    /// What a sample weighs: "thread CPU" (the run thread's CPU time, a newer r-engine's) or "wall"
     pub weight: Option<String>,
 }
 
@@ -579,7 +579,7 @@ pub struct Snapshot {
     pub allocated_since: CountBytes,
     pub biggest: Vec<Held>,
     pub by_stack: Vec<StackAmount>,
-    /// Fields a newer ree adds (table shapes and the like), read by name where the views know them
+    /// Fields a newer r-engine adds (table shapes and the like), read by name where the views know them
     #[serde(flatten)]
     pub extra: BTreeMap<String, serde_json::Value>,
 }
@@ -662,7 +662,7 @@ pub struct Columns {
     /// The timeline's: each row's script functions with a microsecond of work or more, heaviest first, flat: `[function
     /// id, work us, id, us, ...]` (a function's own instructions' and the C functions' it called; its side is its own)
     pub functions: Option<Vec<Vec<f64>>>,
-    /// A newer ree's frame histories, run-encoded: for each function `[id, first row, row count, work us, first row, ...]`,
+    /// A newer r-engine's frame histories, run-encoded: for each function `[id, first row, row count, work us, first row, ...]`,
     /// equal work in consecutive rows stored once. Only functions the issue list can use are kept
     pub function_runs: Option<Vec<Vec<f64>>>,
     pub function_stats: Vec<FunctionStats>,
@@ -720,7 +720,7 @@ const NUMBERS_IN_RUN: usize = 3;
 
 impl Columns {
     /// Each row's script functions as (function id, work ms), from whichever history the profile holds: the run-encoded
-    /// `function_runs` of a newer ree, else the older flat `functions`. None for a profile with neither
+    /// `function_runs` of a newer r-engine, else the older flat `functions`. None for a profile with neither
     pub fn function_rows(&self) -> Option<Vec<Vec<(i64, f64)>>> {
         if let Some(runs) = &self.function_runs {
             return Some(self.expand_function_runs(runs));
@@ -769,7 +769,7 @@ impl Columns {
         self.rows.get(row)?.get(index)?.as_f64()
     }
 
-    /// Whether a column has no value in any row (a newer ree writes null where a kind's slowing makes a figure the
+    /// Whether a column has no value in any row (a newer r-engine writes null where a kind's slowing makes a figure the
     /// run's no longer)
     pub fn all_null(&self, name: &str) -> bool {
         self.index(name).is_some_and(|index| self.rows.iter().all(|row| row.get(index).is_none_or(serde_json::Value::is_null)))
@@ -907,7 +907,7 @@ pub struct Raw {
     pub alloc: Option<Alloc>,
     pub heap: Option<Heap>,
     pub r_engine_caches: Option<Vec<REngineCache>>,
-    /// ree's own caches in a newer profile (`emulator.caches`; read into `ree_caches`)
+    /// r-engine's own caches in a newer profile (`emulator.caches`; read into `r_engine_caches`)
     pub emulator: Option<Emulator>,
     pub timeline: Option<Columns>,
     pub cpu: Option<serde_json::Value>,
@@ -938,13 +938,13 @@ pub struct BoundarySite {
     pub unchanged_writes: f64,
     pub repeat_reads: f64,
     pub repeat_reads_per_s: f64,
-    /// A newer ree's split of the repeats (a read that saw the value an earlier read in the frame saw): in the same call,
+    /// A newer r-engine's split of the repeats (a read that saw the value an earlier read in the frame saw): in the same call,
     /// in a later call of the same function (`repeat_reads` is the two), and in another function (not in `repeat_reads`)
     pub repeat_same_call: Option<f64>,
     pub repeat_later_call: Option<f64>,
     pub repeat_other_function: Option<f64>,
     /// What the work clock charged the repeat reads and the unchanged writes themselves, ms over the phase (a newer
-    /// ree's): a site's first read in a frame takes the frame's cold charge, which a kept value keeps
+    /// r-engine's): a site's first read in a frame takes the frame's cold charge, which a kept value keeps
     pub repeat_cost_ms: Option<f64>,
     pub unchanged_cost_ms: Option<f64>,
 }
@@ -977,7 +977,7 @@ pub struct Boundary {
     pub by_site_cost: Vec<BoundarySite>,
     pub by_member: Vec<BoundaryMember>,
     pub repeat_reads: Vec<BoundarySite>,
-    /// Every site with writes that changed nothing, most first (a newer ree's; before, only the site tables had them)
+    /// Every site with writes that changed nothing, most first (a newer r-engine's; before, only the site tables had them)
     pub unchanged_writes: Vec<BoundarySite>,
 }
 
@@ -999,7 +999,7 @@ pub enum Kind {
 pub struct Func {
     pub id: i64,
     pub key: String,
-    /// `layout`, `anonymous`, `insert [C]`, `(ree engine step: physics)`
+    /// `layout`, `anonymous`, `insert [C]`, `(r-engine engine step: physics)`
     pub name: String,
     /// The chunk's module name (`ReplicatedStorage.Interface.Grid`), empty for C functions
     pub module: String,
@@ -1007,7 +1007,7 @@ pub struct Func {
     pub short: String,
     pub line: i64,
     pub last_line: i64,
-    /// Its compiled code's hash and its text's (None from a ree before them, and for C functions)
+    /// Its compiled code's hash and its text's (None from an r-engine before them, and for C functions)
     pub code_hash: Option<String>,
     pub source_hash: Option<String>,
     pub kind: Kind,
@@ -1018,19 +1018,19 @@ pub struct Func {
     /// The harness's own code: a Luau function whose module is under [`HARNESS_FOLDER`] (a C function, the engine's
     /// Luau and mlua's helpers are never the harness's themselves: their work goes with their caller's side)
     pub harness: bool,
-    /// ree's own code: profile.json's `tool`, else a script function of the engine's own chunks (rur.*, ree.*). Never an
+    /// r-engine's own code: profile.json's `tool`, else a script function of the engine's own chunks (r-interface.*, r-engine.*). Never an
     /// issue, whatever the game's share
     pub tool: bool,
-    /// Its figures per phase, by phase index (profile.json `phases`, from ree c692e40; empty before)
+    /// Its figures per phase, by phase index (profile.json `phases`, from r-engine c692e40; empty before)
     pub phases: BTreeMap<u32, PhaseFigures>,
 }
 
 /// Where a run's `--harness` module and what it brings along are mounted: code there is the harness's, not the code it
-/// measures (ree's report.rs `HARNESS_FOLDER`)
+/// measures (r-engine's report.rs `HARNESS_FOLDER`)
 pub const HARNESS_FOLDER: &str = "ReplicatedStorage.RInterfaceFixtures";
 
 /// Whether a module is the harness's own code: under [`HARNESS_FOLDER`], or the engine's chunks that drive it
-/// (`rur.record`, which calls the harness, is compiled as script code), as ree's report.rs `harness_module` (f8050ce)
+/// (`r-interface.record`, which calls the harness, is compiled as script code), as r-engine's report.rs `harness_module` (f8050ce)
 pub fn harness_module(module: &str) -> bool {
     module.strip_prefix(HARNESS_FOLDER).is_some_and(|rest| rest.is_empty() || rest.starts_with('.')) || module.starts_with("r-interface.") || module.starts_with("r-engine.")
 }
@@ -1073,7 +1073,7 @@ impl Func {
     }
 }
 
-/// A chunk's name as a module: `[string "ReplicatedStorage.X"]` is `ReplicatedStorage.X` (as ree names them)
+/// A chunk's name as a module: `[string "ReplicatedStorage.X"]` is `ReplicatedStorage.X` (as r-engine names them)
 pub fn module_name(source: &str) -> &str {
     source.strip_prefix("[string \"").and_then(|inner| inner.strip_suffix("\"]")).or_else(|| source.strip_prefix('=')).or_else(|| source.strip_prefix('@')).unwrap_or(source)
 }
@@ -1142,7 +1142,7 @@ pub struct LineFig {
     pub phases: BTreeMap<u32, f64>,
 }
 
-/// The profile.json version this viewer reads (ree's report.rs PROFILE_VERSION); an older one reads with what it has, and says so
+/// The profile.json version this viewer reads (r-engine's report.rs PROFILE_VERSION); an older one reads with what it has, and says so
 pub const READS_VERSION: u32 = 2;
 
 impl Profile {
@@ -1224,7 +1224,7 @@ impl Profile {
                 _ => Kind::C,
             };
             let name = if function.name.is_empty() && !module.is_empty() { "anonymous".to_string() } else { function.name.clone() };
-            // (the flag profile.json gives, else the rule ree applies: a script function under the harness's folder)
+            // (the flag profile.json gives, else the rule r-engine applies: a script function under the harness's folder)
             let harness = function.harness.unwrap_or(kind == Kind::Script && harness_module(&module));
             let tool = function.tool.unwrap_or(kind == Kind::Script && (module.starts_with("r-interface.") || module.starts_with("r-engine.")));
             let phases = function
@@ -1452,7 +1452,7 @@ impl Profile {
     }
 
     /// What tells the run's harness apart, and whether by content: its file's contents hashed (run.harness_hash), else its
-    /// module's source hash, else (a profile from before ree hashed it) its file's name
+    /// module's source hash, else (a profile from before r-engine hashed it) its file's name
     pub fn harness_identity(&self) -> Option<(bool, String)> {
         // (both forms the plain hash: run.harness_hash hashes the text the harness's module loaded as source_hashes does,
         // so a profile from before it and one after read the same harness as the same)
@@ -1471,7 +1471,7 @@ impl Profile {
         self.raw.phases.get(phase as usize).map_or("?", String::as_str)
     }
 
-    /// A phase as prose names it: `the steady phase`, or nothing for `frames` (ree run's and rur's name for the run
+    /// A phase as prose names it: `the steady phase`, or nothing for `frames` (r-engine run's and r-interface's name for the run
     /// after the mount, which a frame's figures need no word for)
     pub fn phase_words(&self, phase: u32) -> Option<String> {
         let name = self.phase_name(phase);
@@ -1487,7 +1487,7 @@ impl Profile {
     }
 
     /// A timeline column of flows frame by frame over the rows `keep` keeps: the parts of a frame its phase marks split
-    /// (the `part` column, ree's timeline since rows split at marks) summed into one value
+    /// (the `part` column, r-engine's timeline since rows split at marks) summed into one value
     pub fn whole_frames(&self, values: &[f64], keep: impl Fn(usize) -> bool) -> Vec<f64> {
         let timeline = self.raw.timeline.as_ref();
         let frames = timeline.and_then(|t| t.values("frame")).unwrap_or_default();
@@ -1509,14 +1509,14 @@ impl Profile {
         out
     }
 
-    /// Whether the profile is a run of `ree profile try` (its harness WhatIf, phases setup, run and after): each variant's
+    /// Whether the profile is a run of `r-engine profile try` (its harness WhatIf, phases setup, run and after): each variant's
     /// call runs once in one frame, so figures across frames say nothing about it
-    /// What the run's clock multiplied desktop prices by (`work.units.scale`): 1 for a desktop run and before ree said
+    /// What the run's clock multiplied desktop prices by (`work.units.scale`): 1 for a desktop run and before r-engine said
     pub fn price_scale(&self) -> f64 {
         self.raw.work.as_ref().and_then(|work| work.units.as_ref()).map(|units| units.scale).filter(|scale| *scale > 0.0).unwrap_or(1.0)
     }
 
-    /// Whether the cache outcomes' and builtin declines' prices are the work clock's committed ones (a newer ree's,
+    /// Whether the cache outcomes' and builtin declines' prices are the work clock's committed ones (a newer r-engine's,
     /// `luau_caches.prices.clock`), counted in the reported phases, not host time measured over the run
     pub fn cache_prices_work(&self) -> bool {
         self.raw.luau_caches.as_ref().and_then(|caches| caches.prices.as_ref()).and_then(|prices| prices.clock.as_deref()) == Some("work")
@@ -1559,7 +1559,7 @@ impl Profile {
     }
 
     /// Whether the timeline's host time and cycles are the run's own: a profile that did not step, or whose CPU figures
-    /// a run of its own took (a newer ree's cpu pass, `cpu.pass`), and that has them (a newer ree writes null where a kind
+    /// a run of its own took (a newer r-engine's cpu pass, `cpu.pass`), and that has them (a newer r-engine writes null where a kind
     /// slowed the run)
     pub fn host_frames(&self) -> bool {
         let Some(timeline) = &self.raw.timeline else { return false };
@@ -1616,7 +1616,7 @@ impl Profile {
     }
 
     /// The phases the views report: the profile's scope (what its summary reports: `--profile-phase`, by default steady
-    /// when the run marked one, else every phase), else, for a profile from before ree c692e40, the same default
+    /// when the run marked one, else every phase), else, for a profile from before r-engine c692e40, the same default
     pub fn scope(&self) -> Scope {
         let names: Vec<String> = match &self.raw.scope {
             Some(scope) => scope.phases.clone(),
@@ -1638,7 +1638,7 @@ impl Profile {
     }
 
     /// Whether the views set the harness's code apart in the profile's scope ([`harness_apart`] on the work clock, from
-    /// the profile's own figures: a profile from before ree c692e40 keeps it together)
+    /// the profile's own figures: a profile from before r-engine c692e40 keeps it together)
     pub fn harness_set_apart(&self) -> bool {
         self.has_harness() && self.scope_work().is_some_and(|(game, harness)| harness_apart(game, harness))
     }
@@ -1649,7 +1649,7 @@ impl Profile {
     }
 
     /// The work clock's self work of the game's code and of the harness's in the scope: the profile's own figures (its
-    /// summary's), else the functions' per phase; None for a profile from before ree c692e40 (the call tree has them)
+    /// summary's), else the functions' per phase; None for a profile from before r-engine c692e40 (the call tree has them)
     pub fn scope_work(&self) -> Option<(f64, f64)> {
         match &self.raw.scope {
             Some(scope) => Some((scope.game_self_ms, scope.harness_self_ms)),
@@ -1658,8 +1658,8 @@ impl Profile {
     }
 
     /// What the scripts asked the engine to do in a scope's phases, each count by name: each of the phases' marks to
-    /// the next mark (the last to the run's end), as ree's report and diff count them. None for a profile from before
-    /// the counts (ree 64fb6e6)
+    /// the next mark (the last to the run's end), as r-engine's report and diff count them. None for a profile from before
+    /// the counts (r-engine 64fb6e6)
     pub fn engine_ops(&self, scope: &Scope) -> Option<BTreeMap<String, f64>> {
         let marks = &self.raw.marks;
         let mut sum: BTreeMap<String, f64> = BTreeMap::new();
@@ -1679,13 +1679,13 @@ impl Profile {
         counted.then_some(sum)
     }
 
-    /// Whether the functions carry their figures per phase (ree c692e40 and later)
+    /// Whether the functions carry their figures per phase (r-engine c692e40 and later)
     pub fn has_phase_figures(&self) -> bool {
         self.funcs.iter().any(|f| !f.phases.is_empty())
     }
 
     /// The self work of the game's code and of the harness's in a scope's phases, from the functions' figures per phase:
-    /// None for a profile from before ree c692e40
+    /// None for a profile from before r-engine c692e40
     pub fn side_work(&self, scope: &Scope) -> Option<(f64, f64)> {
         if !self.has_phase_figures() {
             return None;
@@ -1820,7 +1820,7 @@ fn frame_name(func: &Func) -> String {
     }
 }
 
-/// The source hash profile.json's `source_hashes` holds (rustc-hash's FxHasher over the bytes, as ree hashes them)
+/// The source hash profile.json's `source_hashes` holds (rustc-hash's FxHasher over the bytes, as r-engine hashes them)
 pub fn fxhash(bytes: &[u8]) -> u64 {
     use std::hash::{Hash, Hasher};
     let mut hasher = rustc_hash::FxHasher::default();

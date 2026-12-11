@@ -1,4 +1,4 @@
-//! Compare: a what-if comparison's variants side by side (`ree profile try`): each variant's figure at each input size
+//! Compare: a what-if comparison's variants side by side (`r-engine profile try`): each variant's figure at each input size
 //! in the chosen metric, how it grows with n, the winner of each size, and the selected run's figures, table shapes and
 //! hot functions. Enter opens a run's own profile in the other views; D diffs it against the baseline's.
 

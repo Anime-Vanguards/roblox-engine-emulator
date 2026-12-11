@@ -360,7 +360,7 @@ pub fn traceback(lua: &Lua, thread: &LuaThread) -> Option<String> {
 /// Where the running script is: the innermost frame of a script's Luau on `lua`'s running thread (the thread of the callback
 /// now running), as `<chunk>:<line>`, the chunk written as the VM's own errors write it: the script's path in the DataModel
 /// (`ReplicatedStorage.Module:3`), and a `loadstring` chunk's name in `[string "..."]` (`[string "Chunk"]:1`). C functions and the
-/// engine's own Luau (the `rur.*` and `ree.*` chunks: the prelude, the service stubs, the harness wrapper) are skipped; none when
+/// engine's own Luau (the `r-interface.*` and `r-engine.*` chunks: the prelude, the service stubs, the harness wrapper) are skipped; none when
 /// no script's frame is on the stack.
 pub fn script_position(lua: &Lua) -> Option<String> {
     // SAFETY: the running thread's state, valid while the callback runs

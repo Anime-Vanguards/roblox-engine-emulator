@@ -4,7 +4,7 @@
 local Players = game:GetService("Players")
 local Person = (Players.LocalPlayer or Players:GetPlayers()[1]) :: any
 if not Person then
-	-- (ree's server run has none: its harness lets one in, Context.Join; the real engine's job has no Context)
+	-- (r-engine's server run has none: its harness lets one in, Context.Join; the real engine's job has no Context)
 	Person = Context.Join()
 end
 local Debris = game:GetService("Debris") :: any

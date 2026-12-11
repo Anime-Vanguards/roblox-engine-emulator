@@ -54,7 +54,7 @@ export function compareNativeBranches(scene, actual, takes, clocks, evidence = n
 	result.branches = branches;
 	if (scoringClass === "unconfirmed" || !primary) {
 		// Up to the takes' first bit difference every take is one and the same
-		// recording. ree diverging before it left Roblox where Roblox repeats itself,
+		// recording. r-engine diverging before it left Roblox where Roblox repeats itself,
 		// whichever branch the later frames belong to.
 		const split = nativeSplit(scene, takes);
 		const all = split == null ? null : compare(strict, actual, takes);

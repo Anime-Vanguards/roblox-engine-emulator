@@ -1,4 +1,4 @@
-// ree's resource workloads (tools/resources/measure.mjs runs them; AGENTS.md "Resource budgets" says when).
+// r-engine's resource workloads (tools/resources/measure.mjs runs them; AGENTS.md "Resource budgets" says when).
 //
 // The batch, stress and service workloads run a project this file generates into the run's folder: a library of
 // modules every job requires (its compiled bytecode fills the module store, as a real game project's does) and a few
@@ -9,7 +9,7 @@
 // budgets. The recording runs a scene of its own (fixtures/Scene.luau), the parity probes what the repository
 // already has (tools/parity/probes: 23 of them in CI, chosen by name, all of them in the full suite).
 //
-// Options: --ree <exe> (default: target/release/ree beside this checkout, or R_ENGINE_BIN).
+// Options: --r-engine <exe> (default: target/release/r-engine beside this checkout, or R_ENGINE_BIN).
 
 import fs from "node:fs";
 import path from "node:path";
@@ -110,7 +110,7 @@ function jobArgs(root, job, size) {
 	return ["--harness", path.join(root, "Job.luau"), "--rojo", path.join(root, "default.project.json"), "--seconds", "1", "--context", JSON.stringify({ Job: job, Slices: slices })];
 }
 
-// The folders a ree workload uses: its state (module store and the other caches), its output and its temp folder
+// The folders an r-engine workload uses: its state (module store and the other caches), its output and its temp folder
 function folders(context, id, state) {
 	return [
 		{ label: "State folder (module store, caches)", dir: state, kind: "state" },
@@ -119,7 +119,7 @@ function folders(context, id, state) {
 	];
 }
 
-// `processes` `ree run --batch` processes side by side on one state folder, each running its share of the jobs on
+// `processes` `r-engine run --batch` processes side by side on one state folder, each running its share of the jobs on
 // `workers` threads
 function batchWorkload({ id, title, about, size, processes, workers, stateOf, fresh, requires }) {
 	return {

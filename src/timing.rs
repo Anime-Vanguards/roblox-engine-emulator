@@ -1,4 +1,4 @@
-//! Where a command's wall time goes (`ree record --profile`, `ree run --profile`): named phases and costs summed over the run
+//! Where a command's wall time goes (`r-engine record --profile`, `r-engine run --profile`): named phases and costs summed over the run
 //! (module compiles, source reads, bundle loads, frames), printed on stderr at the end as a tree: a phase timed inside another
 //! is its child (the recorder's first walk inside the harness's start), so each phase's own time (self) is its time less its
 //! children's and the tree's times add up to the command's, where a flat list counted a nested phase twice. Off unless a

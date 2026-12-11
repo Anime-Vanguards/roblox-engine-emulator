@@ -1,4 +1,4 @@
-//! World GUIs drawn as ScreenGuis: a ScreenGui whose `RurWorldGui` attribute is "BillboardGui" or "SurfaceGui" holds
+//! World GUIs drawn as ScreenGuis: a ScreenGui whose `RInterfaceWorldGui` attribute is "BillboardGui" or "SurfaceGui" holds
 //! the content of that kind of GUI, laid out at its size (a renderer of 3D scenes sends a scene's world GUIs so, many to
 //! one model). Its content is drawn as a Roblox client draws that kind's (docs/render.md "World GUIs"; measured in a
 //! 0.747 client at device scales 1 and 1.5, beside a ScreenGui copy of each world GUI's content):
@@ -20,7 +20,7 @@ pub enum WorldGui {
 }
 
 impl WorldGui {
-    /// The kind `root` (a LayerCollector) names in its `RurWorldGui` attribute.
+    /// The kind `root` (a LayerCollector) names in its `RInterfaceWorldGui` attribute.
     pub fn of(state: &State, root: InstanceId) -> Option<WorldGui> {
         match state.dom.at(root).attribute(ATTRIBUTE) {
             Some(Value::String(name)) => Self::named(name.as_bytes()),

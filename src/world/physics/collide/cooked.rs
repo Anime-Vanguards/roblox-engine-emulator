@@ -97,7 +97,7 @@ fn resting_corners() -> bool {
 }
 
 /// A face a little off the normal meets the other surface at one rounded corner, the seed. Studio keeps the corners that
-/// touched on earlier solves (its contact count grows by one a solve, up to four); ree keeps no contact between frames, so
+/// touched on earlier solves (its contact count grows by one a solve, up to four); r-engine keeps no contact between frames, so
 /// every other point the cores' narrowphase found that is already inside the other rounded surface stays a contact too: once
 /// the cores meet, the corners of its face clip. With the seed alone, a cooked cube resting a degree off flat stood on one
 /// corner a frame, rocked and sank 0.2 stud where Studio 0.749's rests flat (mesh-shapes/cube-fidelity-lanes,

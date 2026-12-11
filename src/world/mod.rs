@@ -84,7 +84,7 @@ pub struct Emission {
     pub part_size: Option<Vec3>,
 }
 
-/// Where `emitter` emits from now; None when it is on neither a part nor an attachment (ror holds
+/// Where `emitter` emits from now; None when it is on neither a part nor an attachment (r-object holds
 /// such an emitter at the world's origin, as Studio draws one).
 pub fn emission(state: &State, engine: &Engine, emitter: InstanceId) -> Option<Emission> {
     let parent = state.dom.parent_of(emitter)?;
@@ -349,7 +349,7 @@ pub fn world_cframe(state: &State, engine: &Engine, id: InstanceId) -> Affine3A 
 /// an attachment, a part or a model, past Folders, Configurations, Accessories and the like; a model's
 /// is its pivot (one without parts or a stored pivot: the identity), a WorldModel's or the
 /// Workspace's the identity, and none at all leaves its own CFrame as its world one. An effect kept its beams' attachments in a Folder
-/// under a ball part: ree hung them from the origin, 2,900 studs off Studio's.
+/// under a ball part: r-engine hung them from the origin, 2,900 studs off Studio's.
 ///
 /// An attachment hangs from in turn what its own holder hangs from, times its own frame: a bone where its animation puts it
 /// (CFrame * Transform, so a chain carries its parents' animation), any other attachment its CFrame. Measured in Studio: a child
@@ -699,7 +699,7 @@ pub fn install(engine: &Rc<Engine>) {
         }));
     }
 
-    // Terrain:CountCells(): ree's Terrain holds no voxels (measured on a Studio 0.747 playing client and server:
+    // Terrain:CountCells(): r-engine's Terrain holds no voxels (measured on a Studio 0.747 playing client and server:
     // empty Terrain returns 0 and ignores extra arguments; wrong/missing self raises "Expected ':' not '.' calling
     // member function CountCells", tools/parity/probes/selection_terrain.luau).
     if let (Some(terrain_class), Some(count_cells)) = (reflection.class_id("Terrain"), name(engine, "CountCells")) {

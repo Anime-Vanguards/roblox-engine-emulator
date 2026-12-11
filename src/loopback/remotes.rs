@@ -24,7 +24,7 @@
 //!   listens to is not kept: it is discarded, with the error `Remote event invocation discarded event for <full name>; did
 //!   you forget to implement OnClientEvent? (N events dropped)` logged at 1, 2, 4, ... discarded, each remote its own count
 //!   (so one a handler connects to as it arrives, in a deferred ChildAdded say, gets nothing). Measured, Studio 0.747, each
-//!   way, three captures alike: loopback/remote_unreliable.luau. ree delivers every other one, in order (no loss is
+//!   way, three captures alike: loopback/remote_unreliable.luau. r-engine delivers every other one, in order (no loss is
 //!   simulated).
 //! - RemoteFunction: the caller yields; the callback runs when the call arrives (called, not deferred: before the legacy
 //!   wait() resumptions), or once it is set, as a BindableFunction's does (lua/bindable.rs run_own): at the bottom of a thread

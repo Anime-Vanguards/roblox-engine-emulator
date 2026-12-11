@@ -1,4 +1,4 @@
--- The value types a client makes that ree builds as proxies (RaycastParams, OverlapParams, RaycastResult, Axes, Faces,
+-- The value types a client makes that r-engine builds as proxies (RaycastParams, OverlapParams, RaycastResult, Axes, Faces,
 -- CatalogSearchParams, Path2DControlPoint, PathWaypoint, DockWidgetPluginGuiInfo, SecurityCapabilities, ValueCurveKey):
 -- their members, the errors for keys they have no member for, tostring, equality, constructors, and the names the VM's
 -- own errors give them.

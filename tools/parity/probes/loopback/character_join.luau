@@ -2,7 +2,7 @@
 -- When a joining player's character comes (Players.CharacterAutoLoads, src/services/players.rs JOIN_LOAD_DELAY, src/lua/server.luau
 -- R.AppearanceWait): frames from the server's PlayerAdded to its CharacterAdded for a player whose load takes no appearance
 -- (CanLoadCharacterAppearance off) and for one whose load takes the avatar's (the default R15). Captured with Roblox's web
--- unreachable, as ree runs: the avatar request fails and the stand-in comes, so its wait is printed as a range. The first one's
+-- unreachable, as r-engine runs: the avatar request fails and the stand-in comes, so its wait is printed as a range. The first one's
 -- frames follow the server's load (2 to 4 in quiet sessions, 5 to 8 on a busy PC, with the web or without).
 local Players = game:GetService("Players")
 local RunService = game:GetService("RunService")

@@ -11,7 +11,7 @@
 //!   nil or has its pin too; it is Connected when it is listed on both. A wire that would close a loop through Connected wires (to
 //!   itself too) or join two pins another Connected wire already joins is listed nowhere. GetConnectedWires(pin) answers every wire
 //!   listed on that pin (a pin of no wire or of no name: empty; nil raises `Argument 1 missing or nil`); a client's order is not
-//!   fixed between runs, ree's is the wires' age.
+//!   fixed between runs, r-engine's is the wires' age.
 //! - **WiringChanged(connected, pin, wire, other end)** fires on the source and then the target when a wire connects or comes
 //!   apart, and **Changed("Connected")** fires at fixed steps whether the value changed or not ([`rewired`], [`entered`], [`left`]):
 //!   a write that changes an end or a pin name of a wire in the DataModel raises it first when the wire was listed on one end only or
@@ -48,7 +48,7 @@
 //! - **Scheduled plays and stops** (a client; a server raises): Play(t) and Stop(t) with t ahead of GetMixerTime() answer an action id
 //!   (one count an engine, from 0); Play(t) plays at once and Stop(t) stops at the first audio step at or past t, unless Cancel(id)
 //!   (true while the action waits, else false) took it back; t not ahead acts at once and answers nil. (A 0.747 client crashed on a
-//!   Cancel of an id it never gave while another waited; ree answers false.)
+//!   Cancel of an id it never gave while another waited; r-engine answers false.)
 //! - **SoundService:GetMixerTime()** reads the mixer's clock: seconds less 2^32, in blocks of 1,024 samples at 48 kHz (a client's
 //!   mixer moves on in real time between and within frames: here os.clock's).
 //!

@@ -1,6 +1,6 @@
-//! Long-lived allocations: what a process keeps across runs (a `ree serve` worker's converted
+//! Long-lived allocations: what a process keeps across runs (an `r-engine serve` worker's converted
 //! bundles, compiled modules and parsed snapshots) is allocated in a heap of its own while
-//! [`long_lived`] runs, when the program's allocator honours it (`ree`'s does: src/main.rs).
+//! [`long_lived`] runs, when the program's allocator honours it (`r-engine`'s does: src/main.rs).
 //! The service's other requests of the allocator go through [`Controls`], which the program
 //! installs: the library itself calls no allocator's functions, so a program links it with any
 //! global allocator.
@@ -47,8 +47,8 @@ pub fn in_long_lived() -> bool {
     ACTIVE.load(Ordering::Relaxed) != 0 && DEPTH.try_with(|depth| depth.get() > 0).unwrap_or(false)
 }
 
-/// What `ree serve` asks of the program's allocator: hand a thread's freed pages back to the system when a worker is idle,
-/// and keep freed pages committed longer while jobs come in bursts. `ree`'s binary installs mimalloc's (src/main.rs); a
+/// What `r-engine serve` asks of the program's allocator: hand a thread's freed pages back to the system when a worker is idle,
+/// and keep freed pages committed longer while jobs come in bursts. `r-engine`'s binary installs mimalloc's (src/main.rs); a
 /// program that installs none, with whatever global allocator it has, gets neither, and nothing else changes.
 #[derive(Clone, Copy, Debug)]
 pub struct Controls {

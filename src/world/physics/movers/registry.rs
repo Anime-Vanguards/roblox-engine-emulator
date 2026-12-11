@@ -267,7 +267,7 @@ impl Registry {
         if kind == Kind::BodyPosition {
             let launch = self.launches.entry(id).or_default();
             // Studio 0.749 mover-props/bodyposition-reached-target, both takes: a BodyPosition parented with its goal
-            // at the box's position fired ReachedTarget at frame 0, before the first physics step (ree's first check
+            // at the box's position fired ReachedTarget at frame 0, before the first physics step (r-engine's first check
             // ran after frame 1's step).
             let next_generation = state.physics.as_ref().is_some_and(|scene| scene.next_generation());
             let entry = &mut self.entries[index];

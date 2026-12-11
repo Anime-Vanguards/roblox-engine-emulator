@@ -7,7 +7,7 @@
 -- and Stegun 4.4.45), and the parts sit where the twins' do; through priorities, weights and fades, with an unanchored root and a
 -- Humanoid's Animator. The asset is Roblox's R15 idle by URL; parity runs play its stand-in (tools/parity/animations), so the lines
 -- are what holds for any clip. Placements print to 1e-4, or as within 2e-4 of where the joints put the parts (a client places them
--- to a few 1e-7, as ree's step does: rigid_constraints.luau checks that to 3e-6).
+-- to a few 1e-7, as r-engine's step does: rigid_constraints.luau checks that to 3e-6).
 local RunService = game:GetService("RunService")
 local IDLE = "http://www.roblox.com/asset/?id=507766666"
 local function Most(A, B)

@@ -233,7 +233,7 @@ pub mod float32 {
     /// float steps inside 1 and -1 (|m| < 0.9999996), asinf of it and atan2f for the other two; at gimbal lock (`m` nearer, at
     /// or past 1 or -1, and not-a-number, which fails `m < lock`), the middle angle is a quarter turn (the float of pi / 2,
     /// signed as asin would sign it), the last axis's angle is +0 and the first axis's angle carries the free rotation, atan2f
-    /// of two terms the lock leaves. Measured to the bit for all six orders (Studio 0.747, ree's datatype_edges.luau `euler`,
+    /// of two terms the lock leaves. Measured to the bit for all six orders (Studio 0.747, r-engine's datatype_edges.luau `euler`,
     /// datatype_edges_more.luau `lock`, `quarter`; euler_lock.luau: 1 - 7 float steps locks, 1 - 8 does not, wherever m is).
     pub fn to_euler(order: &str, r: &Rot) -> (f32, f32, f32) {
         let (half, lock) = (std::f64::consts::FRAC_PI_2 as f32, 0.9999996_f32);
@@ -369,7 +369,7 @@ pub mod float32 {
     /// the first two columns), `right = (look x up).Unit`; when `|look x up|^2` is below 2.5e-13 (|look x up| below 5e-7,
     /// measured to the float step on both sides), `look x X` instead, and `look x Y` when that is below it too;
     /// `up = right x look`; the columns right, up, -look. A zero direction gives not-a-number, as in Roblox (Studio 0.747,
-    /// ree's tools/parity/probes/cframe_order.luau, datatype_edges.luau `lookat` and datatype_edges_more.luau `lookat`).
+    /// r-engine's tools/parity/probes/cframe_order.luau, datatype_edges.luau `lookat` and datatype_edges_more.luau `lookat`).
     pub fn look_along(direction: Vec3, up: Vec3) -> Rot {
         const PARALLEL: f32 = 2.5e-13;
         let look = unit3(direction);

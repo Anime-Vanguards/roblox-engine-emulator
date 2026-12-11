@@ -1,5 +1,5 @@
 //! The 3D world recorder: what a run puts in the Workspace (and does to Lighting), frame by frame,
-//! as a scene file, a ror playback and an event log, so ror draws the game's own code running
+//! as a scene file, an r-object playback and an event log, so r-object draws the game's own code running
 //! (port and extension of an earlier Lune-based recorder). Engine core: it reads
 //! the dom, reflection and the scheduler's clock, observes property and hierarchy hooks and
 //! engine::world's events, and depends on nothing of the UI side (layout, text, export, input,
@@ -16,25 +16,25 @@
 //!   (world CFrames), as do attachments whose CFrame is written (or whose parent is not a part).
 //!   `ParticleEmitter:Emit(n)` and `Clear()` become actions at their frame; an instance reparented
 //!   inside the world a `parent` action.
-//! - Lighting's own properties play on ror's `Lighting`: every write of the run, its setup's at frame 0
-//!   (the engine's values before the run stand in for the place's, ror's stage). A run whose Lighting no place's stands for
+//! - Lighting's own properties play on r-object's `Lighting`: every write of the run, its setup's at frame 0
+//!   (the engine's values before the run stand in for the place's, r-object's stage). A run whose Lighting no place's stands for
 //!   (no Studio hierarchy; a Lighting holding no value, attribute or child a place gave it; no clouds in the Terrain:
 //!   [`unplaced_lighting`]) states it instead: the scene's root `Lighting`, as a place file holds one, as the first frame
-//!   found it (issue 88: ror drew such a run in its own default light); the skies, atmospheres and post effects a
+//!   found it (issue 88: r-object drew such a run in its own default light); the skies, atmospheres and post effects a
 //!   run parents to Lighting are kept in the scene's `~Lighting` folder and parented into
 //!   `Lighting` while they are there (so are the post effects it parents to the CurrentCamera: Studio
-//!   draws them as it draws Lighting's). The place's own (ror's stage: `--lighting-from`'s) leave with
+//!   draws them as it draws Lighting's). The place's own (r-object's stage: `--lighting-from`'s) leave with
 //!   the run's taking its own of their class out of Lighting and come back with them.
 //! - The Terrain's Clouds (a Clouds in the Workspace's Terrain, the only place Roblox draws one) play on
-//!   ror's `Workspace.Terrain.Clouds` as Lighting's own properties do: every write of the run, its setup's
-//!   at frame 0 (the engine's clouds stand in for the place's, ror's stage). No Clouds is recorded as an instance.
+//!   r-object's `Workspace.Terrain.Clouds` as Lighting's own properties do: every write of the run, its setup's
+//!   at frame 0 (the engine's clouds stand in for the place's, r-object's stage). No Clouds is recorded as an instance.
 //! - A Studio-only placeholder (the place's hierarchy snapshot gives it a class and a name and no values;
 //!   project::materialize builds it when a script first lists its parent) is the place's own: one that
 //!   draws (an effect, a part, a highlight, a sky) is never drawn, in the world or in Lighting, since the
 //!   renderer's stage draws the place's look, and a folder or model is drawn only once something the run
 //!   made is under it, as that appears. So a run that looks at more of the place records what one that
 //!   does not records.
-//! - The ScreenGuis the local player's PlayerGui shows are kept in the scene's `PlayerGui` (ror draws
+//! - The ScreenGuis the local player's PlayerGui shows are kept in the scene's `PlayerGui` (r-object draws
 //!   them over the finished image), hidden by Enabled off while they are not there.
 //! - A client's players are kept as the DataModel holds them, Players in the scene's Players service `~Players`, the local
 //!   player first (the viewer a client measures name tags from), then the others in the Players service's order: each with
@@ -61,7 +61,7 @@
 //! - A part's or decal's Transparency is recorded as drawn, with its LocalTransparencyModifier, in the
 //!   scene file as in the playback.
 //! - A FaceControls' values (the face a client poses a dynamic head's mesh with) are followed as `set` actions or
-//!   tweens, the values it has when it appears among them: files keep none, so ror reads 0 for each until a set.
+//!   tweens, the values it has when it appears among them: files keep none, so r-object reads 0 for each until a set.
 //!
 //! Time `t` of frame `n` is `n / fps`; frame 0 is the world right after the harness started.
 
@@ -111,7 +111,7 @@ enum Track {
     Attachment,
     /// Transparency as drawn (Transparency with LocalTransparencyModifier)
     Effective,
-    /// Enabled of what ror switches: `enabled` actions
+    /// Enabled of what r-object switches: `enabled` actions
     Enabled,
     /// An emitter's TimeScale: `timeScale` actions
     TimeScale,
@@ -249,7 +249,7 @@ const VISUAL: &[(&str, &[(&str, Track)])] = {
     ]
 };
 
-/// What ror switches on and off (its `switchable` classes).
+/// What r-object switches on and off (its `switchable` classes).
 const SWITCHABLE: &[&str] = &["ParticleEmitter", "Trail", "Beam", "PointLight", "SpotLight", "SurfaceLight", "Highlight", "Fire", "Smoke", "Sparkles"];
 /// What `Clear()` and a hide empty.
 const CLEARABLE: &[&str] = &["ParticleEmitter", "Trail"];
@@ -284,13 +284,13 @@ enum Walk {
 /// The scene folder holding what the run parented to Lighting.
 const LIGHTING_FOLDER: &str = "~Lighting";
 /// The scene's Lighting, which states the run's Lighting as it started when nothing of a place stands for it
-/// ([`unplaced_lighting`]): a Lighting service at the root, as a place file holds one, which ror reads as the light its stage
+/// ([`unplaced_lighting`]): a Lighting service at the root, as a place file holds one, which r-object reads as the light its stage
 /// draws in and which the playback's `Lighting` path names.
 const LIGHTING: &str = "Lighting";
-/// The playback's target for the Terrain's Clouds: their path in a place, where ror keeps the clouds it
+/// The playback's target for the Terrain's Clouds: their path in a place, where r-object keeps the clouds it
 /// draws (its stage's).
 const CLOUDS: &str = "Workspace.Terrain.Clouds";
-/// The scene's PlayerGui, holding the ScreenGuis the local player's PlayerGui shows (ror draws them on
+/// The scene's PlayerGui, holding the ScreenGuis the local player's PlayerGui shows (r-object draws them on
 /// the screen; their paths read as Roblox names them).
 const PLAYER_GUI: &str = "PlayerGui";
 /// The scene's Players service, holding a client's players (the local player first: [`Inner::players`]); the playback's target
@@ -698,7 +698,7 @@ impl Serialize for SoundRowSer<'_> {
     }
 }
 
-/// Where a reader that started a voice from `row` has its playhead at `now` (ror's crates/ror/src/audio.rs `Voice`): the row's
+/// Where a reader that started a voice from `row` has its playhead at `now` (r-object's crates/r-object/src/audio.rs `Voice`): the row's
 /// position held to the played part's start, on by the time since the row times its playbackSpeed, gone round the looped part
 /// (`length`: the asset's, once loaded). What a row that only places the voice anew carries ([`Inner::moved`]).
 fn advanced(row: &SoundRow, regions: &[[f64; 2]], now: f64, length: Option<f64>) -> f64 {
@@ -981,7 +981,7 @@ struct Inner {
     /// Moves out of and into Lighting since the last sample: (instance, class, into Lighting)
     lighting_moves: Vec<(InstanceId, ClassId, bool)>,
     /// The place's own skies, atmospheres and post effects of a class taken out of Lighting and put
-    /// back, which ror's stage stands for: (frame, class name, in Lighting)
+    /// back, which r-object's stage stands for: (frame, class name, in Lighting)
     stage: Vec<(u32, String, bool)>,
     /// The dom's structure version and the CurrentCamera when the world was last walked: while both
     /// are the same nothing appeared, left or moved, and the walk is skipped
@@ -1333,7 +1333,7 @@ impl Recorder {
 
     /// Writes `scene.rbxm`, `playback.json`, `events.json`, `camera.json` and returns the summary
     /// (also written as `summary.json`). Output lines the engine spooled as events.json holds them
-    /// (`ree record`: [`event_line`]) are copied into its `output` array.
+    /// (`r-engine record`: [`event_line`]) are copied into its `output` array.
     pub fn write(&self, engine: &Rc<Engine>, out: &Path, extra: Map<String, Json>) -> Result<Json, String> {
         let inner = self.inner.borrow();
         if inner.keep_none {
@@ -1581,7 +1581,7 @@ struct Playback {
 }
 
 fn write_playback(path: &Path, playback: &Playback) -> Result<(), String> {
-    // (`play`: a recording of a running game, which ror draws as one: a SurfaceAppearance map that
+    // (`play`: a recording of a running game, which r-object draws as one: a SurfaceAppearance map that
     // cannot load is left out rather than hiding the part)
     let mut top = json!({ "actions": [], "tweens": [], "motion": [], "play": true });
     if let Some(frames) = &playback.frames {
@@ -2716,7 +2716,7 @@ fn every_gui_property() -> bool {
 
 /// Every other property a GUI class (a GuiBase2d or a UIComponent) saves, appended to `list` (its [`VISUAL`] tracks): a
 /// world GUI's content is laid out anew from the values it holds, so a write to one the list left out was never drawn (a
-/// player's name tag that turns its frames' AutomaticSize off once its layout is measured kept auto-sizing in ror, its
+/// player's name tag that turns its frames' AutomaticSize off once its layout is measured kept auto-sizing in r-object, its
 /// name drawn 118 GUI pixels right of the head). An enum is stepped (no value lies between two of its items); a value
 /// playback cannot set (a font) is left out where it is read ([`current`]); a reference is a reference's, and a Content is
 /// its string sibling's view, which the list names where it is drawn.
@@ -2816,7 +2816,7 @@ fn change_reference_with_cursor(record: &mut Record, slot: usize, now: Option<In
 }
 
 /// Whether a part is Glass: past Transparency 1 Glass still draws, bending and hiding what is behind
-/// it, when a Highlight is under it (measured with ror: Balls at Transparency 1, 1.5 and 3 with
+/// it, when a Highlight is under it (measured with r-object: Balls at Transparency 1, 1.5 and 3 with
 /// disabled Highlights), and effects can keep a disabled Highlight under their distortion bubbles. Transparency 1 does not hide it: it leaves the world instead.
 fn is_glass(state: &State, engine: &Engine, id: InstanceId) -> bool {
     let (Some(name), Some(glass)) = (engine.reflection.name_id("Material"), engine.reflection.enum_item("Material", "Glass")) else {
@@ -3120,7 +3120,7 @@ fn unique_name(inner: &mut Inner, parent: Option<usize>, name: &str) -> String {
     candidate
 }
 
-/// A name as a step of a playback path (ror's path syntax: quoted when dots, brackets or edge
+/// A name as a step of a playback path (r-object's path syntax: quoted when dots, brackets or edge
 /// spaces would split or trim it).
 fn segment(name: &str) -> String {
     if name.is_empty() || name.contains(['.', '[', ']']) || name.starts_with(' ') || name.ends_with(' ') {
@@ -3628,7 +3628,7 @@ fn appear(inner: &mut Inner, state: &State, engine: &Engine, id: InstanceId, par
     for prop in &plan.tracked {
         let value = if prop.track == Track::Effective {
             // the file holds the Transparency the client draws: files don't keep LocalTransparencyModifier, and a client draws
-            // and shadows a part (and a decal) at 1 - (1 - T)(1 - M) (measured in a 0.747 client: ror P16 SH-2)
+            // and shadows a part (and a decal) at 1 - (1 - T)(1 - M) (measured in a 0.747 client: r-object P16 SH-2)
             let drawn = effective_transparency(state, engine, id);
             if local_modifier(state, engine, id) != 0.0 {
                 let key = ustr("Transparency");
@@ -3667,7 +3667,7 @@ fn appear(inner: &mut Inner, state: &State, engine: &Engine, id: InstanceId, par
         }
     }
     // a FaceControls' values are set by the playback at the frame it appears: the scene file keeps none (Roblox does
-    // not save them), so ror reads 0 for each until a set
+    // not save them), so r-object reads 0 for each until a set
     if is_a(engine, class, "FaceControls") {
         for prop in &plan.tracked {
             if record.file.get(&prop.file_key).and_then(Json::as_f64).is_some_and(|value| value != 0.0)
@@ -4776,7 +4776,7 @@ fn sample_changes(inner: &mut Inner, state: &State, engine: &Rc<Engine>, lightin
                 } else {
                     None
                 };
-                // (ClockTime is a view of TimeOfDay, which a write of either stores: services/clock.rs; ror plays ClockTime)
+                // (ClockTime is a view of TimeOfDay, which a write of either stores: services/clock.rs; r-object plays ClockTime)
                 let clock_time = engine.reflection.name_id("ClockTime");
                 if !clouds && Some(name) == engine.reflection.name_id("TimeOfDay") && let Some(clock_time) = clock_time {
                     if tracked_list.iter().any(|(n, _, _)| *n == clock_time) {
@@ -4903,7 +4903,7 @@ fn sample_changes(inner: &mut Inner, state: &State, engine: &Rc<Engine>, lightin
 
     // Emits and clears of what is in the world
     for (id, count, from) in std::mem::take(&mut inner.emits) {
-        // (an infinite count would be written as a number past what ror takes)
+        // (an infinite count would be written as a number past what r-object takes)
         if count.is_finite()
             && let Some(&index) = inner.by_id.get(&id)
             && inner.present.get(index).copied().unwrap_or(false)
@@ -5248,8 +5248,8 @@ fn stage_record(id: InstanceId, class: ClassId, class_name: &str, path: &str) ->
 /// Studio hierarchy snapshot, and its Lighting, as the place was mounted, holds nothing a place gives it (every value its class's
 /// default, no attribute, tag, child or value the engine does not model), nor does the Workspace's Terrain hold a Clouds. That is
 /// a run of a harness alone, of roots or a Rojo project that give Lighting nothing, or of a place that saves none or one at a new
-/// Lighting's values (a client of such a place reads ree's defaults, which are a 0.747 client's: reflection.rs
-/// `default_supplement`). Any other place's Lighting is ror's stage (`--lighting-from`), as before. A loopback run's place is its
+/// Lighting's values (a client of such a place reads r-engine's defaults, which are a 0.747 client's: reflection.rs
+/// `default_supplement`). Any other place's Lighting is r-object's stage (`--lighting-from`), as before. A loopback run's place is its
 /// server's (a client has none of it before it joins); asked before the run's harness runs.
 fn unplaced_lighting(engine: &Rc<Engine>) -> bool {
     let place = engine.peer_server().map_or_else(|| engine.clone(), |(_, server)| server);
@@ -5274,9 +5274,9 @@ fn unplaced_lighting(engine: &Rc<Engine>) -> bool {
 }
 
 /// The scene's [`LIGHTING`]: Lighting's values as a place file holds them, those Studio's dump serializes (not ClockTime, a
-/// view of TimeOfDay, whose stored value ree never updates: TimeOfDay holds the time, as a place file's does), but those a place's
+/// view of TimeOfDay, whose stored value r-engine never updates: TimeOfDay holds the time, as a place file's does), but those a place's
 /// own file would give it and a run does not (its UniqueId and HistoryId, written by the file that saved it) and its Technology
-/// (no script reads it, so no client's has been measured; ror draws by LightingStyle and keeps its own).
+/// (no script reads it, so no client's has been measured; r-object draws by LightingStyle and keeps its own).
 fn starting_lighting(inner: &mut Inner, state: &State, engine: &Engine, id: InstanceId) -> Vec<(Ustr, Variant)> {
     let class = state.dom.at(id).class;
     let plan = snapshot_plan(inner, engine, class);
@@ -5803,13 +5803,13 @@ fn reduce(keys: Vec<Json>, field: &str, allowance: fn(usize, f64) -> f64) -> Vec
     kept
 }
 
-/// The playback (ror's README "Playback").
+/// The playback (r-object's README "Playback").
 #[inline(never)]
 fn playback(inner: &Inner) -> Playback {
     let mut actions: Vec<(f64, Box<[u8]>)> = Vec::new();
     let mut tweens: Vec<Box<[u8]>> = Vec::new();
     let mut motion: Vec<Box<[u8]>> = Vec::new();
-    // (Lighting's and the Terrain's Clouds' values before the run's first write are the stage's: ror's `{"initial": true}`)
+    // (Lighting's and the Terrain's Clouds' values before the run's first write are the stage's: r-object's `{"initial": true}`)
     let stage = json!({ "initial": true });
     let records = inner.records.iter().map(|record| (record, false)).chain(inner.lighting.iter().chain(inner.clouds.iter()).map(|record| (record, true)));
     for (record, staged) in records {
@@ -5902,7 +5902,7 @@ fn playback(inner: &Inner) -> Playback {
             }
         }
         // each burst with where its emitter was at the call (a client spawns it from where the emitter is at the frame's particle
-        // step, after the frame's render-step bindings, which ror reads at the action's time; a burst after the frame's render
+        // step, after the frame's render-step bindings, which r-object reads at the action's time; a burst after the frame's render
         // carries the next frame's time, as the sample after it is that frame's: docs/engine.md "Recorder")
         for (frame, count, from) in &record.emits {
             let count = count.round();
@@ -5985,7 +5985,7 @@ fn playback(inner: &Inner) -> Playback {
             actions.push((at, serialize_element(&SetAction { at, set: SingleField("TopbarEnabled", topbar), target: STARTER_GUI })));
         }
     }
-    // a part that stays put under a part that moves stays put (ror carries what is under a moving part);
+    // a part that stays put under a part that moves stays put (r-object carries what is under a moving part);
     // an attachment or a bone (an Attachment) is never pinned: it goes where its part goes
     for record in &inner.records {
         if record.motion.is_empty() && !record.attachment && record.rest.is_some() {

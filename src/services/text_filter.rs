@@ -1,7 +1,7 @@
 //! TextService:FilterStringAsync and its TextFilterResults, and the Chat service's filter methods (measured on Roblox 0.747, a
 //! playing client and its server, every case twice: tools/parity/probes/text_filter.luau, loopback/text_filter_players.luau; a Studio
 //! 0.748 playtest prints the same lines). Roblox's filter is a web service, which a Studio session does not ask: its server answers the
-//! text as it is, at once, where a thread cannot yield too. ree answers so in every run and reports each call (Output `missing`): nothing
+//! text as it is, at once, where a thread cannot yield too. r-engine answers so in every run and reports each call (Output `missing`): nothing
 //! is filtered. (A live server waits for the filter's answer, as Roblox documents.)
 //!
 //! - **FilterStringAsync(stringToFilter, fromUserId, textContext?)**: the arguments cast last to first (lua/arguments.rs), then a
@@ -13,11 +13,11 @@
 //!   GetNonChatStringForBroadcastAsync to anyone, GetNonChatStringForUserAsync for a player in Players ("The target user must be
 //!   connected to the current server"), GetChatForUserAsync when the sender is there too ("Both users must be connected to the current
 //!   server"; two players who may not chat, as the sim's without an account, "These two users cannot communicate (ChatService:CanUsersChat
-//!   returned false)", where ree's players may, as a signed-in one in Studio may).
+//!   returned false)", where r-engine's players may, as a signed-in one in Studio may).
 //! - **FilterAndTranslateStringAsync** refuses as FilterStringAsync does; a translated result is not emulated (nil).
 //! - **Chat:FilterStringAsync(stringToFilter, playerFrom, playerTo)** and **FilterStringForBroadcast(stringToFilter, playerFrom)**
 //!   answer the text on a client too, which warns of it at the session's first call of either. **FilterStringForPlayerAsync** logs an
-//!   error at each call, then raises on a client; a server answers "" for "" at once and asks the web about any other text, which ree
+//!   error at each call, then raises on a client; a server answers "" for "" at once and asks the web about any other text, which r-engine
 //!   answers with the text, at the next resumption point (a thread that cannot yield is refused; the answer for a player without an
 //!   account is "").
 

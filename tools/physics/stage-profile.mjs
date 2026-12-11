@@ -1,5 +1,5 @@
 // Where a board's time goes (run.mjs --profile-stages): busy milliseconds per stage, the board's wall time and the
-// process's peak memory. Stages overlap (ree runs the next scenes while this process scores the last ones), so the
+// process's peak memory. Stages overlap (r-engine runs the next scenes while this process scores the last ones), so the
 // stage times can add up to more than the wall time; each is the sum of that stage's own spans.
 // Off unless asked for: every call is a plain pass-through then.
 const totals = new Map();

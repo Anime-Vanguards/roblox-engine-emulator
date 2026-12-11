@@ -103,7 +103,7 @@ pub(super) fn set_core(lua: &Lua, engine: &Rc<Engine>, args: &Args, server: bool
             }
         }
         // (the top bar's player list: `true` shows it, `false` hides it, and any other value, nil and none too, changes nothing. The
-        // recorder keeps it for ror: record/mod.rs `~StarterGui`)
+        // recorder keeps it for r-object: record/mod.rs `~StarterGui`)
         "TopbarEnabled" => match value {
             LuaValue::Boolean(on) => engine.state.borrow_mut().core_gui.topbar_off = !on,
             _ => refuse(engine, "SetCore TopbarEnabled argument must be a boolean"),

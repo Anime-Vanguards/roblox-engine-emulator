@@ -1,10 +1,10 @@
-//! `ree`: the engine's command line (docs/cli.md).
+//! `r-engine`: the engine's command line (docs/cli.md).
 //!
-//!   ree record --harness <file.luau> --out <dir> [options]   run a harness and record the 3D world
-//!   ree run --harness <file.luau> [options]                  run a harness, print its output as JSON
-//!   ree record|run --service ...                             the same, run by the warm service
-//!   ree serve [--status | --stop]                            the service (src/serve)
-//!   ree --version
+//!   r-engine record --harness <file.luau> --out <dir> [options]   run a harness and record the 3D world
+//!   r-engine run --harness <file.luau> [options]                  run a harness, print its output as JSON
+//!   r-engine record|run --service ...                             the same, run by the warm service
+//!   r-engine serve [--status | --stop]                            the service (src/serve)
+//!   r-engine --version
 
 use r_engine::{launch::Host, record, serve};
 
@@ -41,7 +41,7 @@ mod heap {
         pub fn mi_collect(force: bool);
     }
 
-    /// What `ree serve` asks of the allocator (r_engine::alloc::Controls), done by mimalloc
+    /// What `r-engine serve` asks of the allocator (r_engine::alloc::Controls), done by mimalloc
     pub fn controls() -> r_engine::alloc::Controls {
         r_engine::alloc::Controls {
             collect: || unsafe { mi_collect(true) },
@@ -179,7 +179,7 @@ mod cpp_heap {
         pub fn r_engine_cpp_test_throwing_oom() -> i32;
     }
 
-    // Touch a symbol from `ree_cpp_heap` so the linker always pulls in `cpp_heap.obj`
+    // Touch a symbol from `r_engine_cpp_heap` so the linker always pulls in `cpp_heap.obj`
     // and its global `operator new` / `operator delete` overrides before libcmt/msvcrt.
     #[inline]
     pub fn link_anchor() -> u64 {
@@ -194,7 +194,7 @@ static GLOBAL: dhat::Alloc = dhat::Alloc;
 // (mimalloc: the allocator above, and the service's idle collection)
 extern crate mimalloc;
 
-const USAGE: &str = "usage: ree record --harness <file.luau> --out <dir> [--seconds 3] [--fps 60] [--context <json|file>]\n                  [--assets-at <Service.Path>] [--assets <prefix>,...] [engine options]\n       ree run --harness <file.luau> [--seconds 3] [--fps 60] [--context <json|file>] [engine options]\n       ree run --batch <jobs.json | ->   (run multiple independent jobs in one process sharing compiled bytecode and caches;\n                   - reads the jobs from standard input, and a job's \"harness\" may be its harness's text)\n       ree lune <script.luau> [args...] | ree lune --batch <jobs.json>   (run standalone Lune scripts with native JIT)\n       ree record|run --service ...   (run by the warm service, started when missing; --profile prints timings)\n       ree run ... --profile boundary [--profile-out <file.json>] [--profile-phase <a,b|all>] [--profile-top <n>]\n                   (Luau-to-engine crossings per call site, priced; not through --service)\n       ree record|run ... --profile <kinds> [--profile-out <dir>] [--profile-top <n>] [--profile-phase <a,b|all>] [--profile-counters <a,b>]\n                   kinds: work, caches, alloc, heap, timeline, cpu, phases, time, hw, boundary, all (docs/cli.md)\n       ree profile diff <before dir> <after dir> [--out <dir>]   |   ree profile report <dir>\n       ree profile try <file.luau> [--sizes a,b] [--variants a,b] [--out <dir>]   (variants side by side)\n       ree serve [--status | --stop] [--idle <s>] [--workers <n>]\nengine options: --roots \"<dir>;<dir>\" [--project <dir>] [--place <name>], --mount Service/Name=<dir|file>,\n                --instance Service/Name=<ClassName>, --rojo <file.project.json> [--rojo-at Service/Name],\n                --snapshot-dir <dir>, --mode play|edit, --physics on|off [--physics-solver legacy|nextgen], --player <name>,\n                --unemulated report|error, --place-id <n>, --streaming <radius>, --viewport WxH, --offline, --native, --verbose (docs/cli.md)";
+const USAGE: &str = "usage: r-engine record --harness <file.luau> --out <dir> [--seconds 3] [--fps 60] [--context <json|file>]\n                  [--assets-at <Service.Path>] [--assets <prefix>,...] [engine options]\n       r-engine run --harness <file.luau> [--seconds 3] [--fps 60] [--context <json|file>] [engine options]\n       r-engine run --batch <jobs.json | ->   (run multiple independent jobs in one process sharing compiled bytecode and caches;\n                   - reads the jobs from standard input, and a job's \"harness\" may be its harness's text)\n       r-engine lune <script.luau> [args...] | r-engine lune --batch <jobs.json>   (run standalone Lune scripts with native JIT)\n       r-engine record|run --service ...   (run by the warm service, started when missing; --profile prints timings)\n       r-engine run ... --profile boundary [--profile-out <file.json>] [--profile-phase <a,b|all>] [--profile-top <n>]\n                   (Luau-to-engine crossings per call site, priced; not through --service)\n       r-engine record|run ... --profile <kinds> [--profile-out <dir>] [--profile-top <n>] [--profile-phase <a,b|all>] [--profile-counters <a,b>]\n                   kinds: work, caches, alloc, heap, timeline, cpu, phases, time, hw, boundary, all (docs/cli.md)\n       r-engine profile diff <before dir> <after dir> [--out <dir>]   |   r-engine profile report <dir>\n       r-engine profile try <file.luau> [--sizes a,b] [--variants a,b] [--out <dir>]   (variants side by side)\n       r-engine serve [--status | --stop] [--idle <s>] [--workers <n>]\nengine options: --roots \"<dir>;<dir>\" [--project <dir>] [--place <name>], --mount Service/Name=<dir|file>,\n                --instance Service/Name=<ClassName>, --rojo <file.project.json> [--rojo-at Service/Name],\n                --snapshot-dir <dir>, --mode play|edit, --physics on|off [--physics-solver legacy|nextgen], --player <name>,\n                --unemulated report|error, --place-id <n>, --streaming <radius>, --viewport WxH, --offline, --native, --verbose (docs/cli.md)";
 
 #[cfg(feature = "dhat-heap")]
 static PROFILER: std::sync::Mutex<Option<dhat::Profiler>> = std::sync::Mutex::new(None);
@@ -208,7 +208,7 @@ static PROFILER: std::sync::Mutex<Option<dhat::Profiler>> = std::sync::Mutex::ne
 /// used for that long are still returned, so what an outlier job or a mount's decoding needed does not stay for the
 /// rest of a long run. Everything else keeps the 100 ms a heavy cutscene's frames were measured with (mimalloc's own
 /// default is 10 ms; 0 returns them at once, which spent ~10% of a recording in commit calls and page faults for 5-15%
-/// less peak memory); `ree serve` sets its own once it runs (serve/mod.rs).
+/// less peak memory); `r-engine serve` sets its own once it runs (serve/mod.rs).
 #[cfg(not(feature = "dhat-heap"))]
 fn purge_delay(argv: &[String]) -> std::ffi::c_long {
     match argv.get(1).map(String::as_str) {
@@ -243,7 +243,7 @@ fn runs_no_engine(argv: &[String], service: bool) -> bool {
     }
 }
 
-/// `ree run --batch <jobs.json>` (or `--batch=<jobs.json>`), or `ree run --batch-stream`
+/// `r-engine run --batch <jobs.json>` (or `--batch=<jobs.json>`), or `r-engine run --batch-stream`
 fn is_batch(argv: &[String]) -> bool {
     argv.iter().any(|arg| arg == "--batch" || arg.starts_with("--batch="))
         || argv.iter().any(|arg| arg == "--batch-stream")
@@ -255,7 +255,7 @@ fn main() {
     #[cfg(all(windows, target_env = "msvc", target_arch = "x86_64", not(feature = "dhat-heap")))]
     let _ = cpp_heap::link_anchor();
     let argv: Vec<String> = std::env::args().collect();
-    // (R_ENGINE_HOST_CALL and R_ENGINE_HOST_TOKEN out of the environment before anything else runs, so no process ree starts sees them; a
+    // (R_ENGINE_HOST_CALL and R_ENGINE_HOST_TOKEN out of the environment before anything else runs, so no process r-engine starts sees them; a
     // run's Context.HostCall reads them from here: hostcall.rs)
     // SAFETY: the process's first thread, before it starts any other
     let host_call = unsafe { r_engine::hostcall::take_environment(matches!(argv.get(1).map(String::as_str), Some("record" | "run"))) };
@@ -297,8 +297,8 @@ fn main() {
     std::process::exit(code);
 }
 
-/// Picks ree's checkout or standalone defaults ([`r_engine::init_binary`]), which must happen
-/// before anything reads a default repo or a cache folder. Only the `ree` binary does this: a library host
+/// Picks r-engine's checkout or standalone defaults ([`r_engine::init_binary`]), which must happen
+/// before anything reads a default repo or a cache folder. Only the `r-engine` binary does this: a library host
 /// that never calls it keeps the nearest-`Cargo.lock` lookup.
 ///
 /// A service may run from a link or a copy in its state dir, so it takes its defaults from its starter
@@ -320,11 +320,11 @@ fn select_defaults(argv: &[String]) -> Result<(), String> {
     r_engine::init_binary_exe(&exe, state_dir)
 }
 
-/// `ree profile view|render ...`: the profile viewer, a binary of its own beside this one (profile-view/, which
-/// `cargo build --release` builds with ree), so the engine's crate carries no terminal UI. Its standard streams are
+/// `r-engine profile view|render ...`: the profile viewer, a binary of its own beside this one (profile-view/, which
+/// `cargo build --release` builds with r-engine), so the engine's crate carries no terminal UI. Its standard streams are
 /// this process's: the terminal UI runs in this terminal.
 fn profile_viewer(args: &[String]) -> i32 {
-    // a release install holds ree alone, with no profile viewer beside it
+    // a release install holds r-engine alone, with no profile viewer beside it
     if r_engine::is_standalone(&r_engine::default_repo()) {
         eprintln!("r-engine profile {}: release installs contain only r-engine; build the workspace from source for the profile viewer, or use `r-engine profile report <dir>`", args[0]);
         return 2;
@@ -343,7 +343,7 @@ fn profile_viewer(args: &[String]) -> i32 {
     }
 }
 
-/// `ree record|run ... --help` (or `-h`) asks for the usage. Their parser ignores flags it does not know, so without
+/// `r-engine record|run ... --help` (or `-h`) asks for the usage. Their parser ignores flags it does not know, so without
 /// this the command runs, or fails on the missing `--harness`. `serve` and `profile` print their own usage.
 fn asks_for_help(argv: &[String]) -> bool {
     matches!(argv.get(1).map(String::as_str), Some("record" | "run")) && argv[2..].iter().any(|arg| arg == "--help" || arg == "-h")
@@ -399,7 +399,7 @@ fn run_command(argv: &[String], service: bool) -> i32 {
 
 #[cfg(test)]
 mod tests {
-    /// The controls the binary installs reach mimalloc: the purge delay `ree serve` sets reads back from mimalloc, and a
+    /// The controls the binary installs reach mimalloc: the purge delay `r-engine serve` sets reads back from mimalloc, and a
     /// collect runs.
     #[cfg(not(feature = "dhat-heap"))]
     #[test]

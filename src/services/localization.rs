@@ -18,7 +18,7 @@
 //!   entry.", one that leaves it with no Key and no Source loses it ("Failed to add entry to index after modifying.").
 //! - A table keeps its entries in its Contents (hidden from scripts, as on a client), the JSON GetContents returns; SetContents
 //!   reads that JSON with RapidJSON's errors, a copy (Clone) reads its own, losing the Examples a client's reader drops too.
-//!   Writes fire no Changed. ree keeps the entries a write made beside the Contents it wrote ([`Localization`]).
+//!   Writes fire no Changed. r-engine keeps the entries a write made beside the Contents it wrote ([`Localization`]).
 //! - A Translator is a new instance each call, named "Instance", its Parent locked by class, its LocaleId read-only; Clone
 //!   gives nil. A table's translator (GetTranslator) reads the table and then the tables it is in, up to the first ancestor
 //!   that is no table; LocalizationService's (GetTranslatorForLocaleAsync, GetTranslatorForPlayer) the tables in the service
@@ -31,9 +31,9 @@
 //!   errors). Translate(context, text) answers the translation of the entry with that Source whose Context best fits the
 //!   context's full name, else the text.
 //! - LocalizationService: RobloxLocaleId and SystemLocaleId "en-us"; GetTranslatorForPlayer gives the player's LocaleId (""
-//!   in an offline client, as in ree); GetTranslatorForPlayerAsync raises "Publishing the game is required to use
+//!   in an offline client, as in r-engine); GetTranslatorForPlayerAsync raises "Publishing the game is required to use
 //!   GetTranslatorForPlayerAsync API." in a place with no GameId; GetTranslatorForLocaleAsync takes two characters or more.
-//!   GetTableEntries lists the service's tables' entries and an empty list for the experience's own table. ree answers the
+//!   GetTableEntries lists the service's tables' entries and an empty list for the experience's own table. r-engine answers the
 //!   Async calls at once (a client offline waits ten seconds for the experience's table).
 //! - Roblox's own members (RobloxOnlyTranslate, the CSV prompts, the text scraper, ...) raise the capability error.
 

@@ -87,7 +87,7 @@ fn a_pair_opens_on_the_diff_and_its_tables() {
     }
 }
 
-/// A comparison from ree profile try's version 2: a gap against the baseline gets ▲▼ and colour only where compare.json's
+/// A comparison from r-engine profile try's version 2: a gap against the baseline gets ▲▼ and colour only where compare.json's
 /// verdict calls it clear (host time within noise reads `≈ noise`, not "better"), a variant whose result differs by digest
 /// is ✗ and named in the header, never ◆, and the ratio plot's log axis labels only positive ratios
 #[test]
@@ -154,7 +154,7 @@ fn a_comparison_colours_only_clear_gaps_and_blocks_a_differing_result() {
 fn a_diff_pairs_a_moved_function_and_tags_a_price_move() {
     let temp = Temp::new("pair-moved");
     // (cold: the first and second functions' cold and first-use charges, when the profile splits them; hashed: whether
-    // the profile carries run.harness_hash, else only source_hashes as a ree before it wrote)
+    // the profile carries run.harness_hash, else only source_hashes as an r-engine before it wrote)
     let write = |name: &str, handler_line: i64, first_work: f64, second_work: f64, edited_insns: f64, cold: Option<(f64, f64)>, hashed: bool| -> std::path::PathBuf {
         let dir = temp.path().join(name);
         std::fs::create_dir_all(&dir).unwrap();
@@ -276,7 +276,7 @@ fn a_host_time_diff_names_no_function_new_or_gone_that_ran_in_both() {
     }
 }
 
-/// A function whose work is the same both times is no row however its last bits fell, by the rule `ree profile diff`
+/// A function whose work is the same both times is no row however its last bits fell, by the rule `r-engine profile diff`
 /// uses (0.039 ms against 0.039 ms and 6.9e-18), and 1 ns or more is a move
 #[test]
 fn float_noise_is_no_move_in_the_diff() {
@@ -574,7 +574,7 @@ fn the_games_code_leads_and_the_harnesss_comes_apart() {
     assert!((got.lead.total - 10.63).abs() < 1e-9 && (got.harness.total - 4.0).abs() < 1e-9, "{} {}", got.lead.total, got.harness.total);
     assert_eq!(labels(&app, &got.harness), [("GetDescendants [C]".to_string(), 2.5), ("watch  Fixture:5".to_string(), 1.5)]);
     assert_eq!(labels(&app, &got.lead)[..3], [("anonymous  Main:22".to_string(), 4.0), ("rank  Main:20".to_string(), 3.03), ("layout  Main:30".to_string(), 2.0)]);
-    // a profile from before ree c692e40 (no harness flags, no figures per phase, no scope) reads the same from its call
+    // a profile from before r-engine c692e40 (no harness flags, no figures per phase, no scope) reads the same from its call
     // tree, its steady phase and the harness's folder
     let path = dir.join("profile.json");
     let mut json: serde_json::Value = serde_json::from_str(&std::fs::read_to_string(&path).unwrap()).unwrap();
@@ -613,7 +613,7 @@ fn what_the_scripts_asked_the_engine_to_do_reads_by_phase() {
     assert_eq!(app.profile().engine_ops(&every).unwrap()["cloned"], 140.0, "the mount's 40 and the steady state's 100");
     let text = screen(&mut app, "", 200, ROWS);
     assert!(text.contains("engine  phase steady  100 cloned · 100 destroyed · 100 into the Workspace · 3,000 writes (2,400 changed: 600 moved a part, 20 switched an effect) · 10 pivots · 50 emits · 200 queries"), "{text}");
-    // the diff compares them in the phases both report, as ree profile diff groups them
+    // the diff compares them in the phases both report, as r-engine profile diff groups them
     let mut pair = open(&[&before, &after]);
     let text = screen(&mut pair, "", 160, 48);
     for row in ["engine: instances made", "engine: property writes", "engine: parts moved", "engine: pivots"] {
@@ -747,7 +747,7 @@ fn a_function_c_calls_says_its_calls_are_counted_once_a_c_call() {
 
 #[test]
 fn lines_counted_per_phase_and_the_collectors_work_show_where_a_profile_has_them() {
-    // a newer ree counts lines per phase (lines[].phases) and prices the collector inside the work clock
+    // a newer r-engine counts lines per phase (lines[].phases) and prices the collector inside the work clock
     // (work.collector_ms): the Calls view's hottest lines are then the reported phase's, and the Overview has the
     // collector's card; a profile without them says its lines are the whole run's and shows no such card
     let temp = Temp::new("newer");
@@ -774,7 +774,7 @@ fn lines_counted_per_phase_and_the_collectors_work_show_where_a_profile_has_them
 
 #[test]
 fn host_time_a_frame_shows_when_a_run_of_its_own_measured_it() {
-    // a newer ree takes a stepping profile's CPU figures in a pass of its own (`cpu.pass`) and fills the timeline's host
+    // a newer r-engine takes a stepping profile's CPU figures in a pass of its own (`cpu.pass`) and fills the timeline's host
     // time from it: then it is the run's and shown; where it writes null, it is not
     let temp = Temp::new("cpu-pass");
     let dir = edited(&temp, "pass", Shape::BEFORE, |json| json["cpu"] = serde_json::json!({"pass": "a run of its own"}));

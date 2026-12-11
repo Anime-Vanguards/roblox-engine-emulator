@@ -1,5 +1,5 @@
 // These thresholds select what to compare. The measured outcome values still use the
-// ordinary float32 and between-take tolerances when ree is scored.
+// ordinary float32 and between-take tolerances when r-engine is scored.
 const z = 1.96, precision = 0.20;
 const targetTakes = Math.ceil(z * z * (1 / (4 * precision * precision) - 1));
 

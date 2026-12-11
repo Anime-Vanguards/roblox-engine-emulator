@@ -1,4 +1,4 @@
-//! Asset manifest bundle mounts (rur.json `modelAssets`, `ree record --assets`): a project's manifest
+//! Asset manifest bundle mounts (r-interface.json `modelAssets`, `r-engine record --assets`): a project's manifest
 //! ([`MANIFEST`]) names its bundles (`["Models/Props"] = { AssetId = 1, Version = 2 }`), each an
 //! uploaded model asset a game installs at that path. Only the manifest's
 //! folders are mounted at startup, with a placeholder where each bundle goes; a bundle imports when
@@ -119,10 +119,10 @@ pub struct ModelAssets {
     remote: FxHashMap<InstanceId, Vec<String>>,
     /// The tags of the bundles' instances (CollectionService: [`import_tagged`]), read when first asked for
     tags: Option<Box<TagIndex>>,
-    /// rur.json `modelAssets.policy`, until it is asked about the aliases ([`withhold_by_policy`]): the module, by its
+    /// r-interface.json `modelAssets.policy`, until it is asked about the aliases ([`withhold_by_policy`]): the module, by its
     /// instance path (`Service.Folder.Module`)
     policy: Option<String>,
-    /// rur.json `modelAssets.policy` as the mount read it (a loopback client asks it too: [`share_aliases`])
+    /// r-interface.json `modelAssets.policy` as the mount read it (a loopback client asks it too: [`share_aliases`])
     policy_setting: Option<String>,
 }
 
@@ -175,7 +175,7 @@ pub fn share_aliases(server: &Engine, client: &Engine, to_client: &dyn Fn(Instan
     state.project.model_assets.policy_setting = policy;
 }
 
-/// Mounts the manifest's bundle folders (rur.json `modelAssets`, or `chosen`'s mount and prefixes;
+/// Mounts the manifest's bundle folders (r-interface.json `modelAssets`, or `chosen`'s mount and prefixes;
 /// a `*` prefix selects every bundle).
 pub fn mount(engine: &Engine, roots: &[String], chosen: &ModelAssetsOverride) {
     let config = project_setting(roots, "modelAssets").unwrap_or(serde_json::Value::Null);
@@ -266,7 +266,7 @@ fn mark_above(state: &mut State, id: InstanceId) {
     }
 }
 
-/// `ree serve --warm`: the plans of the bundles the last recordings of this mount imported
+/// `r-engine serve --warm`: the plans of the bundles the last recordings of this mount imported
 /// (`recent-*.txt`, as [`mount`] chooses the mount and prefixes), read or converted into this
 /// thread's kept store on the thread pool, so the next recording takes them from memory. Bundles
 /// the source would have to fetch are left to the recordings. Returns how many of them are kept now and
@@ -1100,7 +1100,7 @@ pub fn requested(engine: &Engine, parent: InstanceId, name: &[u8]) -> Option<Ins
     engine.state.borrow().dom.find_child(parent, name)
 }
 
-/// rur.json `modelAssets.policy`: the project's Luau module that says which asset paths the game withholds, as its asset
+/// r-interface.json `modelAssets.policy`: the project's Luau module that says which asset paths the game withholds, as its asset
 /// installer asks it before it makes an alias. Required in the run (on each side of a loopback run, in that side's VM) when a
 /// script first asks for a path at or above an alias, its `IsUnavailable(path)` is asked once for each of the manifest's
 /// aliases (paths as the manifest spells them, from the mount: `Models/...`): an alias whose own path it answers truthy for,
@@ -1219,7 +1219,7 @@ fn child_of(engine: &Engine, at: InstanceId, name: &str) -> Option<InstanceId> {
 
 /// Remembers the bundles this engine imported, for the next mount of the same bundles to decode
 /// ahead (a guess: a bundle imported differently is fetched and decoded as usual): the mount's list
-/// (what `ree serve --warm` and a scene's first run read) and the scene's, which an empty list
+/// (what `r-engine serve --warm` and a scene's first run read) and the scene's, which an empty list
 /// replaces too (a scene that imports nothing then decodes nothing ahead: a profile's scenes ran one
 /// after another, and each decoded the last one's bundles, 470 MB in a lobby after the mesh effects).
 pub fn remember(engine: &Engine) {
@@ -1303,7 +1303,7 @@ thread_local! {
     static KEPT: RefCell<Option<BundleStore>> = const { RefCell::new(None) };
 }
 
-/// For a thread that runs many engines one after another (a `ree serve` worker): bundle files
+/// For a thread that runs many engines one after another (an `r-engine serve` worker): bundle files
 /// stay converted between its engines ([`ModelPlan`]), so a bundle file is decoded and converted
 /// once while it is unchanged, and each engine only makes its instances.
 pub fn keep_bundles() {
@@ -1539,7 +1539,7 @@ impl Decoding {
 /// reply a line on its stdout (`{"command":"catalog", ...}`: the manifest's bundle keys as `bundles`;
 /// `{"command":"asset","uri":"rbxassetid://<id>?version=<v>","out":<file>}`: the asset downloaded into
 /// `out`, its path as `file`; a reply with `error` is a failure), and handles any authentication the
-/// downloads need itself. ree passes it nothing but the requests and `--offline`.
+/// downloads need itself. r-engine passes it nothing but the requests and `--offline`.
 /// Its executable is `R_ENGINE_ASSET_WORKER`.
 /// A bundle file is
 /// the asset version the manifest pins, as uploaded (the worker's `asset` command:
@@ -1585,7 +1585,7 @@ pub(crate) fn absolute_path(path: &Path) -> Result<PathBuf, String> {
 /// A worker path with a directory, made absolute from the client's current folder. A bare name is resolved here on
 /// Windows only.
 ///
-/// Windows: a service runs a copy of ree from the state dir. If it were handed the bare name, `Command` would search
+/// Windows: a service runs a copy of r-engine from the state dir. If it were handed the bare name, `Command` would search
 /// beside that copy first, and a worker file in the state dir could replace the client's choice. So the client searches
 /// once and forwards an absolute path, or the lookup failure.
 ///
@@ -1701,7 +1701,7 @@ pub(crate) fn worker_variables() -> Vec<(&'static str, OsString)> {
 }
 
 /// What a run reports when no worker is named and there is no checkout to look beside (a standalone run, or the public
-/// build). In standalone mode, explains why ree chose standalone mode (which executable path(s) lacked a checkout) and
+/// build). In standalone mode, explains why r-engine chose standalone mode (which executable path(s) lacked a checkout) and
 /// how to configure a worker or run from a checkout.
 fn worker_not_named() -> String {
     format_worker_not_named(crate::standalone_sources())
@@ -1717,7 +1717,7 @@ fn format_worker_not_named(standalone_sources: Option<&[PathBuf]>) -> String {
                 format!("no r-engine Cargo.toml + Cargo.lock ancestor above {checked}")
             };
             format!(
-                "manifest bundles need an asset worker: running in standalone mode ({why}); set R_ENGINE_ASSET_WORKER to the worker executable (and R_ENGINE_ASSET_WORKER_ARGS for any arguments, using absolute paths because standalone workers run in the state dir), or run a build inside a r-engine checkout (docs/engine.md, \"Asset bundles\")"
+                "manifest bundles need an asset worker: running in standalone mode ({why}); set R_ENGINE_ASSET_WORKER to the worker executable (and R_ENGINE_ASSET_WORKER_ARGS for any arguments, using absolute paths because standalone workers run in the state dir), or run a build inside an r-engine checkout (docs/engine.md, \"Asset bundles\")"
             )
         }
         None => "manifest bundles need an asset worker: set R_ENGINE_ASSET_WORKER to the worker executable (and R_ENGINE_ASSET_WORKER_ARGS for any arguments) (docs/engine.md, \"Asset bundles\")".to_string(),
@@ -2816,7 +2816,7 @@ mod tests {
         let _ = std::fs::remove_dir_all(directory);
     }
 
-    /// rur.json `modelAssets.policy` names a module of the project the run requires and asks, as a game's asset installer asks
+    /// r-interface.json `modelAssets.policy` names a module of the project the run requires and asks, as a game's asset installer asks
     /// its policy before it makes an alias: `IsUnavailable(path)` for each alias's own path, then, when that is available,
     /// for the path its aliases end at. A truthy answer for either withholds the alias, and so its folders made for it; the
     /// others are made as without a policy. A policy that cannot answer is reported, and then no alias is made.

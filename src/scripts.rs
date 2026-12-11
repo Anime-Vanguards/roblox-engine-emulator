@@ -5,7 +5,7 @@
 //! - **Where a script runs.** On a client a LocalScript runs under ReplicatedFirst, the local player's PlayerGui, Backpack and
 //!   PlayerScripts, and the local player's character while that is in the DataModel (a respawn's removal of the old character
 //!   stops its LocalScripts at once, though Character still names it then: their Heartbeat handlers stop and a later bind of
-//!   their action names calls none of their handlers; parity-backlog probe/rur-U16, two sessions); a Script whose RunContext is
+//!   their action names calls none of their handlers; parity-backlog probe/r-interface-U16, two sessions); a Script whose RunContext is
 //!   Client anywhere in the DataModel (StarterGui
 //!   and StarterPack too). On a server a Script whose RunContext is Legacy runs under the Workspace, ServerScriptService and a
 //!   player's PlayerGui and Backpack; one whose RunContext is Server anywhere in the DataModel (ServerStorage too). Nothing else
@@ -14,7 +14,7 @@
 //!   holding it) to where it runs, or an Enabled write there. The write loads it (its Source as it is then: a later write of
 //!   the Source does not change what that start runs) and queues its start in the deferred queue, right after the script's own
 //!   AncestryChanged among the write's events (a tree's scripts in its post-order, its children before itself); the start runs
-//!   the script on a thread of its own at its turn (ree: [`run_start`]). Moving it between two places it runs changes nothing;
+//!   the script on a thread of its own at its turn (r-engine: [`run_start`]). Moving it between two places it runs changes nothing;
 //!   a move out and back before its turn starts it once; a move out, an Enabled false or a Destroy before its turn, none.
 //! - **A stop.** A script that runs stops when it leaves where it runs (Parent nil, a move, Destroy) or is disabled. What it had
 //!   waiting at that moment never resumes (its waits, threads it spawned, deferred or delayed, a WaitForChild or an event's
@@ -24,7 +24,7 @@
 //!   the script again from the top in a new environment.
 //!
 //! Which run a thread belongs to is the VM's thread owner tag (patches/luau/30-thread-script-globals.patch), which every thread
-//! made from a script's thread inherits; a connection keeps the tag of the thread that made it. ree's boot state (the mount, a
+//! made from a script's thread inherits; a connection keeps the tag of the thread that made it. r-engine's boot state (the mount, a
 //! loopback join's copy, a playing client's PlayerGui copies of StarterGui) is the harness's to start: the starts begin with
 //! the run ([`open`]).
 

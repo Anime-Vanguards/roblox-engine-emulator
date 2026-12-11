@@ -1,13 +1,13 @@
 #!/usr/bin/env node
-// Compares ree's NextGen solves with Studio's, solve by solve, and names the first stage where they part.
+// Compares r-engine's NextGen solves with Studio's, solve by solve, and names the first stage where they part.
 //
-//   node tools/physics/solve-diff.mjs <studio.flog> <ree-trace.jsonl> [--frames a-b] [--tol 1e-6] [--all] [--json <file>]
-//   node tools/physics/solve-diff.mjs <group/name> --ree <exe> [--studio <trace dir>] [--take 0] [--keep <trace.jsonl>]
+//   node tools/physics/solve-diff.mjs <studio.flog> <r-engine-trace.jsonl> [--frames a-b] [--tol 1e-6] [--all] [--json <file>]
+//   node tools/physics/solve-diff.mjs <group/name> --r-engine <exe> [--studio <trace dir>] [--take 0] [--keep <trace.jsonl>]
 //
 // Without --studio the take comes from the truth cache, where probe-group captures keep their traces (studioTake).
 // Studio's side is a take traced by `run.mjs capture <scene> --solver nextgen --solver-trace <dir>` (<dir>/<scene>/<n>.flog,
-// with <n>.json beside it). ree's side is the JSON-lines trace ree writes with R_ENGINE_PHYSICS_SOLVER_TRACE=<file>; with a
-// scene name and --ree, this tool replays the scene on the take's own frame schedule (takeReplay) to make it.
+// with <n>.json beside it). r-engine's side is the JSON-lines trace r-engine writes with R_ENGINE_PHYSICS_SOLVER_TRACE=<file>; with a
+// scene name and --r-engine, this tool replays the scene on the take's own frame schedule (takeReplay) to make it.
 //
 // Both traces log every island solve: dt, bodies, rows, the velocity stage's budgets, per AL (dual) iteration the
 // objective terms and the linear solve, the position stage, and the step's end. The two solve sequences are aligned
@@ -22,15 +22,15 @@
 //   iterations    the count of AL iterations (an early stop)
 //   position stage  the position stage's inertial term
 //   step end      max speed, correction or displacement after the step (integration and write-back); "step end
-//                 (float32 solve)" when ree solved the island on its float32 path, which logs no iterations to compare
-// and unmatched solves are `missing in ree` / `missing in Studio`, each named by its cause when the frames line up
+//                 (float32 solve)" when r-engine solved the island on its float32 path, which logs no iterations to compare
+// and unmatched solves are `missing in r-engine` / `missing in Studio`, each named by its cause when the frames line up
 // (missingCause): sleep, wake, or an island split differently. The sleep filters themselves are not replayed here.
 //
 // --skip-limit-al leaves the AL terms out of the check on every solve with a one-sided joint row (an engaged limit, a rope
 // or winch, a spring stop or a rod cone): Studio 0.749 logs such a row's residual in constraint_al at a factor of its own, while the
-// solve itself agrees (nextgen-triage/limit-rest-one-load f1: 0.70108 of ree's residual after the first Newton step and
+// solve itself agrees (nextgen-triage/limit-rest-one-load f1: 0.70108 of r-engine's residual after the first Newton step and
 // exactly 0 from the second on, with the inertial terms equal to 1e-10; constraint-props/rope-light-carrier-hinged: 0.49 of
-// ree's AL term). The inertial terms, linear solves, iteration counts, position stage and step end are still compared.
+// r-engine's AL term). The inertial terms, linear solves, iteration counts, position stage and step end are still compared.
 // A winch's AL terms agree (measure-constraints/loaded-winch) but are skipped too. --record refuses it: stages.json keeps
 // the full check.
 import fs from "node:fs";
@@ -81,12 +81,12 @@ export function parseStudioTrace(text) {
 	return [...solves.values()].filter(s => s.dt != null).sort((a, b) => a.solve - b.solve || a.island - b.island);
 }
 
-// ree's constraint and row counts from a step's rowList. A row that carries `constraint` was counted by ree itself
+// r-engine's constraint and row counts from a step's rowList. A row that carries `constraint` was counted by r-engine itself
 // (trace.rs's studio_counts): the constraint it counts under, null for a row Studio logs none for. That rule keeps a
 // hinge's axial friction row, Prescribed on its first solve, under the hinge's alignment constraint. Older traces are
 // counted here: a contact's Normal row is one constraint and one unilateral row besides its linear row (a joint's
 // one-sided row is unilateral only with a finite bound, a winch's; a taut rope or an engaged limit is not); each joint row block is one constraint; Prescribed
-// rows are left out: ree solves Torque and RocketPropulsion as rows of a fixed impulse, Studio applies them outside the
+// rows are left out: r-engine solves Torque and RocketPropulsion as rows of a fixed impulse, Studio applies them outside the
 // solve and counts none. A spring's Force rows stay: Studio counts the spring (spring-stop-limits-off: 1 constraint on
 // both sides).
 // -> { constraints, rows, prescribedRows }.
@@ -121,8 +121,8 @@ export function rEngineCounts(rowList) {
 	return { constraints, rows, prescribedRows };
 }
 
-// ree's R_ENGINE_PHYSICS_SOLVER_TRACE lines -> the same shape. A step that lists its rows (R_ENGINE_PHYSICS_SOLVER_TRACE_ROWS, which
-// the replay sets) is counted by reeCounts; one that does not keeps ree's own counts, Prescribed rows included.
+// r-engine's R_ENGINE_PHYSICS_SOLVER_TRACE lines -> the same shape. A step that lists its rows (R_ENGINE_PHYSICS_SOLVER_TRACE_ROWS, which
+// the replay sets) is counted by rEngineCounts; one that does not keeps r-engine's own counts, Prescribed rows included.
 export function parseREngineTrace(text) {
 	const solves = [];
 	for (const line of text.split(/\r?\n/)) {
@@ -154,22 +154,22 @@ export function close(a, b, tol = 1e-6) {
 	return Math.abs(a - b) <= tol * Math.max(Math.abs(a), Math.abs(b), 1e-3);
 }
 
-// The first stage where ree's solve leaves Studio's, or null when every logged quantity agrees.
+// The first stage where r-engine's solve leaves Studio's, or null when every logged quantity agrees.
 export function compareSolve(studio, rEngine, tol = 1e-6, { skipLimitAl = false } = {}) {
-	// (ree's trace writes a value that is not finite as null)
+	// (r-engine's trace writes a value that is not finite as null)
 	const diff = (stage, what, a, b) => ({ stage, what: b === null && a != null ? `${what} (r-engine's is not finite)` : what, studio: a, rEngine: b });
 	if (!close(studio.dt, rEngine.dt, tol)) return diff("rate", "dt", studio.dt, rEngine.dt);
 	for (const k of ["al", "linear"]) if (studio.budgets && rEngine.budgets && studio.budgets[k] !== rEngine.budgets[k]) return diff("rate", `velocity budget ${k}`, studio.budgets[k], rEngine.budgets[k]);
 	for (const k of ["bodies", "constraints"]) if (studio[k] !== rEngine[k]) return diff("row set", k, studio[k], rEngine[k]);
 	for (const k of ["linear", "angular", "unilateral"]) if ((studio.rows?.[k] ?? 0) !== (rEngine.rows?.[k] ?? 0)) return diff("row set", `${k} rows`, studio.rows?.[k], rEngine.rows?.[k]);
-	// ree solves an island with contact rows only on its float32 path (nextgen/float32.rs), which logs no AL iterations:
+	// r-engine solves an island with contact rows only on its float32 path (nextgen/float32.rs), which logs no AL iterations:
 	// only the step's end can be compared there.
 	const float32 = rEngine.its.length === 0 && studio.its.length > 0;
 	// --skip-limit-al: Studio logs a unilateral joint row's AL term at a factor of its own (see the header).
 	const skipAl = skipLimitAl && rEngine.limitRows > 0;
 	const [s0, r0] = [studio.its[0], rEngine.its[0]];
 	if (s0 && r0) {
-		// Studio puts a Torque's or RocketPropulsion's impulse in the inertial term, ree in Prescribed rows: the objective terms
+		// Studio puts a Torque's or RocketPropulsion's impulse in the inertial term, r-engine in Prescribed rows: the objective terms
 		// then differ by construction, and the verdict says so.
 		const prescribed = rEngine.prescribedRows ? ` (r-engine solves ${rEngine.prescribedRows} Prescribed rows Studio applies as forces)` : "";
 		if (!close(s0.inertialBefore, r0.inertialBefore, tol)) return diff("start state", `inertial term before iteration 0${prescribed}`, s0.inertialBefore, r0.inertialBefore);
@@ -191,7 +191,7 @@ export function compareSolve(studio, rEngine, tol = 1e-6, { skipLimitAl = false 
 	if (!float32 && studio.its.length !== rEngine.its.length) return diff("iterations", "AL iterations", studio.its.length, rEngine.its.length);
 	if (!float32 && Boolean(studio.position) !== Boolean(rEngine.position)) return diff("position stage", "logged by one side only", Boolean(studio.position), Boolean(rEngine.position));
 	if (!float32 && studio.position && rEngine.position && !close(studio.position.inertialAfter, rEngine.position.inertialAfter, tol)) return diff("position stage", "inertial term after", studio.position.inertialAfter, rEngine.position.inertialAfter);
-	// ree's float32 path logs a wrong maxSpeed at the step end (FLOAT-O fixes the logging; then compare it again)
+	// r-engine's float32 path logs a wrong maxSpeed at the step end (FLOAT-O fixes the logging; then compare it again)
 	for (const k of float32 ? ["maxCorr", "maxDisp"] : ["maxSpeed", "maxCorr", "maxDisp"]) if (studio.end && rEngine.end && !close(studio.end[k], rEngine.end[k], tol)) return { ...diff(float32 ? "step end (float32 solve)" : "step end", k, studio.end[k], rEngine.end[k]), float32 };
 	return null;
 }
@@ -228,12 +228,12 @@ export function alignSolves(a, b, tol = 1e-6) {
 }
 
 // Pairs one frame's solves. Islands come in another order on each side (hinge-pairs2: Studio solves the 3-body island
-// first, ree eighth), so solves of the same mass (total, min and max, float32 close) pair first, step by step (an
-// island's substeps in order): each Studio solve with the same-mass island of ree's earliest unpaired step whose logged
+// first, r-engine eighth), so solves of the same mass (total, min and max, float32 close) pair first, step by step (an
+// island's substeps in order): each Studio solve with the same-mass island of r-engine's earliest unpaired step whose logged
 // terms are nearest (plane-offset-clock: seven 2-body arms of mass 2, all terms 0 but the position stage's; Studio's
-// first island is the gap-1 arm and ree's the gap-2 one, so pairing in order put the gap-2 arm's position term, 4x,
+// first island is the gap-1 arm and r-engine's the gap-2 one, so pairing in order put the gap-2 arm's position term, 4x,
 // against the gap-1 arm's). The rest go through alignSolves by shape. Pairs come back in Studio's solve order; a solve
-// only ree has goes right after the Studio solve paired with ree's solve before it.
+// only r-engine has goes right after the Studio solve paired with r-engine's solve before it.
 export const sameMass = (a, b) => a.mass != null && b.mass != null && ["total", "min", "max"].every(k => close(a.mass[k], b.mass[k], 1e-5));
 const terms = s => [s.its?.[0]?.inertialBefore, s.its?.[0]?.alBefore, s.its?.[0]?.inertialAfter, s.its?.[0]?.alAfter, s.position?.inertialAfter, s.end?.maxSpeed, s.end?.maxCorr];
 const termDistance = (a, b) => {
@@ -268,12 +268,12 @@ export function pairFrame(studio, rEngine, tol = 1e-6) {
 }
 
 // Aligns the two traces and compares each pair (compareSolve). When both traces mark frames on the same clock (a
-// frame-locked take, or ree replayed on the take's own frame schedule by --ree), solves are paired frame by frame (pairFrame);
+// frame-locked take, or r-engine replayed on the take's own frame schedule by --r-engine), solves are paired frame by frame (pairFrame);
 // otherwise, or when fewer than half the shorter trace's frames are shared, the whole sequences are aligned at once (at most 6000 solves a side).
-// --frames limits both sides to those frames. Unpaired solves are `missing in ree` / `missing in Studio`, with a
+// --frames limits both sides to those frames. Unpaired solves are `missing in r-engine` / `missing in Studio`, with a
 // `cause` (missingCause) when the frames line up.
-// -> { solves: [studio, ree], anchored, matched, differing: [{ frame, studioFrame, studioSolve, reeSolve, stage, what,
-// cause?, studio, ree }], first, byStage }.
+// -> { solves: [studio, r-engine], anchored, matched, differing: [{ frame, studioFrame, studioSolve, rEngineSolve, stage, what,
+// cause?, studio, r-engine }], first, byStage }.
 export function solveDiff(studioSolves, rEngineSolves, { tol = 1e-6, from = -Infinity, to = Infinity, skipLimitAl = false } = {}) {
 	const inside = s => s.frame != null && s.frame >= from && s.frame <= to;
 	const studio = studioSolves.filter(inside), rEngine = rEngineSolves.filter(inside);
@@ -396,7 +396,7 @@ export function diffText(result, { all = false } = {}) {
 	return lines.join("\n");
 }
 
-// The ree replay of a traced take: the scene on the take's own frame schedule (its cadence, so a take on Studio's own
+// The r-engine replay of a traced take: the scene on the take's own frame schedule (its cadence, so a take on Studio's own
 // clock replays on that clock too), with the birth witness, at the take's world phase (no birth-tick count, as the
 // board's world-phase replays), frozen clock for a frame-locked take. -> the spec runPhysicsBatchAsync takes and its phase.
 export function takeReplay(s, take) {
@@ -429,7 +429,7 @@ async function traceREngine(scene, exe, take, keep) {
 		const trace = keep ?? path.join(scratch, "trace.jsonl");
 		fs.rmSync(trace, { force: true });
 		process.env.R_ENGINE_PHYSICS_SOLVER_TRACE = trace;
-		// every step lists its rows, so parseReeTrace can leave out the Prescribed rows Studio does not count
+		// every step lists its rows, so parseREngineTrace can leave out the Prescribed rows Studio does not count
 		process.env.R_ENGINE_PHYSICS_SOLVER_TRACE_ROWS = "1000000000";
 		delete process.env.R_ENGINE_PHYSICS_SOLVER_TRACE_ROWS_FROM; // from frame 0, whatever the shell set
 		process.env.R_ENGINE_PHYSICS = "1";
@@ -534,7 +534,7 @@ if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.me
 			console.log(`Studio take: ${found.file}`);
 			rEngineText = await traceREngine(scene, path.resolve(opts.rEngine), found.take, opts.keep && path.resolve(opts.keep));
 		} else {
-			if (opts.rest.length < 2) throw new Error("give a Studio .flog and a r-engine trace");
+			if (opts.rest.length < 2) throw new Error("give a Studio .flog and an r-engine trace");
 			studioText = fs.readFileSync(opts.rest[0], "utf8");
 			rEngineText = fs.readFileSync(opts.rest[1], "utf8");
 		}

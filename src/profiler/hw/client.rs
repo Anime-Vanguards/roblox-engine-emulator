@@ -19,7 +19,7 @@ pub struct Started {
     pub notes: Vec<String>,
 }
 
-/// Where the service listens: the installed service, or `ree-hw-counters serve` in a console (tests)
+/// Where the service listens: the installed service, or `r-engine-hw-counters serve` in a console (tests)
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Endpoint {
     Service,

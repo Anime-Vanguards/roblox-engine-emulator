@@ -20,7 +20,7 @@ test("fixture receipts survive Git checkout line endings and reject changed refe
 	assert.ok(!hashes.includes(digest('[1,3]\n')));
 });
 
-test("a native pair is reusable after a r-engine error only at its recorded role and residue", () => {
+test("a native pair is reusable after an r-engine error only at its recorded role and residue", () => {
 	const take = (side, worldPhase) => ({ [side]: { birth: { sessionId: "studio", worldPhase } } });
 	const r0 = { side: "client", residue: 0 };
 	const a = take("client", 0), b = take("client", 0);

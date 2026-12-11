@@ -11,9 +11,9 @@
 //!   function it returns).
 //! - A game script still gets nil for them after Studio's own code made them: GetService, FindService, an index (nil, not an error),
 //!   FindFirstChild, FindFirstChildOfClass, FindFirstChildWhichIsA, and GetChildren and GetDescendants leave them out. (An
-//!   ObjectValue holding one reads nil for a game script as well; ree hands it over: an open item.)
+//!   ObjectValue holding one reads nil for a game script as well; r-engine hands it over: an open item.)
 //!
-//! ree makes such a service as an ordinary child of the DataModel, firing nothing (no ServiceAdded, not measured), and keeps it in
+//! r-engine makes such a service as an ordinary child of the DataModel, firing nothing (no ServiceAdded, not measured), and keeps it in
 //! `Engine::studio_services`: the child searches skip those for the running code when it is not Studio's own ([`hidden_from`],
 //! [`hidden_for`]), which costs a run that never made one a flag's read.
 
@@ -79,7 +79,7 @@ pub fn studio_code(lua: &Lua, engine: &Engine) -> bool {
     run_bit(engine).is_some() && unsafe { crate::scripts::harness_identity(lua.current_thread().state()) }
 }
 
-/// Whether the running code gets `name`, a service a game script gets nil for ([`SEEN`]; one ree knows a class of)
+/// Whether the running code gets `name`, a service a game script gets nil for ([`SEEN`]; one r-engine knows a class of)
 pub fn sees(lua: &Lua, engine: &Engine, name: &str) -> bool {
     let Some(bit) = run_bit(engine) else { return false };
     let Ok(at) = SEEN.binary_search_by(|&(seen, _)| seen.cmp(name)) else { return false };

@@ -1,5 +1,5 @@
 //! The calibration of profiler/prices.rs: what each inline cache outcome the work clock does not charge costs over its hit on
-//! ree's interpreter, as a ratio to the base opcode's hit measured in the same round (a rehash, a looked-up import and a declined
+//! r-engine's interpreter, as a ratio to the base opcode's hit measured in the same round (a rehash, a looked-up import and a declined
 //! builtin call are the clock's own charges, read off a profile, so none is calibrated). Ignored by default (a session takes a
 //! minute); its output is the table prices.rs holds:
 //!

@@ -3,7 +3,7 @@
 -- teleport settings (kept, copied at the write and at each read).
 P.sync()
 local TS = game:GetService("TeleportService")
--- (in ree's server the harness lets the player in)
+-- (in r-engine's server the harness lets the player in)
 local Player = game:GetService("Players"):GetPlayers()[1] or Context.Join()
 local function Show(V)
 	if typeof(V) == "Instance" then

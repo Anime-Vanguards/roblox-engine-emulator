@@ -61,7 +61,7 @@ function cpuSnapshot() {
 }
 
 // Scope the worker setting to this synchronous timing launch. Parity and Studio inherit their original environment.
-// `run` gets a function that puts a command on the timing lane: spawnSync(...lane(ree, args), options).
+// `run` gets a function that puts a command on the timing lane: spawnSync(...lane(r-engine, args), options).
 export function measureREngine(run) {
 	const previous = process.env.RAYON_NUM_THREADS;
 	const launcher = timingLaneLauncher();

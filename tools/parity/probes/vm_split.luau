@@ -1,10 +1,10 @@
 -- parity: identity=4
 -- Code at identity 4 (the capture's job, which the engine runs in a VM of its own, as Studio runs its command bar's and plugins'
--- code; ree's harness at --identity 4, in the DataModel's Studio VM) against a game script it makes, on one side of a play session:
+-- code; r-engine's harness at --identity 4, in the DataModel's Studio VM) against a game script it makes, on one side of a play session:
 -- each VM's own _G, shared and module copies (a chunk at its requirer's identity; failures and loads that yield each VM's own),
 -- functions crossing Bindables (to handlers, waiters and callbacks, from an Actor too) as functions that raise, frozen library
 -- tables, each VM's own math.random stream and unseeded Random sequence, chunk names per VM. Results go through attributes and
--- print at the end, sorted. Heap readings are left out (each client VM has a heap of its own; ree's share one Luau state).
+-- print at the end, sorted. Heap readings are left out (each client VM has a heap of its own; r-engine's share one Luau state).
 local RS = game:GetService("ReplicatedStorage")
 local IS_SERVER = game:GetService("RunService"):IsServer()
 for _, Old in { "VmLog", "VmProbe", "VmEvent", "VmShared", "VmShared2", "VmChunkA", "VmChunkB", "VmFail", "VmSlow", "VmGame", "VmActor" } do

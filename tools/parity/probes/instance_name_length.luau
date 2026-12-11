@@ -2,7 +2,7 @@
 -- An Instance's Name keeps at most its first 100 bytes: a longer name is cut when it is set (no error), and the cut
 -- value is what Name, GetFullName, FindFirstChild, a clone, a saved place and a script's chunk name see. The cut counts
 -- bytes and does not move to a character boundary. (A chunk name holding a character cut in two is left out: Studio
--- keeps its bytes, ree's chunk names are text and read U+FFFD there; docs/engine.md.)
+-- keeps its bytes, r-engine's chunk names are text and read U+FFFD there; docs/engine.md.)
 local function Shape(Text)
 	local Chars = utf8.len(Text)
 	local Tail = {}

@@ -20,7 +20,7 @@ local function glider(name, z, wingFluid)
 		weld.Part1 = p
 		weld.Parent = fuselage
 	end
-	-- ree has no EnableFluidForces yet; Studio reads the flag back below.
+	-- r-engine has no EnableFluidForces yet; Studio reads the flag back below.
 	if not wingFluid then pcall(function() wing.EnableFluidForces = false end) end
 	PH.note(name .. "-wing-fluid", tostring(select(2, pcall(function() return wing.EnableFluidForces end))))
 	fuselage.AssemblyLinearVelocity = V(40, 0, 0)

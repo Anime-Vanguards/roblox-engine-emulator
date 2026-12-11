@@ -5,7 +5,7 @@
 //! - `settings()` is refused to a game script (script identity 2, a playing client's and a server's): "The current thread
 //!   cannot call 'settings' (lacking capability Plugin)", whatever it is called with, without a position (lua/globals.rs). A
 //!   plugin's code has the Plugin capability (the probes run at identity 4, the command bar's): there it is one GlobalSettings
-//!   object, "Global Settings", the same at every call, which ree makes on the first call by code that holds Plugin (an edit run's,
+//!   object, "Global Settings", the same at every call, which r-engine makes on the first call by code that holds Plugin (an edit run's,
 //!   the harness's at `--identity 4` or `5`: Engine::plugin_code), with its eight settings services in a client's order and names ([`GLOBAL_SERVICES`]): a run that never
 //!   calls it numbers its instances as before. GlobalSettings is one object a process: a server's identity 4 reads the same.
 //! - Each settings service holds its measured values ([`VALUES`]); a live reading of the process or the machine (instance and
@@ -139,7 +139,7 @@ const VALUES: &[(&str, &str, Setting)] = &[
     ("TaskScheduler", "ThreadPoolConfig", Item("ThreadPoolConfig", "Auto")),
 ];
 
-/// Live readings of the process and the machine, which ree does not emulate: a read reports itself and answers what the sim's
+/// Live readings of the process and the machine, which r-engine does not emulate: a read reports itself and answers what the sim's
 /// client read (its session's counts; the machine's total memory and half its logical processors).
 const READINGS: &[(&str, &str, Setting)] = &[
     ("DebugSettings", "DataModel", Number(1.0)),

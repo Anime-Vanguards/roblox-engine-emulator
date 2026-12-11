@@ -7,7 +7,7 @@
 //! Measured in a playing client (Studio 0.744; notes/macro flyprobe.luau, bodyprobe.luau): each step updates the
 //! velocity, then moves the assembly by it (semi-implicit Euler), four steps of 1/240 s in an assembly's first simulated
 //! frame and one of 1/60 s a frame after: a dropped part, a thrown spinning cube, a thrown spinning brick and a thrown welded
-//! pair follow it within 0.0001 studs over their first ten frames, where the exact parabola ree flew was 0.25 studs off. A
+//! pair follow it within 0.0001 studs over their first ten frames, where the exact parabola r-engine flew was 0.25 studs off. A
 //! velocity set on either part of a welded pair flies the pair; one set before the part is in the Workspace holds. Spin
 //! turns an assembly about its centre of mass as a free rigid body: its angular momentum is kept while its inertia turns
 //! with it, and decays 5.2% a second (a 2-stud cube spun at 6 rad/s read 5.995, 5.990, 5.903 and 5.800 at its 2nd, 3rd, 20th
@@ -822,12 +822,12 @@ fn part_body<const SCALED_INERTIA: bool>(state: &State, setup: &Setup, part: Ins
     };
     // Studio 0.749's float32 order for a ball's and a corner wedge's mass and a wedge's centre (FLOAT-O, probe
     // float-probes/wedge-com: GetMass and CenterOfMass to 9 digits): a 9-stud Metal ball weighs d³·(π/6)·ρ =
-    // 2996.37256 (ree had (4/3)·π·r³·ρ, 2996.37231); a corner wedge (x·y·z·f32(1/3))·ρ: 1493333.38 for 160x200x200
-    // Plastic (ree (x·y·z/3)·ρ, 1493333.25), and its free fall's f1 vy (g·m)·h·(1/m) is Studio's −3.27000022 for a
+    // 2996.37256 (r-engine had (4/3)·π·r³·ρ, 2996.37231); a corner wedge (x·y·z·f32(1/3))·ρ: 1493333.38 for 160x200x200
+    // Plastic (r-engine (x·y·z/3)·ρ, 1493333.25), and its free fall's f1 vy (g·m)·h·(1/m) is Studio's −3.27000022 for a
     // 200-stud Wood one, 0.2x0.2x0.25 Concrete and 2.8x3.5x4.375 Metal, where ρ before the third misses one or two of
     // them (fit/rot/corner.mjs: this order alone fits all six cases); a wedge's centre is
     // (0, −y·f32(1/6), z·f32(1/6)): 33.3333359 on a 200-stud side
-    // (ree's exact centroid rounded once, 33.3333321). R_ENGINE_MASS_ORDER=0 restores ree's order.
+    // (r-engine's exact centroid rounded once, 33.3333321). R_ENGINE_MASS_ORDER=0 restores r-engine's order.
     let studio_order = mass_order_on();
     let (volume, moments, dimensions, unit) = if shape.is_some() && shape == setup.ball {
         let r = size.min_element() * 0.5;
@@ -918,7 +918,7 @@ pub(super) fn local_mass(state: &State, setup: &Setup, index: usize, part: Insta
 
 /// A solver body's part (physics::assemble): under the NextGen solver its moments are Studio's scaled form, as
 /// [`body_for_torque`] and [`body_for_blast`] read them. Studio 0.749 measure-constraints/rocket-steering: the first
-/// steering step of a 2-stud cube spun it -0.0396972261 rad/s, ree -0.0396972224 with mass × moments (5.333333492)
+/// steering step of a 2-stud cube spun it -0.0396972261 rad/s, r-engine -0.0396972224 with mass × moments (5.333333492)
 /// and glam's inverse; the scaled moment (5.333333015) and the cofactor inverse give Studio's value on every
 /// axis-aligned arm, and FLOAT-O's spin restart pins the same pair (0.006868132390 for the density-0.7 brick).
 pub(super) fn solver_mass(state: &State, setup: &Setup, index: usize, part: InstanceId, next_generation: bool) -> LocalMass {
@@ -1759,7 +1759,7 @@ pub(in crate::world) fn still_frame_per_step_on() -> bool {
     crate::env_track::cached_os(crate::env_track::Key::R_ENGINE_STILL_FRAME_PER_STEP, &ON, |v| v.is_none_or(|v| v != "0"))
 }
 
-/// Kill switch: `R_ENGINE_MASS_ORDER=0` keeps ree's own float32 order for a ball's and a corner wedge's mass and a wedge's
+/// Kill switch: `R_ENGINE_MASS_ORDER=0` keeps r-engine's own float32 order for a ball's and a corner wedge's mass and a wedge's
 /// centre (FLOAT-O, [`part_body`]).
 pub(in crate::world) fn mass_order_on() -> bool {
     static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
@@ -1786,7 +1786,7 @@ thread_local! {
 /// rounded to float32 after every physics step, the 1/240 birth steps included.
 /// - seed/spinning-cube (0.025 rad birth steps, then 0.1 rad at 60 Hz), all four creation residues: Studio's
 ///   quaternion on 40 of 48 frames to the printed digit, where composing the frame's steps as one float32 quaternion
-///   applied once per frame (ree before) matched none and ran 6-17e-9 rad ahead every frame. The other 8 are single
+///   applied once per frame (r-engine before) matched none and ran 6-17e-9 rad ahead every frame. The other 8 are single
 ///   1-ulp sine offsets carried on. nextgen-edge2/recover-angular-infinity (0.0167 rad): 12 of 12, before 0.
 /// - Rejected on spinning-cube (of 44): an f32 matrix per step 4, an f64 quaternion or angle per frame 8, the f64 product
 ///   rounded once per frame 25, per step without orthonormalising 3, the series matrix at the unrounded mapped angle
@@ -2775,7 +2775,7 @@ mod frame_step_tests {
     #[test]
     fn a_free_cubes_stored_frame_steps_per_physics_step_like_studio() {
         // Studio 0.749 seed/spinning-cube, creation residue 0, frame 1: four 1/240 birth steps of a cube spun at 6 rad/s
-        // about Y (ree's damped spins and mapped angles). Studio prints qy 0.0499524993 there, which its Luau quaternion
+        // about Y (r-engine's damped spins and mapped angles). Studio prints qy 0.0499524993 there, which its Luau quaternion
         // reads off a sine element of 0.0997802764; the old per-frame float32 quaternion stored 0.0997802839.
         let steps = [(5.998718, 0.024994658), (5.997436, 0.024989318), (5.9961543, 0.024983978), (5.994873, 0.02497864)];
         let mut frame = Mat3::IDENTITY;
@@ -2792,7 +2792,7 @@ mod frame_step_tests {
         // Studio 0.749 drop/block-corner-high: a 28-stud block spawned at CFrame.Angles(32°, 19°, 41°) and falling, no
         // spin. Its f0 quaternion is the spawn frame's; from f1, at every creation residue, Studio prints qy 0.0534003614
         // for 0.0534003528 with the other three unchanged: the zero-turn frame step moves the frame's (0, 2) element up
-        // an ulp and nothing else. Keeping the spawn frame (ree before) left qy 2.3 ulps low for good.
+        // an ulp and nothing else. Keeping the spawn frame (r-engine before) left qy 2.3 ulps low for good.
         let spawn = Mat3::from_cols(Vec3::new(0.713_591_93, 0.686_575_8, 0.139_284_91), Vec3::new(-0.620_315_97, 0.526_843_55, 0.581_071_4),
             Vec3::new(0.325_568_14, -0.501_048_5, 0.801_845_2));
         let stepped = super::super::physics::orthonormal_step64(rotation64(spawn));
@@ -2805,7 +2805,7 @@ mod frame_step_tests {
 
     #[test]
     fn a_still_free_parts_frame_steps_once_per_physics_step() {
-        // Studio 0.749 events/invalid-writes: a still part spawned at CFrame.Angles(0.3, -0.5, 0.2) (built as ree builds it)
+        // Studio 0.749 events/invalid-writes: a still part spawned at CFrame.Angles(0.3, -0.5, 0.2) (built as r-engine builds it)
         // reads R01 -0.174348727, R10 0.0509402752, R11 0.964440823 at f2 in every creation residue, two zero-turn steps
         // from the spawn frame; one step leaves R10 at 0.0509402789 (float-probes/rotation-writes: one step per physics
         // step at every residue, its birth steps included).

@@ -1,12 +1,12 @@
 #!/usr/bin/env node
-// ree's parity data for the parity page (README.md here), from what CI's parity tests wrote with R_ENGINE_PARITY_RECORDS
+// r-engine's parity data for the parity page (README.md here), from what CI's parity tests wrote with R_ENGINE_PARITY_RECORDS
 // set: probes-client.json, probes-server.json and probes-loopback.json (tests/parity.rs) and the physics scoreboards
 // in physics/ (tests/physics.rs: tools/physics/run.mjs --ci --out). The probes' records make Script API and Networking.
 //
 //   node tools/parity-page/collect.mjs --records <dir> --out <parity.json> [--results <results.json>]
 //     [--repo <owner/name>] [--commit <sha>]
 //
-// --results writes each probe's results (its expected lines and the ones ree printed differently, which the probe
+// --results writes each probe's results (its expected lines and the ones r-engine printed differently, which the probe
 // records carry) for build.mjs's results pages. --repo and --commit default to CI's GITHUB_REPOSITORY and GITHUB_SHA.
 import { existsSync, readFileSync, writeFileSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
@@ -30,7 +30,7 @@ function versions(files) {
 	return [...found].sort();
 }
 
-// Probes that draw through rur's layout host: plain ree cannot print their lines, so CI cannot score them
+// Probes that draw through r-interface's layout host: plain r-engine cannot print their lines, so CI cannot score them
 function rendered(rel) {
 	return /^-- parity:.*\brendered\b/m.test(text(rel));
 }
@@ -51,7 +51,7 @@ export function probeGroup(set, name, rows) {
 		total: row.total,
 	}));
 	const passing = scored.filter((row) => row.missing === 0).map((row) => ({ name: row.name, path: path(row) }));
-	// (each probe's lines and the ones ree printed differently, when its record carries them)
+	// (each probe's lines and the ones r-engine printed differently, when its record carries them)
 	const results = Object.create(null);
 	for (const row of scored.filter((r) => Array.isArray(r.lines))) {
 		if (row.lines.length !== row.total || row.differ?.length !== row.missing) throw new Error(`collect: the ${set} record of ${row.name} counts ${row.missing} / ${row.total} but lists ${row.differ?.length} / ${row.lines.length}`);
@@ -89,7 +89,7 @@ export function collect(records, { repo, commit, measured = new Date().toISOStri
 	const networking = networkingCategory(rows);
 	categories.push(networking.category);
 
-	// tools/physics/run.mjs --ci --out physics/ writes physics/scoreboard.json while ree has Roblox's default (legacy)
+	// tools/physics/run.mjs --ci --out physics/ writes physics/scoreboard.json while r-engine has Roblox's default (legacy)
 	// solver alone, and physics/legacy/ and physics/nextgen/ once CI scores both. Each solver is its own category, never
 	// mixed, and the Next Generation one appears only when CI scored it.
 	categories.push(...physicsCategories(join(records, 'physics')));
@@ -195,7 +195,7 @@ export function networkingCategory(rows) {
 	return { category, results };
 }
 
-// The Next Generation solver is ree's target, so it is "Physics" and comes first; the ids keep the pages' URLs.
+// The Next Generation solver is r-engine's target, so it is "Physics" and comes first; the ids keep the pages' URLs.
 const SOLVERS = {
 	nextgen: { id: 'physics-nextgen', name: 'Physics', roblox: null },
 	legacy: { id: 'physics', name: 'Physics, old solver', roblox: 'default solver' },
@@ -258,8 +258,8 @@ export function physicsCategory(report, solver, coverage) {
 }
 
 // The scorer's class of a scenario: exact, within-spread or diverged as scored, and for a scenario it could not score,
-// missing (no Roblox takes yet), unconfirmed (the takes or ree's replay could not confirm the run's schedule, or the
-// takes lack the birth witness), incomplete (ree's and Roblox's runs did not share enough simulated time) or error.
+// missing (no Roblox takes yet), unconfirmed (the takes or r-engine's replay could not confirm the run's schedule, or the
+// takes lack the birth witness), incomplete (r-engine's and Roblox's runs did not share enough simulated time) or error.
 export function physicsClass(row) {
 	if (row.status !== 'error') return row.status;
 	const error = row.error ?? '';

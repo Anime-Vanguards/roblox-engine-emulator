@@ -2011,7 +2011,7 @@ unsafe fn newindex_fast(state: *mut ffi::lua_State) -> Out {
             Write::Name => {
                 // (a number is written as its text, as the setter writes it, so a number written again changes nothing and costs
                 // an unchanged write: measured, Studio 0.747, a headless client and a server, a Folder's Name written 5 again and
-                // again 0.074-0.079 us against "5" 0.065, where ree charged a changed write each time, 0.33)
+                // again 0.074-0.079 us against "5" 0.065, where r-engine charged a changed write each time, 0.33)
                 if kind == ffi::LUA_TNUMBER {
                     ffi::lua_tolstring(state, 3, std::ptr::null_mut());
                 }
@@ -2360,7 +2360,7 @@ pub(crate) fn namecalled(name: NameId) -> bool {
 /// playing client, seven sessions of 15-sample medians of 200 calls scaled by a gauge in each sample, the value's call against the
 /// `:` call: FindFirstChild 0.072 / 0.073 us, IsA 0.041 / 0.041, GetAttribute 0.067 / 0.064, GetChildren of five 0.128 / 0.121,
 /// GetPivot 0.070 / 0.067, SetAttribute 0.097 / 0.095, GetFullName 0.064 / 0.064, IsDescendantOf 0.052 / 0.050, WaitForChild 0.070
-/// / 0.069, GetPropertyChangedSignal 0.289 / 0.264, Raycast 0.567 / 0.564, a missing Raycast 0.411 / 0.397), where ree charged the
+/// / 0.069, GetPropertyChangedSignal 0.289 / 0.264, Raycast 0.567 / 0.564, a missing Raycast 0.411 / 0.397), where r-engine charged the
 /// function's own call alone (0.03 us).
 /// So the value's call is priced as [`namecall_fast`] prices the `:` call, but for the method's first call in the frame, which the
 /// function's own first call stands for (cfunction.rs Kind::Served); the method's behaviour then charges what the `:` call's inline

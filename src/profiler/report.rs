@@ -1,4 +1,4 @@
-//! A profile's files (profiler/mod.rs): `profile.json` (everything, for tools and `ree profile diff`), `summary.txt`
+//! A profile's files (profiler/mod.rs): `profile.json` (everything, for tools and `r-engine profile diff`), `summary.txt`
 //! (the short text an agent reads; also printed), folded stacks for flame graph tools (`work.folded`,
 //! `instructions.folded`, `time.folded`, `alloc.folded`, `alloc.counts.folded`, `heap.folded`), `profile.speedscope.json`
 //! and `report.html` (one self-contained page).
@@ -56,9 +56,9 @@ pub struct Input<'a> {
 
 /// profile.json's version. 2: host time is the run thread's CPU time (time_ms; wall_ms beside it), a C function is a row at its
 /// call sites, the inline caches' outcomes are as the interpreter ran them (luau_caches.outcomes, by kind and site, the
-/// reported phases') priced at committed work clock prices (luau_caches.prices), builtin calls are apart (builtins), ree's own
+/// reported phases') priced at committed work clock prices (luau_caches.prices), builtin calls are apart (builtins), r-engine's own
 /// caches are emulator.caches, the timeline's instance and thread columns are split. A reader of another version says so, and
-/// `ree profile diff` leaves out what changed meaning between two.
+/// `r-engine profile diff` leaves out what changed meaning between two.
 pub const PROFILE_VERSION: u64 = 2;
 
 /// A C function's call sites, most work first: ((caller, line), (calls, its own work there, its total work there))
@@ -116,13 +116,13 @@ pub fn short_module(module: &str) -> &str {
 pub const HARNESS_FOLDER: &str = "ReplicatedStorage.RInterfaceFixtures";
 
 /// Whether a module is the harness's own code: under [`HARNESS_FOLDER`], or the engine's chunks that drive it
-/// (`rur.record`, which calls the harness, compiled as script code; the engine's own Luau is apart, `exempt`)
+/// (`r-interface.record`, which calls the harness, compiled as script code; the engine's own Luau is apart, `exempt`)
 pub fn harness_module(module: &str) -> bool {
     module.strip_prefix(HARNESS_FOLDER).is_some_and(|rest| rest.is_empty() || rest.starts_with('.')) || module.starts_with("r-interface.") || module.starts_with("r-engine.")
 }
 
-/// The environment variable a tool of ree's own sets for the runs it makes (`ree profile try`: its harness is ree's, not the
-/// user's): the harness's code is then ree's tool code too
+/// The environment variable a tool of r-engine's own sets for the runs it makes (`r-engine profile try`: its harness is r-engine's, not the
+/// user's): the harness's code is then r-engine's tool code too
 pub const TOOL_HARNESS_ENV: &str = "R_ENGINE_PROFILE_TOOL_HARNESS";
 
 #[cfg(test)]
@@ -159,8 +159,8 @@ pub(crate) fn with_tool_harness_env<R>(body: impl FnOnce() -> R) -> R {
     body()
 }
 
-/// Whether a module is ree's own tool code, never the game's nor a user's harness: the engine's chunks that drive a harness
-/// (`rur.record`), and the harness itself when a tool of ree's ran it ([`TOOL_HARNESS_ENV`]: the what-if runner's)
+/// Whether a module is r-engine's own tool code, never the game's nor a user's harness: the engine's chunks that drive a harness
+/// (`r-interface.record`), and the harness itself when a tool of r-engine's ran it ([`TOOL_HARNESS_ENV`]: the what-if runner's)
 pub fn tool_module(module: &str) -> bool {
     module.starts_with("r-interface.") || module.starts_with("r-engine.") || (tool_harness_enabled() && harness_module(module))
 }
@@ -287,7 +287,7 @@ impl Names<'_> {
         }
     }
 
-    /// ree's own tool code ([`tool_module`])
+    /// r-engine's own tool code ([`tool_module`])
     fn tool(&self, id: i32) -> bool {
         self.function(id).is_some_and(|f| {
             if f.exempt() {
@@ -2596,8 +2596,8 @@ pub fn write(input: &Input) -> Result<String, String> {
             calls: figures.calls,
             // (what pairs a function across an edit that moved it: its code as compiled, and its text)
             code_hash: function.and_then(code_hash),
-            // (the harness's own code, under HARNESS_FOLDER; tool: ree's own, never the game's nor a user's: the engine's chunks
-            // that drive a harness, and the harness of a run a tool of ree's made)
+            // (the harness's own code, under HARNESS_FOLDER; tool: r-engine's own, never the game's nor a user's: the engine's chunks
+            // that drive a harness, and the harness of a run a tool of r-engine's made)
             harness: names.harness(id),
             id,
             // (calls and instructions are counted while the VM steps, `work` or `caches`: null without)
@@ -2887,7 +2887,7 @@ pub fn write(input: &Input) -> Result<String, String> {
         write_heap_section(input, &names, &mut summary, &mut report);
     }
 
-    // what the engine's caches say of the game, then ree's own caches (how fast ree runs, not what the game costs)
+    // what the engine's caches say of the game, then r-engine's own caches (how fast r-engine runs, not what the game costs)
     if input.config.kinds.has(super::Kinds::CACHES) {
         write_caches_section(input, &mut summary, &mut report);
     }
@@ -4013,8 +4013,8 @@ struct SiteRow {
 /// Luau's inline caches and builtin calls in the reported phases (the VM keeps a site's record for each phase it ran in): each
 /// kind's outcomes, the sites whose outcomes cost the most, the builtins' fast calls and declines, and why. What an outcome costs
 /// is apart by whether the work clock charges it (prices.rs): a charged one is the clock's own charge at the site (part of its
-/// function's work), an uncharged one is priced at the committed prices (work beyond the clock's). ree's own tool code (a
-/// harness one of ree's tools ran, rur.record) is counted apart: it is not the game's, nor a user's harness.
+/// function's work), an uncharged one is priced at the committed prices (work beyond the clock's). r-engine's own tool code (a
+/// harness one of r-engine's tools ran, r-interface.record) is counted apart: it is not the game's, nor a user's harness.
 #[inline(never)]
 fn inline_caches(input: &Input, vm_results: &vm::Results, names: &Names, top: usize, summary: &mut String, report: &mut ProfileReport<'_>) {
     let scope = reported_phases(input.config.phases.as_deref(), input.phases);
@@ -4671,7 +4671,7 @@ fn fidelity_components(total: f64, kinds: &[f64; vm::SPLITS], luau: f64, studio:
     components
 }
 
-/// What the work clock is beside a client's own time for `what` (the reported phases' game code): each component's band (ree /
+/// What the work clock is beside a client's own time for `what` (the reported phases' game code): each component's band (r-engine /
 /// client on rows no fit saw, cost.rs BENCH_BANDS, each with what it is), weighted by that code's work in each (`total`, its kinds
 /// `kinds` and its Luau part `luau`), with the work priced from Studio-era measurements and by borrowed prices at their own bands, and
 /// a phone's factor's measured spread folded into the band.
@@ -5467,7 +5467,7 @@ fn code_hash_tables() -> &'static CodeHashTables {
 }
 
 /// A function's bytecode hashed as the compiler wrote it (profile.json `code_hash`): the same code hashes the same wherever
-/// it moves in its file, so `ree profile diff` pairs a function across an edit that moved it (an anonymous function's key
+/// it moves in its file, so `r-engine profile diff` pairs a function across an edit that moved it (an anonymous function's key
 /// carries its line). What a run changes in the code is taken out: the slot a table-key, global or method instruction
 /// predicts (the VM patches it into the instruction's C field), and the loader's GETUDATAKS / SETUDATAKS / NAMECALLUDATA
 /// forms, which read as the GETTABLEKS / SETTABLEKS / NAMECALL they stand for (the profile writes the plain form once a

@@ -1,5 +1,5 @@
 -- parity: identity=4
--- What code at the command bar's identity (4) may do that a game script may not, and which code keeps it (ree: `--identity 4`,
+-- What code at the command bar's identity (4) may do that a game script may not, and which code keeps it (r-engine: `--identity 4`,
 -- record/run.rs): it writes RunContext (cast first; a change fires Changed for Source, then for RunContext; a LocalScript's is
 -- cast and stays as it is), reads and writes Source, makes a PluginAction and a DebuggerWatch but no Breakpoint nor Player. What
 -- it spawns, defers, delays and wraps, and its handlers whoever fires them, keep it; a game script it starts, that script's

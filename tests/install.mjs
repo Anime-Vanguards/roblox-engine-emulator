@@ -1,9 +1,9 @@
-// Installs of the executables the process tests run: ree, and on Windows node itself as the mock asset worker.
+// Installs of the executables the process tests run: r-engine, and on Windows node itself as the mock asset worker.
 //
 // Each executable is staged once and every install is a hard link to it. A virus scanner reads every new copy of an
-// executable in full (Windows Defender: half a second to two seconds of CPU and of wall time for each copy of ree or node,
+// executable in full (Windows Defender: half a second to two seconds of CPU and of wall time for each copy of r-engine or node,
 // many at once when the checks run side by side), and a hard link to a file it has read is no new file to it.
-// tests/standalone.rs stages ree and node for all of its scripts and names the folder in R_ENGINE_TEST_STAGE; a script run
+// tests/standalone.rs stages r-engine and node for all of its scripts and names the folder in R_ENGINE_TEST_STAGE; a script run
 // alone stages its own, a link where the source is on the temporary folder's volume, else one copy. The checks also set
 // R_ENGINE_SERVICE_LINK=1, so the services they start run from a link in their state dir instead of a copy of their own.
 import fs from "node:fs";
@@ -43,7 +43,7 @@ function stagedFile(name, source) {
 	return file;
 }
 
-// The ree under test (R_ENGINE_TEST_BINARY) installed at `dest`
+// The r-engine under test (R_ENGINE_TEST_BINARY) installed at `dest`
 export function installREngine(dest) {
 	linkOrCopy(stagedFile(WINDOWS ? "r-engine.exe" : "r-engine", process.env.R_ENGINE_TEST_BINARY), dest);
 	if (!WINDOWS) fs.chmodSync(dest, 0o755);

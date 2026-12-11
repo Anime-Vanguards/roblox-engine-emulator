@@ -148,7 +148,7 @@ pub(super) fn touchdown_acceleration(error: f32, relative: f32) -> f32 {
 /// like the jump launch: `force = (a + g)·m`, `v += ((force - g·m)·h)·(1/m)`, with `a` the support's acceleration and
 /// `m` the grouped mass. At rest it gives exactly 0 (measure-humanoid/standing-onset holds vy 0 through f31, and so do
 /// game-moves/accessory-add and hipheight-change). From Studio's own frame-start states it reproduces standing-onset
-/// r6-0.25's f33-f40 bit for bit on all four residues. ree's `v + a·h` misses f33, f37, f38 and f40 by 1-2 ulps.
+/// r6-0.25's f33-f40 bit for bit on all four residues. r-engine's `v + a·h` misses f33, f37, f38 and f40 by 1-2 ulps.
 pub(super) fn support_force_speed(acceleration: f32, v: f32, mass: f32, gravity: f32, h: f32) -> f32 {
     let force = (acceleration + gravity) * mass;
     v + ((force - gravity * mass) * h) * (1.0 / mass)
@@ -191,7 +191,7 @@ pub(super) fn pairs_enabled() -> bool {
     crate::env_track::cached(crate::env_track::Key::R_ENGINE_HUMANOID_PAIRS, &ON, |value| value != Some("0"))
 }
 
-/// `R_ENGINE_HUMANOID_SUPPORT_FORCE=0` keeps the NextGen support as a solved row with ree's `v + a·h` target (read once).
+/// `R_ENGINE_HUMANOID_SUPPORT_FORCE=0` keeps the NextGen support as a solved row with r-engine's `v + a·h` target (read once).
 pub(super) fn support_force_enabled() -> bool {
     static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
     crate::env_track::cached(crate::env_track::Key::R_ENGINE_HUMANOID_SUPPORT_FORCE, &ON, |value| value != Some("0"))

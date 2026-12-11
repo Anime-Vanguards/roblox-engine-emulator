@@ -1817,7 +1817,7 @@ fn take_out(state: &mut State, reflection: &crate::Reflection, world: u32, part:
 /// (none for a WorldModel outside the DataModel), and its change log taken. Its id, if it has one, and what that cost: nothing
 /// for the Workspace's; for a WorldModel's, cost.rs FIND_NODE for each instance its index looked at, in its log (what moved, and
 /// the walks below what moved within the world) or in a walk of its world, and MODEL_INDEX_PART for each part such a walk filed
-/// (ree's own work: a client files a world's parts as they come in, at the price of taking them in).
+/// (r-engine's own work: a client files a world's parts as they come in, at the price of taking them in).
 pub(crate) fn open(engine: &Engine, root: InstanceId) -> (Option<u32>, f64) {
     open_inner(engine, root, true)
 }

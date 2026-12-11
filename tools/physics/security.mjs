@@ -2,7 +2,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { here } from "./scenario.mjs";
 
-// Members a game script (identity 2) may not use, read from ree's data/reflection-security.json, on the classes
+// Members a game script (identity 2) may not use, read from r-engine's data/reflection-security.json, on the classes
 // physics scenes reach. Members gated on unrelated classes share names (File.Size, SurfaceGui.Shape), so only
 // these classes count.
 const classes = new Set(["Instance", "PVInstance", "BasePart", "Part", "FormFactorPart", "MeshPart", "TriangleMeshPart", "PartOperation",

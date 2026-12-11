@@ -1,4 +1,4 @@
-//! Datatype errors as a script sees them in a Roblox client (measured in a playing client, Studio 0.747: ree's
+//! Datatype errors as a script sees them in a Roblox client (measured in a playing client, Studio 0.747: r-engine's
 //! tools/parity/probes/datatype_errors.luau): a plain string, after the calling line's position where the client's Luau
 //! checks raise it (`invalid argument #2 (Vector2 expected, got number)`), alone where its reflection raises it
 //! (`Unable to cast double to Vector2`, `Argument 3 missing or nil`) or a type's own code does, and never with a
@@ -88,8 +88,8 @@ unsafe extern "C-unwind" fn error_hook(state: *mut ffi::lua_State) {
     }
 }
 
-/// Whether a chunk is code a client has none of: mlua's own Luau (`__mlua_index`) and the host's (ree names its chunks
-/// `rur.*` and `ree.*`), which stand in for what a client does in C++.
+/// Whether a chunk is code a client has none of: mlua's own Luau (`__mlua_index`) and the host's (r-engine names its chunks
+/// `r-interface.*` and `r-engine.*`), which stand in for what a client does in C++.
 fn internal_chunk(source: &[u8]) -> bool {
     let name = source.strip_prefix(b"=").or_else(|| source.strip_prefix(b"@")).unwrap_or(source);
     name.starts_with(b"__mlua") || name.starts_with(b"r-interface.") || name.starts_with(b"r-engine.")
@@ -173,7 +173,7 @@ pub fn type_name(value: &LuaValue) -> String {
 }
 
 /// The name of a userdata mlua did not make, as typeof gives it: its `__type`, else the name the host registered for it
-/// (ree's prelude proxies, Axes or RaycastParams: [`host_type_name`]).
+/// (r-engine's prelude proxies, Axes or RaycastParams: [`host_type_name`]).
 fn foreign_type_name(ud: &LuaAnyUserData) -> Option<String> {
     let lua = ud.weak_lua().try_upgrade()?;
     unsafe {
@@ -188,7 +188,7 @@ fn foreign_type_name(ud: &LuaAnyUserData) -> Option<String> {
 }
 
 /// The name the builtin typeof gives a table or a userdata without `__type`: the host's own name for it when it registered
-/// one (lua_settypeofnames: ree's prelude proxies, Axes, RaycastParams, a SharedTable), else the basic type's.
+/// one (lua_settypeofnames: r-engine's prelude proxies, Axes, RaycastParams, a SharedTable), else the basic type's.
 ///
 /// # Safety
 /// `state` must be a live thread and `index` a valid stack index.
@@ -376,7 +376,7 @@ pub fn ctor_number(lua: &Lua, args: &LuaMultiValue, index: usize, name: &str) ->
     }
 }
 
-/// What a datatype does with a member it lacks, as a playing client does (Studio 0.747, ree's
+/// What a datatype does with a member it lacks, as a playing client does (Studio 0.747, r-engine's
 /// tools/parity/probes/datatype_errors.luau): raises `Nope is not a valid member of Vector2` for a string key, without a
 /// position, in a type with methods (Vector2, CFrame, UDim2, Color3, Region3, Ray), and `'Nope' is not a valid member of
 /// UDim`, the key quoted and a number key too (`'1'`), in a type without (UDim, Rect, Vector3int16, NumberRange, ...);
@@ -518,7 +518,7 @@ pub unsafe extern "C-unwind" fn datatype_namecall(state: *mut ffi::lua_State) ->
     }
 }
 
-/// What an assignment to a datatype raises, as a playing client raises it (Studio 0.747, ree's
+/// What an assignment to a datatype raises, as a playing client raises it (Studio 0.747, r-engine's
 /// tools/parity/probes/datatype_errors.luau): `X member of Vector2 is read-only and cannot be assigned to` for a property
 /// (a member whose value is no function), `Nope is not a valid member of UDim` for anything else (a method, a key the type
 /// lacks, a number key: `1 is not a valid member of Vector2`), unquoted on every type, without a position; a key of
@@ -604,10 +604,10 @@ unsafe extern "C-unwind" {
     fn lua_workhostnanos(state: *mut ffi::lua_State, nanos: std::ffi::c_int);
 }
 
-/// What a playing client spends on a datatype's missing member beyond the error the VM counts for its throw (ree's cost.rs
+/// What a playing client spends on a datatype's missing member beyond the error the VM counts for its throw (r-engine's cost.rs
 /// MEMBER_MISSED, 2.75 us, less SCRIPT_ERROR, 2.1), in nanoseconds: a read, a `:` call or a write of a member the type lacks
 /// (Studio 0.747, a headless client and a server, two sessions each, beside FindFirstChild(nil) in the same sample: CFrame.Nope
-/// 2.78-2.84 us, UDim2 2.80-2.91, Color3 2.69-2.86, `CFrame.X = 1` 2.84-2.94, where ree's 2.14 was the throw alone), charged to the
+/// 2.78-2.84 us, UDim2 2.80-2.91, Color3 2.69-2.86, `CFrame.X = 1` 2.84-2.94, where r-engine's 2.14 was the throw alone), charged to the
 /// script whose line reads it.
 const MEMBER_MISSED_NANOS: std::ffi::c_int = 650;
 

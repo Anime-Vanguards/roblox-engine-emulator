@@ -4,7 +4,7 @@
 -- loads of StarterCharacters of the probe's own (one part; a quarter-turned part; a tilted part; loose parts 5 studs tall) and of the
 -- default R15 rig, on SpawnLocations sized either side of where a random point gives way to the centre ((X - 2)(Z - 2) against twice
 -- the copy's width times its height), with how far from the centre a random point goes and how high each lands. Heights a server
--- lands to the bit as ree does are printed whole; a lift onto the spawn carries float steps ree does not follow (rounded here).
+-- lands to the bit as r-engine does are printed whole; a lift onto the spawn carries float steps r-engine does not follow (rounded here).
 local Players = game:GetService("Players")
 local StarterPlayer = game:GetService("StarterPlayer")
 --- server

@@ -740,7 +740,7 @@ pub fn unchecked() -> Option<String> {
     UNCHECKED.with(|unchecked| unchecked.try_borrow().ok().and_then(|why| why.clone()))
 }
 
-/// Starts [`unchecked`] over (a `ree serve` worker, before each job).
+/// Starts [`unchecked`] over (an `r-engine serve` worker, before each job).
 pub fn forget_unchecked() {
     UNCHECKED.with(|unchecked| {
         if let Ok(mut why) = unchecked.try_borrow_mut() {

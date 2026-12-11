@@ -22,7 +22,7 @@ use result::*;
 #[cfg(feature = "mlua")]
 pub use crate::shared::userdata::*;
 
-/// A playing client's datatypes answer getmetatable with "The metatable is locked" (Studio 0.747: every datatype, ree's
+/// A playing client's datatypes answer getmetatable with "The metatable is locked" (Studio 0.747: every datatype, r-engine's
 /// tools/parity/probes/datatype_edges.luau and datatype_edges_more.luau `metatable`), where mlua's registered metatables
 /// hold `__metatable = false`. Each type's metatable is shared by all its values, so one sample of each is enough.
 #[cfg(feature = "mlua")]

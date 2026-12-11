@@ -12,14 +12,14 @@ description = "r-engine's profile viewer: a keyboard-driven terminal UI over pro
 name = "r_engine_profile_view"
 path = "src/lib.rs"
 
-# `ree profile view|render` runs this binary (src/main.rs); `cargo build --release` in the workspace builds it beside ree.
+# `r-engine profile view|render` runs this binary (src/main.rs); `cargo build --release` in the workspace builds it beside r-engine.
 # src/main.rs is a thin wrapper over lib.rs with no unit tests, so skip compiling an empty binary test harness.
 [[bin]]
 name = "r-engine-profile-view"
 path = "src/main.rs"
 test = false
 
-# Compatible versions, as the engine's (its Cargo.toml says why): a host (rur) can take newer releases
+# Compatible versions, as the engine's (its Cargo.toml says why): a host (r-interface) can take newer releases
 [dependencies]
 # The terminal UI: its cell buffer, layout and styles, its widgets (panels, tabs, tables, charts, gauges,
 # sparklines) and its terminal through crossterm (Windows consoles, Unix terminals). The buffer the widgets draw is

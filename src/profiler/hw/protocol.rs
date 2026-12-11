@@ -6,7 +6,7 @@
 //! A message is a little-endian u32 length (of what follows), a kind byte and its fields: integers little-endian, a
 //! string a u16 length and UTF-8, a list a u32 count and its items.
 
-/// The service's pipe, and the one `ree-hw-counters serve` (the service run in a console, for tests) listens on
+/// The service's pipe, and the one `r-engine-hw-counters serve` (the service run in a console, for tests) listens on
 pub const PIPE_NAME: &str = r"\\.\pipe\r-engine-hw-counters";
 pub const CONSOLE_PIPE_NAME: &str = r"\\.\pipe\r-engine-hw-counters-console";
 /// The Windows service's name (tools/hw-counters/setup.ps1 installs it)

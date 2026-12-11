@@ -1,20 +1,20 @@
-//! ree's counter service: counts the CPU's hardware events (instructions, cycles, cycles stalled on loads, the data
+//! r-engine's counter service: counts the CPU's hardware events (instructions, cycles, cycles stalled on loads, the data
 //! cache's misses outstanding, branch mispredictions) for
-//! `ree ... --profile hw`, for the asking process's own threads only (docs/cli.md "Hardware counters").
+//! `r-engine ... --profile hw`, for the asking process's own threads only (docs/cli.md "Hardware counters").
 //!
 //! A process cannot read the CPU's counters on Windows, and the kernel trace session that can needs the system's
 //! profiling right, which an account's ordinary processes never hold: so this service, installed once from an elevated
 //! shell (setup.ps1), runs that session on behalf of the one account it was installed for.
 //!
 //! ```text
-//! ree-hw-counters service --allow <SID>   what the service manager runs (setup.ps1 installs it)
-//! ree-hw-counters serve [--allow <SID>]   the same in a console, on a pipe of its own (R_ENGINE_HW_COUNTERS=console)
-//! ree-hw-counters probe [--console]       checks each counter on kernels whose counts are known
-//! ree-hw-counters sources                 the counters the CPU offers
-//! ree-hw-counters profile                 the counter definitions it registers with Windows (a WPR profile)
+//! r-engine-hw-counters service --allow <SID>   what the service manager runs (setup.ps1 installs it)
+//! r-engine-hw-counters serve [--allow <SID>]   the same in a console, on a pipe of its own (R_ENGINE_HW_COUNTERS=console)
+//! r-engine-hw-counters probe [--console]       checks each counter on kernels whose counts are known
+//! r-engine-hw-counters sources                 the counters the CPU offers
+//! r-engine-hw-counters profile                 the counter definitions it registers with Windows (a WPR profile)
 //! ```
 
-// (the wire format and the client are ree's own: src/profiler/hw)
+// (the wire format and the client are r-engine's own: src/profiler/hw)
 #[path = "../../../src/profiler/hw/client.rs"]
 #[allow(dead_code)]
 mod client;

@@ -1,6 +1,6 @@
 # Release scripts
 
-Scripts that build ree's release archive: Node.js 20 or later, no npm packages, run from the repository root. The
+Scripts that build r-engine's release archive: Node.js 20 or later, no npm packages, run from the repository root. The
 release workflow (`.github/workflows/release.yml`) runs the same commands on Windows, Linux and macOS with Rust 1.90.0,
 the lockfile, the default features and `CARGO_PROFILE_RELEASE_CODEGEN_UNITS=8`. Non-release dry runs on `main`
 (canaries) reuse compiled dependencies and `sccache` objects from earlier `main` runs via `build-cache.mjs` and
@@ -22,8 +22,8 @@ node --test tools/release/test.mjs
 node tools/release/version.mjs
 node tools/release/version.mjs --tag v0.1.0
 node tools/release/licenses.mjs --target x86_64-pc-windows-msvc --out out/THIRD_PARTY_LICENSES.txt
-node tools/release/package.mjs --binary target/release/ree.exe --version 0.1.0 --os windows --arch x86_64 --licenses out/THIRD_PARTY_LICENSES.txt --out out/release
-node tools/release/smoke.mjs --archive out/release/ree-0.1.0-windows-x86_64.zip --version 0.1.0
+node tools/release/package.mjs --binary target/release/r-engine.exe --version 0.1.0 --os windows --arch x86_64 --licenses out/THIRD_PARTY_LICENSES.txt --out out/release
+node tools/release/smoke.mjs --archive out/release/r-engine-0.1.0-windows-x86_64.zip --version 0.1.0
 node tools/release/notes.mjs --tag v0.1.0 --out out/release-notes.md
 node tools/release/notes.mjs --canary <commit SHA> --built 2026-11-16T01:31:00Z --out out/canary-notes.md
 node tools/release/nightly.mjs --repository <owner/name> --sha <main's head> --artifacts <name,...>
@@ -52,7 +52,7 @@ node tools/release/nightly.mjs --repository <owner/name> --sha <main's head> --a
   HEAD; `--commit <SHA>` overrides it for a self-check) and its source archive, names the version as text (a canary is
   a build of a later commit than its version's tag), and goes beside the zip and inside it. Before writing, the script
   checks that the layout is flat, that the binary is the first local and central entry, and every entry's CRC and Unix
-  mode. The documents have mode 0644, only ree has mode 0755.
+  mode. The documents have mode 0644, only r-engine has mode 0755.
 - `smoke.mjs` extracts the archive into a fresh folder under the system temp folder, redirects the user cache and temp
   variables into it, and runs the version, an offline harness, a recording and the service. The harness reads a
   generated PNG relative to the current project, draws into it and records a snapshot in the redirected cache. It
@@ -96,8 +96,8 @@ archives the other jobs built.
 
 `canary` is a tag on main, moved by the export to the newest commit with a passing run of the release workflow. Its
 run publishes the zips of that run (found by `dry-run.mjs --required`) as the prerelease `canary`: the `canary` job,
-like `publish`, runs no repository code and has no checkout. It renames `ree-<version>-<os>-<arch>.zip` to
-`ree-canary-<os>-<arch>.zip`, writes `SHA256SUMS`, and creates the release of the existing tag when there is none (a
+like `publish`, runs no repository code and has no checkout. It renames `r-engine-<version>-<os>-<arch>.zip` to
+`r-engine-canary-<os>-<arch>.zip`, writes `SHA256SUMS`, and creates the release of the existing tag when there is none (a
 prerelease, never latest, no tag created), else uploads the new assets over the old ones, deletes the assets no longer
 published, and then sets the title `Canary (main <first 10 characters of the commit>)` and the notes. A run whose tag
 has moved on since it started leaves the release to the newer run. Canary runs share a concurrency group, so a newer

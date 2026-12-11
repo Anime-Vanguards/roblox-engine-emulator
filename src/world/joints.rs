@@ -5096,7 +5096,7 @@ fn attach(state: &mut State, reflection: &Reflection, hooks: &Hooks, setup: &Set
 /// (LINK_FRAME, link_assembly, links_more), the marks and the reads owed kept as ever, as a client's call pays each split's
 /// assembly price as the same Welds' Parent = nil in a loop does (Studio 0.747, three sessions, the geometric mean of their
 /// medians: 300 and 1,000 listed anchored parts, each welded to an unanchored part of its own, the call 2.0 and 6.4 ms, the loop
-/// 1.6 and 4.8 ms; ree reads x0.86 to x1.03 and x0.82 to x1.23 at 100 to 3,000, where each fresh assembly's 5 us read x2.0 to
+/// 1.6 and 4.8 ms; r-engine reads x0.86 to x1.03 and x0.82 to x1.23 at 100 to 3,000, where each fresh assembly's 5 us read x2.0 to
 /// x3.1). A removal that ends several links at once (a joint carrying others, whose pieces each pay their assembly's price) pays
 /// every link price, as the same Parent write does.
 fn charge_link(state: &mut State, reflection: &Reflection, setup: &Setup, parts: &[InstanceId], change: Change) {
@@ -5398,7 +5398,7 @@ fn reanchored(state: &mut State, reflection: &Reflection, hooks: &Hooks, setup: 
 /// link change does, so a part in a world pays a link change's prices ([`charge_link`]: the frame's first, the part's assembly's first
 /// in the frame, each change). Studio 0.747, a headless playing client, two sessions (the geometric mean of their medians, beyond the
 /// same part's CastShadow written in turn): a lone part's Anchored written at a frame's start 41.6 us more, then in turn 5.1, 3.3 and
-/// 2.6 us more, 2.1 us more each in a loop of 50, an anchored part's alike (where ree charged the write's price alone); a part in no
+/// 2.6 us more, 2.1 us more each in a loop of 50, an anchored part's alike (where r-engine charged the write's price alone); a part in no
 /// world as its CastShadow.
 fn lone_reanchored(state: &mut State, reflection: &Reflection, setup: &Setup, part: InstanceId) {
     if world_of(state, reflection, setup, part).is_some() {

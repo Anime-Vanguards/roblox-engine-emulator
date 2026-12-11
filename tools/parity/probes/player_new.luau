@@ -8,7 +8,7 @@ print("new table parent", P.try(function() return Instance.new("Player", {}) end
 print("new lower", P.try(function() return Instance.new("player") end))
 local Existing = Players.LocalPlayer or Players:GetPlayers()[1]
 if not Existing then
-	-- (ree's server run has none: its harness lets one in, Context.Join; the real engine's job has no Context)
+	-- (r-engine's server run has none: its harness lets one in, Context.Join; the real engine's job has no Context)
 	Existing = Context.Join()
 end
 print("fromExisting", P.try(function() local Copy = Instance.fromExisting(Existing) return Copy and Copy.ClassName end))

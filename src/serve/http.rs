@@ -26,7 +26,7 @@ fn header_of<'a>(headers: &'a [(String, String)], name: &str) -> Option<&'a str>
 
 const MAX_BODY: usize = 16 << 20;
 
-/// The most a request's head (its first line and header lines) may take: ree's clients send a few hundred bytes.
+/// The most a request's head (its first line and header lines) may take: r-engine's clients send a few hundred bytes.
 const MAX_HEAD: usize = 64 << 10;
 
 /// A request whose head has been read and whose body has not ([`read_head`]): who sent it is told before any of its

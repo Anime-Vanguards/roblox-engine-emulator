@@ -1,4 +1,4 @@
-//! A real profile: the engine runs a harness in this process (`ree run --profile all`), and the viewer reads what it
+//! A real profile: the engine runs a harness in this process (`r-engine run --profile all`), and the viewer reads what it
 //! wrote. Its figures are tied to what the profile counts on its own: the call tree's work and instructions add up to
 //! the run's totals, every allocated byte lands on one site, and the sort the harness does every frame is found.
 
@@ -34,17 +34,17 @@ fn run_engine(harness: &std::path::Path, out: &std::path::Path) -> i32 {
     run_engine_with(harness, out, &[])
 }
 
-/// [`run_engine`] with more of `ree run`'s arguments (`--context`).
+/// [`run_engine`] with more of `r-engine run`'s arguments (`--context`).
 ///
-/// The run's host is ree's own with the harness's folder, the test's, as its checkout. A run keeps its state in its checkout's
-/// `.cache` (`record/<key>.txt`, the module files a later run of the same harness reads ahead), and ree's default checkout is the
+/// The run's host is r-engine's own with the harness's folder, the test's, as its checkout. A run keeps its state in its checkout's
+/// `.cache` (`record/<key>.txt`, the module files a later run of the same harness reads ahead), and r-engine's default checkout is the
 /// one above the test binary, or the folder cargo runs the tests in (profile-view/) when the target directory lies outside the
 /// source tree: the test's folder keeps that state out of the source tree and goes with the test (planted.rs runs alike).
 fn run_engine_with(harness: &std::path::Path, out: &std::path::Path, more: &[&str]) -> i32 {
     let mut args: Vec<String> = ["--harness", harness.to_str().unwrap(), "--seconds", "1", "--profile", "all", "--profile-out", out.to_str().unwrap()].iter().map(|s| s.to_string()).collect();
     args.extend(more.iter().map(|s| s.to_string()));
     let repo = harness.parent().unwrap().to_path_buf();
-    // (on a thread with a service worker's stack, as the ree binary runs its commands)
+    // (on a thread with a service worker's stack, as the r-engine binary runs its commands)
     std::thread::Builder::new()
         .stack_size(64 << 20)
         .spawn(move || r_engine::record::run::cli_in_process(&args, &r_engine::launch::Host { repo, ..Default::default() }, false))
@@ -146,7 +146,7 @@ fn heartbeat_handler(profile: &serde_json::Value) -> serde_json::Value {
     panic!("the Heartbeat handler is not in the profile");
 }
 
-/// Whether a row of `ree profile diff` is an engine call (it runs no Luau instructions) whose work more than doubled and
+/// Whether a row of `r-engine profile diff` is an engine call (it runs no Luau instructions) whose work more than doubled and
 /// that is listed as an ordinary change
 fn is_engine_work_that_grew(row: &serde_json::Value) -> bool {
     let (before, after) = (&row["before"], &row["after"]);
@@ -157,7 +157,7 @@ fn is_engine_work_that_grew(row: &serde_json::Value) -> bool {
 }
 
 /// A handler that runs the same Luau, the same calls and instructions, on a model of 10 parts and then of 200 has not
-/// moved in price: the engine's charges for what it cloned and destroyed grew with the model. Neither `ree profile
+/// moved in price: the engine's charges for what it cloned and destroyed grew with the model. Neither `r-engine profile
 /// diff` nor the viewer's Diff tags it as priced differently on the same path. Version 2 books the engine calls on
 /// their own C rows; the handler's total work still includes them.
 #[test]
@@ -194,7 +194,7 @@ fn a_handler_that_clones_a_larger_model_is_not_priced_differently() {
     let after_total_ms = after_handler["total"]["work_ms"].as_f64().unwrap();
     assert!(after_total_ms > 2.0 * before_total_ms, "the engine calls grew with the model: {before_total_ms} -> {after_total_ms}");
 
-    // ree profile diff: the handler's own instructions are unchanged, and the C calls it makes carry the increased engine
+    // r-engine profile diff: the handler's own instructions are unchanged, and the C calls it makes carry the increased engine
     // work in version 2. That work is an ordinary change, not a change of price.
     let (text, json) = r_engine::profiler::diff::compare(&before_json, &after_json, 20);
     let rows = json["functions"].as_array().unwrap();
@@ -248,7 +248,7 @@ fn packs_under(folder: &std::path::Path) -> Vec<std::path::PathBuf> {
 
 /// A later run of the same harness reads its module files ahead, from the list its first run kept, and what the reading
 /// ahead compiles is the run's own state too: it is kept in the test's folder, where the run's requires look, and none of
-/// it in the module store of ree's default checkout (the folder cargo runs the tests in when the target directory lies
+/// it in the module store of r-engine's default checkout (the folder cargo runs the tests in when the target directory lies
 /// outside the source tree, where two such runs side by side left a pack).
 #[test]
 fn a_run_that_reads_ahead_keeps_its_bytecode_in_the_tests_folder() {

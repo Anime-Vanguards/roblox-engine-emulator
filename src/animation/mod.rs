@@ -1224,7 +1224,7 @@ pub fn install(engine: &Rc<Engine>, behaviors: &mut Behaviors) {
     // A live game (`--studio false`) refuses all four first, before their argument: "Usage error: RegisterKeyframeSequence can
     // only be called in Studio." and "... can only be used in Solo mode." (RegisterActiveAnimationClip's names
     // RegisterActiveKeyframeSequence), as a running 0.747 client and server do (tools/parity/probes/animation_members.luau); a
-    // Studio session, ree's default, registers, as Studio's previews of unpublished animations do.
+    // Studio session, r-engine's default, registers, as Studio's previews of unpublished animations do.
     let register = |active: bool, curves: bool, checked: bool, refusal: &'static str, live: &'static str| {
         method(move |lua, engine, _, args| {
             if !engine.options.studio && !engine.options.edit_mode() {

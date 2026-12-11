@@ -2,7 +2,7 @@
 -- A teleport that fails, seen from a server and from a teleported player's client (the capture's session reaches no network): the
 -- events each side fires for each listed player, in their order, a list some of whose players may not be asked for (throttled, or a
 -- request under way), and a list naming a player who left. A second player is in the server (the real engine's second client, which
--- runs nothing; ree's server's harness lets it in, Context.Join, and answers as the network does there, Context.OnRequest; the real
+-- runs nothing; r-engine's server's harness lets it in, Context.Join, and answers as the network does there, Context.OnRequest; the real
 -- engine's job has no Context).
 local TS = game:GetService("TeleportService")
 local Players = game:GetService("Players")

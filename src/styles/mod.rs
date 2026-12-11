@@ -749,7 +749,7 @@ fn pseudo_lookup(state: &State, id: InstanceId) -> &[Pseudo] {
 }
 
 /// For a layer: `id`'s AbsoluteSize changed (the layer stores it, `dom.raw_get(id, AbsoluteSize)`), which the StyleQueries under it
-/// compare at the next pass. Plain ree lays nothing out: a client's queries compare the class's AbsoluteSize (0 x 0, a ScreenGui's
+/// compare at the next pass. Plain r-engine lays nothing out: a client's queries compare the class's AbsoluteSize (0 x 0, a ScreenGui's
 /// 800 x 600), a server's 0 x 0 (query.rs). One branch while no StyleQuery exists.
 #[inline]
 pub fn size_changed(state: &mut State, id: InstanceId) {

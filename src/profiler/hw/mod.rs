@@ -42,7 +42,7 @@
 //!
 //! `R_ENGINE_HW_COUNTERS=mock` counts without the service (tests): each reading takes the thread's cycle count
 //! (QueryThreadCycleTime) and the other counters are fixed shares of it. `R_ENGINE_HW_COUNTERS=console` reads from
-//! `ree-hw-counters serve` run in a console.
+//! `r-engine-hw-counters serve` run in a console.
 
 pub mod client;
 pub mod counters;
@@ -327,7 +327,7 @@ fn missing_counter_source(error: &str) -> Option<&str> {
     after_prefix.split_whitespace().next()
 }
 
-/// A service error that names one of ree's own counters (an AMD event the service registers) the service does not offer
+/// A service error that names one of r-engine's own counters (an AMD event the service registers) the service does not offer
 /// comes from a service installed before that counter: it says how to install the service again
 fn with_reinstall_hint(error: String, sources: &[String]) -> String {
     let Some(missing_source) = missing_counter_source(&error) else { return error };
@@ -1529,7 +1529,7 @@ mod tests {
         assert_eq!(stack_total(&report, b), 11.0);
     }
 
-    /// A service that lacks one of ree's own counters (installed before it) says to install it again; other errors stay
+    /// A service that lacks one of r-engine's own counters (installed before it) says to install it again; other errors stay
     #[test]
     fn a_service_without_a_counter_says_to_install_it_again() {
         let sources: Vec<String> = ["InstructionRetired", "TotalCycles", "REngineLoadStallCycles"].iter().map(|source| source.to_string()).collect();

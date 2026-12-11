@@ -1,5 +1,5 @@
 //! TextService:GetTextSize without a text layer (a host layer, r-interface's, measures with real fonts and replaces this): a script
-//! that reads `.X` of it ran into nil in a plain `ree run` (a settings window). The answer comes from Studio's own
+//! that reads `.X` of it ran into nil in a plain `r-engine run` (a settings window). The answer comes from Studio's own
 //! measurements, per Enum.Font (data/text-advances.json, from a text_advances probe): Studio hints its fonts, so a glyph's advance
 //! is a whole number of pixels at the size asked and does not scale down from a large size. A least-squares line per character over 23
 //! sizes (8-100), `round(a x size + c)` summed over the string, reproduces 76 % of 3,744 sample strings exactly (mean error 0.66 px, 95th
@@ -666,7 +666,7 @@ mod tests {
     }
 
     /// A playing client's GetTextBoundsAsync of faces of their own (Studio 0.747, 2026-12-03, two takes alike), each of
-    /// which ree measured as the nearest Enum.Font face before. Their tables read 6,515 of the 8,928 sample strings exactly, 95 % within
+    /// which r-engine measured as the nearest Enum.Font face before. Their tables read 6,515 of the 8,928 sample strings exactly, 95 % within
     /// 3 px (as data/text-advances.json reads Studio's: no kerning), and every line's height. `(family, face, text, size, width, height)`.
     const OWN_FACES: &[(&str, &str, &str, f64, f64, f64)] = &[
         ("GothamSSm", "SemiBold Normal", "Hello", 36.0, 82.0, 36.0),
@@ -729,7 +729,7 @@ mod tests {
     }
 
     /// A client's GetTextBoundsAsync of labels in the cloud families a game's UI names (Roblox's font catalogue: Poppins, Prompt,
-    /// PT Serif, Rubik, Builder Mono; Studio 0.747, 2026-12-03), which ree measured as SourceSans before.
+    /// PT Serif, Rubik, Builder Mono; Studio 0.747, 2026-12-03), which r-engine measured as SourceSans before.
     /// `(id, face, text, size, width)`. Poppins has no kerning (its tables read 1,249 of the sweep's 1,296 samples exactly) and Builder
     /// Mono measures as Code; the others kern (TEXT-KERN), so within 3 px.
     const CLOUD_FACES: &[(u64, &str, &str, f64, f64)] = &[
@@ -786,7 +786,7 @@ mod tests {
     }
 
     /// A family's content id read as a client reads it (Studio 0.747, 2026-12-03): the asset and the family its loads are
-    /// of ("load"), an id that is no asset (its load fails: "Request asset was not found"), a cloud id ree does not read as a family,
+    /// of ("load"), an id that is no asset (its load fails: "Request asset was not found"), a cloud id r-engine does not read as a family,
     /// and a text read as a family file's path (its load fails: "Temp read failed.").
     #[test]
     fn cloud_family_ids_are_read_as_a_client_reads_them() {
@@ -910,7 +910,7 @@ mod tests {
         ("Unit Limit: 6/6", 48.0, 275.0, 48.0),
     ];
 
-    /// A playing client's FredokaOne layouts (Studio 0.747, GetTextSize), each one ree measured otherwise before:
+    /// A playing client's FredokaOne layouts (Studio 0.747, GetTextSize), each one r-engine measured otherwise before:
     /// sizes 1-3 (the table started at 4), ligatures (never broken, kerned as glyphs of their own), the marks before a text's first
     /// letter (unkerned), a word wider than the frame breaking after what fits and never inside a ligature, a line's width up to the
     /// next line's pen position, the empty first line of a frame narrower than the first glyph, and trailing spaces.

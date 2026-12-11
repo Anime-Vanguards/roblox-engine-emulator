@@ -54,7 +54,7 @@ for _, Case in Values do
 	local Name, Value = Case[1], Case[2]
 	print("fromId", Name, P.try(function() return show(fromId(Value, OAuth, 7)) end), P.try(function() return show(fromId(5, OAuth, Value)) end), P.try(function() return show(fromId(5, Value, 7)) end))
 end
--- (a session no place was set for has no universe: a Studio playtest of an unpublished place, and ree, have one of the id 0)
+-- (a session no place was set for has no universe: a Studio playtest of an unpublished place, and r-engine, have one of the id 0)
 print("fromId alone", P.try(function() return fromId(5) end))
 print("fromId alone refused", P.try(function() return fromId("x") end), P.try(function() return fromId({}) end), P.try(function() return fromId(nil) end))
 print("fromId counts", P.try(function() return fromId() end), P.try(function() return fromId(5, OAuth) end), P.try(function() return fromId(5, nil) end), P.try(function() return fromId(5, OAuth, 7, 9) end), P.try(function() return fromId("x", "y") end))

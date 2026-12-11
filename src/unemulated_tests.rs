@@ -1,6 +1,6 @@
 //! Members the engine does not emulate report themselves (docs/engine.md "Parity first"): the first use of each (in
-//! `--unemulated error`, every use) writes an Output line of kind `missing` with the script's position, and `ree run` / `ree record` summaries list them all (`unemulated`:
-//! member, count, first position). Each test runs a harness as `ree run` does (record::run).
+//! `--unemulated error`, every use) writes an Output line of kind `missing` with the script's position, and `r-engine run` / `r-engine record` summaries list them all (`unemulated`:
+//! member, count, first position). Each test runs a harness as `r-engine run` does (record::run).
 
 use std::path::PathBuf;
 
@@ -20,7 +20,7 @@ fn scratch(name: &str) -> PathBuf {
     dir
 }
 
-/// The arguments of `ree run` (or `ree record` with `--out`) of `harness` (named `name`, mounted at
+/// The arguments of `r-engine run` (or `r-engine record` with `--out`) of `harness` (named `name`, mounted at
 /// ReplicatedStorage.RInterfaceFixtures.<name>) for 0.2 s with no project, and `extra`
 #[inline(never)]
 fn args(dir: &std::path::Path, name: &str, harness: &str, extra: &[&str]) -> RecordArgs {
@@ -31,7 +31,7 @@ fn args(dir: &std::path::Path, name: &str, harness: &str, extra: &[&str]) -> Rec
     run::parse(&words, false).unwrap()
 }
 
-/// `ree run` of `harness`: its summary
+/// `r-engine run` of `harness`: its summary
 #[inline(never)]
 fn run_harness(name: &str, harness: &str, extra: &[&str]) -> Json {
     let dir = scratch(name);
@@ -386,7 +386,7 @@ end
     assert_eq!(missing_lines(&summary).len(), 1);
 }
 
-/// `ree record` writes the same list into summary.json (and its status line counts them)
+/// `r-engine record` writes the same list into summary.json (and its status line counts them)
 #[test]
 fn a_recording_lists_the_unemulated_members_too() {
     let dir = scratch("record");
@@ -402,7 +402,7 @@ fn a_recording_lists_the_unemulated_members_too() {
 }
 
 /// The offline player's own answers stay quiet, Player's Async group methods as the older ones (public issue 19: a live game's
-/// server asks IsInGroupAsync and GetRankInGroupAsync as the player joins, and ree raised "IsInGroupAsync is not a valid member
+/// server asks IsInGroupAsync and GetRankInGroupAsync as the player joins, and r-engine raised "IsInGroupAsync is not a valid member
 /// of Player" on both sides): the answers of a player in no group, no error, no `missing` line and no `unemulated` list
 #[test]
 fn the_offline_players_group_answers_stay_quiet_on_both_sides() {
@@ -562,7 +562,7 @@ end
     assert_eq!(other_lines(&edit), ["print: true false"]);
 }
 
-/// A method ree does not emulate checks its arguments as a client does before it reports itself: the last parameter first, a
+/// A method r-engine does not emulate checks its arguments as a client does before it reports itself: the last parameter first, a
 /// missing one, a value its type does not take, and self (measured: tools/parity/probes/argument_checks.luau); a call a client runs
 /// reports itself as before, and one it refuses reports nothing.
 #[test]

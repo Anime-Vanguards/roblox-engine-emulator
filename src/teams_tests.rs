@@ -1,4 +1,4 @@
-//! Teams (services/teams.rs) through `ree run`: the team a server gives each joining player, how a player's Team, TeamColor
+//! Teams (services/teams.rs) through `r-engine run`: the team a server gives each joining player, how a player's Team, TeamColor
 //! and Neutral follow one another, what a loopback client sees of its own player, and a client-only run's local player.
 
 use std::path::PathBuf;
@@ -16,7 +16,7 @@ fn scratch(name: &str) -> PathBuf {
     dir
 }
 
-/// `ree run` of `harness` with `extra` arguments, in an empty project: the output as `side kind: message` lines (side `-`
+/// `r-engine run` of `harness` with `extra` arguments, in an empty project: the output as `side kind: message` lines (side `-`
 /// outside a loopback run), none of which may be an error
 fn run_r_engine(name: &str, harness: &str, extra: &[&str]) -> Vec<String> {
     let dir = scratch(name);

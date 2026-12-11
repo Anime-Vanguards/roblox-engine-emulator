@@ -1,7 +1,7 @@
-//! What a client checks of a reflected method's arguments before the method does anything, for the methods ree has no behaviour
+//! What a client checks of a reflected method's arguments before the method does anything, for the methods r-engine has no behaviour
 //! of its own for (lua/instance.rs unimplemented_function) and the stand-ins that take whatever they are given
 //! ([`CHECKED_STAND_INS`]), and before the emulated methods whose behaviours cast less than a client does ([`CHECKED_EMULATED`]).
-//! The other methods ree emulates cast their own.
+//! The other methods r-engine emulates cast their own.
 //!
 //! Measured in a 0.747 playing client and its server (Roblox, script identity 2), alike on the two: every method
 //! data/reflection.json lists that takes arguments and could be reached (969 of 1,022), called with nothing, and parameter by

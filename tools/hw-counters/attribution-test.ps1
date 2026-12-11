@@ -1,6 +1,6 @@
 <#
 .SYNOPSIS
-Checks that attribution.ps1 prints ree's own failure message in Windows PowerShell 5.1.
+Checks that attribution.ps1 prints r-engine's own failure message in Windows PowerShell 5.1.
 #>
 param([string]$REngine = (Join-Path $PSScriptRoot '..\..\target\release\r-engine.exe'))
 
@@ -9,7 +9,7 @@ $REngine = (Resolve-Path -LiteralPath $REngine).Path
 $root = Join-Path $env:TEMP ('r-engine-hw-attribution-test-' + [guid]::NewGuid().ToString('N'))
 New-Item -ItemType Directory -Path $root | Out-Null
 try {
-    # Make the profile directory unwritable so ree fails without writing a profile.json.
+    # Make the profile directory unwritable so r-engine fails without writing a profile.json.
     $blocked = Join-Path $root 'not-a-folder'
     [System.IO.File]::WriteAllText($blocked, 'x')
     $script = Join-Path $root 'attribution.ps1'

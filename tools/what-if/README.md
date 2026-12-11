@@ -1,14 +1,14 @@
-# What-if variant benchmarks (`ree profile try`)
+# What-if variant benchmarks (`r-engine profile try`)
 
-Sample variant files for `ree profile try` (see [docs/cli.md](../../docs/cli.md)). Each file implements the same task several ways and measures them in fresh engines across input sizes `n = 10, 100, 1,000, 10,000`.
+Sample variant files for `r-engine profile try` (see [docs/cli.md](../../docs/cli.md)). Each file implements the same task several ways and measures them in fresh engines across input sizes `n = 10, 100, 1,000, 10,000`.
 
 ```sh
 cargo build --release
-target/release/ree profile try tools/what-if/nested-keys.luau
-target/release/ree profile try tools/what-if/append.luau --sizes 1000 --no-hw
+target/release/r-engine profile try tools/what-if/nested-keys.luau
+target/release/r-engine profile try tools/what-if/append.luau --sizes 1000 --no-hw
 ```
 
-Each run prints per-call metrics, scaling behavior with `n`, relative ratios against the winning variant, and retained table layouts by allocation site. All data saves to `compare.json`, and each `runs/<variant>/<n>/` folder is a normal profile readable with `ree profile view`, `report`, or `diff`.
+Each run prints per-call metrics, scaling behavior with `n`, relative ratios against the winning variant, and retained table layouts by allocation site. All data saves to `compare.json`, and each `runs/<variant>/<n>/` folder is a normal profile readable with `r-engine profile view`, `report`, or `diff`.
 
 ## Sample benchmarks (at `n = 10,000`)
 
@@ -34,4 +34,4 @@ Every ranking matches [luau.org/performance](https://luau.org/performance): pref
 - **Cold first touches:** The work clock charges 200 ns per pre-frame table touched in a frame (typical for scattered game-heap objects), whereas tightly packed setup loops pay ~14 ns on a client. Expect real client numbers between full work clock and `warm`.
 - **Per-instruction averages:** The work clock assigns one average price per opcode kind, so array vs. hash lookup differences show up more clearly in host time than in work clock (flagged in summary notes).
 - **Table growth:** Rehash prices match real client measurements and penalize growing lists more heavily than desktop host time (5.5–5.8x vs. 1.4–1.9x), though rankings match.
-- **`--!native` codegen:** Benchmarks run interpreted like `ree` scripts; `--!native` speeds up numeric loops significantly on real clients and can shift relative gaps.
+- **`--!native` codegen:** Benchmarks run interpreted like `r-engine` scripts; `--!native` speeds up numeric loops significantly on real clients and can shift relative gaps.

@@ -1,6 +1,6 @@
 -- How a client reads a content id that names an asset, before it fetches anything: properties keep the id as written
 -- (Roblox's pinned spelling rbxassetid://N&version=V included), and the ids it cannot read raise from the Animator, the
--- animation providers and AssetService, and fail in PreloadAsync (src/content_id.rs). A capture runs offline and ree
+-- animation providers and AssetService, and fail in PreloadAsync (src/content_id.rs). A capture runs offline and r-engine
 -- downloads what it can read, so only ids nothing is fetched for are loaded here.
 local Pinned = {
 	"rbxassetid://4848&version=1",

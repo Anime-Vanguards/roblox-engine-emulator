@@ -1,4 +1,4 @@
-//! The client profile through the built `ree`: the jobs of one `ree run --batch` (one process, its caches shared) each
+//! The client profile through the built `r-engine`: the jobs of one `r-engine run --batch` (one process, its caches shared) each
 //! answer by their own `--client-profile`, and a profile file named relative to the caller is read from there.
 
 use std::{

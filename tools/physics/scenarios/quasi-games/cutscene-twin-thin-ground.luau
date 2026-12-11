@@ -1,5 +1,5 @@
 -- physics: frames=150 context=client tags=quasi-games,client,cutscene,free-fall,thin-part,overlap,bounce
--- A cutscene's two coincident 1-stud reference parts (same CFrame, collidable, at rest) fall 17.5 studs onto its tilted 48 x 0.001 x 67 anchored ground plate and bounce. In ree's run of the cutscene one comes to rest and the other falls through after two bounces. The coincident start is a float tie: which way the pair separates can turn on rounding.
+-- A cutscene's two coincident 1-stud reference parts (same CFrame, collidable, at rest) fall 17.5 studs onto its tilted 48 x 0.001 x 67 anchored ground plate and bounce. In r-engine's run of the cutscene one comes to rest and the other falls through after two bounces. The coincident start is a float tie: which way the pair separates can turn on rounding.
 local V = Vector3.new
 workspace.Gravity = 196.2
 local Ground = PH.part({ Name = "Ground", Anchored = true, CanCollide = true })

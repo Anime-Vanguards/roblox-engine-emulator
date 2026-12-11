@@ -1,6 +1,6 @@
 -- An array of records or a record of arrays: n moving things with a position, a velocity and health.
 -- Run: one frame's update: move every one and count the living.
--- ree profile try tools/what-if/records-or-arrays.luau
+-- r-engine profile try tools/what-if/records-or-arrays.luau
 
 local DT = 1 / 60
 

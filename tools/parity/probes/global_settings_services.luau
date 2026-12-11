@@ -1,6 +1,6 @@
 -- parity: identity=4 context=edit
 -- GetService of every service class rbx-dom describes, on settings() and on UserSettings(), as a plugin's code gets it (captured
--- at script identity 4, the command bar's; ree runs it in its edit run context): each root answers its own settings services,
+-- at script identity 4, the command bar's; r-engine runs it in its edit run context): each root answers its own settings services,
 -- refuses the other root's as its children and some other services, and answers the rest nil, making nothing.
 local function Kind(Function)
 	local Ok, Value = pcall(Function)

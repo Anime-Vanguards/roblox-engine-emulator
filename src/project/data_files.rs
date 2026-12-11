@@ -33,7 +33,7 @@ use std::fmt::Write as _;
 use yaml_rust2::Yaml;
 
 /// How deeply a data file may nest. `rojo build` 7.6.1 builds every file this deep (a client compiles none past 255 levels)
-/// and overflows its stack from about 1,300 levels (objects) to 1,700 (TOML arrays); ree refuses a file past this.
+/// and overflows its stack from about 1,300 levels (objects) to 1,700 (TOML arrays); r-engine refuses a file past this.
 pub(crate) const MAX_DEPTH: usize = 1000;
 
 /// Nesting past this is parsed on a thread of its own, with the stack the deepest file needs
@@ -117,7 +117,7 @@ fn jsonc_value(value: jsonc_parser::ast::Value) -> serde_json::Value {
     }
 }
 
-/// Whether strict JSON text has a number ree's serde_json may read as another double than Rojo's does ([`rojo_number`]): one
+/// Whether strict JSON text has a number r-engine's serde_json may read as another double than Rojo's does ([`rojo_number`]): one
 /// with an exponent, more than 15 digits and a fraction, or more digits than a u64 holds
 fn has_long_number(json: &[u8]) -> bool {
     let mut at = 0;
@@ -151,7 +151,7 @@ fn has_long_number(json: &[u8]) -> bool {
     false
 }
 
-/// A number as Rojo's serde_json reads its text: 1.0.145 without its `float_roundtrip` feature, which ree's has. A whole number
+/// A number as Rojo's serde_json reads its text: 1.0.145 without its `float_roundtrip` feature, which r-engine's has. A whole number
 /// that fits 64 bits is itself; any other is its first digits, as many as fit a u64, as a double, times or over a power of
 /// ten: the nearest double for up to 15 digits, often the next one for 17 (`422.85714285714283` reads 422.8571428571428, as
 /// `rojo build` 7.6.1 writes it). None for what it refuses: no JSON number, or one out of a double's range.
@@ -341,7 +341,7 @@ pub(crate) fn yaml_module_source(bytes: &[u8]) -> Result<String, String> {
     }))
 }
 
-/// Whether a reason this module gives is ree's nesting limit ([`MAX_DEPTH`]) rather than one of Rojo's
+/// Whether a reason this module gives is r-engine's nesting limit ([`MAX_DEPTH`]) rather than one of Rojo's
 pub(crate) fn is_too_deep(reason: &str) -> bool {
     reason.starts_with("it nests more than")
 }

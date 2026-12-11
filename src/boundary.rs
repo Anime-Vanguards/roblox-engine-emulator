@@ -1,4 +1,4 @@
-//! The boundary profiler (`ree run ... --profile boundary`): every crossing from a script's Luau into the engine,
+//! The boundary profiler (`r-engine run ... --profile boundary`): every crossing from a script's Luau into the engine,
 //! counted per call site (script, function, line) with the cost the work clock (cost.rs) charged for it.
 //!
 //! Roblox's Luau-to-C++ boundary is dear (a property read is 30-300 ns, a method 50-100 ns, a first touch of an instance
@@ -6,7 +6,7 @@
 //! win to find. The crossings counted: Instance property reads and writes by Class.Member, Instance methods, event
 //! connects, Instance.new, and the datatype operations the VM counts as host calls (a CFrame, Color3 or UDim2
 //! constructor, method or operator). A call site is the innermost frame of the game's own Luau; the engine's Luau
-//! (`rur.*`, `ree.*`) is skipped, so a call into the prelude is the game line that made it.
+//! (`r-interface.*`, `r-engine.*`) is skipped, so a call into the prelude is the game line that made it.
 //!
 //! Gets also feed the repeat table: the same property of the same instance read again in one frame while its value has not
 //! changed since that read (no write to the instance since, by a script or by the engine: the instance's version and the
@@ -74,7 +74,7 @@ pub const NO_MEMBER: u32 = u32::MAX;
 
 #[derive(Clone, Debug)]
 pub struct Config {
-    /// Where the JSON report goes (`--profile-out`; default `ree-boundary.json` in state for standalone runs, else here)
+    /// Where the JSON report goes (`--profile-out`; default `r-engine-boundary.json` in state for standalone runs, else here)
     pub out: PathBuf,
     /// How many rows the printed report shows per table
     pub top: usize,

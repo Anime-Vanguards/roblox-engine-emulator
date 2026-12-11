@@ -25,8 +25,8 @@ GPL code (its section 3.3).
 ## Rust crates
 
 `cargo build` fetches the crates in [Cargo.lock](Cargo.lock) from crates.io and git (mlua, rbx-dom's crates, glam,
-serde, zstd, mimalloc and others). They are not part of this repository; the `ree` binary links them, each under its
-own license (most are MIT or Apache-2.0; tools such as `cargo about` list them). `ror-mesh` comes from
+serde, zstd, mimalloc and others). They are not part of this repository; the `r-engine` binary links them, each under its
+own license (most are MIT or Apache-2.0; tools such as `cargo about` list them). `r-object-mesh` comes from
 [r-object](https://github.com/Anime-Vanguards/r-object), which is GPL-2.0-or-later like
 this project.
 
@@ -49,8 +49,8 @@ The profile viewer draws its PNG screenshots with them, unmodified and compiled 
 
 ## Distributing a binary
 
-ree's own code is GPL-2.0-or-later. A built ree also links Rust crates that are licensed under Apache-2.0 alone
-(draco-core, through ror-mesh). The Free Software Foundation considers Apache-2.0 compatible with version 3 of the
+r-engine's own code is GPL-2.0-or-later. A built r-engine also links Rust crates that are licensed under Apache-2.0 alone
+(draco-core, through r-object-mesh). The Free Software Foundation considers Apache-2.0 compatible with version 3 of the
 GPL but not version 2, so distribute a binary under GPL-3.0-or-later, which the "or later" allows. Include its text
 (https://www.gnu.org/licenses/gpl-3.0.txt), the corresponding source of the whole work and the crates' license
 notices. The source itself can be used under version 2 or later.

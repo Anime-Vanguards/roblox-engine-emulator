@@ -4,7 +4,7 @@
 //!
 //! A plan is a few flat arrays (its nodes, their properties, the distinct values, the text of names
 //! and strings, attributes, tags and unmodeled values) and holds no shared pointers: a process that
-//! keeps plans between runs (a `ree serve` worker) keeps them in a few large blocks the allocator can
+//! keeps plans between runs (an `r-engine serve` worker) keeps them in a few large blocks the allocator can
 //! hand back whole (the many small blocks a converted model used to be pinned partly free pages long
 //! after the decoded file was freed), and a plan converted on a decoding thread moves to the thread
 //! that makes it (`Send + Sync`). Instances made of a plan get their own values; strings and names

@@ -15,7 +15,7 @@ import { OWN_JOBS, RUN_MS, jobOf, parseTestList, partition, readWeights, run, sh
 const WORKFLOW = fs.readFileSync(new URL("../../.github/workflows/ci.yml", import.meta.url), "utf8");
 const RELEASE_WORKFLOW = fs.readFileSync(new URL("../../.github/workflows/release.yml", import.meta.url), "utf8");
 
-// Where cargo runs planted's binary (the ree-test-planted package's folder), and the package name it sets there
+// Where cargo runs planted's binary (the r-engine-test-planted package's folder), and the package name it sets there
 const cwd = path.resolve("tests/planted");
 const env = { CARGO_PKG_NAME: "r-engine-test-planted" };
 const planted = path.resolve("target/release/deps/planted-0123abcd.exe");
@@ -126,7 +126,7 @@ test("each test binary with a job of its own is a test target, and the only targ
 	}
 });
 
-// A test binary named planted that is not ree-test-planted's: core runs it and returns its exit code, a shard rejects it
+// A test binary named planted that is not r-engine-test-planted's: core runs it and returns its exit code, a shard rejects it
 function checkRunsInCoreOnly(packageEnv) {
 	const passedThrough = fakeSpawn({ status: 23 });
 	const options = { cwd: otherPackage, env: packageEnv, spawn: passedThrough.spawn };

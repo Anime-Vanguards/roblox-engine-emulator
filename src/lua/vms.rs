@@ -18,12 +18,12 @@
 //!   a write and rawset all refused, "attempt to modify a readonly table"), so no VM can change another's;
 //! - `math.random` is each VM's own stream, of the same generator: a job that reseeds and draws between two of a game
 //!   script's draws (in one frame) leaves the game's second draw as it was, and a job seeded as the game was draws what it does;
-//! - each VM has its own heap (`gcinfo()`: a job holding 47 MB left a game script's reading at 0.3 MB). ree's VMs share one Luau
+//! - each VM has its own heap (`gcinfo()`: a job holding 47 MB left a game script's reading at 0.3 MB). r-engine's VMs share one Luau
 //!   state, so `gcinfo()` and the collector's timing are the whole state's: the documented limit of this emulation;
 //! - code at identity 4 and what it makes run at identity 4, a module's chunk it requires too (the game's copy of that module,
 //!   loaded by a game script, runs at 2); a callback it sets (OnInvoke) runs in its VM at its identity whoever invokes it.
 //!
-//! ree keeps one Luau state. A VM is a key ([`Vm`]): its script environments carry it (their metatable, which the state's
+//! r-engine keeps one Luau state. A VM is a key ([`Vm`]): its script environments carry it (their metatable, which the state's
 //! realm table names: [`register_realm`]) and it keys the module records and chunk names (lua/modules.rs), each VM's `_G` and
 //! `shared` (LuaRefs::vm_envs). A thread's trusted context is in its owner tag (patches/luau/30-thread-script-globals.patch), which every
 //! thread made from it inherits, a handler's thread from its connector, a callback's from its setter: the low bits are the script
@@ -48,7 +48,7 @@ unsafe extern "C" {
 /// The VM code runs in, within its DataModel
 #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug, Default)]
 pub enum Vm {
-    /// The game's scripts and the modules they require; a harness at identity 2 (ree's default) and an edit run's
+    /// The game's scripts and the modules they require; a harness at identity 2 (r-engine's default) and an edit run's
     #[default]
     Game,
     /// Studio's own code: a play run's harness at `--identity 4` (the command bar's), what it makes and the modules it requires

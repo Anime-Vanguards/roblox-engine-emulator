@@ -160,7 +160,7 @@ export function boardMovers(rows, priorRows, foundRegressions = []) {
 	return { regressions: regs, improvements };
 }
 
-// Ranked perf rows (flagged first, then highest ree/Roblox ratio or ree ms/s) for compact --perf / --ree-only summaries.
+// Ranked perf rows (flagged first, then highest r-engine/Roblox ratio or r-engine ms/s) for compact --perf / --r-engine-only summaries.
 export function topPerfRows(rows, limit = 5) {
 	const score = r => {
 		if (r.perf) return { flag: timingFlag(r.perf) ? 1 : 0, ratio: Number.isFinite(r.perf.ratio) ? r.perf.ratio : -1, ms: Number.isFinite(r.perf.rEngineMs) ? r.perf.rEngineMs : -1 };
@@ -281,7 +281,7 @@ export function options(argv) {
 		throw new Error("Use capture --birth-witness group/name for an instrumented motion recording.");
 	if (opts["no-birth-witness"] && (opts["birth-witness"] || !opts.capture || opts.perf))
 		throw new Error("--no-birth-witness opts a motion capture out of the birth witness; it cannot combine with --birth-witness or --independent-clock.");
-	// A motion capture records the birth witness unless told not to: without it the scorer cannot replay ree at
+	// A motion capture records the birth witness unless told not to: without it the scorer cannot replay r-engine at
 	// the take's world phase. `--pending` still treats an existing fixture without one as current unless
 	// --birth-witness is given explicitly, so the default never recaptures the corpus.
 	opts.requestedBirthWitness = opts["birth-witness"] ?? false;
@@ -851,7 +851,7 @@ export function keepSolverTraces(items, scratch, takes, cache, agree = (s, raw) 
 
 // Several creation residues: one shared session per residue for the scenes the raw cache lacks at that residue,
 // then one fixture per scene holding every recorded residue's takes. The scorer groups takes by residue and
-// replays ree once per group, so a mechanism whose result depends on the creation phase is checked at each.
+// replays r-engine once per group, so a mechanism whose result depends on the creation phase is checked at each.
 // A rerun after an interruption captures only what the cache still lacks.
 const sessionsUse = "--sessions N keeps N cold sessions per creation residue: use capture group/name --creation-residue 0,1,2,3 --sessions 2, " +
 	"or capture group/name --sessions 2 for loopback scenes, whose residue cannot be chosen.";
@@ -1005,7 +1005,7 @@ function readPhysicsSummary(summary) {
 	return { chunks, messages, errors, witnesses, physicsClock: summary.physicsClock, physicsClockBySide: summary.physicsClockBySide };
 }
 
-// Run all physics scenarios asynchronously through `ree run --batch -` in LPT order so
+// Run all physics scenarios asynchronously through `r-engine run --batch -` in LPT order so
 // heavy scenarios start immediately and Node can prefetch truth/archive files in parallel.
 // Any job that does not complete cleanly in the batch falls back to `runBatch` (one-shot).
 export async function runPhysicsBatchAsync(rEngine, items, scratch, extra, birthTicks, observeSteps = false, worldPhase = null) {
@@ -1036,7 +1036,7 @@ export async function runPhysicsBatchAsync(rEngine, items, scratch, extra, birth
 			const key = s.name + (pass1 ? "|1" : "|r"), seconds = jobSeconds.known.get(key) ?? jobSeconds.estimate(s);
 			const bodies = Number(s.name.match(/(\d{3,4})/)?.[1] ?? 4);
 			const bytes = Math.max(8192, s.frames * Math.max(4, bodies) * 160);
-			// (one physics thread per job: ree's results are the same with any number, and on a busy PC more threads made the
+			// (one physics thread per job: r-engine's results are the same with any number, and on a busy PC more threads made the
 			// longest job slower, not faster: perf/pile-3000's replay took 121 s on one thread and 150-308 s on four)
 			return boardJobs.submit({ weight: seconds, bytes, threads: 1, group, spec: runSpecs[idx], env: controlledEnv, pass1, key,
 				run: async (packet, threads) => {
@@ -1113,7 +1113,7 @@ async function pairedRunsFrom(file) {
 
 // Seconds each scene's run took on earlier boards of this solver (pass 1 and replay apart), from the board store: the
 // queue runs the longest first and packs the short ones, and gives a scene of several seconds two or four workers for
-// its physics steps (ree's parallel stages keep their order, so its trace is the same with any number). A scene not
+// its physics steps (r-engine's parallel stages keep their order, so its trace is the same with any number). A scene not
 // timed before is estimated from scenarioWeight, scaled by the timed ones.
 const jobSeconds = { known: new Map(), seen: new Map(), estimate: s => 1e-6 * scenarioWeight(s) };
 function loadJobSeconds(pack, name) {
@@ -1139,7 +1139,7 @@ function saveJobSeconds(pack, name) {
 	pack.put("times", "job-seconds:" + name, Buffer.from(JSON.stringify(Object.fromEntries([...all].map(([k, v]) => [k, Math.round(v * 1000) / 1000]))), "utf8"));
 }
 
-// One `ree run --batch -` process over specs: each spec's result, null where the batch gave none.
+// One `r-engine run --batch -` process over specs: each spec's result, null where the batch gave none.
 async function spawnBatch(rEngine, specs, workers, env, label) {
 	const results = new Array(specs.length).fill(null);
 	results.walls = new Array(specs.length).fill(null);
@@ -1283,7 +1283,7 @@ function takeClocks(s, truth, decoded) {
 }
 
 // Prefetch, decompress, and pre-decode expected/archived truths into dense Float64Array takes
-// while `ree` executes asynchronously in its child process, yielding periodically so stdout drains.
+// while `r-engine` executes asynchronously in its child process, yielding periodically so stdout drains.
 async function prepareTruthsAsync(items, keepFullTruthSet, prefetchedAlready = null) {
 	const prefetched = prefetchedAlready ?? await prefetchTruths(items);
 	const prepared = new Map();
@@ -1336,7 +1336,7 @@ function score(s, ran, preparedEntry, prefetched, replays, requestedPhase) {
 	const classes = new Set();
 	const sides = {};
 	// A loopback side's remote view (a body the other side simulates, seen through Studio's receive buffer) is taken
-	// out of the exact comparison: ree and every take carry the first take's samples there. The band check below
+	// out of the exact comparison: r-engine and every take carry the first take's samples there. The band check below
 	// scores it instead (remote-band.mjs).
 	const views = s.context === "loopback" ? remoteViews(s, decodedBySide) : null;
 	for (const side of s.context === "loopback" ? ["server", "client"] : [s.context]) {
@@ -1433,7 +1433,7 @@ function score(s, ran, preparedEntry, prefetched, replays, requestedPhase) {
 		status, first, max: aggregate("max"), final: aggregate("final"), spread: aggregate("spread"), events, sides, ...(band ? { remoteBand: band.row } : {}), ...(unknownOwners(views) ? { ownerUnknown: unknownOwners(views) } : {}) }, truth };
 }
 
-// Stat-keyed cache for ree executable SHA-256 and --physics switch detection so repeated
+// Stat-keyed cache for r-engine executable SHA-256 and --physics switch detection so repeated
 // `run`/`explain` calls skip re-hashing the ~50 MB binary and spawning a probe process.
 function inspectREngineBinary(rEngine, needDigest) {
 	const cacheFile = path.join(os.tmpdir(), "r-engine-physics-bin-cache.json");
@@ -1467,7 +1467,7 @@ function rEnginePath(opts) {
 	return path.resolve(opts.rEngine || process.env.R_ENGINE_BIN || path.join(here, "../../target/release", process.platform === "win32" ? "r-engine.exe" : "r-engine"));
 }
 
-// Main's board, published once per landing by the team's merge train: a plain full board (`run [--solver …] --ree <exe>
+// Main's board, published once per landing by the team's merge train: a plain full board (`run [--solver …] --r-engine <exe>
 // --out <dir>`) of an executable and a clean tools/physics tree that already have one is copied, not scored again.
 // The executable is matched by its SHA-256, the tree by its git id. Any other option scores as usual, and so does a
 // R_ENGINE_* switch or a truth cache other than the default one the board was scored against, saying why on stderr.
@@ -1527,7 +1527,7 @@ export function reusePublishedBoard(argv, opts, env = process.env) {
 }
 
 function supportsNextgen(rEngine) {
-	// (remembered per executable path, size and modification time, like inspectReeBinary's probe; AV_BOARD_FAST=0: probed
+	// (remembered per executable path, size and modification time, like inspectREngineBinary's probe; AV_BOARD_FAST=0: probed
 	// every run)
 	const fast = process.env.AV_BOARD_FAST !== "0";
 	const cacheFile = path.join(os.tmpdir(), "r-engine-physics-solver-cache.json");
@@ -1657,7 +1657,7 @@ export function markdown(report) {
 			: ["No regressions against the previous board.", ""] : []),
 		report.solver === "nextgen" ? "Branch board v3 compares native takes within each role and creation phase. Identical repeats are exact targets. When independent cold takes disagree, the matched schedule supplies the spread. When cold repeats agree and a warm take differs, cold is the exact target. Other disagreements remain unconfirmed." : `${report.rows.filter(r=>r.bitExact).length} scenarios were bit-exact across all aligned physical observations and events. Since 2026-12-02, exact allows eight binary32 ULPs at the larger magnitude, with absolute floors of 1e-6 stud, 1e-6 stud/s, 1e-6 rad/s and 1e-5°. JSON retains maximum ULP differences for every quantity and component. For rotations the ULP scale is the larger rotation angle from identity. Chaotic scenes compare outcomes.`, "",
 		"When a free body measures physical time, each take advances by its observed 1/240-second ticks. Older normal-clock takes use their recorded PostSimulation intervals. Verified 60 Hz clocks provide direct samples. Position and velocity use linear interpolation and rotation follows the shortest quaternion arc between samples. Final error and spread end at the last shared point in simulated time. Notes compare at their authored PH checkpoints. Event offsets include the possible firing interval in seconds. JSON gives native durations, interpolation brackets and coverage.", "",
-		`${report.solver === "nextgen" ? "Errors are relative to native A when its branch is known." : "Errors are relative to Roblox take 1."} Spread is the largest distance between Roblox takes. The Takes column marks recordings read from the local archive. A dash means no measurement. The time ratio divides single-worker r-engine milliseconds per simulated second by Roblox’s. A r-engine run timed on a reserved core counts when that core stayed quiet. Otherwise, at ${heavyCpuPercent}% host CPU use or above in any measured run, the time column flags the load. A diverged scene can do different work on the two engines.`, "",
+		`${report.solver === "nextgen" ? "Errors are relative to native A when its branch is known." : "Errors are relative to Roblox take 1."} Spread is the largest distance between Roblox takes. The Takes column marks recordings read from the local archive. A dash means no measurement. The time ratio divides single-worker r-engine milliseconds per simulated second by Roblox’s. An r-engine run timed on a reserved core counts when that core stayed quiet. Otherwise, at ${heavyCpuPercent}% host CPU use or above in any measured run, the time column flags the load. A diverged scene can do different work on the two engines.`, "",
 		"| Scenario | Status | Matches branch B | Takes | Time alignment | First divergent frame | Aligned max / final position error (studs) | Max rotation error (°) | Max velocity error (studs/s / rad/s) | Roblox position spread (studs) | Events matched / missing / extra | r-engine / Roblox time | Observed Roblox outcomes and recapture |",
 		"| --- | --- | --- | ---: | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | --- |"];
 	for (const r of report.rows) out.push(r[rowMeta]?.md ?? markdownRow(r));
@@ -1710,7 +1710,7 @@ function explain(r) {
 	if (!r.first) {
 		console.log(r.name, r.status, r.error ?? "");
 		if (r.error === "incomplete simulated-time coverage") console.log("The shared observations fit. A full motion comparison needs a capture that covers the complete interval.");
-		if (r.error === "incomplete birth-phase coverage") console.log("Use a r-engine release that reports physicsClock and select a measured count, or capture a qualified birth witness.");
+		if (r.error === "incomplete birth-phase coverage") console.log("Use an r-engine release that reports physicsClock and select a measured count, or capture a qualified birth witness.");
 		return;
 	}
 	const d = r.first;
@@ -1871,14 +1871,14 @@ export async function main(argv) {
 			console.log("Next: " + command); return;
 		}
 		const timed = new Set(opts.perf ? timingSelection(items, requested.length > 0) : []);
-		// (no ree work while an exclusive timing session runs or is next: one line says so)
+		// (no r-engine work while an exclusive timing session runs or is next: one line says so)
 		boardYield = sessionYield(opts);
 		await boardYield?.refresh();
 		const rEngine = rEnginePath(opts);
 		if (key === solver.name) process.env.R_ENGINE_PHYSICS_SOLVER = solver.name;
 		else delete process.env.R_ENGINE_PHYSICS_SOLVER; // Replay the saved Workspace rollout setting.
 		if (opts.solver === "nextgen" && !supportsNextgen(rEngine))
-			throw new Error("NextGen requires a r-engine executable with --physics-solver nextgen. Check --r-engine.");
+			throw new Error("NextGen requires an r-engine executable with --physics-solver nextgen. Check --r-engine.");
 		if (opts["r-engine-only"]) {
 			const { active, build } = inspectREngineBinary(rEngine, true);
 			if (!active) throw new Error("Use --r-engine with a release that supports --physics on and per-frame timing.");
@@ -1934,7 +1934,7 @@ export async function main(argv) {
 		const extra = active ? ["--physics", "on"] : [];
 		fs.mkdirSync(path.join(scratch, "empty"));
 		const previousFile = path.join(boardRoot, "scoreboard.json");
-		// Rows already scored with this exact executable, scorer, environment and truth (score-cache.mjs) skip ree.
+		// Rows already scored with this exact executable, scorer, environment and truth (score-cache.mjs) skip r-engine.
 		const scoreVersion = solver.name === "nextgen" ? 4 : 2;
 		const cacheOff = timed.size ? "--perf" : scoreCacheOff(opts);
 		const cacheDir = cacheOff ? null : scoreCacheDirectory();
@@ -1951,7 +1951,7 @@ export async function main(argv) {
 			? fsp.readFile(previousFile, "utf8").then(JSON.parse).catch(err => (err.code === "ENOENT" ? null : Promise.reject(err)))
 			: Promise.resolve(null);
 		const bytesRead = opts.ci ? bytesAsync() : Promise.resolve(null);
-		// The scenes go through in chunks, heaviest first: ree runs the next chunk while this one replays its birth phases and
+		// The scenes go through in chunks, heaviest first: r-engine runs the next chunk while this one replays its birth phases and
 		// is scored, and a chunk's traces and decoded truths are dropped once its rows are written. Holding every scene's
 		// at once took a full NextGen board to 3.9 GB.
 		const weights = new Map(items.map(s => [s, scenarioWeight(s)]));
@@ -1966,7 +1966,7 @@ export async function main(argv) {
 		const timesPack = pool && !packOff() ? scorePack() : null;
 		if (pool) { loadJobSeconds(timesPack, solver.key ?? solver.name); fitJobSeconds(items); }
 		const ahead = 1;
-		// Under --solver both (solver-boards.mjs) the NextGen board lists, for each scene, whether its ree runs failed and the
+		// Under --solver both (solver-boards.mjs) the NextGen board lists, for each scene, whether its r-engine runs failed and the
 		// messages they gave; the legacy board takes a missing-truth row's messages from there instead of running the scene
 		// (it has nothing else to score). Rows whose NextGen runs failed, or all of them if that board ended without its
 		// list, run here as before.
@@ -2074,7 +2074,7 @@ export async function main(argv) {
 				if (identities.some(id => id !== 2)) row = { ...row, status: "error", error: "branch unconfirmed", scoredAs: row.status,
 					unconfirmed: { reason: "taken at script identity " + identities.map(id => id ?? "8 (unrecorded)").join(", ") + "; uses " + gated.join(", "), gated } };
 			}
-			// A take without a birth witness leaves ree at world phase 0, whatever phase Roblox created the scene in.
+			// A take without a birth witness leaves r-engine at world phase 0, whatever phase Roblox created the scene in.
 			if (Array.isArray(row.clocks) && row.clocks.some(t => Object.values(t).some(v => !v?.birth))) {
 				const recapture = `node tools/physics/run.mjs${solver.name === "legacy" ? "" : " --solver " + solver.name} capture ${s.name}` +
 					(s.context === "loopback" ? "" : " --creation-residue 0,1,2,3");
@@ -2109,7 +2109,7 @@ export async function main(argv) {
 			} else workQueue.push(...ordered);
 
 			// Phase 2: wave-batched prefetch/decode with per-scene memory-bounded finalization. Waves of up to 128 scenes
-			// prefetch, decode, and submit their initial ree jobs in one tick so the pool packs light jobs into few
+			// prefetch, decode, and submit their initial r-engine jobs in one tick so the pool packs light jobs into few
 			// processes, while each scene scores and frees its own truths and traces as soon as its replays finish so
 			// slow tail scenes never pin other scenes' memory.
 			const softInFlightBytes = (Number(process.env.AV_BOARD_MEM_MB) || 240) * 1024 * 1024;
@@ -2149,7 +2149,7 @@ export async function main(argv) {
 							addStage("pass1Late", 0, 1);
 						} else addStage("pass1Skipped", 0, 1);
 					}
-					// Yield before scoring so completed ree packets drain smoothly without event-loop stalls.
+					// Yield before scoring so completed r-engine packets drain smoothly without event-loop stalls.
 					await yieldTick();
 					finalizeScene(s, { run, replays, prepEntry: entry, prefetched: scenePrefetch, key, tried });
 				} finally {
@@ -2219,7 +2219,7 @@ export async function main(argv) {
 						}
 					} else {
 						const { prepared } = await stage("truthDecode", () => prepareTruthsAsync(active.map(w => w.s), timed, prefetched));
-						// Submit every scene's initial ree jobs (replays for skipped scenes, pass1 for the rest) in one synchronous loop.
+						// Submit every scene's initial r-engine jobs (replays for skipped scenes, pass1 for the rest) in one synchronous loop.
 						for (const item of active) {
 							const entry = prepared.get(item.s.name);
 							const actual = sceneMemBytes(item.s, entry, item.ref);

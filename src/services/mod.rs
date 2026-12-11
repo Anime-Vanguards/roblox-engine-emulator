@@ -437,7 +437,7 @@ fn name(reflection: &Reflection, name: &str) -> Option<NameId> {
     reflection.name_id(name)
 }
 
-/// Players:GetPlayers: the local player, then every other Player a harness parented to Players (ree has one
+/// Players:GetPlayers: the local player, then every other Player a harness parented to Players (r-engine has one
 /// joined player of its own; a lobby harness adds the others), in child order.
 fn joined_players(engine: &Engine, players: InstanceId) -> Vec<InstanceId> {
     let local = engine.world().local_player;
@@ -600,7 +600,7 @@ pub const ROBLOX_ONLY_SERVICES: &[&str] = &[
 /// every service class data/reflection.json, data/reflection-security.json and rbx-dom's database name, two sessions each side;
 /// tools/parity/probes/service_access.luau): the services Roblox keeps for its own scripts, Studio and plugins, whatever their
 /// permits say, CoreGui among them. A client also answers nil for ClusterPacketCache, a server's. Sorted (binary search). The edit
-/// run context (a plugin's code) keeps what it had: [`ROBLOX_ONLY_SERVICES`] nil, the rest made (CoreGui too: rur mounts an
+/// run context (a plugin's code) keeps what it had: [`ROBLOX_ONLY_SERVICES`] nil, the rest made (CoreGui too: r-interface mounts an
 /// edit run's stories there, and a play run's in the local player's PlayerGui). Studio's own code in a play run (`--identity 4` or `5`) gets
 /// some of them, which game code then still does not see: studio_view.rs.
 pub const HIDDEN_SERVICES: &[&str] = &[
@@ -657,8 +657,8 @@ const HIDDEN_CHILDREN: &[&str] = &[
 ];
 
 /// Whether a game script's GetService or FindService of `name` answers nil in this run: [`HIDDEN_SERVICES`] in a play run and in an
-/// edit run given `--identity 2` (a game script's code: Options::edit_plugin), and in any run a name of them ree knows no class of
-/// (the client knows every one; ree would raise "is not a valid Service name").
+/// edit run given `--identity 2` (a game script's code: Options::edit_plugin), and in any run a name of them r-engine knows no class of
+/// (the client knows every one; r-engine would raise "is not a valid Service name").
 fn hidden_service(engine: &Engine, name: &str) -> bool {
     if HIDDEN_SERVICES.binary_search(&name).is_err() {
         return !engine.options.edit_mode() && !engine.options.server() && name == "ClusterPacketCache";
@@ -683,7 +683,7 @@ fn refused_service(engine: &Engine, name: &str) -> Option<&'static str> {
     }
 }
 
-/// Whether the DataModel of a play run holds `name` from the start (starting.rs's lists). ree makes each the first time a script
+/// Whether the DataModel of a play run holds `name` from the start (starting.rs's lists). r-engine makes each the first time a script
 /// asks, or all of them when one lists or searches the DataModel's children: FindService and an index find them as a client does
 /// (measured likewise: FindService before any GetService answers each).
 fn starting_service(engine: &Engine, name: &str) -> bool {
@@ -949,8 +949,8 @@ struct StepBinding {
 /// step, the deferred work they left, then the simulation bindings due, ascending priority and of one priority in bind order (a
 /// priority 1 before the default 2000, 3000 after), and their deferred work; each called with its frequency's step time (1/60 s
 /// a step: 0.0167, 0.0333, 0.0667 printed) and nothing more. Which steps a Hz30 binding takes is a client's own (it varied by
-/// session); ree takes the steps whose count since the run began is a multiple of the frequency's. Not measured: where the event's
-/// parallel point falls against them (ree: before).
+/// session); r-engine takes the steps whose count since the run began is a multiple of the frequency's. Not measured: where the event's
+/// parallel point falls against them (r-engine: before).
 struct StepBindings {
     animation: Vec<Rc<StepBinding>>,
     animation_snapshot: Rc<[Rc<StepBinding>]>,
@@ -1229,7 +1229,7 @@ fn install_workspace_and_camera(behaviors: &mut Behaviors, reflection: &Reflecti
         behaviors.add_method(workspace, K::GetRealPhysicsFPS as NameId, constant(|_| Ok(LuaValue::Number(60.0))));
         // (a playing client and its server read true and 100, the share of real time physics runs at, whatever the arguments
         // (Studio 0.748, tools/parity/probes/workspace_physics_state.luau), and so does plugin code in Studio's edit DataModel
-        // (identity 5, the same calls run there by hand, not a capture). ree's world is never throttled, as its physics rate is
+        // (identity 5, the same calls run there by hand, not a capture). r-engine's world is never throttled, as its physics rate is
         // always 60)
         if let Some(n) = name(reflection, "PGSIsEnabled") {
             behaviors.add_method(workspace, n, constant(|_| Ok(LuaValue::Boolean(true))));
@@ -1779,7 +1779,7 @@ impl CoreGuiSwitches {
 /// frame does). A client whose preferred input is a gamepad (a gamepad its only input) shows neither the menu button nor the
 /// Unibar: its band starts at 0 and chat moves nothing; with a keyboard and a mouse beside the gamepad the bar is a desktop's
 /// (measured likewise, two sessions each: tools/parity/probes/topbar_gamepad.luau). A client's bar is built a second or two after it
-/// joins, reading (0, 0, width, inset) until then; ree's is there from the start, and a change of chat before the first frame takes
+/// joins, reading (0, 0, width, inset) until then; r-engine's is there from the start, and a change of chat before the first frame takes
 /// it to its place at once.
 #[derive(Default)]
 pub struct TopBar {
@@ -2579,7 +2579,7 @@ fn install_remotes_and_http(behaviors: &mut Behaviors, reflection: &Reflection) 
                 }
             })));
         }
-        // No request leaves a run: ree has no network. With HttpEnabled off a request raises Roblox's refusal; with it on (a place
+        // No request leaves a run: r-engine has no network. With HttpEnabled off a request raises Roblox's refusal; with it on (a place
         // that allows HTTP, as the game's do) it raises what a Roblox server raises for a host that does not resolve, as on a
         // machine with no network. Measured in a Studio 0.747 play server with HttpEnabled on (2026-11-30, two sessions alike):
         // GetAsync, PostAsync and RequestAsync raise "HttpError: DnsResolve" for an unresolvable host, "HttpError: ConnectFail"
@@ -2615,12 +2615,12 @@ fn install_remotes_and_http(behaviors: &mut Behaviors, reflection: &Reflection) 
 
 /// Tables JSONEncode nests at most. Each level is native stack in the encoder (this copy, mlua's serde, serde_json): a
 /// 1 MiB stack, a library host's main thread, held about 700 before it overflowed and ended the process. Roblox's limit is
-/// not measured (a Studio probe of nesting up to 10,000 and of a cycle, on 2026-10-30, closed Studio); 256 is ree's.
+/// not measured (a Studio probe of nesting up to 10,000 and of a cycle, on 2026-10-30, closed Studio); 256 is r-engine's.
 const JSON_DEPTH: usize = 256;
 
 /// Services.JsonSafe: engine values become JSON-encodable data as HttpService makes them (non-JSON types are dropped).
 /// `path` holds the tables being copied: a table inside itself (that copy never ended, and overflowed the stack) and
-/// nesting past [`JSON_DEPTH`] are the script's errors, as is a copy past ree's guard (lua/bindable.rs `Tally`: a table is
+/// nesting past [`JSON_DEPTH`] are the script's errors, as is a copy past r-engine's guard (lua/bindable.rs `Tally`: a table is
 /// copied for each place it appears).
 pub(crate) fn json_safe(lua: &Lua, value: &LuaValue, path: &mut Vec<*const std::ffi::c_void>, tally: &mut super::lua::bindable::Tally) -> Result<LuaValue, Flow> {
     if let Err(message) = tally.add(if let LuaValue::String(text) = value { text.as_bytes().len() } else { 0 }) {

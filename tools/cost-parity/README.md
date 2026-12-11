@@ -1,6 +1,6 @@
 # Work-clock parity benchmark (`tools/cost-parity`)
 
-`os.clock` in `ree` is a deterministic work clock priced to match a real Roblox client ([docs/engine.md](../../docs/engine.md), `src/cost.rs`). This benchmark suite runs ~400 identical workloads in both `ree` and a real Roblox client to measure and calibrate per-operation pricing.
+`os.clock` in `r-engine` is a deterministic work clock priced to match a real Roblox client ([docs/engine.md](../../docs/engine.md), `src/cost.rs`). This benchmark suite runs ~400 identical workloads in both `r-engine` and a real Roblox client to measure and calibrate per-operation pricing.
 
 ## Files
 
@@ -15,15 +15,15 @@ One-third of workloads are deterministically held out by name hash (`parity.held
 ## Commands
 
 ```sh
-python -I tools/cost-parity/parity.py ree --ree target/release/ree.exe --out ree.json
-python -I tools/cost-parity/parity.py ree --device phone --out ree-phone.json
+python -I tools/cost-parity/parity.py r-engine --r-engine target/release/r-engine.exe --out r-engine.json
+python -I tools/cost-parity/parity.py r-engine --device phone --out r-engine-phone.json
 python -I tools/cost-parity/parity.py job > job.luau
-python -I tools/cost-parity/parity.py compare ree.json engine.json [engine2.json ...]
-python -I tools/cost-parity/parity.py compare ree.json tools/cost-parity/reference/*.json --fastest
+python -I tools/cost-parity/parity.py compare r-engine.json engine.json [engine2.json ...]
+python -I tools/cost-parity/parity.py compare r-engine.json tools/cost-parity/reference/*.json --fastest
 
-python -I tools/cost-parity/fit.py residuals ree.json engine.json --family method
-python -I tools/cost-parity/fit.py luau ree.json engine.json [--native]
-python -I tools/cost-parity/fit.py sizes ree.json tools/cost-parity/reference/*.json --fastest
+python -I tools/cost-parity/fit.py residuals r-engine.json engine.json --family method
+python -I tools/cost-parity/fit.py luau r-engine.json engine.json [--native]
+python -I tools/cost-parity/fit.py sizes r-engine.json tools/cost-parity/reference/*.json --fastest
 ```
 
 Pass `--fastest` to compare against each row's minimum across sessions (slower sessions reflect background scheduling or GC phase noise).
@@ -33,9 +33,9 @@ Pass `--fastest` to compare against each row's minimum across sessions (slower s
 
 ## Reference sessions and accuracy
 
-- **Studio 0.744 baseline (`2026-11-08`):** Rendered client running a match place (`cost::REFERENCE_CLIENT`): `client-full-*` (full corpus), `client-sizes-*` (`libsize`, `json`, `gc`, `task`, `method`, `lib`), `client-libsize-*`, and `client-buffers-1` (256 KB / 4 MB buffer rows). After the size fit, median held-out error dropped from **25.2%** (`0.06–1.37x` p10–p90) to **15.2%** (`0.55–1.34x`, 173 priced rows; **16.5%** across all 180 rows including 7 zero-priced `LUAU_BUFFER_FRESH_BYTE` rows). Check bands with `bands.py <ree.json> --priced`.
+- **Studio 0.744 baseline (`2026-11-08`):** Rendered client running a match place (`cost::REFERENCE_CLIENT`): `client-full-*` (full corpus), `client-sizes-*` (`libsize`, `json`, `gc`, `task`, `method`, `lib`), `client-libsize-*`, and `client-buffers-1` (256 KB / 4 MB buffer rows). After the size fit, median held-out error dropped from **25.2%** (`0.06–1.37x` p10–p90) to **15.2%** (`0.55–1.34x`, 173 priced rows; **16.5%** across all 180 rows including 7 zero-priced `LUAU_BUFFER_FRESH_BYTE` rows). Check bands with `bands.py <r-engine.json> --priced`.
 - **Studio 0.747 update (`2026-11-14`):** `client-747-full-*` (3 full-corpus sessions). Matches 0.744 closely (`0.99x` median, `0.77–1.08x` p10–p90) except Luau 0.747's faster `string.split` (5-part split `245 → 71 ns`, fitted via `libsize.string.split.*` 10–10,000 parts). Against all kept sessions, median held-out error is **16.5%** (`0.60–1.38x`, 175 rows; down from 17.6%).
 
 ## Reading comparison tables
 
-`compare` prints `ree` commit/device and client version/place, then per-row times (`ns`, or `bytes` for `mem` rows), `ree / engine` ratio, and cross-session spread. Summaries break down fit rows, held-out rows, and all rows (median/mean/worst absolute error, share within 25% and 50%, and median error per family). `meta` validates matching engine version, signal behavior, localization tables, compiler settings, and identical spatial query hit counts on both sides.
+`compare` prints `r-engine` commit/device and client version/place, then per-row times (`ns`, or `bytes` for `mem` rows), `r-engine / engine` ratio, and cross-session spread. Summaries break down fit rows, held-out rows, and all rows (median/mean/worst absolute error, share within 25% and 50%, and median error per family). `meta` validates matching engine version, signal behavior, localization tables, compiler settings, and identical spatial query hit counts on both sides.

@@ -35,7 +35,7 @@ use crate::{
 };
 
 /// `--receive-buffer` (Studio 0.749, loopback-ownership/remote-view-lag, 6 takes): frames a side waits before it shows the
-/// other side's motion of a body that has arrived (ree's own transit is a frame or less each way)
+/// other side's motion of a body that has arrived (r-engine's own transit is a frame or less each way)
 const CLIENT_DELAY: u64 = 9;
 const SERVER_DELAY: u64 = 13;
 /// A client shows another player's body about as late as the server does: the server relays it as it shows it
@@ -58,7 +58,7 @@ const AUTO_GROWTH: f32 = 0.0712;
 const AUTO_RADIUS_MAX: f32 = 1000.0;
 /// Frames a new assembly waits, from the frame the server's scene first lists it (the one after it was made), before a
 /// player can get it at that frame's end (Studio: parts made at PH50 and 150 are the player's at PH58 and 158 in every
-/// take; ree reads them at the same frames; one made with the scene at PH0 at PH9, Studio PH8)
+/// take; r-engine reads them at the same frames; one made with the scene at PH0 at PH9, Studio PH8)
 const AUTO_DELAY: u64 = 6;
 /// Frames the server keeps an automatic body a player had once a server script writes its motion; the player gets it back at
 /// the end of the last one (Studio: a velocity or a CFrame written at PH30 takes it back at once, and it is the player's

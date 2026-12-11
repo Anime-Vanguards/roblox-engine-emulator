@@ -1,13 +1,13 @@
-//! `Context.HostCall(Request)`: a harness talks to the program that started ree while the run goes on (public issue 83). A tool
+//! `Context.HostCall(Request)`: a harness talks to the program that started r-engine while the run goes on (public issue 83). A tool
 //! that drives runs from outside (it sends the harness the work to do, answers its requests for files or processes, takes its
 //! results) needs that in the middle of a run, where `--context` comes only at the start and the summary only at the end.
 //!
-//! The launcher listens on a loopback port and starts ree with two variables: [`ADDRESS_VAR`] (`127.0.0.1:<port>` or
-//! `[::1]:<port>`) and [`TOKEN_VAR`] (a secret ree sends first, so the host knows it talks to the ree it started). ree reads
-//! both once, at the start of the process, and takes them out of its environment then ([`take_environment`]): no process ree
+//! The launcher listens on a loopback port and starts r-engine with two variables: [`ADDRESS_VAR`] (`127.0.0.1:<port>` or
+//! `[::1]:<port>`) and [`TOKEN_VAR`] (a secret r-engine sends first, so the host knows it talks to the r-engine it started). r-engine reads
+//! both once, at the start of the process, and takes them out of its environment then ([`take_environment`]): no process r-engine
 //! starts, and nothing that reads the environment later (a Lune script's `process.env`, a service's key), sees them.
 //!
-//! - **Who has it.** Only a harness's `Context` (record/run.rs `context_table`), in `ree run` and `ree record` (each job of a
+//! - **Who has it.** Only a harness's `Context` (record/run.rs `context_table`), in `r-engine run` and `r-engine record` (each job of a
 //!   `--batch`, both sides of a loopback pair and each client of a roster), and only when both variables are set. Game scripts,
 //!   Actors and replication never get it: the harness decides what crosses, and the runner holds the harness's Prepare and Run as
 //!   it loads them, so game code that reaches the harness's module cannot redirect the Context to a function of its own. Nothing
@@ -25,10 +25,10 @@
 //!   a reply whose length says more raises before any of it is read, and ends the session. The reply's buffer starts at
 //!   [`FIRST_RESERVE`] and grows as its bytes come, so a length that promises more than the host sends costs only what it sent.
 //! - **Failures raise, at the harness's call** (`Context.HostCall: ...`, which a `pcall` catches), and nothing that fails hangs
-//!   the run or ends ree. What the call refused before it sent a byte (a request that is not a string or is over the limit, a
+//!   the run or ends r-engine. What the call refused before it sent a byte (a request that is not a string or is over the limit, a
 //!   deadline that came while it waited for its turn) leaves the connection as it was. A failure of the connection itself (a
-//!   refused dial or one that reached ree itself, a host that closes it, a broken connection, a reply over the limit, a cap that
-//!   came in the middle of an exchange) ends the session: every later call raises that it is gone, and ree never dials again,
+//!   refused dial or one that reached r-engine itself, a host that closes it, a broken connection, a reply over the limit, a cap that
+//!   came in the middle of an exchange) ends the session: every later call raises that it is gone, and r-engine never dials again,
 //!   since nothing proves that a later listener on the port is the host (it would get the token and the requests). Whether the
 //!   host acted on a request whose reply was lost is unknown; the launcher starts a new run, with a new token, to go on.
 //! - **A host that never answers.** The call waits: a slow host is no error, however slow, because a timeout of its own would
@@ -61,7 +61,7 @@ use std::{
 /// The variable that names the host: the numeric loopback `ip:port` it listens on
 pub(crate) const ADDRESS_VAR: &str = "R_ENGINE_HOST_CALL";
 
-/// The variable that holds the token ree sends first on the connection
+/// The variable that holds the token r-engine sends first on the connection
 pub(crate) const TOKEN_VAR: &str = "R_ENGINE_HOST_TOKEN";
 
 /// The longest request or reply, in bytes (64 MiB): far past a file, a stream's chunk or a JSON message a harness passes, and
@@ -140,12 +140,12 @@ pub(crate) struct Called {
 }
 
 /// Reads [`ADDRESS_VAR`] and [`TOKEN_VAR`] once, at the start of the process, and takes both out of its environment, so no
-/// process ree starts (and nothing that reads the environment later) sees them. With `use_them` (`ree run`, `ree record`) the
+/// process r-engine starts (and nothing that reads the environment later) sees them. With `use_them` (`r-engine run`, `r-engine record`) the
 /// process's runs get `Context.HostCall` when both are set (an empty one is unset); what is wrong with them is the error, which
 /// the command fails with before it starts. Other commands only take them out. A second call is an error: the variables are gone.
 ///
 /// # Safety
-/// It changes the process's environment: call it before the process starts a thread (the `ree` binary's `main` does, first).
+/// It changes the process's environment: call it before the process starts a thread (the `r-engine` binary's `main` does, first).
 pub unsafe fn take_environment(use_them: bool) -> Result<(), String> {
     if let Some(taken) = TAKEN.get() {
         return Err(match taken {
@@ -202,7 +202,7 @@ fn setting(address: Option<OsString>, token: Option<OsString>) -> Result<Option<
 /// The form [`ADDRESS_VAR`] takes, as its errors say it
 const EXPECTED: &str = "a numeric loopback address and port, 127.x.y.z:<port> or [::1]:<port> (host names are not looked up)";
 
-/// [`ADDRESS_VAR`]'s value as the address ree dials: a numeric IPv4 loopback address (127.0.0.0/8) or `[::1]`, with a port
+/// [`ADDRESS_VAR`]'s value as the address r-engine dials: a numeric IPv4 loopback address (127.0.0.0/8) or `[::1]`, with a port
 /// other than 0, written as the address writes itself. A host name (nothing is looked up), `0.0.0.0`, another address, an
 /// IPv4-mapped one (`[::ffff:127.0.0.1]`), an IPv6 scope (`%0` included), a port with leading zeros, a missing port and anything
 /// that is not exactly an address and a port are refused. The errors name the variable, never its value (a token set there by
@@ -377,8 +377,8 @@ impl Link {
         self.connected(stream)
     }
 
-    /// The dial's connection, unless it reached ree itself: when nothing listens on the port, the system can give the dial that
-    /// same port as its own, and TCP joins the two ends (a simultaneous open). ree would send itself the token and read it back
+    /// The dial's connection, unless it reached r-engine itself: when nothing listens on the port, the system can give the dial that
+    /// same port as its own, and TCP joins the two ends (a simultaneous open). r-engine would send itself the token and read it back
     /// as the reply; it is refused as a refused dial is, before anything is sent
     fn connected(&self, stream: TcpStream) -> Result<Connection, Dialled> {
         if let (Ok(local), Ok(peer)) = (stream.local_addr(), stream.peer_addr())
@@ -669,7 +669,7 @@ mod tests {
         }
     }
 
-    /// A host that takes the token and a request, then sends `answer` as it is and holds the connection until ree closes it
+    /// A host that takes the token and a request, then sends `answer` as it is and holds the connection until r-engine closes it
     fn answering(answer: &'static [u8]) -> impl Fn(TcpStream) + Send + Sync + 'static {
         move |mut stream| {
             let _ = read_frame(&mut stream, 64);
@@ -835,8 +835,8 @@ mod tests {
         assert_eq!(listener.accept().map(|_| ()).unwrap_err().kind(), ErrorKind::WouldBlock, "no second dial");
     }
 
-    /// A dial that reached ree itself is no host: when nothing listens on the port, the system can give the dial that same port as
-    /// its own and TCP joins the two ends, so ree would read its own token back as the reply. It is refused as a refused dial is,
+    /// A dial that reached r-engine itself is no host: when nothing listens on the port, the system can give the dial that same port as
+    /// its own and TCP joins the two ends, so r-engine would read its own token back as the reply. It is refused as a refused dial is,
     /// before anything is sent. Made here on purpose, with a socket bound to the port it then dials (std has no call for that)
     #[cfg(windows)]
     #[test]
@@ -940,13 +940,13 @@ mod tests {
 
     /// A host that takes the request and never answers: the call waits until the run's deadline, then raises as the cap's and
     /// ends the session. The call returns no earlier than the deadline on the run's own clock. A try in which the host never read
-    /// the request (a busy machine held ree's thread or the host's past the deadline: ree sends nothing once it has come) cut no
+    /// the request (a busy machine held r-engine's thread or the host's past the deadline: r-engine sends nothing once it has come) cut no
     /// exchange, and another is made with a deadline four times as far, up to three
     #[test]
     fn a_silent_host_holds_the_call_until_the_runs_deadline() {
         let (mut cut, mut wait) = (false, Duration::from_millis(300));
         for _ in 0..3 {
-            // (a host that takes the token and the request, notes that it read the request, and holds the connection until ree
+            // (a host that takes the token and the request, notes that it read the request, and holds the connection until r-engine
             // closes it)
             let had = Arc::new(AtomicBool::new(false));
             let host = TestHost::start({
@@ -975,7 +975,7 @@ mod tests {
             drop(session);
             drop((link, fresh));
             assert_eq!(host.connections(), 1);
-            // (the host read the request: ree sent it before the deadline, which cut the exchange)
+            // (the host read the request: r-engine sent it before the deadline, which cut the exchange)
             if had.load(Ordering::SeqCst) {
                 assert!(lost, "the exchange was cut: the session ends");
                 cut = true;

@@ -1,10 +1,10 @@
-// The release smoke test: ree is installed the way a user gets it, outside any checkout, and run with the per-user
+// The release smoke test: r-engine is installed the way a user gets it, outside any checkout, and run with the per-user
 // folders redirected into a temporary one. It needs no GPU, Studio, credentials or network.
 //
 //   node tools/release/smoke.mjs --archive <zip> [--version <version>]    a release archive, as the workflow does
-//   node tools/release/smoke.mjs --binary <ree> [--version <version>]     a built binary alone (cargo test does this)
+//   node tools/release/smoke.mjs --binary <r-engine> [--version <version>]     a built binary alone (cargo test does this)
 //
-// It runs `--version`, an offline harness, a recording, and the same harness through the service ree starts from a
+// It runs `--version`, an offline harness, a recording, and the same harness through the service r-engine starts from a
 // copy in its state dir. Afterwards only the cache, the output and the temp folders may have changed, and on
 // GitHub Actions the checkout the inputs came from must be untouched. Failed checks keep their folder for inspection.
 import assert from "node:assert/strict";
@@ -18,9 +18,9 @@ import { setTimeout as sleep } from "node:timers/promises";
 import { ROOT, PLATFORMS, args, command, isMain, main, realPath, version } from "./common.mjs";
 import { checkArchive, crc32 } from "./package.mjs";
 
-// Environment variables with these prefixes steer ree and its helpers, so a run starts without them
+// Environment variables with these prefixes steer r-engine and its helpers, so a run starts without them
 const STEERING_VARIABLES = /^(R_INTERFACE_|R_ENGINE_|R_OBJECT_)/i;
-// The two ree keeps: no watching of a parent process, and a service that runs its jobs in worker processes
+// The two r-engine keeps: no watching of a parent process, and a service that runs its jobs in worker processes
 const KEPT_VARIABLES = ["R_ENGINE_PARENT_WATCH", "R_ENGINE_SERVE_WORKERS"];
 
 // The SHA-256 of every file below `directory` (by relative path), without the folders in `ignored`
@@ -65,7 +65,7 @@ function thisPlatform() {
 	return PLATFORMS.linux;
 }
 
-// Puts ree into `bin`: every file of the archive, or the one binary
+// Puts r-engine into `bin`: every file of the archive, or the one binary
 function install(options, bin, platform) {
 	const executable = path.join(bin, platform.exe);
 	if (options.binary) {
@@ -89,7 +89,7 @@ function install(options, bin, platform) {
 	return executable;
 }
 
-// Files ree must not pick up: the working folder and the executable's folder supply no implicit inputs
+// Files r-engine must not pick up: the working folder and the executable's folder supply no implicit inputs
 function plantDecoys(folders) {
 	for (const folder of folders) {
 		fs.writeFileSync(path.join(folder, ".env"), "R_ENGINE_RELEASE_DECOY=must-not-be-read\n");
@@ -100,7 +100,7 @@ function plantDecoys(folders) {
 
 // The longest a check waits for a service's own signal: its ready line, its status, its count of a job, a process's exit.
 // Each wait ends when its signal comes, so the bound only tells a service that failed from a slow one, and it is the time a
-// check gives any one ree command: a loaded host stretches each step of a check far past what it takes on an idle one.
+// check gives any one r-engine command: a loaded host stretches each step of a check far past what it takes on an idle one.
 export const SERVICE_WAIT_MS = 120_000;
 
 // Whether our process with this id is still alive (signal 0 only checks). ESRCH means no process has the id; EPERM
@@ -153,7 +153,7 @@ export async function removeTestFolder(root) {
 	}
 }
 
-// Starts `ree serve` by hand in `cwd`. `listening` resolves with its port once it says where it listens, and rejects if
+// Starts `r-engine serve` by hand in `cwd`. `listening` resolves with its port once it says where it listens, and rejects if
 // it fails to start or exits first. `closed` resolves with the exit code once the process and its pipes are closed,
 // which `exit` does not wait for, and open pipes would still hold the state folder on Windows. It exits after the idle
 // time the check gives its services (R_ENGINE_SERVE_IDLE), else after 30 s without a job.
@@ -178,9 +178,9 @@ export function startManualService(executable, cwd, env, args = []) {
 	return { service, closed, listening };
 }
 
-// Stops the services `ree` started. A stop request returns before a service exits, so this waits for each process to
+// Stops the services `r-engine` started. A stop request returns before a service exits, so this waits for each process to
 // release its state folder, which a test or the temporary folder's removal needs.
-// `ree(args)` runs ree with these arguments and returns its output.
+// `r-engine(args)` runs r-engine with these arguments and returns its output.
 export async function stopServices(rEngine) {
 	const status = (await rEngine(["serve", "--status"])).trim();
 	const pids = status ? status.split("\n").map((line) => JSON.parse(line).pid) : [];
@@ -204,7 +204,7 @@ async function runningServices(rEngine, pid) {
 // again.
 // With no `expectedPid`, the one running service (or the one the job starts) is the expected one. `newService` says
 // the job must start a new process, as a changed environment or client folder does; services already running don't count.
-// A job whose run fails exits 1 and the service counts it under `failed`: `run` runs the job instead of `ree` (one that
+// A job whose run fails exits 1 and the service counts it under `failed`: `run` runs the job instead of `r-engine` (one that
 // accepts that exit) and `counted` names the count that must rise. `answered(pid)` is told which service did the job.
 export async function servedRun(rEngine, argv, expectedPid, { newService = false, run = rEngine, counted = "done", answered } = {}) {
 	// (one `serve --status` gives both the services already running, which a new service is not, and the expected one among the
@@ -312,7 +312,7 @@ async function smoke(options, root) {
 	fs.writeFileSync(path.join(root, "Cargo.lock"), "an unrelated lockfile");
 	fs.writeFileSync(path.join(root, "Cargo.toml"), '[package]\nname = "another-tool"\nversion = "0.1.0"\n');
 
-	// ree's per-user cache folder on each platform, redirected into the temporary folder
+	// r-engine's per-user cache folder on each platform, redirected into the temporary folder
 	const env = Object.fromEntries(Object.entries(process.env).filter(([name]) => KEPT_VARIABLES.includes(name) || !STEERING_VARIABLES.test(name)));
 	Object.assign(env, {
 		LOCALAPPDATA: localAppData, APPDATA: path.join(root, "roaming"), HOME: home, USERPROFILE: home, XDG_CACHE_HOME: xdgCache,
@@ -373,7 +373,7 @@ async function smoke(options, root) {
 			// checkAssetWorker runs that test only for a binary built with bundles.
 			checkAssetWorker(rEngine, { ...env, R_ENGINE_TEST_BINARY: executable }, temp);
 		}
-		// A relative XDG_CACHE_HOME is ignored, so the cache falls back to HOME/.cache/ree. Check that on the release
+		// A relative XDG_CACHE_HOME is ignored, so the cache falls back to HOME/.cache/r-engine. Check that on the release
 		// runner for direct jobs, automatically started services, a service started by hand, and warm-up.
 		command(process.execPath, ["--test", "--test-name-pattern", "relative XDG_CACHE_HOME", path.join(ROOT, "tests/service_cache.mjs")], {
 			env: { ...env, R_ENGINE_TEST_BINARY: executable }, timeout: 120_000,

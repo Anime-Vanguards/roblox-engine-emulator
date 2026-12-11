@@ -1,4 +1,4 @@
-# engine: Roblox Studio 0.748.0.7481526, an edit session's plugin code (script identity 5; Workspace.SignalBehavior Deferred); edit_points.txt, for ree at identity 2
+# engine: Roblox Studio 0.748.0.7481526, an edit session's plugin code (script identity 5; Workspace.SignalBehavior Deferred); edit_points.txt, for r-engine at identity 2
 # captured: 2026-11-30
 fires PreRender=true,RenderStepped=true,PreAnimation=false,Stepped=false,PreSimulation=false,PostSimulation=false,Heartbeat=true
 from-resumption c0 c1 | c2 c3 c4 c5 c6

@@ -1248,7 +1248,7 @@ pub(crate) fn bounds_overlap_sphere(solid: &Solid, center: Vec3, radius: f32) ->
 /// How deep two parts must overlap for GetPartsInPart and GetTouchingParts to report each other. Studio 0.749 (TRIAGE-O
 /// fuzz-nextgen-cuts/query-flush and query-exit, 2 takes each): at an exact zero gap neither query reports anything, for a ball
 /// against a cylinder's end or side, a block's face, a wedge's bottom or a ball, and for two blocks, still or moving, a host
-/// turned 90 degrees too; an overlap of 0.001 stud counts. ree's f32 poses leave about 1e-5 stud of overlap at such a flush
+/// turned 90 degrees too; an overlap of 0.001 stud counts. r-engine's f32 poses leave about 1e-5 stud of overlap at such a flush
 /// pair when one part is turned, so the threshold sits above that and below 0.001.
 pub(crate) const QUERY_OVERLAP: f32 = 1e-4;
 
@@ -1279,7 +1279,7 @@ fn part_gap(solid: &Solid, point: Vec3) -> f32 {
 
 // Script bindings
 
-// (a query that raises costs what a client spends on the error where ree raises it: lua/cfunction.rs charge_raised)
+// (a query that raises costs what a client spends on the error where r-engine raises it: lua/cfunction.rs charge_raised)
 fn method(f: impl Fn(&Lua, &Rc<Engine>, InstanceId, &Args) -> Result<LuaMultiValue, Flow> + 'static) -> MethodFn {
     Rc::new(f)
 }
@@ -1373,7 +1373,7 @@ fn optional_object(args: &Args, at: usize) -> Result<Option<InstanceId>, Flow> {
     }
 }
 
-/// A bool argument (FindPartOnRay's terrainCellsAreCubes and ignoreWater, which ree's world has no use for): nil, a boolean, a
+/// A bool argument (FindPartOnRay's terrainCellsAreCubes and ignoreWater, which r-engine's world has no use for): nil, a boolean, a
 /// number, or the string "true" or "false" (measured: "1" raises "Unable to cast string to bool").
 fn bool_argument(engine: &Engine, args: &Args, at: usize) -> Result<(), Flow> {
     match args.get(at) {

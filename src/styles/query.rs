@@ -12,7 +12,7 @@
 //!   GuiService's others). A condition of another type, or an item of another enum, is ignored.
 //! - IsActive changes at the pass that takes a change of the conditions, the name, the parent or the parent's size, with Changed;
 //!   the parent matches `@<Name>` of an active query from the pass after (the styles a query gates lag it a frame).
-//! - The parent's size: what a GUI layer stores as its AbsoluteSize and tells the pass of ([`super::size_changed`]). Plain ree lays
+//! - The parent's size: what a GUI layer stores as its AbsoluteSize and tells the pass of ([`super::size_changed`]). Plain r-engine lays
 //!   nothing out: a client compares the class's AbsoluteSize (0 x 0, a ScreenGui's the screen's 800 x 600), a server 0 x 0, as a
 //!   server whose scripts read no size does (it lays its GUI out lazily: expected/server/style_queries.txt).
 //!

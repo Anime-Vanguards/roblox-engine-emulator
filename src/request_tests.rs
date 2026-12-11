@@ -8,7 +8,7 @@ use crate::{
     record::run::{self, RecordArgs},
 };
 
-/// `ree run` of `harness` with `extra` arguments, play mode: its summary
+/// `r-engine run` of `harness` with `extra` arguments, play mode: its summary
 #[inline(never)]
 fn run_harness(name: &str, harness: &str, extra: &[&str]) -> serde_json::Value {
     let nanos = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_nanos();

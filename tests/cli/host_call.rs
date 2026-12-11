@@ -1,4 +1,4 @@
-//! `Context.HostCall` (src/hostcall.rs) through the built `ree`: a test host listens on an ephemeral port of 127.0.0.1, ree is
+//! `Context.HostCall` (src/hostcall.rs) through the built `r-engine`: a test host listens on an ephemeral port of 127.0.0.1, r-engine is
 //! started with R_ENGINE_HOST_CALL and R_ENGINE_HOST_TOKEN, and the harness's calls reach it. A run reads the same for the same replies
 //! however slowly they come; a refused, closed or garbled connection raises in the harness and the run goes on, the session gone;
 //! nothing runs the harness twice while it talks to a host; an address that is not a numeric loopback one fails the run at its
@@ -88,9 +88,9 @@ enum Answer {
     Reply(Vec<u8>, Duration),
     /// These bytes as they are, then the connection closes
     Raw(Vec<u8>),
-    /// These bytes as they are, then nothing: it holds the connection until ree closes it
+    /// These bytes as they are, then nothing: it holds the connection until r-engine closes it
     RawThenHold(Vec<u8>),
-    /// Nothing: it holds the connection until ree closes it
+    /// Nothing: it holds the connection until r-engine closes it
     Hold,
 }
 
@@ -262,7 +262,7 @@ end"#,
 
 /// A run reads the same for the same replies however slowly they come: no frame steps, no thread resumes and the virtual clock
 /// stands while a call waits, and the wait is no script work (a 0.02 s script timeout, whose host-time backstop is 0.12 s,
-/// never fires on 0.15 s waits). The same harness against a host that answers at once and one that takes 0.15 s a reply: `ree
+/// never fires on 0.15 s waits). The same harness against a host that answers at once and one that takes 0.15 s a reply: `r-engine
 /// run`'s stdout and a recording's files are byte for byte the same, LogService's timestamps (read by the harness) included.
 #[test]
 fn a_slow_host_gives_the_same_run_byte_for_byte() {
@@ -529,7 +529,7 @@ fn a_host_address_that_is_not_numeric_loopback_fails_the_run_at_its_start() {
     let _ = std::fs::remove_dir_all(&root);
 }
 
-/// Not a test of its own: the neutral child [`the_token_reaches_no_process_ree_starts`] has a Lune script start (this test binary,
+/// Not a test of its own: the neutral child [`the_token_reaches_no_process_r_engine_starts`] has a Lune script start (this test binary,
 /// which leaves its environment as it found it), printing the variables it was given
 #[test]
 fn env_probe_child() {
@@ -538,7 +538,7 @@ fn env_probe_child() {
     println!("child:{},{},{mark}", get("R_ENGINE_HOST_CALL"), get("R_ENGINE_HOST_TOKEN"));
 }
 
-/// The variables never reach a process ree starts: ree takes them out of its environment as it starts, so a Lune script's
+/// The variables never reach a process r-engine starts: r-engine takes them out of its environment as it starts, so a Lune script's
 /// process.env lacks them and so does a neutral child it starts (an ordinary variable reaches both). A profile's CPU pass, which
 /// runs the command again, is skipped, so the host is asked once, and the profile says why its CPU figures are the run's.
 #[test]
@@ -679,7 +679,7 @@ fn a_failed_harness_on_the_server_or_another_client_fails_the_loopback_run() {
 }
 
 /// A `--context` field named HostCall never replaces the call, in a harness's Prepare and Run alike, and without a host never
-/// reaches the harness either (Context.HostCall is ree's or nil)
+/// reaches the harness either (Context.HostCall is r-engine's or nil)
 #[test]
 fn a_context_field_named_host_call_never_reaches_the_harness() {
     let root = scratch("field");
@@ -806,7 +806,7 @@ fn a_wall_clock_cap_that_is_no_cap_fails_before_anything_runs() {
     let _ = std::fs::remove_dir_all(&root);
 }
 
-/// `ree run --service --batch` runs the batch (in this process: a service runs one job a request), every job of it; before, the
+/// `r-engine run --service --batch` runs the batch (in this process: a service runs one job a request), every job of it; before, the
 /// service's client ran the command as one run, which asked for a harness of its own or ran it and skipped the jobs
 #[test]
 fn a_batch_given_service_runs_its_jobs() {

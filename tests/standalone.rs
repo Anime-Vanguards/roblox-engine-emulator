@@ -1,12 +1,12 @@
-//! The same offline smoke as a release runner, with only ree copied outside its build checkout.
+//! The same offline smoke as a release runner, with only r-engine copied outside its build checkout.
 
 use std::path::{Path, PathBuf};
 use std::process::{Command, Output};
 use std::sync::{Arc, Mutex, Weak};
 
 /// The executables the scripts here install in their test folders, staged once for the tests that run at the same time:
-/// ree, and on Windows node, which the asset worker checks put where a worker is looked up. A virus scanner reads every
-/// new copy of an executable in full (Windows Defender: half a second to two seconds of CPU for each copy of ree or node,
+/// r-engine, and on Windows node, which the asset worker checks put where a worker is looked up. A virus scanner reads every
+/// new copy of an executable in full (Windows Defender: half a second to two seconds of CPU for each copy of r-engine or node,
 /// many at once when the scripts run side by side), and a hard link to a staged copy is not a new file to it, so the
 /// scripts link their installs from here (`R_ENGINE_TEST_STAGE`, tests/install.mjs). The folder goes when the last test holding
 /// it ends.
@@ -53,7 +53,7 @@ fn stage() -> Arc<Stage> {
 }
 
 /// Runs `node <script> <args>` with the temporary folder moved to `temp`, so a test can see what the script leaves there.
-/// The scripts that copy and run ree take the binary under test from `R_ENGINE_TEST_BINARY`, and link it from `stage`.
+/// The scripts that copy and run r-engine take the binary under test from `R_ENGINE_TEST_BINARY`, and link it from `stage`.
 fn node(script: &str, args: &[&str], temp: &Path, stage: &Stage) -> Output {
     Command::new("node")
         .arg(Path::new(env!("CARGO_MANIFEST_DIR")).join(script))
@@ -286,7 +286,7 @@ end
     std::fs::write(&batch_file, serde_json::to_string(&spec).unwrap()).unwrap();
 
     // The binary under test is the build's own: in its checkout its state is the checkout's `.cache` (built elsewhere,
-    // the user's ree cache), and the release smoke running beside this test fails when the checkout changes. The jobs'
+    // the user's r-engine cache), and the release smoke running beside this test fails when the checkout changes. The jobs'
     // module lists (record/<hash>.txt) go to this test's folder instead.
     let state = root.join("state");
     let output = Command::new(env!("CARGO_BIN_EXE_r-engine"))
@@ -322,7 +322,7 @@ end
     let _ = std::fs::remove_dir_all(&root);
 }
 
-/// `ree run --batch -` reads its jobs from standard input, and a job's `harness` is its harness's text: the run is the
+/// `r-engine run --batch -` reads its jobs from standard input, and a job's `harness` is its harness's text: the run is the
 /// one of a file of that text at the job's `--harness` path (the same output, the same script name in an error's text
 /// and traceback), and nothing is read from or written at that path.
 #[test]
@@ -364,7 +364,7 @@ fn a_batch_reads_its_jobs_from_standard_input_and_a_jobs_harness_from_the_job() 
     assert!(!root.join("Named.luau").exists() && !root.join("Failing.luau").exists(), "a job's text is no file");
     assert!(results[2]["error"].as_str().is_some_and(|error| error.contains("--harness")), "{}", results[2]);
 
-    // The same texts as files at those paths, each in a `ree run` of its own
+    // The same texts as files at those paths, each in an `r-engine run` of its own
     for (index, (name, text)) in [("Named.luau", prints), ("Failing.luau", fails)].into_iter().enumerate() {
         std::fs::write(root.join(name), text).unwrap();
         let alone = Command::new(env!("CARGO_BIN_EXE_r-engine")).arg("run").args(job_args(name)).env("R_INTERFACE_STATE_DIR", &state).output().expect("r-engine run executes");

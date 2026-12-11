@@ -34,7 +34,7 @@
 //!   (measured: a region from -1 out to 3e4 studs along x found only those, out to 1e4 every part in it), as parts past the
 //!   grid's far bound are found by none (2^26 studs for small parts: a client's queries found no part 7e7 studs out, 5e7 out
 //!   they did; its ArePartsTouchingOthers of two parts touching at 2e38 is false). A part waiting for the spatial index is in
-//!   no cell (a client's index does not hold it yet, and it costs its query nothing: measured). A WorldModel's query pays ree's
+//!   no cell (a client's index does not hold it yet, and it costs its query nothing: measured). A WorldModel's query pays r-engine's
 //!   own price for what its index reads of the changes in its world (cost.rs FIND_NODE an instance its index looks at in its
 //!   log or a walk of its world, MODEL_INDEX_PART a part such a walk files; a client spends about twice FIND_NODE there:
 //!   ArePartsTouchingOthers after a Folder of 1,000 parts entered its WorldModel and left, 7.8 us on a client, 4.3 here);
@@ -289,7 +289,7 @@ impl Candidate<'_> {
 
 impl World {
     /// The world of the WorldRoot `root` for one call, its index brought up to the dom's changes (world/broadphase.rs open: for a
-    /// WorldModel's, what taking its change log or a walk of its world costs, ree's own price, cost.rs FIND_NODE and
+    /// WorldModel's, what taking its change log or a walk of its world costs, r-engine's own price, cost.rs FIND_NODE and
     /// MODEL_INDEX_PART).
     fn open(engine: &Engine, root: InstanceId) -> World {
         let (world, opened) = broadphase::open(engine, root);
@@ -578,10 +578,10 @@ fn walk(engine: &Engine, world: &mut World, listed: &FxHashSet<InstanceId>, own:
 
 pub fn install(engine: &Rc<Engine>) {
     let Some(names) = Names::of(engine) else { return };
-    // (a call that raises costs what any engine call's error costs a client, charged where ree raises it: lua/cfunction.rs
+    // (a call that raises costs what any engine call's error costs a client, charged where r-engine raises it: lua/cfunction.rs
     // charge_raised, cost.rs RAISED; measured, Studio 0.748, a client's Region3 query that raises costs past an empty pcall,
     // its call included, 3.7 to 4.5 us for FindPartsInRegion3's argument errors, 3.8 to 6.0 for IsRegion3Empty's and 6.2 to 9.5
-    // for FindPartsInRegion3WithIgnoreList given a list whose first entry is no Instance ({ 5 }), which ree leaves at RAISED
+    // for FindPartsInRegion3WithIgnoreList given a list whose first entry is no Instance ({ 5 }), which r-engine leaves at RAISED
     // and the call, 3.8 (not matched); ArePartsTouchingOthers 4.6 to 9.2, so it pays cost.rs TOUCHING_RAISED past RAISED)
     let members: [(&str, MethodFn); 7] = [
         ("FindPartsInRegion3", Rc::new(find_parts)),
@@ -1730,7 +1730,7 @@ mod tests {
     /// over 200 parts 4.57; ArePartsTouchingOthers of 30 parts with nothing near 4.67, of 30 whose first touches 2.53, of 30 in one
     /// spot 65.2 (each meets the others), of one among 100 with CanCollide off 7.71, of one beside 100 17.4, of a cube beside 196
     /// parts 0.5 from it 2.65 to 3.0, taking in 100 parts 120 more than alone, and nothing more for 100 parts a WorldModel's world
-    /// is waiting for; and the first query of a WorldModel of 1,000 parts pays for its index (ree's own cost: cost.rs
+    /// is waiting for; and the first query of a WorldModel of 1,000 parts pays for its index (r-engine's own cost: cost.rs
     /// MODEL_INDEX_PART), but not for parts a query of it took in and paid for. An ignore list of 100 over 10 parts 100 deep 58 to
     /// 79 (each part walked to the top for each entry); a region from -inf to inf 0.27, finding nothing; a raise past an empty pcall
     /// 3.7 to 4.5 (FindPartsInRegion3's argument errors) and 7.0 to 8.4 (ArePartsTouchingOthers' overlap), a bad entry after

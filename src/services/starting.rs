@@ -202,7 +202,7 @@ pub fn finish_load(engine: &Engine) {
 
 /// Whether the DataModel's GetService of `name` makes nothing new (no ServiceAdded): a service either side's client holds from the
 /// start, and on a server its own. A server's SpawnerService is made by the first character's spawn (a game script gets it from then
-/// on; ree's spawns do not make it).
+/// on; r-engine's spawns do not make it).
 pub fn holds_service(name: &str, server: bool) -> bool {
     CLIENT_SERVICES.contains(&name) || (server && (name == "SpawnerService" || SERVER_SERVICES.contains(&name)))
 }

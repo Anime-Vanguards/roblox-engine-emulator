@@ -98,7 +98,7 @@ def print_families(rows):
 def bands(r_engine_path, priced_only, names_from):
     rows = [row for row in compared_rows(r_engine_path) if row["unit"] == "ns" and row["ratio"]]
     if names_from:
-        # rows another ree counted unpriced work in count it here too
+        # rows another r-engine counted unpriced work in count it here too
         names = unpriced_row_names(names_from)
         for row in rows:
             if row["name"] in names:

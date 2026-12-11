@@ -34,14 +34,14 @@ pub mod received;
 
 pub use plan::{LazyImport, ModelPlan, PlanProps, PlanPropsIter, Unmodeled, before_method, convert_instances, find_unmade, materialize_lazy, materialize_lazy_subtree, materialize_region};
 
-/// A run's own choice of asset manifest bundles to mount, over rur.json `modelAssets` (`r-interface
+/// A run's own choice of asset manifest bundles to mount, over r-interface.json `modelAssets` (`r-interface
 /// record --assets-at <Service.Path>` / `--assets <prefix>,...`): where they mount (a playing client
 /// finds its delivered bundles elsewhere than an edit-mode story) and which (`*`: every bundle).
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct ModelAssetsOverride {
     pub mount: Option<String>,
     pub prefixes: Option<Vec<String>>,
-    /// What the run is (`ree record` / `ree run`: its harness, place and context): the bundles decoded
+    /// What the run is (`r-engine record` / `r-engine run`: its harness, place and context): the bundles decoded
     /// ahead are the ones the last run of the same scene imported, not the last run of the mount's
     pub scene: Option<String>,
 }
@@ -53,7 +53,7 @@ pub struct ProjectState {
     pub model_assets: model_assets::ModelAssets,
     /// The running client's PlayerGui created in edit mode (init.luau MissingChild)
     pub client_gui: Option<InstanceId>,
-    /// Engine.ClientGuiMount (main.luau, rur.json clientGui): mounts what a play-testing client
+    /// Engine.ClientGuiMount (main.luau, r-interface.json clientGui): mounts what a play-testing client
     /// builds in its PlayerGui (story.rs sets it; lua/globals.rs missing_child runs it once)
     pub client_gui_mount: Option<mlua::Function>,
     /// The PlayerGui was created while a client gui mount was set, and it has not run yet
@@ -654,7 +654,7 @@ enum RunContextKind {
 impl ScriptKind {
     /// The class and the RunContext a script of this kind is made with, as `rojo build` 7.6.1 and 7.7.0 make it: with the
     /// `emitLegacyScripts` of the project file it belongs to true (the default, also when it is absent or null), a server script
-    /// is a Script (Rojo writes its RunContext Legacy, the Script's default, so ree writes nothing) and a client script a
+    /// is a Script (Rojo writes its RunContext Legacy, the Script's default, so r-engine writes nothing) and a client script a
     /// LocalScript; with it false, Scripts with RunContext Server and Client. Each project file's own setting decides for its
     /// tree, a project inside another included (one without it is true whatever the outer one says); modules and plugin scripts
     /// are the same either way, and a meta file's RunContext is written after it.
@@ -1063,7 +1063,7 @@ fn kept_read_json(path: &str) -> Option<std::sync::Arc<serde_json::Value>> {
     None
 }
 
-/// A JSON file of the project's (a project file, ree's own settings), read as Rojo reads its JSON files (lenient JSONC,
+/// A JSON file of the project's (a project file, r-engine's own settings), read as Rojo reads its JSON files (lenient JSONC,
 /// data_files.rs; strict JSON reads as serde_json reads it); None when it does not read
 fn read_json(path: &str) -> Option<std::sync::Arc<serde_json::Value>> {
     if let Some(files) = template_files() {
@@ -1293,8 +1293,8 @@ fn stamp_is_recent_at(stamp: crate::files::Stamp, now: std::time::SystemTime) ->
     stamp.modified.abs_diff(now) < window
 }
 
-/// Per-user cache root (`%LOCALAPPDATA%/ree`, `~/Library/Caches/ree`, `$XDG_CACHE_HOME/ree`, or
-/// `~/.cache/ree`), matching `lib.rs::per_user_cache_dir`. Returns `None` if unavailable.
+/// Per-user cache root (`%LOCALAPPDATA%/r-engine`, `~/Library/Caches/r-engine`, `$XDG_CACHE_HOME/r-engine`, or
+/// `~/.cache/r-engine`), matching `lib.rs::per_user_cache_dir`. Returns `None` if unavailable.
 pub(crate) fn per_user_r_engine_cache_dir() -> Option<PathBuf> {
     let env_path = |name: &str| std::env::var_os(name).filter(|v| !v.is_empty()).map(PathBuf::from);
     let cache = match std::env::consts::OS {
@@ -1308,10 +1308,10 @@ pub(crate) fn per_user_r_engine_cache_dir() -> Option<PathBuf> {
 /// Read directories (searched in order, read-only) and optional write directory for an immutable
 /// content-addressed store (`kind`, e.g. `"studio"` or `"reflection"`).
 ///
-/// - Without `R_INTERFACE_STATE_DIR` / `R_INTERFACE_CACHE_DIR`: reads and writes share `<per_user_cache>/ree/shared/<kind>`
+/// - Without `R_INTERFACE_STATE_DIR` / `R_INTERFACE_CACHE_DIR`: reads and writes share `<per_user_cache>/r-engine/shared/<kind>`
 ///   across every checkout, worktree, host, and standalone binary on the machine.
 /// - With `R_INTERFACE_STATE_DIR` / `R_INTERFACE_CACHE_DIR`: reads check `<state_dir>/<kind>` first and then probe
-///   `<per_user_cache>/ree/shared/<kind>` read-only (never creating dirs or writing outside the override);
+///   `<per_user_cache>/r-engine/shared/<kind>` read-only (never creating dirs or writing outside the override);
 ///   writes go strictly to `<state_dir>/<kind>`.
 /// - Setting `R_ENGINE_SHARED_CACHE=0` disables the per-user shared directory.
 pub(crate) fn shared_store_dirs(repo: &Path, kind: &str) -> (Vec<PathBuf>, Option<PathBuf>) {
@@ -1513,7 +1513,7 @@ pub fn declared_place_id(roots: &[String]) -> Option<f64> {
     None
 }
 
-/// rur.json at the project root: the first root folder with a value for `key` wins.
+/// r-interface.json at the project root: the first root folder with a value for `key` wins.
 pub fn project_setting(roots: &[String], key: &str) -> Option<serde_json::Value> {
     for root in roots {
         let normalized = normalize(root);
@@ -1775,7 +1775,7 @@ fn a_scan_lists_dot_directories_but_not_what_a_git_directory_below_holds() {
     std::fs::remove_dir_all(&root).unwrap();
 }
 
-/// One scan per key for a whole batch (`ree run --batch` keeps the filesystem frozen): the first thread that asks for a
+/// One scan per key for a whole batch (`r-engine run --batch` keeps the filesystem frozen): the first thread that asks for a
 /// key makes its value, the threads that ask meanwhile wait for it, and every later one is answered with what was kept.
 struct ScanFlights<V> {
     slots: std::sync::Mutex<FxHashMap<String, ScanSlot<V>>>,
@@ -1921,7 +1921,7 @@ fn a_scan_flight_whose_owner_panics_wakes_its_waiters_and_frees_the_key() {
     assert_eq!(flights.slots.lock().unwrap().len(), 1);
 }
 
-/// Single-flight directory scan cache used while `ree run --batch` keeps the filesystem frozen:
+/// Single-flight directory scan cache used while `r-engine run --batch` keeps the filesystem frozen:
 /// parallel workers share one scan per root (including symlink/junction stages on Windows and Linux).
 fn batch_listed(path: String) -> std::sync::Arc<ScanNode> {
     // Never block a rayon worker thread waiting on a scan that itself uses rayon.
@@ -1946,7 +1946,7 @@ fn batch_listed(path: String) -> std::sync::Arc<ScanNode> {
 /// files). Each is taken from the file system the first time a mount asks for it and answered from here from then on:
 /// what no mount reaches is never listed or read, and what one reached is not looked at again.
 ///
-/// It is what `ree run --batch` keeps for its process while the file system is frozen, owned by a value instead: any
+/// It is what `r-engine run --batch` keeps for its process while the file system is frozen, owned by a value instead: any
 /// thread's mounts share it, and it goes when its last holder does.
 #[derive(Default)]
 pub struct TemplateFiles {
@@ -2723,7 +2723,7 @@ fn mount_directory(engine: &Engine, node: &ScanNode, instance: InstanceId, mount
             }
         }
         // (Rojo's JSON rule leaves out `*.meta.json`, in that case alone: `x.Meta.json` is a JSON module "x.Meta"; a directory's
-        // own default.project.json made it that project, or, one ree could not follow, is no entry of its plain mount)
+        // own default.project.json made it that project, or, one r-engine could not follow, is no entry of its plain mount)
         if is_init_entry(entry) || entry.ends_with(".meta.json") || opens_as(entry, "default.project.json") {
             continue;
         }
@@ -3021,7 +3021,7 @@ fn mount_project_node(
 
 /// Gives `found`, what a Rojo project node's `$path` made, the node's `$className`, as Rojo's snapshot_project_node takes the pair:
 /// a Folder becomes an instance of that class; anything else keeps its class, which Err names (Rojo refuses the build, the same
-/// class too). A class ree doesn't know, or a service's, gives nothing (a node of its own would be a Folder).
+/// class too). A class r-engine doesn't know, or a service's, gives nothing (a node of its own would be a Folder).
 fn take_node_class(engine: &Engine, found: InstanceId, class_name: &str) -> Result<(), String> {
     let reflection = &engine.reflection;
     let Some(class) = reflection.class_id(class_name).filter(|&class| !reflection.class(class).service) else { return Ok(()) };
@@ -3080,7 +3080,7 @@ fn mount_plain_directory_as(
     }
     let meta_file = meta_entry.map(|file| format!("{full_path}/{file}"));
     let meta = meta_file.as_deref().and_then(|file| read_meta(engine, file, true));
-    // (a class the engine's reflection does not have: `rojo build` 7.6.1 builds an instance of that class name, which ree
+    // (a class the engine's reflection does not have: `rojo build` 7.6.1 builds an instance of that class name, which r-engine
     // cannot make; a service's class, such as Workspace, both make, as a child like any other)
     let meta_class = meta.as_ref().and_then(|m| m.class_name.as_deref()).and_then(|class_name| {
         let id = resolve_mount_class(reflection, class_name);
@@ -3942,7 +3942,7 @@ pub fn mount_layout_root(engine: &Engine, root: &str) -> MountCounts {
     mount_scanned_layout_root(engine, scan_layout_root(root, &engine.reflection))
 }
 
-/// Single-flight layout root cache used while `ree run --batch` keeps the filesystem frozen.
+/// Single-flight layout root cache used while `r-engine run --batch` keeps the filesystem frozen.
 fn batch_layout_root(root: &str, reflection: &Reflection) -> Vec<(String, std::sync::Arc<ScanNode>)> {
     static BATCH_ROOTS: std::sync::OnceLock<ScanFlights<Vec<(String, std::sync::Arc<ScanNode>)>>> = std::sync::OnceLock::new();
     let flights = BATCH_ROOTS.get_or_init(|| crate::alloc::long_lived(ScanFlights::new));
@@ -4190,7 +4190,7 @@ impl Prescan {
     /// [`Prescan::start`] of layout roots `roots`, with the data roots of the place `place_roots` names
     /// ([`crate::mount::place_roots`]: a Rojo project file's folder when it is mounted without roots).
     pub fn start_for(roots: &[String], place_roots: &[String], reflection: &std::sync::Arc<Reflection>) -> Prescan {
-        // In `ree run --batch`, OS worker threads share `batch_listed` directly instead of queuing
+        // In `r-engine run --batch`, OS worker threads share `batch_listed` directly instead of queuing
         // duplicate prescan jobs onto the global rayon pool.
         if crate::lua::modules::is_batch_frozen() {
             return Prescan { roots: Vec::new(), early_roots: Vec::new(), data: None };
@@ -4264,7 +4264,7 @@ impl Prescan {
 
 /// What a [`Prescan`] job sent (None if it failed). A caller that is a thread of the pool the job went
 /// to runs the jobs it queued there while it waits: a pool built on its caller's thread
-/// (`use_current_thread`, rur's browser module, whose page has no other thread) runs a job that
+/// (`use_current_thread`, r-interface's browser module, whose page has no other thread) runs a job that
 /// thread spawned only when the thread yields to rayon, so blocking on the channel there waited forever.
 fn listing<T: Send + 'static>(receive: crate::sort::channel::Receiver<T>) -> Option<T> {
     loop {

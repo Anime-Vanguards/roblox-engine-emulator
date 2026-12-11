@@ -29,7 +29,7 @@ pub struct Known {
 
 /// The counters known by name. Any other name is taken for a Windows profile source as `wpr -pmcsources` lists it.
 ///
-/// The custom counters' Windows profile sources keep the names the first service registered them under (`ReeL1dMisses`
+/// The custom counters' Windows profile sources keep the names the first service registered them under (`REngineL1dMisses`
 /// is the demand fills), so a service installed before the rename still counts them.
 pub const KNOWN: [Known; 15] = [
     Known { name: "instructions", source: "InstructionRetired", about: "instructions retired", amd: "", custom: None },

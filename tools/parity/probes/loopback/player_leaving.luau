@@ -4,7 +4,7 @@
 -- and its character hold in the leaving thread and after, the player's Parent locked, the character destroyed a second after
 -- the leave and the Player five, a kicked player staying about a second, an InvokeClient waiting on the player) and that the
 -- client sees the players and characters gone. A game script cannot make a Player, so in the real engine the session's three
--- other clients (they run nothing) are the ones that leave; ree's loopback run has one client, so its server's harness lets the
+-- other clients (they run nothing) are the ones that leave; r-engine's loopback run has one client, so its server's harness lets the
 -- three in itself (Context.Join; the real engine's job has no Context).
 local Players = game:GetService("Players")
 local Storage = game:GetService("ReplicatedStorage")
@@ -171,7 +171,7 @@ local function Leave(Label, Player, Index, Where, How)
 		end
 	end
 	-- (the leave's frame; a kicked player leaves at the frame after the first that starts more than a second after the call: 61
-	-- or 62 frames at 60 Hz in a real session, a frame landing on the second's edge, 62 in ree; in time, as a busy machine's
+	-- or 62 frames at 60 Hz in a real session, a frame landing on the second's edge, 62 in r-engine; in time, as a busy machine's
 	-- frames run slower)
 	local Left = time()
 	if How == "kick" then

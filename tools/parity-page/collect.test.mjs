@@ -1,4 +1,4 @@
-// node --test tools/parity-page/collect.test.mjs: ree's collect.mjs reads the probe records tests/parity.rs writes, with
+// node --test tools/parity-page/collect.test.mjs: r-engine's collect.mjs reads the probe records tests/parity.rs writes, with
 // each probe's results, and the physics scoreboards as run.mjs --ci --out writes them, for one solver or both, and
 // refuses anything else; its Networking category counts each listed probe once and leaves no remote or replication
 // probe out.
@@ -47,7 +47,7 @@ test('both solvers: each one\'s own board, never the paired summary above them',
 	const dir = layout({ 'scoreboard.json': paired, 'legacy/scoreboard.json': board('legacy', '0.747.0.7471481'), 'nextgen/scoreboard.json': board('nextgen', '0.749.0.7491426+nextgen.bd28') });
 	try {
 		const categories = physicsCategories(dir);
-		// (the Next Generation solver, ree's target, first and named plainly Physics)
+		// (the Next Generation solver, r-engine's target, first and named plainly Physics)
 		assert.deepEqual(categories.map((c) => [c.id, c.name, c.roblox]), [['physics-nextgen', 'Physics', 'Roblox Studio 0.749'], ['physics', 'Physics, old solver', 'Roblox Studio 0.747, default solver']]);
 	} finally {
 		rmSync(dir, { recursive: true, force: true });

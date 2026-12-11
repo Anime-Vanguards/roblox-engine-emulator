@@ -443,7 +443,7 @@ fn nextgen_seated_and_platform_standing_rigs_fall_at_240_hz() {
 fn nextgen_rig_written_above_its_target_while_rising_is_pulled_back() {
     // Studio 0.749 measure-humanoid/pose-rate-45-*: at Gravity 0 a Running R6 written 0.125 above its target at
     // +2.8846159 stud/s is pulled back within the frame (vy -2.579 at f24) and then coasts down at a constant speed.
-    // Without the return rule ree kept +2.8846159 and rose.
+    // Without the return rule r-engine kept +2.8846159 and rose.
     let engine = Engine::new(Options { physics: true, physics_solver: Some(PhysicsSolver::NextGeneration), mode: "play".into(),
         run_context: RunContext::Server, local_player: false, ..Options::default() }).unwrap();
     let lua = mlua::Lua::new();

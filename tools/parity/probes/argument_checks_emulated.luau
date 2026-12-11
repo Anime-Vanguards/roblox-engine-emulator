@@ -1,7 +1,7 @@
--- The argument checks of methods ree emulates, as a client makes them before the method does anything: each called with nothing,
+-- The argument checks of methods r-engine emulates, as a client makes them before the method does anything: each called with nothing,
 -- then parameter by parameter with nil and with a value its type refuses, the parameters before it given what no cast takes and
 -- those after it what one does (so a call a client takes shows the earlier parameter's error, and nothing runs), then ordinary
--- valid calls. A server's cells that would pass its player are skipped (ree's server run has none).
+-- valid calls. A server's cells that would pass its player are skipped (r-engine's server run has none).
 local Players = game:GetService("Players")
 local Server = game:GetService("RunService"):IsServer()
 local Player = Players.LocalPlayer or Players:GetPlayers()[1]

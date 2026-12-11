@@ -24,7 +24,7 @@ test("an interactive 200-scene run detaches; --ci, --fg, gates, the merge train,
 	assert.equal(foregroundReason(run, { ...agent, CI: "true" }, { scenes: 200 }), "CI");
 	assert.equal(foregroundReason(run, { ...agent, AV_AGENT_JOB: "D:\\x.exit.json" }, { scenes: 200 }), "already an agent job");
 	assert.equal(foregroundReason(options(["run", "--out", "d", "--previous", "p"]), agent, { scenes: 200 }), "a regression check");
-	// merge-train-gates.mjs runs `run --solver both --ree <exe> --out <dir>` with the train's GATE_* environment.
+	// merge-train-gates.mjs runs `run --solver both --r-engine <exe> --out <dir>` with the train's GATE_* environment.
 	assert.equal(foregroundReason(options(["run", "--solver", "both", "--out", "d"]), { ...agent, GATE_WT: "w", GATE_PHYSICS_WT: "w" }, { scenes: 900 }), "merge train or gate");
 	assert.equal(foregroundReason(run, {}, { scenes: 200 }), "not an agent session");
 	assert.equal(foregroundReason(run, agent, { scenes: 20 }), "20 scenes");

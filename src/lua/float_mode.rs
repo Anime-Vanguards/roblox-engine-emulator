@@ -17,7 +17,7 @@
 //! deprecated), so no Rust code changes it: the engine's own Rust outside a script's call (the scheduler, a host's math) never runs
 //! in the mode, and the Rust a script calls (CFrame math, property conversions) does, as a real engine's own code runs in its
 //! scripts' mode; at worst a Rust expression the compiler folded keeps a subnormal the hardware would have flushed. The mode belongs
-//! to a VM, so the threads that run or compile scripts need nothing of their own: a command's main thread, `ree serve`'s workers,
+//! to a VM, so the threads that run or compile scripts need nothing of their own: a command's main thread, `r-engine serve`'s workers,
 //! the precompile pool (whose compiles carry the mode in their options) and a loopback run's two engines on one thread, each in its
 //! own VM. Every run context folds constants in the same mode, so bytecode compiled for one serves all (lua/modules.rs).
 //!

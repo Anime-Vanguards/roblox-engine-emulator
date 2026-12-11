@@ -444,7 +444,7 @@ const LIST_FLOOR_MS: f64 = 1000.0 / 60.0 * 0.0025;
 const ONE_OFF_FLOOR: f64 = 0.025;
 /// The frames that overrun a frame named as hitches, the worst first
 const HITCHES: usize = 3;
-/// A profile from before ree recorded each function's work a frame: a frame stands out when its work is this many times
+/// A profile from before r-engine recorded each function's work a frame: a frame stands out when its work is this many times
 /// the other frames' mean and [`SPIKE_FLOOR`] of a frame above it
 const BURST: f64 = 3.0;
 const SPIKE_FLOOR: f64 = 0.025;
@@ -467,7 +467,7 @@ pub(crate) struct Scoped<'a> {
     /// is apart, else all of the code's
     pub(crate) code_work: f64,
     /// What the run's clock multiplied desktop prices by (profile.json `work.units.scale`: a phone run's 2.77; 1 for a
-    /// desktop run and before ree stated it). A price in ns (`work.prices`, boundary.json's costs) times it is the run's;
+    /// desktop run and before r-engine stated it). A price in ns (`work.prices`, boundary.json's costs) times it is the run's;
     /// the profile's work figures are the run's already
     pub(crate) scale: f64,
     work: Option<Work>,
@@ -656,7 +656,7 @@ pub fn detect(p: &Profile, work: Option<&Tree>, sites: &[AllocSite]) -> (Vec<Iss
         unchecked.push("the steady state's sorts, allocation and growth: the run marks no phase after startup (the mount)".into());
     }
 
-    // the harness's own code is not the game's: what it sorts, allocates, misses or reads again is left out, as ree's
+    // the harness's own code is not the game's: what it sorts, allocates, misses or reads again is left out, as r-engine's
     // summary leaves it out of its tables, unless the run's code is all the harness's
     let sides = p.scope_work().or_else(|| {
         work.map(|tree| {
@@ -751,7 +751,7 @@ pub fn detect(p: &Profile, work: Option<&Tree>, sites: &[AllocSite]) -> (Vec<Iss
 }
 
 /// The call-tree work the fixes can claim: each node's own work in the reported phases, grouped by the script function that
-/// owns it. ree's own code is left out, and the harness's when it is set apart.
+/// owns it. r-engine's own code is left out, and the harness's when it is set apart.
 fn measured_work(s: &Scoped) -> Work {
     let p = s.p;
     let nodes = p.raw_nodes();
@@ -853,7 +853,7 @@ fn grade_by_hitch_share(s: &Scoped, frames: &FrameWork, issues: &mut [Issue]) {
         }
     }
     for issue in issues.iter_mut().filter(|issue| issue.ms.is_some() && !issue.host_time) {
-        // A newer ree summarises every frame before it drops detail, so the summary is complete where the kept frames
+        // A newer r-engine summarises every frame before it drops detail, so the summary is complete where the kept frames
         // may not be
         if let Some(stat) = summaries.get(issue.summary_key.as_str()).copied() {
             issue.active_frames = stat.active;
@@ -1328,7 +1328,7 @@ fn hitches(s: &Scoped, fw: &FrameWork, issues: &mut Vec<Issue>) {
     }
 }
 
-/// A profile from before ree recorded each function's work a frame sees only the frames' work: a frame that stands out
+/// A profile from before r-engine recorded each function's work a frame sees only the frames' work: a frame that stands out
 /// (three times the other frames' mean, [`SPIKE_FLOOR`] of a frame above it) is named, not priced, since what made it is
 /// not known; its severity is its hitch
 fn legacy_spikes(s: &Scoped, issues: &mut Vec<Issue>, unchecked: &mut Vec<String>) {
@@ -1383,7 +1383,7 @@ fn legacy_spikes(s: &Scoped, issues: &mut Vec<Issue>, unchecked: &mut Vec<String
     });
 }
 
-/// Whether a function is `table.sort` (a newer ree names a library's C functions in full; an older one by the bare name)
+/// Whether a function is `table.sort` (a newer r-engine names a library's C functions in full; an older one by the bare name)
 fn is_sort(p: &Profile, func: usize) -> bool {
     let f = &p.funcs[func];
     f.kind == Kind::C && matches!(f.name.trim_end_matches(" [C]"), "table.sort" | "sort")
@@ -1459,7 +1459,7 @@ fn sorts(s: &Scoped, issues: &mut Vec<Issue>, unchecked: &mut Vec<String>) {
 }
 
 /// The sorts of the reported phases grouped by where they are called from, as (caller, line) -> what they did. Sorts called
-/// from ree's own code, or from the harness's when that is set apart, are left out.
+/// from r-engine's own code, or from the harness's when that is set apart, are left out.
 fn sorts_by_site(s: &Scoped) -> BTreeMap<(usize, i64), SortsAtSite> {
     let p = s.p;
     let nodes = p.raw_nodes();
@@ -1676,7 +1676,7 @@ fn gc_spikes(s: &Scoped, issues: &mut Vec<Issue>) {
     }
 }
 
-/// Instances, connections or threads that keep growing through the steady state. (A newer ree counts the instances in the
+/// Instances, connections or threads that keep growing through the steady state. (A newer r-engine counts the instances in the
 /// DataModel and those alive outside it apart, and the threads made in each frame rather than those alive: the threads
 /// still alive are the heap snapshots', what a full collection keeps.)
 fn growth(s: &Scoped, issues: &mut Vec<Issue>, unchecked: &mut Vec<String>) {
@@ -1743,7 +1743,7 @@ fn growth(s: &Scoped, issues: &mut Vec<Issue>, unchecked: &mut Vec<String>) {
     }
 }
 
-/// Threads that stay alive through the steady state, from a newer ree's heap snapshots (the threads a full collection
+/// Threads that stay alive through the steady state, from a newer r-engine's heap snapshots (the threads a full collection
 /// keeps): those taken at the phase's start and end, from frame `from` to frame `to`
 fn thread_growth(s: &Scoped, from: f64, to: f64, steady_frames: &str, issues: &mut Vec<Issue>, unchecked: &mut Vec<String>) {
     let p = s.p;
@@ -1817,7 +1817,7 @@ fn heap_growth(s: &Scoped, issues: &mut Vec<Issue>) {
     });
 }
 
-/// The charged split of a cache site's work (us), in the reported phases, as a newer ree records it for a whole site or
+/// The charged split of a cache site's work (us), in the reported phases, as a newer r-engine records it for a whole site or
 /// for one calling context of it
 struct ChargeSplit<'a> {
     /// The charge for a table's first touch in a frame, which a fix keeps paying
@@ -1958,7 +1958,7 @@ fn work_clock_cache_price(site: &crate::model::CacheSite, caches: &crate::model:
     }
 }
 
-/// The outcome a cache site's lookups had most often besides a hit, with its count (a newer ree names what happened at each
+/// The outcome a cache site's lookups had most often besides a hit, with its count (a newer r-engine names what happened at each
 /// lookup and what removes it). Lookups on a value that is not a table, or on a read-only one, are not misses to fix.
 fn commonest_miss_outcome(site: &crate::model::CacheSite) -> Option<(String, f64)> {
     let outcomes = site.outcomes.as_ref()?;
@@ -1979,7 +1979,7 @@ fn commonest_miss_outcome(site: &crate::model::CacheSite) -> Option<(String, f64
     commonest.map(|(name, count)| (name.clone(), count))
 }
 
-/// What a cache site's lookups did, in words: each outcome but a hit with its count (an older ree counts only the
+/// What a cache site's lookups did, in words: each outcome but a hit with its count (an older r-engine counts only the
 /// predicted wrong and the slow)
 fn missed_outcomes_words(site: &crate::model::CacheSite) -> String {
     match &site.outcomes {
@@ -2019,15 +2019,15 @@ fn cache_unpriced_reason(ms: Option<f64>, work_clock: bool, context_missing: boo
     }
 }
 
-/// Luau inline cache sites whose lookups miss often, by what happened at them (a newer ree splits the outcomes: a key
+/// Luau inline cache sites whose lookups miss often, by what happened at them (a newer r-engine splits the outcomes: a key
 /// predicted at the wrong slot, absent, inserted, a rehash, a metatable walked, an unsafe environment). Priced in a newer
-/// ree by what the work clock charged at the site past its dispatch (a rehash, a looked-up import: the function's work,
+/// r-engine by what the work clock charged at the site past its dispatch (a rehash, a looked-up import: the function's work,
 /// claimed from it) and what the outcomes it does not charge cost over hits at the committed prices (beside the game's
 /// measured work, claiming none of it); in an older one by host time measured over the run, which claims no work
 fn cache_misses(s: &Scoped, issues: &mut Vec<Issue>) {
     let p = s.p;
     let Some(caches) = &p.raw.luau_caches else { return };
-    // (a newer ree counts a site's outcomes in the reported phases and prices them on the work clock; an older one counts
+    // (a newer r-engine counts a site's outcomes in the reported phases and prices them on the work clock; an older one counts
     // the run and measured host time)
     let work_clock = p.cache_prices_work();
     let frames = if work_clock { s.frames.unwrap_or(p.raw.run.frames as f64).max(1.0) } else { p.raw.run.frames.max(1) as f64 };
@@ -2051,7 +2051,7 @@ fn cache_misses(s: &Scoped, issues: &mut Vec<Issue>) {
             None => *missed >= 1000.0 && *missed >= 0.2 * *runs,
         })
         .collect();
-    // (the engine's own Luau, ree's own code and the harness's are left out before the top sites are taken)
+    // (the engine's own Luau, r-engine's own code and the harness's are left out before the top sites are taken)
     rows.retain(|(index, _, _)| {
         let site = &caches.sites[*index];
         p.func_of_id(site.function).is_some_and(|func| {
@@ -2064,7 +2064,7 @@ fn cache_misses(s: &Scoped, issues: &mut Vec<Issue>) {
         let site = &caches.sites[index];
         let Some(func) = p.func_of_id(site.function) else { continue };
         let f = &p.funcs[func];
-        // (a newer ree names what happened at each lookup and what removes it: the commonest outcome other than a hit)
+        // (a newer r-engine names what happened at each lookup and what removes it: the commonest outcome other than a hit)
         let outcome = commonest_miss_outcome(site);
         let keyed = outcome.as_ref().and_then(|(name, _)| caches.outcome_info.get(name)).filter(|info| !info.advice.is_empty());
         // (what a miss is depends on the cache: the profiler reads each as the interpreter will, lprofile.cpp)
@@ -2460,7 +2460,7 @@ fn edit_reach(builtin: &str, reasons: &BTreeSet<String>) -> EditReach {
     EditReach::SiteOnly
 }
 
-/// What fixes one reason a builtin's calls were declined: the profile's advice for it, else ree's own
+/// What fixes one reason a builtin's calls were declined: the profile's advice for it, else r-engine's own
 fn advice_for_decline<'a>(builtin: &'a Builtin, reason: &str) -> Option<&'a str> {
     match builtin.advice.get(reason) {
         Some(advice) => Some(advice.as_str()),
@@ -2476,7 +2476,7 @@ fn builtin_advice(name: &str, reason: &str) -> Option<&'static str> {
     }
 }
 
-/// What helps a cache outcome, when the profile gives none (ree's report.rs OUTCOME_INFO says the same)
+/// What helps a cache outcome, when the profile gives none (r-engine's report.rs OUTCOME_INFO says the same)
 fn outcome_advice(outcome: &str) -> &'static str {
     match outcome {
         "repredicted" => "The tables here differ in shape (keys added in other orders, or other keys): build them alike",
@@ -2508,7 +2508,7 @@ fn harness_site(p: &Profile, site: &crate::model::BoundarySite) -> bool {
     crate::model::harness_module(crate::model::module_name(&site.script)) || boundary_func(p, site).is_some_and(|func| p.funcs[func as usize].harness)
 }
 
-/// Whether a boundary site is in ree's own code (never an issue)
+/// Whether a boundary site is in r-engine's own code (never an issue)
 fn tool_site(p: &Profile, site: &crate::model::BoundarySite) -> bool {
     boundary_func(p, site).is_some_and(|func| p.funcs[func as usize].tool)
 }
@@ -2552,7 +2552,7 @@ fn site_cost_ms(site: &crate::model::BoundarySite) -> f64 {
 /// The boundary profile's repeat reads and unchanged writes, each priced at what a change saves: what the work clock
 /// charged the repeats (or the unchanged writes) themselves, their crossings and their script side (the keyed access and
 /// the calls the VM charged while each ran), a site's first read in a frame keeping the frame's cold charge, times the
-/// run's price scale, over the phase's frames. A boundary.json that does not split those out (an older ree's) leaves them
+/// run's price scale, over the phase's frames. A boundary.json that does not split those out (an older r-engine's) leaves them
 /// unpriced
 fn repeat_reads(s: &Scoped, boundary: &crate::model::Boundary, issues: &mut Vec<Issue>) {
     let p = s.p;
@@ -2588,7 +2588,7 @@ fn repeat_reads(s: &Scoped, boundary: &crate::model::Boundary, issues: &mut Vec<
                 ns(site_cost_ms(site) * 1e6 * s.scale / site.count.max(1.0))
             ));
         }
-        // (a newer ree tells where the read again was, and counts a read again only when the value is the one read before)
+        // (a newer r-engine tells where the read again was, and counts a read again only when the value is the one read before)
         let advice = match (site.repeat_same_call, site.repeat_later_call) {
             (Some(same), Some(later)) => {
                 let other = site.repeat_other_function.filter(|other| *other > 0.0).map(|other| format!("; another function read the same value {} times more (not counted here: share the read)", fmt::grouped(other))).unwrap_or_default();
@@ -2610,7 +2610,7 @@ fn repeat_reads(s: &Scoped, boundary: &crate::model::Boundary, issues: &mut Vec<
             ..Default::default()
         }));
     }
-    // (a newer ree lists every site with writes that changed nothing; a site may also be in either of the site tables, by
+    // (a newer r-engine lists every site with writes that changed nothing; a site may also be in either of the site tables, by
     // count or by cost)
     let mut seen: Vec<(&str, i64, &str)> = Vec::new();
     let mut writes: Vec<(&crate::model::BoundarySite, Option<f64>)> = Vec::new();
