@@ -2538,7 +2538,7 @@ fn replace_method(lua: &Lua, engine: &Rc<Engine>, target: &LuaValue, method: &Lu
     let class = engine.state.borrow().dom.at(id).class;
     let name = engine.reflection.name_id_bytes(&method.as_bytes()).filter(|&name| matches!(engine.resolve_member(class, name), core::Member::Method { .. }));
     let Some(name) = name else { return Ok(Err(format!("{} has no method {}", engine.reflection.class(class).name, method.to_string_lossy()))) };
-    let name = engine_lua::raw::replaced_name(&engine.reflection, class, name);
+    let name = engine_lua::raw::replaced_name(engine, class, name);
     let original: LuaFunction = lua.unpack(engine_lua::instance::method_function(lua, engine, class, name)?)?;
     let calls = engine_lua::raw::replace(lua, engine, target, id, name, original, handler)?;
     let spy = lua.create_table()?;

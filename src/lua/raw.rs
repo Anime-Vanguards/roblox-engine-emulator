@@ -657,7 +657,7 @@ impl Api {
         if !self.replacing.get() {
             return None;
         }
-        self.replaced.borrow().get(&(id, replaced_name(&self.engine().reflection, class, name))).copied()
+        self.replaced.borrow().get(&(id, replaced_name(self.engine(), class, name))).copied()
     }
 
     fn next_function_slot(&self) -> c_int {
@@ -1160,23 +1160,27 @@ pub fn restore(engine: &Engine, id: InstanceId, name: NameId, calls: &LuaTable) 
 }
 
 /// The name a replacement of the method `name` on an instance of `class` is kept under: for a deprecated lower-case method that
-/// stands for the class's own (Reflection::method_alias: `findFirstChild`, `children`), that method's, so both names reach it.
-pub fn replaced_name(reflection: &Reflection, class: ClassId, name: NameId) -> NameId {
-    reflection.method_alias(class, name).filter(|&(_, from)| from == class).map_or(name, |(twin, _)| twin)
+/// stands for the class's own (Reflection::method_alias: `findFirstChild`, `children`) or runs its behaviour (Behaviors::twin:
+/// DataModel's `service`, a BodyPosition's `lastForce`), that method's, so both names reach it.
+pub fn replaced_name(engine: &Engine, class: ClassId, name: NameId) -> NameId {
+    let reflection = &engine.reflection;
+    reflection.method_alias(class, name).filter(|&(_, from)| from == class).map(|(twin, _)| twin).or_else(|| engine.behaviors.borrow().twin(reflection, class, name)).unwrap_or(name)
 }
 
-/// Appends the arguments after self (stack 2..=`last`) as a new list to the calls of the replacement entry at stack index `entry`.
-/// False once that replacement was restored.
+/// Appends the arguments after self (stack 2..=`last`) as a new list, with their count in `n` as table.pack keeps it, to the calls
+/// of the replacement entry at stack index `entry`. False once that replacement was restored.
 unsafe fn record_call(state: *mut ffi::lua_State, entry: c_int, last: c_int) -> bool {
     unsafe {
         ffi::lua_rawcheckstack(state, 3);
         let current = ffi::lua_rawgeti_(state, entry, ENTRY_CALLS) == ffi::LUA_TTABLE;
         if current {
-            ffi::lua_createtable(state, (last - 1).max(0), 0);
+            ffi::lua_createtable(state, last - 1, 1);
             for index in 2..=last {
                 ffi::lua_pushvalue(state, index);
                 ffi::lua_rawseti_(state, -2, index - 1);
             }
+            ffi::lua_pushinteger_(state, last - 1);
+            ffi::lua_rawsetfield(state, -2, c"n".as_ptr());
             let count = ffi::lua_objlen(state, -2) as c_int;
             ffi::lua_rawseti_(state, -2, count + 1);
         }
