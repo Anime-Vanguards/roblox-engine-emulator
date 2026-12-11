@@ -565,7 +565,7 @@ fn an_edit_run_makes_memory_structures_as_a_server() {
     }
 }
 
-/// The stores' members a capture cannot answer (roblox-sim's stores are its own Luau), as Roblox's documentation describes them:
+/// The stores' members a capture cannot answer (the harness's stores are its own Luau), as Roblox's documentation describes them:
 /// ListDataStoresAsync lists the data stores that hold a key by name, with their first and last write; OnUpdate runs its callback
 /// with each value this server writes, as a deferred handler, until disconnected; BatchGetAsync reads an OrderedDataStore's keys at
 /// once, leaving out those that hold nothing, and a standard data store raises; SetRateLimitForRequestType's limit is the budget.
@@ -900,7 +900,7 @@ fn a_server_makes_description_rigs_and_raises_on_load_asset() {
     assert!(has(&lines, "print: neck Torso Head Torso 14"), "{lines:?}");
     // (the blank description's body, scaled by its BodyTypeScale 0.3: a hand 0.31576556 tall, HipHeight 2.19242311)
     assert!(has(&lines, "print: r15 Player 19 15 HumanoidRootPart 2.192423105239868 0.3157655596733093"), "{lines:?}");
-    // (a playing server, roblox-sim 0.747: tools/parity/probes/argument_checks_members.luau)
+    // (a playing server, Roblox 0.747: tools/parity/probes/argument_checks_members.luau)
     assert!(has(&lines, "print: cast false Unable to cast value to Object"), "{lines:?}");
     assert!(has(&lines, "print: load false HttpError: ConnectFail true"), "{lines:?}");
     assert!(has(&lines, "print: version false HttpError: ConnectFail true"), "{lines:?}");
@@ -908,7 +908,7 @@ fn a_server_makes_description_rigs_and_raises_on_load_asset() {
     assert!(has(&lines, "print: character 0 Player"), "{lines:?}");
 }
 
-/// A server's Player:LoadCharacter (server.luau "Characters", services/players.rs load_character; measured in roblox-sim 0.747,
+/// A server's Player:LoadCharacter (server.luau "Characters", services/players.rs load_character; measured in Roblox 0.747,
 /// tools/parity/probes/loopback/character_load.luau): it waits for the avatar's appearance (121 frames for the request that fails
 /// with no web, character_appearance_offline.luau; 11 with the web's avatar, below), then spawns in one step,
 /// CharacterRemoving, the old character out, CharacterAdded, Character's Changed, CharacterAppearanceLoaded, then the character
@@ -1048,7 +1048,7 @@ fn a_server_loads_characters_by_itself() {
 }
 
 /// Player:LoadCharacterBlocking by code holding LocalUser (the command bar's identity 4) loads as LoadCharacter does on a server, its
-/// wait for the avatar's appearance too, an argument passed over (measured, roblox-sim 0.747, a server at identity 4, two sessions: 12
+/// wait for the avatar's appearance too, an argument passed over (measured in Roblox 0.747, a server at identity 4, two sessions: 12
 /// frames, none without the appearance); the first load makes the server's SpawnerService, which a script's Character write does not.
 /// A game script's call is refused by the guard of lua/capabilities.rs EMULATED, which holds for a Luau behaviour too
 /// (a_server_loads_characters_in_a_spawns_order). The run's profile gives the player the web's avatar (`web.avatars`), as the
@@ -1827,7 +1827,7 @@ fn a_servers_core_gui_calls_warn() {
     );
 }
 
-/// Lighting's time of day as a server and a client of roblox-sim 0.747 keep it (services/clock.rs): each write of
+/// Lighting's time of day as a server and a client of Roblox 0.747 keep it (services/clock.rs): each write of
 /// tests/data/lighting-time/probeN.luau (ClockTime, TimeOfDay, SetMinutesAfterMidnight, from TimeOfDay 13:42:36 as the place
 /// stores it) reads back, and fires the change events, as simN.txt's lines say (NaN's text left out: the C library's)
 #[test]

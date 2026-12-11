@@ -2,7 +2,7 @@
 //! bindings; a host that replays device input (a Layer) hands each input to [`deliver`], and one that draws touch buttons gives the
 //! core its [`TouchButtons`].
 //!
-//! Measured in roblox-sim playing clients and servers (Studio 0.747, two sessions of each case alike; the key, mouse and script cases
+//! Measured in Roblox playing clients and servers (Studio 0.747, two sessions of each case alike; the key, mouse and script cases
 //! also on 0.748): the script side tools/parity/probes/context_actions.luau, context_action_args.luau and context_action_covers.luau,
 //! the device side with the client's own key, mouse, touch and gamepad input (VirtualInputManager).
 //!

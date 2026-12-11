@@ -659,7 +659,7 @@ fn errors_name_a_vector_vector3() {
     );
 }
 
-/// The lowercase names a client's datatypes answer and those it does not (a headless roblox-sim client, Studio 0.744: every member
+/// The lowercase names a client's datatypes answer and those it does not (a headless playing client, Studio 0.744: every member
 /// of every datatype by its other first-letter case; tools/parity/probes/camelcase.luau): no rule as instances have, a list per type.
 #[test]
 fn datatypes_answer_the_lowercase_names_a_client_lists() {
@@ -1104,7 +1104,7 @@ fn cframe_operations_run_natively_and_keep_their_work_clock_charge() {
     assert_eq!(hundred_ops - none_ops, 0, "a CFrame operation ran engine Luau");
 }
 
-/// ColorSequence, Axes and PathWaypoint as a playing client makes and compares them (roblox-sim 0.747;
+/// ColorSequence, Axes and PathWaypoint as a playing client makes and compares them (Roblox 0.747;
 /// tools/parity/probes/loopback/remote_datatypes.luau sends each): two colours are kept within 0 to 1 (NaN as it is), a
 /// keypoint's colour outside them is refused after the count and order checks and before the end times'; an Axes given a face
 /// holds its axis and both of the axis's faces; two PathWaypoints are equal when their Position and Action are, whatever their

@@ -1483,7 +1483,7 @@ fn build_shared(lua: &Lua, engine: &Rc<Engine>) -> LuaResult<LuaTable> {
             let args = Args::new(args);
             let Some(existing) = args.instance(0) else { return raise_plain("Instance expected") };
             // (a copy is made as Instance.new makes one: a client refuses a game script's copy of a Player, "The current thread cannot
-            // create 'Player' (lacking capability WritePlayer)", measured, roblox-sim 0.747, tools/parity/probes/player_new.luau)
+            // create 'Player' (lacking capability WritePlayer)", measured in Roblox 0.747, tools/parity/probes/player_new.luau)
             let class = e.state.borrow().dom.at(existing).class;
             let class_name = e.reflection.class(class).name.clone();
             if let Some(message) = core::new_refusal(&class_name, e.capabilities(lua), !e.options.edit_mode()) {
@@ -1642,7 +1642,7 @@ fn build_shared(lua: &Lua, engine: &Rc<Engine>) -> LuaResult<LuaTable> {
         Ok(values([LuaValue::Nil]))
     })?)?;
     // DebuggerManager() is Studio's own: a playtest's client and server have it and refuse a game script (Studio 0.748, a solo playtest,
-    // any arguments); a session without Studio's editor has none, at any script identity (roblox-sim 0.747 and 0.748, a client and a
+    // any arguments); a session without Studio's editor has none, at any script identity (Roblox 0.747 and 0.748, a client and a
     // server), nor has a run that answers as a live game (--studio false). A plugin's is not emulated.
     if engine.options.studio {
         let e = engine.clone();
@@ -1655,7 +1655,7 @@ fn build_shared(lua: &Lua, engine: &Rc<Engine>) -> LuaResult<LuaTable> {
         })?)?;
     }
     // printidentity(prefix?) prints the calling thread's identity after the prefix, "Current identity is" with no argument, and returns
-    // nothing (measured: roblox-sim 0.747, a client's and a server's job at 4 and the game scripts it starts at 2; a Studio 0.748
+    // nothing (measured: Roblox 0.747, a client's and a server's job at 4 and the game scripts it starts at 2; a Studio 0.748
     // playtest's local plugin at 5, in edit and play: tools/parity/probes/print_identity.luau). The prefix is the last argument as
     // C's lua_tostring reads it: a number its text, anything else but a string "(null)"; nothing raises. A plugin's call also prints
     // "Current asset id is -2" (a local plugin's), which ree prints for identity 5.

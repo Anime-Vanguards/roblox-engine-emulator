@@ -199,7 +199,7 @@ fn type_error(info: &PropertyInfo, engine: &Engine, value: &LuaValue) -> Flow {
 /// An Instance property's value as a client casts it, before the property's own rules or its being read only: nil, an Instance of its
 /// class (or of one that derives from it), an Instance of another class ("Expected Attachment got Folder for Beam.Attachment0.",
 /// naming the written instance's own class), or a value that is no Instance ("Attachment expected, got table"). Measured,
-/// roblox-sim 0.747, two sessions of a client and two of a server, 85 properties each written a Folder and a Part:
+/// Roblox 0.747, two sessions of a client and two of a server, 85 properties each written a Folder and a Part:
 /// tools/parity/probes/property_types.luau. A property that takes any Instance is left to its own rules (a few refuse some in words
 /// of their own: BillboardGui.PlayerToHideFrom, not emulated).
 pub fn cast_instance(engine: &Engine, info: &PropertyInfo, class: ClassId, value: &LuaValue) -> Result<(), Flow> {
@@ -364,7 +364,7 @@ fn conversion_failed(engine: &Engine) -> f64 {
 
 /// What a string property stores of a script's string: what comes before its first NUL (a client's StringValue.Value, Name,
 /// TextLabel.Text and Decal.Texture read "a" for "a\0b", and writing "a\0c" over it changes nothing); an attribute and a
-/// remote's argument keep every byte. Measured, roblox-sim 0.747: tools/parity/probes/loopback/replicated_values.luau.
+/// remote's argument keep every byte. Measured in Roblox 0.747: tools/parity/probes/loopback/replicated_values.luau.
 #[inline]
 pub fn property_text(bytes: &[u8]) -> Str {
     Str::new(bytes.split(|&byte| byte == 0).next().unwrap_or_default())
@@ -594,7 +594,7 @@ pub fn coerce(lua: &Lua, engine: &Engine, info: &PropertyInfo, value: &LuaValue)
             let actual = typeof_value(engine, value);
             if actual != &*info.script_type_name {
                 // (a Faces or an Axes property takes its own type only, an Axes no Faces and a Faces no Axes, read-only ones casting
-                // first too: "Unable to assign property Faces. Faces expected, got Axes", measured, roblox-sim 0.747, a client and a
+                // first too: "Unable to assign property Faces. Faces expected, got Axes", measured in Roblox 0.747, a client and a
                 // server, tools/parity/probes/parent_rules.luau; a Ray, a SecurityCapabilities and a TweenInfo one likewise:
                 // property_types.luau)
                 let own = matches!(&*info.script_type_name, "Faces" | "Axes" | "Ray" | "SecurityCapabilities" | "TweenInfo");

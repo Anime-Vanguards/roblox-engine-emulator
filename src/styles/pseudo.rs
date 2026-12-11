@@ -1,7 +1,7 @@
 //! Pseudo-instances: the hidden UI components (`Frame::UICorner`) a rule gives each instance it matches, and GetStyled's
 //! selector argument that reads them.
 //!
-//! Measured in a 0.747 playing client and its server (roblox-sim, script identity 2; tools/parity/probes/style_pseudo.luau,
+//! Measured in a 0.747 playing client and its server (Roblox, script identity 2; tools/parity/probes/style_pseudo.luau,
 //! style_extras.luau, style_motion.luau, style_pseudo_edges.luau, twice on each side):
 //!
 //! - A rule whose group ends `::Class` (UICorner, UIStroke, UIPadding, UIGradient, UIAspectRatioConstraint, UISizeConstraint,

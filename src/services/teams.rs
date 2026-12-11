@@ -1,6 +1,6 @@
 //! Teams: a player's Team, TeamColor and Neutral, the Teams service's teams, and the team a joining player gets.
 //!
-//! Measured in roblox-sim's 0.747.0.7471481 play sessions, script identity 2: tools/parity/probes/teams.luau (a client's own
+//! Measured in Roblox 0.747.0.7471481 play sessions, script identity 2: tools/parity/probes/teams.luau (a client's own
 //! player and teams), loopback/team_join.luau, team_pick.luau, team_none.luau, team_absent.luau and team_links.luau (each
 //! captured three times, the same lines), and sessions of four clients joining one server ten seconds apart (docs/engine.md,
 //! Log 2026-11-20):

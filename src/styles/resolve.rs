@@ -1,7 +1,7 @@
 //! The style pass: once a frame it takes what changed since the last one and gives each instance it reaches the values its
 //! rules resolve to (the styled store GetStyled reads), with the signals that say so.
 //!
-//! Measured in a 0.747 playing client and its server (roblox-sim, script identity 2; tools/parity/probes/style_*.luau, twice on
+//! Measured in a 0.747 playing client and its server (Roblox, script identity 2; tools/parity/probes/style_*.luau, twice on
 //! each side; docs/engine.md "Styles"):
 //!
 //! - **Reach.** From an instance up: at each ancestor (the instance itself first), its first StyleLink child; when that link's

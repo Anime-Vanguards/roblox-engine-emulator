@@ -3,7 +3,7 @@
 //! (what a Security filter adds: tools/reflection-security.mjs). The engine reads none of it; services/reflection_service.rs
 //! builds the answers.
 //!
-//! Measured in roblox-sim's 0.747 playing client and server (identity 2; docs/engine.md "ReflectionService"):
+//! Measured in Roblox 0.747 playing client and server (identity 2; docs/engine.md "ReflectionService"):
 //! - a filter's Security is a set of capabilities, a game script's own (SecurityCapabilities.fromCurrent) when absent; Unassigned
 //!   counts as held whatever the set;
 //! - GetClass and GetClasses list a class whose `list` capabilities the set holds (a class's New or GetService permit, else its
@@ -46,12 +46,12 @@ pub(crate) const SCRIPT_CAPS: Caps = ((1 << 47) - 1) & !((1 << 5) - 1);
 /// A plugin's set, what ree's edit run context holds: a game script's and Plugin and PluginOrOpenCloud. A plugin's code (Studio 0.748, edit
 /// mode) is refused what needs RobloxScript, RobloxEngine or LocalUser (lua/capabilities.rs). The command bar's identity 4
 /// holds LocalUser too: a playing client's identity-4 job reads DataCost and RobloxLocked, writes Lighting.LightingStyle, and is refused
-/// what needs RobloxScript, RobloxEngine or InternalTest (roblox-sim 0.747, every property data/capability-properties.rs lists that the
+/// what needs RobloxScript, RobloxEngine or InternalTest (Roblox 0.747, every property data/capability-properties.rs lists that the
 /// job reaches); SecurityCapabilities.fromCurrent() prints a game script's set at identities 2, 4 and 8 alike.
 pub(crate) const PLUGIN_CAPS: Caps = SCRIPT_CAPS | 1 | (1 << 49);
 
 /// The command bar's identity 4, what a harness run at `--identity 4` holds (Options::identity): a plugin's set and LocalUser.
-/// Measured on roblox-sim 0.747, a playing client and a server: a job at identity 4 writes RunContext and Source
+/// Measured on Roblox 0.747, a playing client and a server: a job at identity 4 writes RunContext and Source
 /// (PluginOrOpenCloud), makes a PluginAction (Plugin) and a DebuggerWatch (LocalUser), and is refused a Breakpoint (RobloxScript)
 /// and a Player (WritePlayer): tools/parity/probes/identity_four.luau, player_new.luau.
 pub(crate) const IDENTITY_4_CAPS: Caps = PLUGIN_CAPS | (1 << 1);

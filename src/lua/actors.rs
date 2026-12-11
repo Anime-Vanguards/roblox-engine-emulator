@@ -455,7 +455,7 @@ pub(crate) const MESSAGE_FIRST_TABLE: f64 = 45e-9;
 pub(crate) const MESSAGE_ITEM: f64 = 15e-9;
 pub(crate) const MESSAGE_ENTRY: f64 = 82e-9;
 /// Each byte of a string or a buffer SendMessage copies, and [`MESSAGE_FIRST_BYTE`] more for each of its first 1,000; a string that is
-/// an argument itself has its bytes copied twice (a 0.747 playing client, roblox-sim, four sessions of 15-sample medians of 20 to 200
+/// an argument itself has its bytes copied twice (a 0.747 playing client, four sessions of 15-sample medians of 20 to 200
 /// calls beside an unchanged CastShadow write, gauge-scaled; nothing bound): beyond a number, a string of 10 bytes 0.005 us, 100 0.043,
 /// 1,000 0.217, 10,000 1.06, 100,000 6.97; a buffer of 100 0.054, 1,000 0.19, 10,000 0.52, 100,000 3.3 (3.3 in a table as well); a string
 /// in a table, beyond a table of a number, 1,000 0.145, 10,000 0.46, 100,000 3.44; ten 1,000-byte strings in a table 2.09 in all.

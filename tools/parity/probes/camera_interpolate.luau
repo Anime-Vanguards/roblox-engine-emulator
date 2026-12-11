@@ -1,7 +1,7 @@
 -- parity: device=desktop rendered
 -- Camera:Interpolate on the CurrentCamera: a Focus write ends a tween at the next render step and InterpolationFinished fires
 -- after its PreRender handlers' deferred work; CameraType leaving Scriptable cancels a tween unfired; a new call replaces a
--- tween, which never fires (world/camera_moves.rs). The tweens are long and the probe prints no camera values: roblox-sim's
+-- tween, which never fires (world/camera_moves.rs). The tweens are long and the probe prints no camera values: the harness's
 -- clients do not run the step that moves the camera.
 P.sync()
 local RunService = game:GetService("RunService")

@@ -1,6 +1,6 @@
 //! The methods a game script may not call, for a capability it lacks ([`METHOD_CAPABILITIES`]).
 //!
-//! Measured in a playing client and its server at script identity 2 (roblox-sim 0.747, two sessions of each, and 0.748, one of each, all
+//! Measured in a playing client and its server at script identity 2 (Roblox 0.747, two sessions of each, and 0.748, one of each, all
 //! alike): every method of data/reflection.json and data/reflection-security.json on every class a game script reaches, 2,392 of them on a
 //! client and 2,380 on a server, read and called with nothing at all, which runs none of them
 //! (tools/parity/probes/method_capabilities.luau).

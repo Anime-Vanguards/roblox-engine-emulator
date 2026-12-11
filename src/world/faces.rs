@@ -1,5 +1,5 @@
 //! The flat faces Workspace:JoinToOutsiders welds across (world/joints.rs join_to_outsiders), and when a listed part's face
-//! touches another part's, as a playing client and its server decide it (roblox-sim, Studio 0.747, both alike; several hundred
+//! touches another part's, as a playing client and its server decide it (Studio 0.747, both alike; several hundred
 //! cases: tools/parity/probes/join_to_outsiders.luau):
 //!
 //! - **Faces.** A part's faces are the faces of its box that its shape fills, with their outlines: a block's six (a Part of

@@ -206,7 +206,7 @@
 		},
 		{
 			"line": "globals shared=table _G=table _VERSION=string workspace=userdata Workspace=userdata game=userdata Game=userdata script=userdata plugin=nil settings=function UserSettings=function tick=function time=function elapsedTime=function wait=function delay=function spawn=function ypcall=function printidentity=function stats=function version=function PluginManager=function LoadLibrary=nil collectgarbage=function gcinfo=function require=function unpack=function Stats=function warn=function DebuggerManager=nil utf8=table buffer=table vector=table task=table bit32=table",
-			"why": "roblox-sim's session, the engine without Studio's editor, has no DebuggerManager; a playtest in Studio 0.748 has it, client and server, and refuses a game script as ree does (docs/engine.md, PluginManager)"
+			"why": "the harness's session, the engine without Studio's editor, has no DebuggerManager; a playtest in Studio 0.748 has it, client and server, and refuses a game script as ree does (docs/engine.md, PluginManager)"
 		}
 	],
 	"events_fired": [
@@ -736,11 +736,11 @@
 	"user_values": [
 		{
 			"line": "global DebuggerManager nil error @35: attempt to call a nil value",
-			"why": "roblox-sim's session, the engine without Studio's editor, has no DebuggerManager; a playtest in Studio 0.748 has it, client and server, and refuses a game script as ree does (docs/engine.md, PluginManager)"
+			"why": "the harness's session, the engine without Studio's editor, has no DebuggerManager; a playtest in Studio 0.748 has it, client and server, and refuses a game script as ree does (docs/engine.md, PluginManager)"
 		},
 		{
 			"line": "fromId alone error User: universe ID is not set",
-			"why": "no place was set for roblox-sim's session, so it has no universe; a playtest of an unpublished place in Studio 0.748 makes a user of the experience 0, as ree does (docs/engine.md, User)"
+			"why": "no place was set for the harness's session, so it has no universe; a playtest of an unpublished place in Studio 0.748 makes a user of the experience 0, as ree does (docs/engine.md, User)"
 		}
 	],
 	"plugin_services": [

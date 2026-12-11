@@ -1,4 +1,4 @@
-//! The spatial queries' grid: a client's broadphase as measured (Studio 0.747, roblox-sim's headless client and server alike;
+//! The spatial queries' grid: a client's broadphase as measured (Studio 0.747, the harness's headless client and server alike;
 //! docs/engine.md "The spatial grid", tools/parity/probes/grid_*.luau). world/broadphase.rs keeps one for each world (the
 //! Workspace's, each WorldModel's) and files its parts here; this module is the grid alone: levels, cells, lists, the top level
 //! and the walks.

@@ -1,5 +1,5 @@
 //! The audio graph (AudioPlayer, the effects, AudioEmitter / AudioListener, AudioDeviceOutput and the Wires between them): what a
-//! script reads of it. Measured in roblox-sim's 0.747.0.7471481 playing client and its server (headless, native audio, script
+//! script reads of it. Measured in Roblox 0.747.0.7471481 playing client and its server (headless, native audio, script
 //! identity 2, Workspace.SignalBehavior Deferred; Studio's own `rbxasset://sounds/` files; every case taken twice, kept where both
 //! takes agree, client and server alike unless said; tools/parity/probes/audio_*.luau; docs/engine.md "The audio graph"):
 //!

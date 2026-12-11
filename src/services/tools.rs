@@ -1,5 +1,5 @@
 //! Tools: when one is equipped, its grip, Humanoid:EquipTool / UnequipTools, and what a client does to its own. Measured in
-//! roblox-sim's 0.747 play sessions of a server and a client (script identity 2, Workspace.SignalBehavior Deferred), tools moved by
+//! Roblox 0.747 play sessions of a server and a client (script identity 2, Workspace.SignalBehavior Deferred), tools moved by
 //! EquipTool, UnequipTools and Parent writes between a player's Backpack, its character, the Workspace and models with a Humanoid
 //! built by the probe, on either side; kept checked by tools/parity/probes/loopback/character_tools.luau, character_grip.luau,
 //! character_equipped.luau, character_client_tools.luau and character_outside_workspace.luau:

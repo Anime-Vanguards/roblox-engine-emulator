@@ -12,6 +12,7 @@ import { createHash } from "node:crypto";
 import { createRequire } from "node:module";
 import { fileURLToPath } from "node:url";
 import { constants, zstdCompressSync, zstdDecompressSync } from "node:zlib";
+import { HARNESS_FILES } from "./harness.mjs";
 
 const require = createRequire(import.meta.url);
 const SCHEMA = 1;
@@ -118,7 +119,7 @@ export function simBinaryDigest(simExe, cacheFile) {
 	if (!cliHash) return null;
 	const parts = [["cli", cliHash]];
 	const dir = path.dirname(path.resolve(simExe));
-	for (const sibling of ["roblox_sim_bootstrap.dll", "roblox_sim_launch.exe"]) {
+	for (const sibling of HARNESS_FILES) {
 		const candidate = path.join(dir, sibling);
 		if (fs.existsSync(candidate)) {
 			const h = fileDigestCached(candidate, cacheFile);

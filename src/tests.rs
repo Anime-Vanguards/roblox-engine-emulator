@@ -240,7 +240,7 @@ fn not_scriptable_properties_are_no_members() {
 
 /// A key with its first letter lower-cased reaches the member it spells otherwise: a client resolves a read by the exact member,
 /// then a child of that name, then the member named with the first letter upper-cased (every method, property, event and callback
-/// of the API dump answers so: 2,175 methods, 802 events, 2,352 readable properties, a headless client of roblox-sim, Studio 0.744);
+/// of the API dump answers so: 2,175 methods, 802 events, 2,352 readable properties, a headless client of Studio 0.744);
 /// a method call by the exact method, then the upper-cased one, and nothing else; a write by the exact name only.
 /// tools/parity/probes/camelcase.luau holds the same cases against the client's output.
 #[test]
@@ -1291,7 +1291,7 @@ fn writing_nan_over_nan_fires_changed_again() {
 
 #[test]
 fn a_string_property_keeps_what_comes_before_a_nul() {
-    // Measured in a playing client (roblox-sim 0.747, tools/parity/probes/loopback/replicated_values.luau): StringValue.Value,
+    // Measured in a playing client (Roblox 0.747, tools/parity/probes/loopback/replicated_values.luau): StringValue.Value,
     // Name, TextLabel.Text and Decal.Texture keep the bytes before the first NUL, at the first write and every later one
     // (lua/raw.rs's fast path), so "a\0c" written over "a" changes nothing; an attribute keeps every byte
     let (lua, engine) = start();
@@ -4180,7 +4180,7 @@ fn model_files_keep_their_enum_item_attributes() {
 }
 
 /// A tag a model file holds twice (`rojo build` writes `"Tags": ["b", "a", "b"]` as given) is one tag, as a 0.747 server and
-/// client read such a place (roblox-sim, two sessions alike; kit parity-backlog/probe/rojo-properties dup-tags): GetTags gives
+/// client read such a place (Roblox, two sessions alike; kit parity-backlog/probe/rojo-properties dup-tags): GetTags gives
 /// a and b, GetTagged counts the instance once, and one RemoveTag removes it
 #[test]
 fn a_tag_a_model_file_holds_twice_is_one_tag() {
@@ -4854,7 +4854,7 @@ fn scale_to_scales_effect_geometry() {
 }
 
 /// Model:ScaleTo scales a part on from its size before Size's 0.001-2048 hold, as long as the part keeps the size the model
-/// gave it and its parent (measured in a playing client, roblox-sim 0.747.0.7471481): an effect that grows a model from
+/// gave it and its parent (measured in a playing client, Roblox 0.747.0.7471481): an effect that grows a model from
 /// ScaleTo(~0) kept every part at 0.001 x 0.001 x 0.001 and then grew them as cubes, 47 studs across where the client's
 /// were 1.8 x 0.46 x 4.1, filling a cutscene's whole view.
 #[test]
@@ -12855,7 +12855,7 @@ fn an_edit_runs_message_out_and_script_errors_come_as_studios_edit_session_logs_
     }
 }
 
-/// Logger:Output and Logger:Log(MessageOutput) (LogService:GetLogger), as measured on roblox-sim 0.747 on a playing client and
+/// Logger:Output and Logger:Log(MessageOutput) (LogService:GetLogger), as measured on Roblox 0.747 on a playing client and
 /// a server (out of tools/parity/probes/logger_members.luau, whose capture leaves out print lines the engine writes): each
 /// writes a print line, fires its logger's MessageOut and each parent logger's with MessageOutput and LogService.MessageOut;
 /// a context fills the message's {key}s; a number is written as its text.
@@ -13450,7 +13450,7 @@ fn reflection_service_lists_the_dumps_classes_as_a_game_script_gets_them() {
     assert_eq!(reflected, 660);
 }
 
-/// ReflectionService's member queries as a game script gets them (measured in roblox-sim's 0.747 playing client and server,
+/// ReflectionService's member queries as a game script gets them (measured in Roblox 0.747 playing client and server,
 /// tools/parity/probes/reflection_members.luau): each class's members and then each superclass's, a name declared again listed
 /// once (Workspace:BreakJoints is Workspace's); every field of a property, method and event entry, DefaultValues of each kind
 /// made new each call; classes the data/reflection.json dump does not list (Player, UserGameSettings) answering; the filter's
@@ -14270,7 +14270,7 @@ fn a_spatial_query_pays_for_the_parts_it_meets() {
     assert!((12500.0..15500.0).contains(&numbers[7]), "a part among 23 others: {line}");
 }
 
-/// A cast stops at its first hit, as a playing client's does (roblox-sim, Studio 0.747, a headless client: 24 walls 2 studs apart
+/// A cast stops at its first hit, as a playing client's does (Studio 0.747, a headless client: 24 walls 2 studs apart
 /// behind a Raycast's hit 0.47 us against 0.42 for the wall alone, a Spherecast's 0.56 against 0.48, a Blockcast's 0.73 against 0.66,
 /// a Shapecast's alike): the parts behind it cost nothing, filtered out or not, but those a Raycast's walk tests in the grid cell
 /// of its hit (cost.rs RAY_TESTED). The parts before it that its filter leaves out cost
@@ -14602,7 +14602,7 @@ fn place_content_gives_a_places_services_their_stored_values() {
     assert!(warnings.iter().any(|line| line.contains("init.meta.json goes in the folder of its instance's path")), "{warnings:?}");
 }
 
-/// A place file's Lighting time loads as Roblox loads it (services/clock.rs; roblox-sim 0.747, a server and a client): a ClockTime
+/// A place file's Lighting time loads as Roblox loads it (services/clock.rs; Roblox 0.747, a server and a client): a ClockTime
 /// (`rojo build` writes a project's as ClockTime) sets the time of day, 14.5 reading 14:30:00, and a TimeOfDay "7" reads 07:00:00
 #[test]
 fn place_content_gives_lighting_its_time_of_day() {
@@ -14653,7 +14653,7 @@ fn http_enabled_option_wins_over_place_content() {
 }
 
 /// The Lighting of a place that saves none (or one without values) reads what a 0.747 server and client read at their scripts'
-/// first lines, before and after the load (roblox-sim, two sessions alike; kit issue-88-lighting): Brightness 1 (rbx-dom's
+/// first lines, before and after the load (Roblox, two sessions alike; kit issue-88-lighting): Brightness 1 (rbx-dom's
 /// default was 1.98125), LightingStyle Realistic and PrioritizeLightingQuality true (rbx-dom's Soft and false), ShadowColor
 /// (0.7, 0.7, 0.72) (none: black), and rbx-dom's for the rest. No child, no Clouds.
 #[test]
@@ -15540,7 +15540,7 @@ fn methods_new_in_0_747_report_themselves_as_not_emulated() {
 
 #[test]
 fn a_color3_tween_blends_its_channels_linearly() {
-    // Measured in roblox-sim's 0.747 client and server with live flags (tools/parity/probes/tween_color.luau, 1,485
+    // Measured in Roblox 0.747 client and server with live flags (tools/parity/probes/tween_color.luau, 1,485
     // channels bit-exact over every style and direction): each channel is a + (b - a) * eased in float32 on every class's
     // Color3 properties, so Back's overshoot goes below 0; the end is that blend at 1 (a hair off the goal itself) and a
     // reversed tween ends on the blend at 0, the start itself. Roblox's DFFlagStyleTransitionColorSpace, off since
@@ -15602,7 +15602,7 @@ fn a_color3_tween_blends_its_channels_linearly() {
     assert!(output.iter().any(|line| line.ends_with("ok")), "{output:?}");
 }
 
-/// The order a step goes over the tweens, and so the order of its Changed and Completed events (measured in roblox-sim's 0.747
+/// The order a step goes over the tweens, and so the order of its Changed and Completed events (measured in the harness's 0.747
 /// client and server and Studio 0.748's edit session, tools/parity/probes/tween_order.luau): from the list's end; Cancel and Pause
 /// leave a tween in its place, the step taking a cancelled one out where it reaches it (the list's last taking its place) and
 /// passing over a paused one; Play puts a tween last, out of its place first; a tween that loses its last property to another's
@@ -15891,7 +15891,7 @@ fn device_input_skips_walk_without_actions_and_tracks_held_keys() {
     assert_eq!(crate::services::input_actions::DELIVER_WALKS.with(|walks| walks.get()), 1, "only K press walked");
 }
 
-/// PhysicsService's collision group registry on a server (measured in roblox-sim's 0.747 server: tools/parity/probes/
+/// PhysicsService's collision group registry on a server (measured in Roblox 0.747 server: tools/parity/probes/
 /// collision_groups.luau and collision_group_args.luau): Default alone at the start, groups at the lowest free id, the
 /// masks a collidable pair gives, a rename, an unregister and the id a later group takes, the casts, the errors, the
 /// 32-group limit and the deprecated CreateCollisionGroup / GetCollisionGroups. A game that walks the groups each frame
@@ -15983,7 +15983,7 @@ fn collision_groups_register_collide_rename_and_unregister_on_a_server() {
 }
 
 /// A playing client reads the registry and may not change it: the name checks of Create and Remove come first, the
-/// argument casts before everything (measured in roblox-sim's 0.747 client); SetPartCollisionGroup works there. An edit
+/// argument casts before everything (measured in Roblox 0.747 client); SetPartCollisionGroup works there. An edit
 /// DataModel (ree's default mode, an edit-mode client too) may register.
 #[test]
 fn a_playing_client_reads_collision_groups_and_may_not_change_them() {
@@ -16031,7 +16031,7 @@ fn a_playing_client_reads_collision_groups_and_may_not_change_them() {
 /// A part's CollisionGroupId is its group's id while it is in the Workspace (-1 for a name that is not registered): worked
 /// out on the way in (inside a model), when its name changes there and when the groups change, over a script's id, and
 /// left as it is outside; each change fires Changed. CollisionGroup ignores "" and keeps 100 bytes. (Measured in
-/// roblox-sim's 0.747 server: tools/parity/probes/collision_group_args.luau.)
+/// Roblox 0.747 server: tools/parity/probes/collision_group_args.luau.)
 #[test]
 fn a_parts_collision_group_id_follows_the_registry_in_the_workspace() {
     use super::RunContext;
@@ -16229,7 +16229,7 @@ fn camera_writes_cost_what_a_client_spends() {
 }
 
 /// A group change works out every part's CollisionGroupId in the Workspace again, and costs the work clock what a server spends
-/// on that (roblox-sim, Studio 0.747: cost.rs COLLISION_GROUP_PART, COLLISION_GROUP_CHANGED): 1.7 ns a part whose id stays and
+/// on that (Studio 0.747: cost.rs COLLISION_GROUP_PART, COLLISION_GROUP_CHANGED): 1.7 ns a part whose id stays and
 /// 0.38 us more for each whose id changes, so a register or unregister beside 5,000 parts reads 8.5 us more than beside none,
 /// and with 1,000 of them in the group 380 more again (each read a flat 0.08 us). CollisionGroupSetCollidable works out no ids
 /// (its price: a_collidable_pair_change_costs_what_a_server_spends_on_the_groups_parts).
@@ -16336,7 +16336,7 @@ fn parts_coming_into_the_workspace_pay_for_the_collision_group_ids_they_take() {
 
 /// A group change works out the ids of the parts the spatial queries' broadphase holds, the Workspace's, and of the Terrain:
 /// the Workspace's other instances are not looked at, as a server's change costs next to nothing more beside 100,000 Folders
-/// (roblox-sim, Studio 0.747, a server Script, a register and an unregister timed together, the median of 11 samples: 1.8-3.4
+/// (Studio 0.747, a server Script, a register and an unregister timed together, the median of 11 samples: 1.8-3.4
 /// us beside nothing, 4.0-6.8 beside 100,000 Folders flat or in chains of 100, 5.5 beside 1,000 parts and 8.4-9.5 beside both,
 /// 94 beside 20,000 parts). 100 changes beside 100,000 Folders and 10 parts look at those 10 parts each, and the broadphase,
 /// made by the first change, walks nothing more; each change walked every instance of the Workspace before.
@@ -19201,7 +19201,7 @@ fn image_properties_read_an_editable_images_content_back() {
 }
 
 /// A game script's access to a property whose Read permit needs a capability it lacks raises naming that capability, before a child of
-/// the property's name is looked for and before a written value is cast (reflection.rs CAPABILITY_PROPERTIES; measured, roblox-sim
+/// the property's name is looked for and before a written value is cast (reflection.rs CAPABILITY_PROPERTIES; measured in Roblox
 /// 0.747, a client and a server: tools/parity/probes/capability_properties.luau, capability_property_names.luau): a write names the
 /// Read permit's capability whatever the Write permit needs, a property it reads whose Write permit needs one refuses a write naming
 /// that, and a property with no permit is no member. ree answered "is not a valid member" for the first, and "Property is read only"
@@ -19264,7 +19264,7 @@ fn hidden_properties_refuse_a_game_script_as_a_client_does() {
 
 /// A refused property write names the property's own type (an Instance property's class, ContentId, Rect2D), an Instance of another
 /// class raises in the cast's own words, before the property's own setter and its being read only, and a lower-case property is named
-/// as it was written (measured, roblox-sim 0.747, a client and a server: tools/parity/probes/property_types.luau).
+/// as it was written (measured in Roblox 0.747, a client and a server: tools/parity/probes/property_types.luau).
 #[test]
 fn a_refused_write_names_the_propertys_own_type() {
     let (lua, engine) = start_with(Options { mode: "play".into(), ..Options::default() });
@@ -19356,7 +19356,7 @@ fn the_edit_run_context_holds_a_plugins_capabilities() {
 }
 
 /// A Decal's ColorMap and ColorMapContent are its Texture and TextureContent under other names: a write of any of the four is read by
-/// the others and fires TextureContent's, Texture's, ColorMap's and ColorMapContent's events in that order (measured, roblox-sim 0.747,
+/// the others and fires TextureContent's, Texture's, ColorMap's and ColorMapContent's events in that order (measured in Roblox 0.747,
 /// a client and a server: tools/parity/probes/decal_color_map.luau). ree kept ColorMap apart.
 #[test]
 fn a_decals_color_map_is_its_texture() {
@@ -19383,7 +19383,7 @@ fn a_decals_color_map_is_its_texture() {
     );
 }
 
-/// A clone of an instance one of whose properties shows an EditableImage shows the image too, as a client's does (measured, roblox-sim
+/// A clone of an instance one of whose properties shows an EditableImage shows the image too, as a client's does (measured in Roblox
 /// 0.747, a client and a server: tools/parity/probes/image_clone.luau): its Content reads the image back (written or destroyed since),
 /// its string id reads "", and its own later writes drop only its own. ree's copy read the snapshot's file.
 #[test]
@@ -19411,7 +19411,7 @@ fn a_clone_shows_the_editable_image_its_template_shows() {
     );
 }
 
-/// An engine method called through its function value costs what its `:` call does (roblox-sim 0.747, a playing client, seven
+/// An engine method called through its function value costs what its `:` call does (Roblox 0.747, a playing client, seven
 /// sessions: FindFirstChild 0.072 / 0.073 us, GetChildren of five 0.128 / 0.121, GetPropertyChangedSignal 0.289 / 0.264;
 /// lua/raw.rs charge_value_call), a Rust method's, a base method's list and signal prices and a method in the engine's Luau
 /// alike, within the function's own call (cost.rs LUAU_HOSTCALL). The value's call was charged the function's call alone (0.03 us).
@@ -19455,7 +19455,7 @@ fn a_method_called_through_its_value_costs_what_its_colon_call_does() {
 }
 
 /// BindableEvent:Fire charges its arguments' copy as a playing 0.747 client spends on it (lua/bindable.rs fire_price: a 10-number
-/// table 0.51 us more than `Fire()`, a 1,000-byte string 0.20; roblox-sim, six sessions), BindableFunction:Invoke each copy of its
+/// table 0.51 us more than `Fire()`, a 1,000-byte string 0.20; Roblox, six sessions), BindableFunction:Invoke each copy of its
 /// arguments and of its callback's results twice (into the engine and back out: a 10-number table 0.80 us more on the client) and
 /// its callback's run (cost.rs BINDABLE_INVOKE: a callback returning at once 0.74 us); `Fire()` costs no more than before.
 #[test]

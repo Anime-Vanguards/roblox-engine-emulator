@@ -1,6 +1,6 @@
 //! Which properties a style styles on each class, and how a rule's value becomes a property's styled value.
 //!
-//! Measured in a 0.747 playing client and its server (roblox-sim, script identity 2; tools/parity/probes/style_values.luau,
+//! Measured in a 0.747 playing client and its server (Roblox, script identity 2; tools/parity/probes/style_values.luau,
 //! style_properties.luau, style_clamps.luau, style_tokens.luau, twice on each side; the lists are the client's own
 //! ReflectionService:GetStyledPropertyNames, data/styled-properties.txt):
 //!

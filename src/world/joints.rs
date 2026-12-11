@@ -6317,7 +6317,7 @@ fn listed_parts(engine: &Engine, setup: &Setup, listed: &[InstanceId]) -> Listed
 
 /// Workspace:JoinToOutsiders(objects, mode) with a mode that joins (All or Surface, which do the same; world/mod.rs reads the
 /// arguments): a Weld between each listed part and each part outside the list whose face its face touches (world/faces.rs, the
-/// rules), as a playing client and its server make them (roblox-sim, Studio 0.747, both alike: tools/parity/probes/
+/// rules), as a playing client and its server make them (Studio 0.747, both alike: tools/parity/probes/
 /// join_to_outsiders.luau):
 /// - The listed parts are [`listed_parts`]'. A listed part in the Workspace's world (not a WorldModel's, not out of the Workspace)
 ///   is welded to the parts of that world that are not listed, Terrain aside; two listed parts never to each other.

@@ -12,7 +12,7 @@ use super::{
 use crate::{Engine, InstanceId, instance as core};
 
 /// A clone copied instances one of whose properties showed an EditableImage (R.ShowsImage): the engine's Luau makes each copy show
-/// it too (services.luau), as a client's copy does (measured, roblox-sim 0.747: tools/parity/probes/image_clone.luau). Muted: the
+/// it too (services.luau), as a client's copy does (measured in Roblox 0.747: tools/parity/probes/image_clone.luau). Muted: the
 /// clone's price is the call's.
 pub(crate) fn image_cloned(engine: &Engine, pairs: &[(InstanceId, InstanceId)]) -> LuaResult<()> {
     let (hook, shown) = {

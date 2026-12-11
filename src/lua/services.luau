@@ -274,7 +274,7 @@ local function MoveDescendants(Self, Delta, Target, Pivot) -- (a Model's PivotTo
 	end
 	return Parts, #Descendants - Parts
 end
--- Measured (roblox-sim, Studio 0.746, 2026-11-07): after PivotTo the pivot is the target exactly, every call. Composing
+-- Measured (Studio 0.746, 2026-11-07): after PivotTo the pivot is the target exactly, every call. Composing
 -- Delta = Target * Pivot:Inverse() onto the old one instead let its float error compound: the inverse is the transpose, so a
 -- pivot scaled by s came back scaled by s squared, and a model pivoted every frame (an attack effect's spin) lost its
 -- rotation in about 25 frames (its start part went to [0 0 0; 0 1 0; 0 0 0], the parts it emitted to NaN).
@@ -383,7 +383,7 @@ local function ScaleEffect(Descendant, Ratio)
 		Descendant.StudsOffsetWorldSpace *= Ratio
 	end
 end
--- A model sizes each part it scales from the part's size at scale 1, in doubles, while the part keeps the size the model last gave it and its parent (measured in a playing client, roblox-sim 0.747: 4x1x10 at ScaleTo(1e-4) reads 0.001 each way, past Size's 0.001-2048 hold, and is 4x1x10 again at 1; 30 steps from 1e-4 to 1 end at 8x1x30 exactly);
+-- A model sizes each part it scales from the part's size at scale 1, in doubles, while the part keeps the size the model last gave it and its parent (measured in a playing client, Roblox 0.747: 4x1x10 at ScaleTo(1e-4) reads 0.001 each way, past Size's 0.001-2048 hold, and is 4x1x10 again at 1; 30 steps from 1e-4 to 1 end at 8x1x30 exactly);
 -- another Size, a clone, a nested model's own ScaleTo or leaving the model starts again from Size / scale: a part that leaves and comes back to the same parent before the next ScaleTo keeps it here, where the client drops it
 local HeldSizes = setmetatable({}, { __mode = "k" })
 Method("Model", "ScaleTo", Priced(function(Self, Scale)
@@ -407,7 +407,7 @@ Method("Model", "ScaleTo", Priced(function(Self, Scale)
 				Descendant.CFrame = Pivot * Scaled(Pivot:ToObjectSpace(Descendant.CFrame))
 				Descendant.PivotOffset = Scaled(Descendant.PivotOffset)
 			elseif Descendant:IsA("Model") then
-				-- (measured 2026-10-16: a nested model's stored pivot scales about the pivot like its parts; measured 2026-11-30 in a playing client, roblox-sim 0.747: its own scale goes with it, an inner model reading the outer ratio)
+				-- (measured 2026-10-16: a nested model's stored pivot scales about the pivot like its parts; measured 2026-11-30 in a playing client, Roblox 0.747: its own scale goes with it, an inner model reading the outer ratio)
 				local Inner = StoredPivot(Descendant); RawSet(Descendant, "Scale", Descendant:GetScale() * Ratio, "unsignalled")
 				if Inner then
 					StorePivot(Descendant, Pivot * Scaled(Pivot:ToObjectSpace(Inner)))
@@ -987,7 +987,7 @@ Method("Lighting", "GetMoonDirection", function(Self)
 	return Vector3.new(-Sun.X, -Sun.Y, Sun.Z)
 end)
 -- Lighting's GetMinutesAfterMidnight and SetMinutesAfterMidnight are services/clock.rs's, with TimeOfDay
--- and ClockTime: one second of the day (measured, roblox-sim 0.747, a server and a client). These lines keep
+-- and ClockTime: one second of the day (measured in Roblox 0.747, a server and a client). These lines keep
 -- the count of the two methods that stood here, so the lines below keep their numbers in recorded traces.
 --
 --
@@ -2820,9 +2820,9 @@ end)
 
 
 -- The data stores' and memory stores' synchronous members, a playing client's and a server's arguments alike (Studio 0.747 through
--- roblox-sim, whose stores' network members answer from its own Luau while their constructors and argument casts are the engine's:
+-- the capture harness, whose stores' network members answer from its own Luau while their constructors and argument casts are the engine's:
 -- tools/parity/probes/stores_sync.luau). Once its arguments pass, a client raises "DataStore can't be accessed from client" (measured with
--- the sim's own stores off, of an unpublished place and of a published one; with them on the sim's client makes a store). A store's name
+-- the harness's own stores off, of an unpublished place and of a published one; with them on the harness's client makes a store). A store's name
 -- and scope are string parameters (StringParam: 5 "5", true "true", a table
 -- "{}", a Vector3 "1, 2, 3", an Instance "Instance", an enum item its name, the engine's warning before a value that is no number):
 -- no name raises "Argument 1 missing or nil" and no scope is "global", "" raises "DataStore name can't be empty string" ("DataStore
@@ -3112,11 +3112,11 @@ R.FriendCount = function(Value)
 end
 
 -- Decal.ColorMap is its Texture under another name (derived.rs): a write drops an EditableImage Texture or TextureContent shows, and it
--- reads "" while one is shown, as Texture does (measured, roblox-sim 0.747: decal_color_map.luau)
+-- reads "" while one is shown, as Texture does (measured in Roblox 0.747: decal_color_map.luau)
 ContentSetter("Decal", "ColorMap", function(Self, Value) Unshow(Self, "Texture") return Value end)
 R.ContentGetter("Decal", "ColorMap", function(Self, Value) return if ShownImage(Self, "Texture") then "" else Value end)
 -- A clone of an instance one of whose properties shows an EditableImage shows the image too, written or destroyed since, and reads ""
--- for its string id (measured, roblox-sim 0.747: an ImageLabel, an ImageButton inside a Frame, a Decal, a MeshPart and a
+-- for its string id (measured in Roblox 0.747: an ImageLabel, an ImageButton inside a Frame, a Decal, a MeshPart and a
 -- SurfaceAppearance; image_clone.luau); its later writes reach the copy as the template's do
 R.OnImageClone(function(Original, Copy)
 	local Held = Extras[Original]
@@ -3140,7 +3140,7 @@ end)
 -- screen (0, -inset, width, height - inset), CoreUISafeInsets the screen below the bar (0, 0, width, height - inset), and
 -- TopbarSafeInsets the bar's band right of Roblox's buttons (TopbarInset.Min.X, -inset, width, 0); a client without a top bar answers
 -- the whole screen (0, 0, width, height) for each. The argument is an item, its name or its value; another value raises "Unable to cast
--- string to ScreenInsets", none "Argument 1 missing or nil" (measured, roblox-sim 0.747 with its core scripts, rendered 1280 x 720
+-- string to ScreenInsets", none "Argument 1 missing or nil" (measured in Roblox 0.747 with its core scripts, rendered 1280 x 720
 -- and 844 x 390 touch clients, and a client without them: tools/parity/probes/topbar_inset.luau).
 InsetArea = function(Insets)
 	local Name = CastEnum("ScreenInsets", Insets, 1).Name
@@ -3165,7 +3165,7 @@ end
 -- starts with On "OnFoo cannot be assigned to", any other "Foo is not a valid signal name, must start with 'On'", and each reads
 -- as no member. After Destroy (or its root's) every member raises "Collection does not exist". The root is cast first ("Unable to
 -- cast value to Object"), then the query ("Argument 1 missing or nil"; a number reads as its text), and a malformed query raises
--- QueryDescendants' words (measured, roblox-sim 0.747, a client and a server: tools/parity/probes/collection_handles.luau).
+-- QueryDescendants' words (measured in Roblox 0.747, a client and a server: tools/parity/probes/collection_handles.luau).
 local CollectionIds = setmetatable({}, { __mode = "k" })
 local Collections = {}
 local CollectionCallbacks = { OnAdded = true, OnRemoved = true, OnChanged = true, OnItemAdded = true, OnItemRemoved = true }
@@ -3313,7 +3313,7 @@ do
 	end
 end
 
--- Player:LoadCharacter and its family on a client: refused, all five with one text (measured, roblox-sim 0.747, a playing client:
+-- Player:LoadCharacter and its family on a client: refused, all five with one text (measured in Roblox 0.747, a playing client:
 -- tools/parity/probes/loopback/character_load.luau; LoadCharacterBlocking to code holding LocalUser: character_blocking.luau). A server
 -- loads (server.luau); an edit run reports them as not emulated.
 do
@@ -3328,7 +3328,7 @@ do
 	end
 	-- (LoadCharacterBlocking is guarded, lua/capabilities.rs EMULATED: a game script lacks its capability, LocalUser, on both sides
 	-- and gets the guard's text, measured. Code holding it, the command bar's identity 4 and up, gets the refusal above on a client
-	-- and a load on a server (server.luau), measured at identity 4 in roblox-sim 0.747: tools/parity/probes/character_blocking.luau
+	-- and a load on a server (server.luau), measured at identity 4 in Roblox 0.747: tools/parity/probes/character_blocking.luau
 	-- on a client; on a server src/server_tests.rs, as ree's server runs of a probe have no player while the capture's server has
 	-- its client's.)
 	-- Humanoid:EquipTool and UnequipTools (services/tools.rs), after a client's casts of their arguments (lua/arguments.rs

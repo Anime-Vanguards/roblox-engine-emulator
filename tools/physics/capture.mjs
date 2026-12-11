@@ -18,6 +18,7 @@ import { readPeFileVersion } from "./pe-version.mjs";
 import { followFrameClock, frameClockFailure, nativeJobTimeout, recoverTimeouts } from "./capture-recovery.mjs";
 import { birthMeasurement, heartbeatWait, isFrameDelta, stepMeasurement, timeResidue } from "./birth.mjs";
 import { atomic, cacheDirectory, cachedResidueSessions } from "./truth.mjs";
+import { HARNESS_ENV, HARNESS_FOLDER } from "./harness.mjs";
 import {
 	captureCacheDirectory,
 	captureCacheOff,
@@ -66,10 +67,10 @@ end`;
 // The native session remembers every tag. Its protocol allows up to 40 ASCII bytes.
 let clockRequestIndex = 0;
 function requestScale(value) {
-	return `local root = game:FindFirstChild("__RobloxSimCapture")
+	return `local root = game:FindFirstChild("${HARNESS_FOLDER}")
 if not root then
 	root = Instance.new("Folder")
-	root.Name = "__RobloxSimCapture"
+	root.Name = "${HARNESS_FOLDER}"
 	root.Parent = game
 end
 local request = Instance.new("Folder")
@@ -609,8 +610,8 @@ function resolveCaptureKeyEnv(manifest, items, { exe, studioExe, flags }) {
 	if (solver.flagFile && !flagFileSha256) return null;
 	const overrides = [
 		...normalizeFlagOverrides(flags?.overrides),
-		...(flags ? [] : normalizeFlagOverrides(process.env.ROBLOX_SIM_FLAG_OVERRIDES)),
-		...(manifest.trace ? ["ROBLOX_SIM_FAST_LOG=1", ...traceFlags.map(f => `${f}=True`)] : []),
+		...(flags ? [] : normalizeFlagOverrides(process.env[`${HARNESS_ENV}_FLAG_OVERRIDES`])),
+		...(manifest.trace ? [`${HARNESS_ENV}_FAST_LOG=1`, ...traceFlags.map(f => `${f}=True`)] : []),
 	];
 	const serverOnly = !manifest.timing && !manifest.calibration && items.length > 0 && items.every(s => s.context === "server");
 	const clients = serverOnly ? 0 : Math.max(1, ...items.map(s => s.clients ?? 1));
@@ -1047,7 +1048,7 @@ async function captureSession(manifest, items) {
 	attestStudio(studioExe);
 	// Every role reads the pinned flag file in place of the shared cache, then these overrides.
 	const flags = solver.flagFile ? pinnedFlagFile(solver, cacheDirectory()) : null;
-	if (flags) Object.assign(process.env, { ROBLOX_SIM_FLAG_FILE: flags.file, ROBLOX_SIM_FLAG_OVERRIDES: flags.overrides });
+	if (flags) Object.assign(process.env, { [`${HARNESS_ENV}_FLAG_FILE`]: flags.file, [`${HARNESS_ENV}_FLAG_OVERRIDES`]: flags.overrides });
 	const server = path.join(scratch, "server.luau");
 	fs.writeFileSync(server, serverScript(items, timing, birthWitness));
 	const place = path.join(scratch, "empty.rbxl");
@@ -1095,10 +1096,10 @@ fs.writeFile(args[2], roblox.serializePlace(roblox.deserializePlace(fs.readFile(
 	const sessionDir = path.join(scratch, "session");
 	// A solver-trace session runs on the frame clock like a scored take (the session tool since 2026-12-04 holds each frame until
 	// its Heartbeat has run, also in an --exploit session with the log on).
-	const clockArgs = timing ? ["--role-env", "ROBLOX_SIM_TIME_SCALE=", "--role-env", "ROBLOX_SIM_FRAME_CLOCK_SHARE="] : ["--frame-clock"];
+	const clockArgs = timing ? ["--role-env", `${HARNESS_ENV}_TIME_SCALE=`, "--role-env", `${HARNESS_ENV}_FRAME_CLOCK_SHARE=`] : ["--frame-clock"];
 	const sim = session(exe, ["session", place, "--studio", studioExe, "--clients", String(clients), ...(clients ? ["--launch-delay-ms", "500"] : []),
 		"--trim-every-s", "0", ...clockArgs, ...(solver.identity ? ["--identity", String(solver.identity)] : []),
-		...(tracing ? ["--exploit", "--role-env", "ROBLOX_SIM_FAST_LOG=" + traceLog] : []), "--server-script", server, "--session-dir", sessionDir], !timing && !calibration ? sessionDir : null);
+		...(tracing ? ["--exploit", "--role-env", `${HARNESS_ENV}_FAST_LOG=` + traceLog] : []), "--server-script", server, "--session-dir", sessionDir], !timing && !calibration ? sessionDir : null);
 	const errors = {};
 	let completed = 0, lastProgress = Date.now();
 	const clientReason = "The leading client acknowledged the frame clock and reproduced 60 Hz physical steps.";

@@ -1,6 +1,6 @@
 //! A StyleRule's Selector: its parse, a nested rule's composition with its ancestors', SelectorError, and matching an instance.
 //!
-//! Measured in a 0.747 playing client and its server (roblox-sim, script identity 2; tools/parity/probes/style_selectors.luau,
+//! Measured in a 0.747 playing client and its server (Roblox, script identity 2; tools/parity/probes/style_selectors.luau,
 //! style_nesting.luau, style_reach.luau, style_pseudo_edges.luau, style_selector_errors.luau, twice on each side; the client's
 //! own parse trees at identity 8 beside them, docs/engine.md "Styles"):
 //!

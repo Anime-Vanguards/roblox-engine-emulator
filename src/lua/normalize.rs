@@ -1,5 +1,5 @@
 //! `utf8.nfcnormalize` and `utf8.nfdnormalize` as a live client answers them, which is not Unicode's normalization
-//! (measured in roblox-sim's 0.747 client and server, tools/parity/probes/utf8_normalize.luau; docs/engine.md
+//! (measured in Roblox 0.747 client and server, tools/parity/probes/utf8_normalize.luau; docs/engine.md
 //! "utf8.nfcnormalize and utf8.nfdnormalize"):
 //!
 //! - nfd writes each code point's full canonical decomposition in place, with no canonical reordering, and a code point

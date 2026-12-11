@@ -728,7 +728,7 @@ pub fn copied_for(lua: &Lua, engine: &Engine, values: LuaMultiValue, height: usi
     Ok(out)
 }
 
-/// What BindableEvent:Fire's copy of its arguments costs a client past the call (roblox-sim 0.747, a headless playing client, six
+/// What BindableEvent:Fire's copy of its arguments costs a client past the call (Roblox 0.747, a headless playing client, six
 /// sessions of 15-sample medians of 200 calls, nothing connected, beyond `Fire()`'s 0.064 us): 0.133 us when it has arguments and
 /// 0.012 an argument (one number 0.145, three 0.169, ten 0.252; a boolean, an Instance or a Vector3 as a number), a string 0.02
 /// and 0.0106 ns a byte (10 bytes 0.015 more than a number, 1,000 0.057, 10,000 0.116, 100,000 1.09), a buffer 0.1 and its bytes

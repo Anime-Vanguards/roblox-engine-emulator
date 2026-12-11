@@ -271,7 +271,7 @@ pub struct PropertyInfo {
 }
 
 /// The range a property keeps a number in, a written one and a styled one alike (lua/convert.rs number_for, styles/cast.rs). Measured
-/// in a 0.747 playing client and its server (roblox-sim, script identity 2; tools/parity/probes/style_clamps.luau and
+/// in a 0.747 playing client and its server (Roblox, script identity 2; tools/parity/probes/style_clamps.luau and
 /// style_values.luau, twice on each side): an end is kept for a number past it, infinity too, and not-a-number stays (an int
 /// property's not-a-number is first its least value, which then reads as the lower end).
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -319,7 +319,7 @@ impl Limits {
 
 impl PropertyInfo {
     /// The type a client names when it refuses a value for the property ("Unable to assign property Attachment0. Attachment
-    /// expected, got table"): the engine's own type, an Instance-typed property's class. Measured, roblox-sim 0.747, two
+    /// expected, got table"): the engine's own type, an Instance-typed property's class. Measured in Roblox 0.747, two
     /// sessions of a client and two of a server: every property a game script reaches whose write can be refused for its type,
     /// 834 of them, each written 46 kinds of value (an Instance, content or datatype property) or 7 (the others).
     pub(crate) fn cast_type(&self) -> &str {
@@ -559,7 +559,7 @@ pub struct Restriction {
 /// declaring class, the property, the Read permit's capabilities, the Write permit's (None for no such permit), whether the property-name
 /// methods take it: [`Restriction::named`]), from data/reflection-security.json and data/reflection.json (tools/capability-properties.mjs
 /// writes data/capability-properties.rs). A playing client and a server answer a game script's
-/// access to each as the permits say (measured, roblox-sim 0.747, script identity 2: the 732 properties of 128 classes a game script
+/// access to each as the permits say (measured in Roblox 0.747, script identity 2: the 732 properties of 128 classes a game script
 /// reaches of the 1,607 data/reflection-security.json lists, the same on both): a read of one whose Read permit needs a capability it lacks raises
 /// "The current thread cannot read 'DataCost' (lacking capability LocalUser)", before a child of that name is looked for, and
 /// a write "The current thread cannot write 'DataCost' (lacking capability LocalUser)", naming the Read permit's capability
@@ -738,7 +738,7 @@ const EVENT_SUPPLEMENT: &[(&str, &[&str])] = &[
 // tools/parity/probes/player_members.luau), and loads its avatar's appearance (CanLoadCharacterAppearance true: a joining player's,
 // tools/parity/probes/loopback/character_load.luau). And where rbx-dom's differ from a client's: the Lighting of a place that saves
 // none, or saves one without values, reads Brightness 1, LightingStyle Realistic, PrioritizeLightingQuality true and ShadowColor
-// (0.7, 0.7, 0.72), where rbx-dom has 1.98125, Soft, false and none (roblox-sim 0.747, a Rojo-built place of each kind, its server at
+// (0.7, 0.7, 0.72), where rbx-dom has 1.98125, Soft, false and none (Roblox 0.747, a Rojo-built place of each kind, its server at
 // its script's first line and its client at a ReplicatedFirst script's first line, at Loaded and 60 frames on, two sessions alike;
 // the rest of rbx-dom's Lighting is what they read: docs/engine.md "Lighting a place does not save"). And a new ParticleEmitter's
 // Detail & Warp members ([`PROPERTY_SUPPLEMENT`]), as Studio 0.749.0.7491426 with the beta on reads them (tools/dump-reflection.luau).
@@ -857,7 +857,7 @@ const PROPERTY_SUPPLEMENT: &[(&str, &str, &str, &str, bool, bool)] = &[
     ("StarterPlayer", "CreateDefaultPlayerModule", "boolean", "bool", true, true),
     ("Model", "LevelOfDetail", "EnumItem", "ModelLevelOfDetail", true, true),
     // Player members rbx-dom 700 lacks that a game script reads (data/reflection-security.json's types and permits; values and writes
-    // measured, roblox-sim 0.747, a client's and a server's player: tools/parity/probes/player_members.luau), GuiService's
+    // measured in Roblox 0.747, a client's and a server's player: tools/parity/probes/player_members.luau), GuiService's
     // CoreGuiNavigationEnabled and VoiceChatInternal's VoiceChatState, which the dump leaves out of a game script's view (their
     // behaviours: services/mod.rs install_gui_and_input)
     ("Player", "AgeChecked", "EnumItem", "AgeCheckStatus", true, false),

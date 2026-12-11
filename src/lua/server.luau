@@ -1888,7 +1888,7 @@ RunRequest = ({ function(Handler, Request)
 end })[1]
 
 -- Characters: Player:LoadCharacter and its family, and the loads the engine makes itself (Players.CharacterAutoLoads: a joining
--- player's at its third frame, a dead one's after RespawnTime: services/players.rs). Measured in roblox-sim 0.747 sessions of a
+-- player's at its third frame, a dead one's after RespawnTime: services/players.rs). Measured in Roblox 0.747 sessions of a
 -- server and a client (tools/parity/probes/loopback/character_load.luau, character_spawn.luau, character_placement.luau,
 -- character_join.luau; docs/engine.md "Characters"):
 --

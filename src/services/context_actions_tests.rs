@@ -346,7 +346,7 @@ fn binds_and_unbinds_cancel_and_order_as_a_client() {
 
 /// A selection's start (a host's `selection_started`) cancels the top binding of each navigation key, in a client's order, as a bind
 /// of the keys would: a binding of several gets a Cancel for each, so does one of their UserInputType or PlayerActions item, and what
-/// a handler binds or unbinds meanwhile counts; inside a script's call they come before it returns (measured in roblox-sim 0.747
+/// a handler binds or unbinds meanwhile counts; inside a script's call they come before it returns (measured in Roblox 0.747
 /// clients, two sessions alike: U-CAS-NAV-CANCEL's nav4 and nav5, U01's stack3)
 #[test]
 fn a_selections_start_cancels_the_navigation_keys_top_bindings() {

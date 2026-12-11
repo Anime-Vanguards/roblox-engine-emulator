@@ -2884,7 +2884,7 @@ fn camera_values(state: &State, engine: &Engine, camera: InstanceId) -> Vec<(Nam
 
 /// A Camera in the world, outside any GUI (`id` is in the Workspace): not recorded itself, but what is parented to it is drawn
 /// in the world as Roblox draws it (local-only content, such as a game's client-only world folders), recorded as roots. Measured
-/// on a rendered 0.747 client (roblox-sim): the children of a Camera in the Workspace draw whether it is the CurrentCamera or
+/// on a rendered 0.747 client (Roblox): the children of a Camera in the Workspace draw whether it is the CurrentCamera or
 /// not, a direct child of the Workspace or in a Folder; a camera out of the Workspace draws none, the CurrentCamera too.
 fn is_world_camera(state: &State, engine: &Engine, id: InstanceId) -> bool {
     if !is_a(engine, state.dom.at(id).class, "Camera") {
@@ -5017,7 +5017,7 @@ fn sample_changes(inner: &mut Inner, state: &State, engine: &Rc<Engine>, lightin
 }
 
 /// The camera a client draws the frame from: the Workspace's CurrentCamera as the render step left it, wherever it is (in the
-/// Workspace, in a folder of it, with no parent, destroyed); None when it is nil. Measured on a rendered 0.747 client (roblox-sim:
+/// Workspace, in a folder of it, with no parent, destroyed); None when it is nil. Measured on a rendered 0.747 client (Roblox:
 /// each camera looking at a wall of its own colour, a marker whose colour flips each render step): a camera made current in a
 /// render step draws that frame, with that step's world; one with no parent made current in every render step draws every
 /// frame, though the simulation step puts another in its place each frame.

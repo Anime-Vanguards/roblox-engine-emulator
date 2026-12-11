@@ -1,4 +1,4 @@
-//! The Camera's methods that move it or look through it, as a playing client answers them (Studio 0.748, roblox-sim's
+//! The Camera's methods that move it or look through it, as a playing client answers them (Studio 0.748, the harness's
 //! headless and rendered clients and its server: tools/parity/probes/camera_units.luau, camera_cutoff.luau,
 //! camera_interpolate.luau).
 //!
@@ -36,7 +36,7 @@
 //!   camera mode other than scriptable.". A Focus write ends the tween (any camera's) at the next render step and InterpolationFinished
 //!   fires after its PreRender handlers' deferred work, CFrame and Focus as written; CameraType leaving Scriptable cancels
 //!   it, unfired; a new call replaces it, and the replaced one never fires (all measured). How it moves was reported, not
-//!   measured (neither roblox-sim's clients nor a Studio left alone run its step): only the CurrentCamera's tween steps,
+//!   measured (neither playing clients nor a Studio left alone run its step): only the CurrentCamera's tween steps,
 //!   at the start of each render step before the BindToRenderStep callbacks, by that step's delta; the position, the focus
 //!   point and the up vector go linearly, the camera aims from the position at the focus point (G3D's aim with that up),
 //!   Focus is the position plus 20 studs along the look, and InterpolationFinished fires once after the PreRender handlers

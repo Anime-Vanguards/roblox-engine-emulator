@@ -72,7 +72,7 @@ impl LuaExportsTable for ColorSequence {
                     super::datatype_price::COLOR_SEQUENCE_TABLE + super::datatype_price::COLOR_SEQUENCE_TABLE_KEYPOINT * count,
                 );
                 let times: Vec<f32> = keypoints.iter().map(|k| k.time).collect();
-                // (a colour outside 0 to 1 is refused, NaN let through: a client's, roblox-sim 0.747; prelude.luau keeps a colour
+                // (a colour outside 0 to 1 is refused, NaN let through: a client's, Roblox 0.747; prelude.luau keeps a colour
                 // given alone within them)
                 let outside = |c: f32| !(0.0..=1.0).contains(&c) && !c.is_nan();
                 check_sequence_times_then("ColorSequence", &times, || {

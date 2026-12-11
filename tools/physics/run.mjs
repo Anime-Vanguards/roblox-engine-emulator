@@ -13,6 +13,7 @@ import { runBatch } from "../parity/run.mjs";
 import { compareNativeBranches, nativeBranchEvidence, matchesWarm } from "./branch-scoring.mjs";
 import { here, scenarios, scenariosAsync, scenariosDirect, reeRun, studio, solver, digest, useSolver, oneClientCount } from "./scenario.mjs";
 import { attestedSession, solverTraceScene, throughQueue } from "./capture.mjs";
+import { HARNESS_ENV } from "./harness.mjs";
 import { useExpected, truthPath, atomic, budget, bytes, bytesAsync, cacheDirectory, cachedResidueSessions, publishCaptures, compactCorpus, decode, keepAcceptedTakes, prefetchTruths, protectFixture, readPrefetchedTimingTruth, readPrefetchedTruth, readTimingTruth, readTruth, recordedTimings, referenceLocation, restoreCapture, restoreStoredCapture, resumeTakes, storeMeasuredClocks, saveCaptures, timingTakes } from "./truth.mjs";
 import { partialMotionSummary } from "./partial-motion.mjs";
 import { pairedBoards } from "./solver-boards.mjs";
@@ -717,7 +718,7 @@ function traceCapture(items, opts, scratch) {
 	try { throughQueue(manifest, false); } catch (error) { failure = error; }
 	const written = [], empty = [];
 	for (const { s, n, raw, tag, section } of tracedTakes(items, opts.takes, scratch)) {
-		if (!section?.complete) throw new Error(`${tag}: the solver trace has no BEGIN/END markers. Check that ROBLOX_SIM_FAST_LOG reached the server.`);
+		if (!section?.complete) throw new Error(`${tag}: the solver trace has no BEGIN/END markers. Check that ${HARNESS_ENV}_FAST_LOG reached the server.`);
 		// An empty take is reported, never written as an empty .flog; the other takes and scenes still publish theirs.
 		if (!section.solved) { empty.push(emptyTrace(tag, section.armed ? [section.armed] : [])); continue; }
 		const target = path.join(out, s.name);

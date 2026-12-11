@@ -130,7 +130,7 @@ index d8574c3..047398e 100644
 +// once; ree keeps it to the frame's end, while the list of marked objects may point into it, so a frame that never ends (a loop that
 +// never yields until the script timeout) kept every page the collector freed: a string grown one letter at a time took a process past
 +// 2 GB in about a second while the heap (totalbytes, gcinfo) stayed at 2 MB, where a playing client and a server keep their memory flat
-+// (roblox-sim 0.747). The list's entries into the kept pages go first (their objects are collected), and so do its entries for a free
++// (Roblox 0.747). The list's entries into the kept pages go first (their objects are collected), and so do its entries for a free
 +// block (an object collected in a page still in use: its header reads LUA_TNIL until the block is made again, and a block made again
 +// has its header written whole), for an object no mark is on (a block made again into an object of a kind no touch marks) and repeats
 +// (a block made again into a marked object); what is left is each marked object once, so the marks coldclear clears and every count

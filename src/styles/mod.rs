@@ -1,7 +1,7 @@
 //! Styles: the StyleSheets, StyleRules, StyleDerives, StyleLinks and StyleQueries a client styles its GUI with, and the style pass
 //! that resolves them into the styled values GetStyled reads.
 //!
-//! Measured in a 0.747 playing client and its server (roblox-sim, script identity 2; tools/parity/probes/style_*.luau, twice on
+//! Measured in a 0.747 playing client and its server (Roblox, script identity 2; tools/parity/probes/style_*.luau, twice on
 //! each side; docs/engine.md "Styles"):
 //!
 //! - A rule's values, its transitions and a query's conditions are tables kept as the blobs a model file holds them in
@@ -532,7 +532,7 @@ pub(crate) fn non_interactable(state: &State, names: &Names, reflection: &Reflec
 }
 
 /// A GuiObject's GuiState: NonInteractable while it or a GuiObject above it is not Interactable (whether shown or not), else the
-/// state a layer's input stored (Hover, Press) or Idle. Measured in a 0.747 playing client and its server (roblox-sim, script
+/// state a layer's input stored (Hover, Press) or Idle. Measured in a 0.747 playing client and its server (Roblox, script
 /// identity 2; tools/parity/probes/style_gui_state.luau, style_reach.luau, twice on each side): a TextLabel in a Frame that is
 /// not Interactable is NonInteractable, and so is a hidden object that is not, or one in a hidden Frame.
 pub(crate) fn gui_state(state: &State, reflection: &Reflection, names: &Names, id: InstanceId) -> EnumItemId {

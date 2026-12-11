@@ -1,7 +1,7 @@
 --!nocheck
 -- Rust engine: the avatar rigs Roblox builds, for both sides (lua/stubs.rs R.Rigs loads this the first time a run builds one): the
 -- default R6 and R15 characters a server loads (server.luau "Characters"), the default Animate's values, the appearance put on a
--- loaded rig, and Players:CreateHumanoidModelFromDescription(Async)'s model (services.luau). Measured in roblox-sim 0.747 sessions
+-- loaded rig, and Players:CreateHumanoidModelFromDescription(Async)'s model (services.luau). Measured in Roblox 0.747 sessions
 -- of a server and a client (tools/parity/probes/loopback/character_r15.luau, character_r15_motors.luau, description_rigs.luau,
 -- description_rigs_motors.luau, tools/parity/probes/description_scales.luau; docs/engine.md "Characters"). Each rig is built once
 -- a run, out of the DataModel, and cloned.

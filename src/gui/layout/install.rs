@@ -120,7 +120,7 @@ fn lazy_layout_price(before: &super::Stats, after: &super::Stats, texts_read: bo
     LAZY_LAYOUT_PASS + LAZY_LAYOUT_OBJECT * objects as f64 + LAZY_LAYOUT_SIBLING * siblings as f64 + LAZY_LAYOUT_TEXT * texts as f64
 }
 
-// A client's lazy layout, measured in a rendered Studio 0.747 client (roblox-sim, notes/cost-calibration.md "Lazy reads"): the
+// A client's lazy layout, measured in a rendered Studio 0.747 client (Roblox, notes/cost-calibration.md "Lazy reads"): the
 // first computed-property read after a write in Heartbeat, less a first read after no write (about 8 us, which a read costs
 // whatever it lays out), 25 rounds a case, the geometric mean of two sessions (one ran 1.3 to 2.1x slower throughout on a
 // loaded machine). One card's inner frame resized among 100 / 300 / 1,000 cards of a grid (4 records stored, no sibling of

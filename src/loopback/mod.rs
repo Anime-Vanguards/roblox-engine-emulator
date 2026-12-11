@@ -400,7 +400,7 @@ pub fn recorded(engine: &Rc<Engine>) -> Rc<Engine> {
 }
 
 /// A loopback run with no harness starts each side from the place's own scripts, as a 0.747 play session starts a place's
-/// (roblox-sim, a Rojo-built place holding a LocalScript and a Legacy, Client and Server Script in each container; two captures,
+/// (Roblox, a Rojo-built place holding a LocalScript and a Legacy, Client and Server Script in each container; two captures,
 /// the same: docs/engine.md "Script starts and stops"). The server runs every enabled Script whose RunContext is Legacy under
 /// Workspace or ServerScriptService, and every one whose RunContext is Server anywhere (ServerStorage, ReplicatedStorage,
 /// ReplicatedFirst, Lighting and the Starter containers too). The client copies StarterPlayerScripts' children into its
@@ -533,7 +533,7 @@ const LOAD_ORDER: &[&str] = &[
     "StarterPack", "SoundService", "MaterialService", "Lighting",
 ];
 
-/// `starts` (scripts a client starts at its load) in the order a 0.747 client starts them (measured: roblox-sim, places `rojo
+/// `starts` (scripts a client starts at its load) in the order a 0.747 client starts them (measured: Roblox, places `rojo
 /// build` made with Client Scripts and LocalScripts in and under 12 services, folders two and three deep, two folders and two
 /// ScreenGuis in one parent, a Script holding a Script and one holding a Folder; the same order in two sessions of each and
 /// whatever the file's order or SignalBehavior: E12 in docs/engine.md). First what the services' containers hold, service by

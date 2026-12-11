@@ -4175,7 +4175,7 @@ fn a_recordings_team_colours_are_brick_color_numbers() {
     assert_eq!(mana.properties.get(&rbx_dom_weak::ustr("value")), Some(&Variant::Int64(10)), "{:?}", mana.properties);
 }
 
-/// Which frame a burst or a write made after the render belongs to (REC-EMIT-AFTER-RENDER; measured by ror P20 on roblox-sim's
+/// Which frame a burst or a write made after the render belongs to (REC-EMIT-AFTER-RENDER; measured by ror P20 on the harness's
 /// rendered 0.747 client on its exact frame clock, four sessions): a client spawns an Emit's particles at the frame's particle
 /// step, after its render-step bindings, so an Emit in a binding leaves in that frame and one after the frame's render (a
 /// Heartbeat handler) in the next, from where that frame's bindings put the emitter; a write in Heartbeat is drawn in the next
@@ -4298,7 +4298,7 @@ fn harness_summary(name: &str, harness: &str, children: &[(&str, &str)], server:
     String::from_utf8(bytes).expect("UTF-8")
 }
 
-/// `--identity 4` runs the harness's own code at the command bar's identity (scripts.rs HARNESS; measured, roblox-sim 0.747, a client
+/// `--identity 4` runs the harness's own code at the command bar's identity (scripts.rs HARNESS; measured in Roblox 0.747, a client
 /// and a server: tools/parity/probes/identity_four.luau): it writes RunContext (a change fires Source's Changed and signal, then
 /// RunContext's; a LocalScript keeps its own), makes a PluginAction but no Player, writes Lighting.LightingStyle, and what it spawns,
 /// defers and connects keeps the identity, whoever fires the handler; a script it starts runs at a game script's, a module's function
@@ -4429,7 +4429,7 @@ end
 "##;
 
 /// Issue 77: in a play run `--identity 4` runs the harness in the DataModel's Studio VM, a game script in the game's (measured,
-/// roblox-sim 0.747, a client and a server alike, three captures: tools/parity/probes/vm_split.luau): `_G` and `shared` are each
+/// Roblox 0.747, a client and a server alike, three captures: tools/parity/probes/vm_split.luau): `_G` and `shared` are each
 /// VM's, a function crosses as one that raises `Attempt to load a function from a different Lua VM`, and each VM loads its own copy
 /// of a module (its chunk at its requirer's identity: 4 for the harness's), a failing one and one that yields too. Without the
 /// option the harness is in the game's VM and shares all of it.
@@ -5076,7 +5076,7 @@ end
 }
 
 /// Which of the services a game script gets nil for Studio's own code gets, by its identity and side (measured: identity 4 on
-/// roblox-sim 0.747, 5 in a Studio 0.748 playtest; services/studio_view.rs SEEN), and which the DataModel holds for it from the start
+/// Roblox 0.747, 5 in a Studio 0.748 playtest; services/studio_view.rs SEEN), and which the DataModel holds for it from the start
 /// (CoreGui at both; StudioService and ScriptEditorService at 5)
 #[test]
 fn studio_code_gets_the_services_of_its_identity() {
@@ -5125,7 +5125,7 @@ end
     );
 }
 
-/// printidentity prints the calling thread's identity (measured: roblox-sim 0.747 at 4 and 2, a Studio 0.748 playtest's local plugin
+/// printidentity prints the calling thread's identity (measured: Roblox 0.747 at 4 and 2, a Studio 0.748 playtest's local plugin
 /// at 5, in edit too: tools/parity/probes/print_identity.luau): the harness's threads, what they spawn and the modules they require at
 /// its identity, a game script it starts at 2, a plugin's line followed by "Current asset id is -2"; an edit run's code at a plugin's
 /// 5, at 2 when the command line gives `--identity 2`; the prefix the last argument's text, "(null)" for one that is neither a string

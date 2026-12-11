@@ -2255,7 +2255,7 @@ fn unjoin_from_outsiders_takes_out_the_joints_to_unlisted_parts() {
 }
 
 /// Workspace:JoinToOutsiders(objects, mode) welds each listed part to each part outside the list whose face its face touches, as a
-/// playing client and its server do (roblox-sim, Studio 0.747; tools/parity/probes/join_to_outsiders.luau, whose client lines the
+/// playing client and its server do (Studio 0.747; tools/parity/probes/join_to_outsiders.luau, whose client lines the
 /// strings here are): the mode is cast before the list; a Weld named Weld under the listed part, Part0 the listed part, C0 its face
 /// (centre, Z out, negative zeros as a client gives them), C1 Part1.CFrame:Inverse() * (Part0.CFrame * C0); None makes nothing;
 /// a gap over 0.01, an overlap of 0.1 or less, a turn of 0.573 degrees, a Ball or a wedge's empty half make none; a joint or
@@ -2546,7 +2546,7 @@ fn make_joints_joins_touching_faces_by_their_surfaces() {
     );
 }
 
-/// What JoinToOutsiders costs the work clock, against a playing client's medians (roblox-sim, Studio 0.747; cost.rs JOIN_CAST and
+/// What JoinToOutsiders costs the work clock, against a playing client's medians (Studio 0.747; cost.rs JOIN_CAST and
 /// the rest): an empty list 7.6 us, one lone part 21.6, 100 lone 2 x 1 x 2 parts 6 studs apart 185 us, the same each on a part
 /// turned 45 degrees 395, each welded already 236, each on a part of its own 1,049 (100 welds), all on one part 967; ree within
 /// x0.6 to x1.5 of each (a method call's price alone, about 2 us, before JoinToOutsiders was emulated).
@@ -5288,7 +5288,7 @@ fn a_write_that_changes_several_links_pays_for_each_and_each_piece() {
 }
 
 /// An Anchored write of a part that links no other part costs a link change of its assembly of one, as a playing client's does
-/// (joints.rs lone_reanchored, cost.rs charge_link; roblox-sim, Studio 0.747, three sessions, the geometric mean of their medians: a
+/// (joints.rs lone_reanchored, cost.rs charge_link; Studio 0.747, three sessions, the geometric mean of their medians: a
 /// lone part's Anchored written at a frame's start 39 us more than its CastShadow, then in turn 4.6, 3.0 and 2.5 more; a part in a
 /// WorldModel alike, one in ReplicatedStorage as its CastShadow): beyond the same part's CastShadow, at a frame's start and in turn,
 /// in the Workspace and a WorldModel; in ReplicatedStorage nothing. It cost the write's price alone. Out of the Workspace in the
@@ -5346,7 +5346,7 @@ fn an_anchored_write_of_a_part_that_links_nothing_pays_a_link_change() {
 }
 
 /// A link change pays for the parts it gives another root, beyond the first of each side it re-roots, as a playing client's does
-/// (cost.rs link_rerooted, joints.rs Shape; roblox-sim, Studio 0.747, three sessions, the geometric mean of their medians: a free
+/// (cost.rs link_rerooted, joints.rs Shape; Studio 0.747, three sessions, the geometric mean of their medians: a free
 /// star of 1,000 parts alike, whose root is its last made leaf, that leaf's weld disabled at a frame's start 890 us and enabled
 /// again 286, where another leaf's cost 186 and 11; an anchored hub's arm of 100 parts disabled at a frame's start 548 us and
 /// enabled again in the frame 200, a leaf's 154 and 11): the free star's root leaf against another leaf at 200 leaves, and an
@@ -5424,7 +5424,7 @@ fn a_link_change_pays_for_the_parts_it_roots_elsewhere() {
 }
 
 /// A link that closes or opens a cycle among parts none of which is anchored changes no assembly and costs a link change alone, as a
-/// playing client's does (joints.rs Shape; roblox-sim, Studio 0.747, three sessions, the geometric mean of their medians: a free
+/// playing client's does (joints.rs Shape; Studio 0.747, three sessions, the geometric mean of their medians: a free
 /// star of 1,000 leaves, its hub the root, a weld between two leaves enabled at a frame's start 26 us, where a weld with no Part1
 /// costs 16; an anchored hub's 136 to 144): beyond a weld with no Part1 enabled at a frame's start, a free star's such weld
 /// LINK_CHANGED alone, an anchored star's the frame's and its assembly's prices too. ree charged the free star's assembly.
@@ -5489,7 +5489,7 @@ fn a_cycle_among_free_parts_changes_no_assembly() {
 }
 
 /// A link change of a two-part assembly costs what a playing client's does (cost.rs LINK_ASSEMBLY, LINK_SPLIT_FIRST,
-/// LINK_REJOINED_AFTER_JOIN; roblox-sim, Studio 0.747, three sessions, the geometric mean of their medians, each beyond the same
+/// LINK_REJOINED_AFTER_JOIN; Studio 0.747, three sessions, the geometric mean of their medians, each beyond the same
 /// write of a disabled weld): 12 pairs of an anchored part welded to an unanchored one, after another pair's weld enabled first in a
 /// frame, each weld taken out in turn and parented back: the first out (the frame's first split) 12.7 us, the third and later 5.1
 /// (each splits an assembly the frame had not changed, two pieces of one part), the first back 3.9; 300 such pairs' welds taken out
@@ -5592,7 +5592,7 @@ fn link_changes_of_two_part_assemblies_cost_what_a_clients_do() {
 }
 
 /// A write that splits off or joins many pieces costs what a playing client's does (cost.rs LINK_PIECE, link_assembly, LINK_PARALLEL;
-/// roblox-sim, Studio 0.747, three sessions, the geometric mean of their medians, beyond the same writes with the welds disabled):
+/// Studio 0.747, three sessions, the geometric mean of their medians, beyond the same writes with the welds disabled):
 /// an anchored hub's 100 unanchored leaves split off at a frame's start by their welds' Folder taken out, 300 us (each fresh piece
 /// pays LINK_PIECE and its own assembly's price, as a piece split off later in the frame pays LINK_PIECE), and 100 welds between
 /// two parts in a Folder parented back right after it was taken out, 235 us (each link beyond the first between parts another of
@@ -5672,7 +5672,7 @@ fn writes_that_split_or_join_many_pieces_cost_what_a_clients_do() {
 }
 
 /// A link change costs the assembly a playing client keeps (world/joints.rs mark_component; cost.rs LINK_PART, LINK_ANCHORED,
-/// LINK_KEPT_PARALLEL; roblox-sim, Studio 0.747, two or three sessions, the geometric mean of their medians, the whole write timed):
+/// LINK_KEPT_PARALLEL; Studio 0.747, two or three sessions, the geometric mean of their medians, the whole write timed):
 /// an anchored hub with one unanchored leaf and 1,000 more joints, the leaf's weld disabled after another link change in the frame:
 /// 1,000 Glue to unanchored parts 104 us (a client's Glue joins assemblies as a Weld does: 0.08 us a part), Welds to anchored parts
 /// 24 us (each an assembly of its own: 0.005 us a weld), Welds between the hub and the leaf made after the leaf's 3.4 us (the link
@@ -5935,7 +5935,7 @@ fn glue_that_leaves_costs_what_welds_do() {
 
 /// A weld between two parts that later-made welds also link costs a Part1 write what its Enabled write costs (world/joints.rs
 /// repointed: the order it named its pair in, from before the write): LINK_CHANGED alone, Part1 set to nil and back, beyond the
-/// same writes of a disabled weld between the two, as a playing client's (roblox-sim, Studio 0.747, three sessions: an anchored
+/// same writes of a disabled weld between the two, as a playing client's (Studio 0.747, three sessions: an anchored
 /// hub's leaf held by 1,001 welds, the first made re-pointed after another link change in the frame, 4.3 to 4.7 us where a
 /// disabled weld's costs 2.7 to 3.0; then disabled, 2.5 to 2.9 as before it was re-pointed). The write was charged a split, the
 /// frame's first split and LINK_KEPT_PARALLEL for each weld left (37.9 us), and the weld counted as the last made after it.
@@ -10558,7 +10558,7 @@ fn a_streaming_place_holds_an_assembly_to_its_focus_reach() {
     );
 }
 
-/// A server simulates every assembly whatever its players' foci: holding to them is a client's (roblox-sim's 0.747 server with the
+/// A server simulates every assembly whatever its players' foci: holding to them is a client's (Roblox 0.747 server with the
 /// game's streaming settings, 2026-11-30: cubes beside a focus it added and 4,200 and 12,700 studs from every focus fell alike from
 /// the same frame; ree's server held all but the focus's).
 #[test]
@@ -10602,7 +10602,7 @@ fn a_streaming_server_simulates_beyond_its_players_foci() {
 /// A model pivoted every frame, as an attack effect's spin pivots one (`PivotTo(originalPivot * CFrame.fromOrientation(0, yaw, 0))`),
 /// keeps its rotation: the pivot is the target after each PivotTo, as a client keeps it. ree stored `Delta * Stored`, whose float
 /// error the transposed inverse squared each call, and such an effect lost its rotation in about 25 frames: its start part read
-/// [0 0 0; 0 1 0; 0 0 0] and the bezier parts it emits went NaN. Measured in a playing client (roblox-sim, Studio 0.746,
+/// [0 0 0; 0 1 0; 0 0 0] and the bezier parts it emits went NaN. Measured in a playing client (Studio 0.746,
 /// 2026-11-07): the pivot equals the target after all 120 steps, the parts stay orthonormal within 1.2e-7.
 #[test]
 fn a_model_pivoted_every_frame_keeps_its_rotation() {
@@ -10720,7 +10720,7 @@ fn a_jointed_rig_moved_part_by_part_keeps_its_roots_rotation() {
 /// What a script writes is stored as a client stores it: Vector3s and CFrames exactly (lune's own conversion rounded each
 /// fraction to 1/65536), and a part's CFrame, a joint's C0 and a BulkMoveTo orthonormalized as `CFrame:Orthonormalize()` gives
 /// it once it is off by more than 1e-5 (a mirror kept), identity for a rotation with a zero column; a model's WorldPivot keeps
-/// what is written. The expected values are what a playing client read back (roblox-sim, Studio 0.746, 2026-11-07).
+/// what is written. The expected values are what a playing client read back (Studio 0.746, 2026-11-07).
 #[test]
 fn a_parts_cframe_is_orthonormalized_as_a_client_stores_it() {
     check(
@@ -11008,7 +11008,7 @@ fn the_player_mouse_is_made_on_the_first_get_mouse() {
     );
 }
 
-/// The PlayerMouse's ray reads cost the work clock what a playing client spent on them beyond a plain read (roblox-sim, Studio
+/// The PlayerMouse's ray reads cost the work clock what a playing client spent on them beyond a plain read (Roblox, Studio
 /// 0.747, cost.rs MOUSE_RAY): a miss 0.44 us for Target and 0.64 for Hit, whatever lies off the ray; a hit 0.68 and 0.90; 24 parts
 /// under TargetFilter across the ray 3.13 and 3.76 (each scene's parts taken into the spatial index first: the mouse sees no others). A
 /// read takes nothing into the spatial index: GetLargestCutoffDistance misses a part that just entered the Workspace after one, and
@@ -11098,7 +11098,7 @@ fn player_mouse_rays_cost_what_a_client_spent() {
 }
 
 /// Reading the PlayerMouse's Icon, UnitRay and Origin costs the work clock what a playing client spent on them beyond a plain read of
-/// the mouse (X) (roblox-sim, Studio 0.747, a headless client; cost.rs MOUSE_ICON, MOUSE_UNIT_RAY, MOUSE_ORIGIN): Icon 4.49 us, with an
+/// the mouse (X) (Studio 0.747, a headless client; cost.rs MOUSE_ICON, MOUSE_UNIT_RAY, MOUSE_ORIGIN): Icon 4.49 us, with an
 /// Icon set or not, UnitRay 0.06 and Origin 0.09.
 #[test]
 fn player_mouse_icon_unit_ray_and_origin_cost_what_a_client_spent() {
@@ -11601,7 +11601,7 @@ fn camera_largest_cutoff_distance_and_the_spatial_index() {
     run(&lua, &engine, r##"assert(string.format("%.3f", shared.CutoffCamera:GetLargestCutoffDistance({})) == "10.000")"##);
 }
 
-/// GetLargestCutoffDistance costs the work clock what a playing client spent on it (roblox-sim, Studio 0.747, cost.rs CUTOFF_CALL):
+/// GetLargestCutoffDistance costs the work clock what a playing client spent on it (Studio 0.747, cost.rs CUTOFF_CALL):
 /// 1.12 us for five rays that miss, with 5,000 parts off them as with none, and 1.80 when each meets a wall (it read a flat 0.07). Its
 /// rays read the spatial queries' broadphase, so 100 calls walk nothing of the Workspace (each call walked every part of it), and a
 /// part written in between is seen at once.
@@ -13530,7 +13530,7 @@ fn script_errors_refused_writes_and_failed_conversions_cost_what_a_client_spends
 }
 
 /// A property access refused for a capability costs what a client spends on it (cost.rs CAPABILITY_READ_REFUSED,
-/// CAPABILITY_WRITE_REFUSED, CAPABILITY_CALL_REFUSED; measured, roblox-sim 0.747, two client and two server sessions): a read 3.68 us
+/// CAPABILITY_WRITE_REFUSED, CAPABILITY_CALL_REFUSED; measured in Roblox 0.747, two client and two server sessions): a read 3.68 us
 /// in all, a write 3.91, an IsPropertyModified, ResetPropertyToDefault or GetStyled refusal 4.17-4.27, a GetPropertyChangedSignal
 /// refusal a read's more than an unknown name's. ree charged an unknown member's price for each.
 #[test]
@@ -14881,7 +14881,7 @@ fn the_grids_units_follow_the_assemblies_through_random_rounds() {
 }
 
 /// Later changes of an assembly the frame changed before cost what a playing client spends on them (I-LEFT-4; cost.rs
-/// LINK_SPLIT_LATER and after; roblox-sim 0.747, four sessions, anchored hubs of 4 to 1,000 leaves and free ones of 10 to 1,000):
+/// LINK_SPLIT_LATER and after; Roblox 0.747, four sessions, anchored hubs of 4 to 1,000 leaves and free ones of 10 to 1,000):
 /// after another assembly's weld enabled first in the frame and a leaf's weld disabled, a second leaf's disabled costs
 /// LINK_SPLIT_AGAIN more, a third's LINK_SPLIT_THIRD and a fourth's LINK_SPLIT_LATER, the first leaf's enabled again
 /// LINK_REJOINED_AFTER_JOIN, the second's LINK_REJOINED_LATER, and a leaf whose weld was disabled a frame before enabled

@@ -547,7 +547,7 @@ fn get_member(lua: &Lua, engine: &Rc<Engine>, id: InstanceId, class: ClassId, na
 }
 
 /// A read or a write the running code lacks the capability for (reflection.rs CAPABILITY_PROPERTIES): "The current thread cannot read
-/// 'DataCost' (lacking capability LocalUser)", raised as the engine raises, without a position (measured, roblox-sim 0.747, a
+/// 'DataCost' (lacking capability LocalUser)", raised as the engine raises, without a position (measured in Roblox 0.747, a
 /// client and a server), and what a client spends on it beside the error's own price (cost.rs CAPABILITY_READ_REFUSED,
 /// CAPABILITY_WRITE_REFUSED)
 fn refused<T>(engine: &Engine, action: &str, name: NameId, capability: &str) -> Result<T, Flow> {
@@ -620,7 +620,7 @@ pub fn assign(lua: &Lua, engine: &Rc<Engine>, id: InstanceId, key: &LuaValue, va
 
 /// A refused write's error, naming a deprecated lower-case property as the script wrote it, which the cast names by the property it
 /// stands for ("Unable to assign property maxTorque. Vector3 expected, got table", "Expected BasePart got Folder for Glue.part1.":
-/// measured, roblox-sim 0.747, a client and a server, every such property a game script reaches, 13 of them: property_types.luau).
+/// measured in Roblox 0.747, a client and a server, every such property a game script reaches, 13 of them: property_types.luau).
 fn alias_refused(engine: &Engine, id: InstanceId, key: &LuaValue, flow: Flow) -> Flow {
     let Flow::Error(mut error) = flow else { return flow };
     let LuaValue::String(written) = key else { return Flow::Error(error) };
@@ -772,7 +772,7 @@ fn assign_member(lua: &Lua, engine: &Rc<Engine>, id: InstanceId, key: &LuaValue,
             if info.read_only && write != WriteGate::Granted {
                 // (the value is cast first, as for a property it may write: `ClassName = {}` raises "string expected, got table",
                 // `AbsoluteSize = 5` "Vector2 expected, got number", and a value it casts "Property is read only"; a number property
-                // takes any value; measured, roblox-sim 0.747, a client and a server: capability_property_names.luau)
+                // takes any value; measured in Roblox 0.747, a client and a server: capability_property_names.luau)
                 convert::coerce(lua, engine, &info, value)?;
                 return raise(format!("Unable to assign property {}. Property is read only", key_text(key)));
             }
@@ -1717,7 +1717,7 @@ pub fn clone(engine: &Engine, id: InstanceId) -> Option<InstanceId> {
             return None;
         }
         // (a playing client and a server copy no Player, its Archivable true or not: Clone answers nil, at identity 2 and 4 alike;
-        // measured, roblox-sim 0.747, tools/parity/probes/player_new.luau. The edit run context, not measured, copies one.)
+        // measured in Roblox 0.747, tools/parity/probes/player_new.luau. The edit run context, not measured, copies one.)
         if !engine.options.edit_mode() && &*engine.reflection.class(state.dom.at(id).class).name == "Player" {
             return None;
         }
@@ -1960,7 +1960,7 @@ fn property_name_arg(engine: &Engine, id: InstanceId, args: &Args, method: &str)
     // (a property with a permit a game script lacks, reflection.rs CAPABILITY_PROPERTIES: a BinaryString is none of theirs;
     // IsPropertyModified refuses a property with no Write permit as read only before it looks at the Read permit's capabilities,
     // ResetPropertyToDefault names what a write lacks (the Read permit's capability, else the Write permit's) before it refuses a read-only
-    // one, and GetStyled names the Read permit's; measured, roblox-sim 0.747, a client and a server: Instance's DataCost, RobloxLocked,
+    // one, and GetStyled names the Read permit's; measured in Roblox 0.747, a client and a server: Instance's DataCost, RobloxLocked,
     // UniqueId, SourceAssetId and ClassName, GuiBase2d.ClippedRect, Chat.LoadDefaultChat, HttpService.HttpEnabled, Lighting.LightingStyle,
     // AudioEmitter.AngleAttenuation; tools/parity/probes/capability_property_names.luau)
     let name = engine.reflection.name_id_bytes(&text);
@@ -2058,7 +2058,7 @@ fn attribute_to_lua(lua: &Lua, engine: &Engine, value: &Value) -> LuaResult<LuaV
 
 /// WaitForChild: the existing child, or yields until a child takes the name, the timeout passes, or forever (with the
 /// "Infinite yield possible" warning after 5 s), resuming at the next wait / delay / spawn resumptions (scheduler.rs
-/// wait_for_child). A timeout of 0 or less raises "illegal argument #2 (timeOut must be greater than 0)" (measured, roblox-sim
+/// wait_for_child). A timeout of 0 or less raises "illegal argument #2 (timeOut must be greater than 0)" (measured in Roblox
 /// 0.747: tools/parity/probes/waiter_expiry.luau). A nil name raises "Argument 1 missing or nil"; a thread that cannot yield
 /// gets an existing child and raises `thread is not yieldable` for a missing one, whatever its timeout (in this order, and
 /// without a position: measured in a 0.747 playing client and server, tools/parity/probes/yield_refused.luau).
@@ -2376,7 +2376,7 @@ fn install_base(behaviors: &mut Behaviors, reflection: &crate::Reflection) {
     }));
     let clone_method = method(|lua, engine, id, _| {
         // A service cannot be cloned (`Lighting cannot be cloned`, `Players cannot be cloned`), but Instance.new's, and one a place
-        // does not save answers nil (RunService, Stats, NetworkClient, PathfindingService: measured, roblox-sim 0.747, a client and a
+        // does not save answers nil (RunService, Stats, NetworkClient, PathfindingService: measured in Roblox 0.747, a client and a
         // server, every service the DataModel lists and 15 others, the class's `serialized` telling the two apart in each:
         // tools/parity/probes/starting_tree.luau); nor can the DataModel, nor a settings root (`Global Settings cannot be cloned`,
         // `GlobalBasicSettings cannot be cloned`: services/settings.rs)
@@ -2596,7 +2596,7 @@ fn install_base(behaviors: &mut Behaviors, reflection: &crate::Reflection) {
         Ok(values([LuaValue::String(lua.create_string(format!("RUR_{serial}"))?)]))
     }));
     // GetStyled(name): a styled property's own value where it differs from the class default, else the value the last style pass
-    // resolved, else the default; any other property as a script reads it (styles/mod.rs get_styled). Measured, roblox-sim 0.747, a
+    // resolved, else the default; any other property as a script reads it (styles/mod.rs get_styled). Measured in Roblox 0.747, a
     // client and a server: tools/parity/probes/style_modified.luau, style_values.luau, style_signals.luau. GetStyled(name, selector)
     // reads a pseudo-instance's (`::UICorner`) or, for blank text, the instance's own, with the errors styles/pseudo.rs lists
     // (style_pseudo.luau, style_extras.luau).
@@ -2692,7 +2692,7 @@ fn stored_name(engine: &Engine, id: InstanceId, name: NameId) -> NameId {
 
 /// Whether an instance's own value of `name` differs from its class's default: what IsPropertyModified answers. A written default, or
 /// a value written and then set back to it, is no modification; a value equal to what a style gives is one; a TextButton's own grey
-/// BackgroundColor3 is its default, a written white one not (measured, roblox-sim 0.747, a client and a server:
+/// BackgroundColor3 is its default, a written white one not (measured in Roblox 0.747, a client and a server:
 /// tools/parity/probes/style_modified.luau). A clone, a model file's value and a replicated one count alike.
 fn differs_from_default(state: &State, id: InstanceId, name: NameId) -> bool {
     let instance = state.dom.at(id);
@@ -2704,7 +2704,7 @@ fn differs_from_default(state: &State, id: InstanceId, name: NameId) -> bool {
 }
 
 /// Properties a client keeps no default of: IsPropertyModified answers false whatever was written, and ResetPropertyToDefault raises
-/// "Variant cast failed" (measured, roblox-sim 0.747, a client's and a server's player: tools/parity/probes/player_members.luau)
+/// "Variant cast failed" (measured in Roblox 0.747, a client's and a server's player: tools/parity/probes/player_members.luau)
 fn no_default(engine: &Engine, id: InstanceId, name: NameId) -> bool {
     engine.reflection.name(name) == "FrustumStreaming" && engine.reflection.is_a(engine.state.borrow().dom.at(id).class, "Player")
 }

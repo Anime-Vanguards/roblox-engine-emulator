@@ -132,7 +132,7 @@ fn marking_a_loaded_engine_chunk_revokes_its_cold_code() {
 /// A frame that never ends gives back the pages its collector frees (patches/luau/31-cold-pages-in-long-frames.patch). While cold
 /// touches are tracked, a page of collected objects waits for the next frame, since the list of marked objects may point into it,
 /// and a loop that never yields kept every one: a string grown one letter at a time took `ree run` past 2 GB in about a second while
-/// gcinfo read 2 MB. A playing client and a server keep their memory flat through such loops (roblox-sim 0.747, captured twice each:
+/// gcinfo read 2 MB. A playing client and a server keep their memory flat through such loops (Roblox 0.747, captured twice each:
 /// 5 GB of collected strings, tables and closures in one resumption, gcinfo under 1 MB, private bytes unchanged). The VM's allocator
 /// counts the kept pages, so a limit 48 MB above the heap ends this loop with a memory error when they are kept to the frame's end;
 /// the loops free about 600 MB.

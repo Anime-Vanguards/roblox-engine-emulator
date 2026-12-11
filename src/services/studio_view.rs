@@ -1,6 +1,6 @@
 //! What Studio's own code sees of the services Studio keeps for it, in a play run (issue 78): the harness's own code at `--identity 4`
 //! (the command bar's) or `--identity 5` (a plugin's), what it spawns and the modules it requires. A game script gets nil for every one
-//! (services/mod.rs HIDDEN_SERVICES); Studio's own code gets some, by every route. Measured: identity 4 on roblox-sim 0.747 (a playing
+//! (services/mod.rs HIDDEN_SERVICES); Studio's own code gets some, by every route. Measured: identity 4 on Roblox 0.747 (a playing
 //! client's and a server's job, two captures each), identity 5 in a Studio 0.748 playtest (a local plugin in its server and client, two
 //! playtests): tools/parity/probes/plugin_services.luau.
 //!
@@ -28,7 +28,7 @@ const FIVE_CLIENT: u8 = 4;
 const FIVE_SERVER: u8 = 8;
 
 /// The services Studio's own code gets in a play run where a game script gets nil, with who gets each ([`FOUR_CLIENT`]...): of every
-/// service a game script gets nil for, those GetService answers at identity 4 (roblox-sim 0.747) and 5 (Studio 0.748) on a playing
+/// service a game script gets nil for, those GetService answers at identity 4 (Roblox 0.747) and 5 (Studio 0.748) on a playing
 /// client and a server. Sorted.
 const SEEN: &[(&str, u8)] = &[
     ("ClusterPacketCache", FOUR_SERVER | FIVE_SERVER),

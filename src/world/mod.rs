@@ -762,7 +762,7 @@ pub fn install(engine: &Rc<Engine>) {
             Ok(none())
         }));
     }
-    // Workspace:JoinToOutsiders(objects, jointType) (a playing client and its server alike, roblox-sim 0.747: tools/parity/probes/
+    // Workspace:JoinToOutsiders(objects, jointType) (a playing client and its server alike, Roblox 0.747: tools/parity/probes/
     // join_to_outsiders.luau): the mode is cast first, as an enum argument is (JointCreationMode: an item, an item's exact name, a
     // number cut toward zero to an item's value, so 0.5 and -0.5 are All, 1.5 Surface, 2.9 None, and 3, -1, NaN and infinities are
     // refused; nil or none "Argument 2 missing or nil", anything else "Unable to cast <what it is> to JointCreationMode", named as

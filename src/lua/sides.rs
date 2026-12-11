@@ -1,6 +1,6 @@
 //! The methods one side of a game refuses: a server's on a client, a client's on a server ([`REFUSALS`]).
 //!
-//! Measured in a 0.747 playing client and its server (roblox-sim, script identity 2): every method data/reflection.json lets a game
+//! Measured in a 0.747 playing client and its server (Roblox, script identity 2): every method data/reflection.json lets a game
 //! script call but Instance's, 1,257 of 1,372 reached on a client and 1,248 on a server, with arguments their casts take, and each
 //! refused one again with other values its casts take, with fewer arguments and in a thread that cannot yield, twice
 //! (tools/parity/probes/side_refusals.luau). A 0.748 client and server raise the same. Data store and messaging calls were measured in

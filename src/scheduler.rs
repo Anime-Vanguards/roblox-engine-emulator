@@ -39,7 +39,7 @@ use super::{
 /// tools/parity/probes/deferred_chains.luau, deferred_points.luau).
 pub const MAX_REENTRANCY: u32 = 80;
 
-/// Roblox's cut of deferred work that keeps growing, as a playing client and a server make it (measured, Studio 0.747, roblox-sim,
+/// Roblox's cut of deferred work that keeps growing, as a playing client and a server make it (measured, Studio 0.747,
 /// two captures each alike: tools/parity/probes/changed_contest.luau, changed_fanout.luau, deferred_fanout.luau,
 /// deferred_fanout_shape.luau, deferred_fanout_rule.luau). A flush that runs its queue until it is empty runs it in rounds,
 /// each round the jobs queued when it starts (what they queue is the next round's). A round that holds at least twice the jobs
@@ -338,7 +338,7 @@ pub enum Phase {
     Simulation,
     Heartbeat,
     /// A host's input on a client: the frame's pointer movement and what it hovers and presses, at the render step's start,
-    /// before the bindings. Measured in a 0.747 client (roblox-sim native input, two sessions; ST4b st4_order): a move's
+    /// before the bindings. Measured in a 0.747 client (native input, two sessions; ST4b st4_order): a move's
     /// MouseEnter, InputBegan, Changed "GuiState" and UserInputService.InputChanged run before the bindings, which and
     /// RenderStepped still read the styled values of before; the GuiState stored here restyles at the frame's state pass, after
     /// the PreRender handlers (styles::state_pass)
@@ -1509,7 +1509,7 @@ impl Scheduler {
     /// after 60 to 160 ms of work in their frame count from the call), and come due at the engine's timer step ([`engine_timers`]) on
     /// what elapsedTime() reads: the host's coarse tick (about 1 ms on the PC measured, so up to 4 ms behind os.clock; 15.6 ms
     /// where no process asked for a finer one), which ends a few of them a frame before or after a task.delay of the same length
-    /// (roblox-sim 0.747, a client and a server, 1,200 lifetimes: the frames elapsedTime() gives match 98 %, os.clock's 95 %; one
+    /// (Roblox 0.747, a client and a server, 1,200 lifetimes: the frames elapsedTime() gives match 98 %, os.clock's 95 %; one
     /// server run of 2026-11-29 ended 14 up to 10.9 ms early). ree's clock has no tick: they end where os.clock says.
     fn schedule_engine(&mut self, delay: f64, job: EngineJob) {
         let started = self.call_time();
@@ -1525,7 +1525,7 @@ impl Scheduler {
     }
 
     /// Debris:AddItem: the engine's timer step destroys `item` once `lifetime` has passed ([`Self::schedule_engine`]); a lifetime of
-    /// 0 or less at the next step, never in the call (measured, roblox-sim 0.747, a client and a server:
+    /// 0 or less at the next step, never in the call (measured in Roblox 0.747, a client and a server:
     /// tools/parity/probes/waiter_expiry.luau)
     pub fn add_debris(&mut self, item: InstanceId, lifetime: f64) {
         self.schedule_engine(lifetime, EngineJob::Debris(item));
@@ -1537,7 +1537,7 @@ impl Scheduler {
     }
 
     /// A script's task.delay / task.wait: it counts from the moment of the call and resumes at the first resumption
-    /// phase at least that far on (measured in roblox-sim's Studio 0.746 client and server,
+    /// phase at least that far on (measured in Studio 0.746 client and server,
     /// tools/parity/probes/task_delay_time.luau: 5,000 delays and waits from Heartbeat and RenderStepped handlers and
     /// resumed threads; the phase's time is read just before its first thread). A delay of whole frames started after
     /// any script work in a frame so takes one frame more, and task.wait returns a little less than whole frames.
@@ -2969,7 +2969,7 @@ fn run_timers_in(lua: &Lua, engine: &Rc<Engine>, legacy: bool, limit: Option<f64
         TimerFlush::OncePass => {
             // A server's spatial index takes in what entered the Workspace (since its physics step) right after the task.wait /
             // task.delay resumptions, before their deferred pass; it steps no physics there (an unanchored part made at the
-            // resumptions has not fallen by the Heartbeat). A client takes them in at its physics step only. Measured in roblox-sim
+            // resumptions has not fallen by the Heartbeat). A client takes them in at its physics step only. Measured in Roblox
             // (Studio 0.747, a server whose client ran in a process of its own; six sessions): GetLargestCutoffDistance, which takes
             // nothing in, sees a part made at PostSimulation, at a task.wait or a task.delay resumption from that pass on, one made in
             // the pass from a later physics step; tools/parity/probes/camera_cutoff.luau.
@@ -2977,7 +2977,7 @@ fn run_timers_in(lua: &Lua, engine: &Rc<Engine>, legacy: bool, limit: Option<f64
             if server {
                 crate::luau_profile::engine_step("physics", || crate::world::broadphase::index_parts(engine));
                 // A server's style pass: after the task.wait / task.delay resumptions and before the deferred threads they leave (a
-                // thread they deferred reads the new styles), its signals after the Heartbeat handlers (measured, roblox-sim 0.747, a
+                // thread they deferred reads the new styles), its signals after the Heartbeat handlers (measured in Roblox 0.747, a
                 // server's game script: tools/parity/probes/style_signals.luau; styles/resolve.rs holds them back)
                 crate::styles::pass(engine);
             }
@@ -3007,7 +3007,7 @@ fn run_timers_in(lua: &Lua, engine: &Rc<Engine>, legacy: bool, limit: Option<f64
 
 /// The engine's timer step: Debris destroys its items and WaitForChild's timeouts end and warn, every one due by then (on the clock
 /// the step reads, after the task.wait / task.delay resumptions' work), earliest first, with no script in between. It comes right
-/// after those resumptions and before their deferred pass, every frame of a playing client and a server alike (measured, roblox-sim
+/// after those resumptions and before their deferred pass, every frame of a playing client and a server alike (measured in Roblox
 /// 0.747, two sessions each, headless and rendered clients: a lifetime and a timeout due with a task.delay of the same length end
 /// after it, whether scheduled before or after it, and before the work it defers; a child that thread adds is found, one its
 /// deferred work adds is not; Debris items go by their due time; tools/parity/probes/waiter_expiry.luau). Edit mode's Heartbeats
@@ -3073,7 +3073,7 @@ fn engine_timers(lua: &Lua, engine: &Rc<Engine>, limit: Option<f64>) -> LuaResul
 /// call returns, wherever it went and whatever it is called after), or at the engine's timer step once `timeout` has passed since the
 /// call (nil); without one, that step warns `warning` 5 s on if it still waits. Either way the thread resumes at the next wait /
 /// delay / spawn resumptions that start after it ended, before the timers due there ([`child_answers`]), several in the order they
-/// called. Measured in roblox-sim 0.747, a client (headless and rendered) and a server, two sessions each:
+/// called. Measured in Roblox 0.747, a client (headless and rendered) and a server, two sessions each:
 /// tools/parity/probes/waiter_expiry.luau. The warning's place is the timeout's by analogy: a client's or a server's log shows it
 /// a frame either way of a task.delay of 5 s in 8 of 16 calls (its line is no earlier than the frame's task.delay lines in 14).
 pub(crate) fn wait_for_child(engine: &Rc<Engine>, parent: InstanceId, name: Option<Box<[u8]>>, thread: LuaThread, timeout: Option<f64>, warning: Option<String>) {
@@ -3513,7 +3513,7 @@ fn render(lua: &Lua, engine: &Rc<Engine>, delta: f64) -> LuaResult<()> {
         state.sched.begin_phase();
         profile::count("renderSteps", 1);
         // (the real time since the last render step where a frame ran over: RenderStepped's, PreRender's and the bindings' dt and the
-        // client's tween step, measured in a Studio 0.748 playtest's client: roblox-sim's clients render with a fixed 1/60 s)
+        // client's tween step, measured in a Studio 0.748 playtest's client: playing clients render with a fixed 1/60 s)
         let delta = state.sched.step_delta(2, delta).map_or(delta, f32r);
         (delta, state.sched.cold_tracking, state.sched.edit_mode)
     };
@@ -3540,7 +3540,7 @@ fn render(lua: &Lua, engine: &Rc<Engine>, delta: f64) -> LuaResult<()> {
     run_hooks(lua, engine, Phase::Input, delta)?;
     run_phase(lua, engine, Phase::RenderStep, "renderBindings", delta)?;
     if playing {
-        // A playing client (measured in rendered 0.747 and 0.748 clients, roblox-sim, two sessions each, every case alike:
+        // A playing client (measured in rendered 0.747 and 0.748 clients, two sessions each, every case alike:
         // tools/parity/probes/render_step_order.luau; notes/macro bindprobe.luau and tweenprobe.luau retaken, which 0.744 had read
         // otherwise): the bindings (at any priority, First to Last), then the tween step (a tween played in a binding takes its
         // first step there, one played later in the frame at the next render step, so RenderStepped and PreRender read the

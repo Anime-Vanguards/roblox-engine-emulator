@@ -2,7 +2,7 @@
 //! thread runs at, how the harness picks them, and what crosses from one VM to another.
 //!
 //! A DataModel runs the game's scripts in one Luau VM and Studio's own code (the command bar, plugins, StudioMCP) in another, and
-//! each Actor's scripts in one of its own. Measured on roblox-sim 0.747, a playing client and a server alike, a job at identity 4
+//! each Actor's scripts in one of its own. Measured on Roblox 0.747, a playing client and a server alike, a job at identity 4
 //! (which the sim runs in a VM of its own) against a game script it made, three captures each
 //! (tools/parity/probes/vm_split.luau), as Studio 0.748 did for issue 77's reporter:
 //! - each VM has its own `_G` and `shared`, and its own copy of every module it requires (a module loads once in each VM that

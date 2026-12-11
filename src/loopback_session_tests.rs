@@ -759,7 +759,7 @@ fn attack_clip() -> String {
     ATTACK.replace("@KEYFRAMES@", &[keyframe(0, 0.0, 0.0), keyframe(1, 0.3, 1.2), keyframe(2, 0.6, 0.0)].join("\n"))
 }
 
-/// Another player's animation is in a client's recording (measured, roblox-sim 0.747 sessions of a server and two clients:
+/// Another player's animation is in a client's recording (measured in Roblox 0.747 sessions of a server and two clients:
 /// animation_replication_owner.luau): the second client swings the arm of its own R15 character, the server's and the first
 /// client's copies of the track play on their copies of that character, and the first client's recording has the arm move
 #[test]

@@ -1,6 +1,6 @@
 //! A playing client's character sounds: the Sounds Roblox's own client script (RbxCharacterSounds, which a client runs from its
 //! PlayerScripts and ree does not hold) puts in each player's character and plays as its Humanoid changes state. Measured in
-//! roblox-sim's 0.747.0.7471481 headless client and server (script identity 2, Workspace.SignalBehavior Deferred, standard R15
+//! Roblox 0.747.0.7471481 headless client and server (script identity 2, Workspace.SignalBehavior Deferred, standard R15
 //! characters loaded without the appearance on a ground part or a SpawnLocation, the client's controls switched off so the probe
 //! moved the Humanoid itself; each case taken twice and kept where both agree; probe loopback/character_sounds.luau):
 //!

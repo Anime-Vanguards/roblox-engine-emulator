@@ -1,5 +1,5 @@
 //! User: a user of a domain (an experience, an OAuth application) as scripts hold one, and what a method's "User" argument takes.
-//! Measured in roblox-sim 0.747 and 0.748, a playing client and a server alike (tools/parity/probes/user_values.luau,
+//! Measured in Roblox 0.747 and 0.748, a playing client and a server alike (tools/parity/probes/user_values.luau,
 //! loopback/user_remotes.luau; a place with no GameId and one with), and in a solo playtest of an unpublished place in Studio 0.748,
 //! signed in, which prints the probe's lines but for one: `User.fromId(id)`, below.
 //!
@@ -33,7 +33,7 @@ const EXPERIENCE: u8 = 1;
 const OAUTH: u8 = 3;
 
 /// The highest id a User of `fromId` is taken for as a user id (a thumbnail's address names 0 above it, 549,755,813,888 +
-/// 6,999,999,999: measured, roblox-sim 0.747)
+/// 6,999,999,999: measured in Roblox 0.747)
 const LAST_USER_ID: i64 = 556_755_813_887;
 
 const NO_PREFIX: &str = "User string is missing required prefix";

@@ -1,4 +1,4 @@
-//! Scripts a running game starts and stops, as a 0.747 playing client and server do (measured in roblox-sim sessions, each
+//! Scripts a running game starts and stops, as a 0.747 playing client and server do (measured in Roblox sessions, each
 //! capture twice and the client and the server alike: tools/parity/probes/script_starts.luau and script_stops.luau, and one-off
 //! rounds in docs/engine.md "Script starts and stops").
 //!

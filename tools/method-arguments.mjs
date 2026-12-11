@@ -20,7 +20,7 @@ const OUT = path.join(ROOT, "src", "lua", "method_arguments.rs");
 const dump = JSON.parse(fs.readFileSync(path.join(ROOT, "data", "reflection.json"), "utf8"));
 
 // Parameters a client takes a call without that the dump gives no default and no "?": measured in a 0.747 playing client and its
-// server (roblox-sim, every method reached called with nothing, and parameter by parameter with nil, the ones before it given what no
+// server (Roblox, every method reached called with nothing, and parameter by parameter with nil, the ones before it given what no
 // cast takes so nothing runs). An Instance's is left out of the call; any other is nil.
 const OPTIONAL = {
 	"AdService.GetCampaignEligibilityAsync": [2], "AdService.RegisterAdOpportunityAsync": [2], "AdService.ShowRewardedVideoAdAsync": [3],

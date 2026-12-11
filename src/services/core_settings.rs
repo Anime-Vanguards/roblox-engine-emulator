@@ -2,7 +2,7 @@
 //! client's does, and nothing is drawn (no notification, chat line, prompt, developer console or avatar menu shows, so nothing a player
 //! would press in one happens: a SendNotification's Callback is never invoked, which a client's is not either until a button is).
 //!
-//! Measured in rendered playing clients that run their core scripts (roblox-sim 0.747 --core-scripts StarterScript, two sessions of each
+//! Measured in rendered playing clients that run their core scripts (Roblox 0.747 --core-scripts StarterScript, two sessions of each
 //! case alike: tools/parity/probes/core_settings.luau, set_core.luau), on a server and on a client without them (set_core_args.luau):
 //!
 //! - **The call** casts its value first, as a BindableEvent's argument is copied ("tables cannot be cyclic", "Invalid table key type

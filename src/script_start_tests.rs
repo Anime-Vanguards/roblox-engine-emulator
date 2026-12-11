@@ -180,7 +180,7 @@ fn a_client_script_runs_anywhere_in_the_data_model_and_a_server_script_on_a_serv
 }
 
 /// A Script whose RunContext is Plugin (Rojo's `.plugin.luau`) runs in a plugin alone: a playing client and server start it in no
-/// container (roblox-sim 0.747, identity-4 jobs making Legacy, Client, Server and Plugin Scripts in the Workspace,
+/// container (Roblox 0.747, identity-4 jobs making Legacy, Client, Server and Plugin Scripts in the Workspace,
 /// ReplicatedStorage, ReplicatedFirst, Lighting, StarterGui and the player's PlayerGui, and on the server ServerScriptService
 /// and ServerStorage too: no Plugin one started, twice)
 #[test]

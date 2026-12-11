@@ -596,7 +596,7 @@ pub const ROBLOX_ONLY_SERVICES: &[&str] = &[
 ];
 
 /// The services a game script's GetService and FindService answer nil for in a play run, a playing client's and a server's alike,
-/// making nothing (measured, roblox-sim 0.747, script identity 2: GetService, FindService, FindFirstChildOfClass and an index of
+/// making nothing (measured in Roblox 0.747, script identity 2: GetService, FindService, FindFirstChildOfClass and an index of
 /// every service class data/reflection.json, data/reflection-security.json and rbx-dom's database name, two sessions each side;
 /// tools/parity/probes/service_access.luau): the services Roblox keeps for its own scripts, Studio and plugins, whatever their
 /// permits say, CoreGui among them. A client also answers nil for ClusterPacketCache, a server's. Sorted (binary search). The edit
@@ -1773,7 +1773,7 @@ impl CoreGuiSwitches {
 /// band starts at 120. No other CoreGuiType moves it, nor SetCore("TopbarEnabled", false), and GetGuiInset stays (0, inset). The bar
 /// reads chat's state a frame after the calls (All off and Chat on in one go leave it as it was; off, on, off move it once) and its
 /// buttons move to their new places over the frames after the call, TopbarInset changing (with Changed and its property signal) at
-/// each step of [`CHAT_OFF_STEPS`] and [`CHAT_ON_STEPS`], one a frame (measured, roblox-sim 0.747 clients running their core
+/// each step of [`CHAT_OFF_STEPS`] and [`CHAT_ON_STEPS`], one a frame (measured in Roblox 0.747 clients running their core
 /// scripts, rendered 1280 x 720 desktop and 844 x 390 touch clients; four 1280 x 720 sessions alike, a step every frame:
 /// tools/parity/probes/topbar_inset.luau. An earlier capture saw every second step only, as a client drawing its bar every second
 /// frame does). A client whose preferred input is a gamepad (a gamepad its only input) shows neither the menu button nor the
@@ -2026,13 +2026,13 @@ fn install_gui_and_input(behaviors: &mut Behaviors, reflection: &Reflection, opt
     let device = options.profile.device.clone();
     let settings = options.profile.settings.clone();
     // (VoiceChatInternal.VoiceChatState refuses a game script's read in words of its own, without a position, and a write as read only
-    // after the value's cast: measured, roblox-sim 0.747, a client and a server, tools/parity/probes/player_members.luau)
+    // after the value's cast: measured in Roblox 0.747, a client and a server, tools/parity/probes/player_members.luau)
     if let (Some(voice), Some(n)) = (class(reflection, "VoiceChatInternal"), name(reflection, "VoiceChatState")) {
         behaviors.add_getter(voice, n, getter(|_, _, _| raise("VoiceChatInternal API security check failed")));
     }
     if let Some(gui) = class(reflection, "GuiService") {
         // (CoreGuiNavigationEnabled reads true, and a write of any value, nil included, raises nothing and changes nothing, firing
-        // nothing: measured, roblox-sim 0.747, a client and a server, tools/parity/probes/player_members.luau)
+        // nothing: measured in Roblox 0.747, a client and a server, tools/parity/probes/player_members.luau)
         if let Some(n) = name(reflection, "CoreGuiNavigationEnabled") {
             behaviors.add_getter(gui, n, getter(|_, _, _| Ok(LuaValue::Boolean(true))));
             behaviors.add_setter(gui, n, Rc::new(|_, _, _, _| Ok(())));
@@ -2126,7 +2126,7 @@ fn install_gui_and_input(behaviors: &mut Behaviors, reflection: &Reflection, opt
                 behaviors.add_getter(input, n, getter(move |_, _, _| Ok(LuaValue::Boolean(value))));
             }
         }
-        // (a touch device prefers Touch and a gamepad Gamepad: Roblox's PreferredInput documentation, and what roblox-sim's
+        // (a touch device prefers Touch and a gamepad Gamepad: Roblox's PreferredInput documentation, and what the harness's
         // device emulation writes; a desktop keeps the property's KeyboardAndMouse)
         if let (Some(item), Some(n)) = (device.preferred_input().map(str::to_string), name(reflection, "PreferredInput")) {
             behaviors.add_getter(input, n, getter(move |lua, engine, _| Ok(enum_item(lua, engine, "PreferredInput", &item)?)));
@@ -2719,7 +2719,7 @@ const PLAYER_MODES: &[(&str, &str)] = &[
     ("DevEnableMouseLock", "DevEnableMouseLockOption"),
 ];
 
-/// The properties whose own setter refuses a game script, after the value's cast but for RunContext's (measured, roblox-sim, a playing client
+/// The properties whose own setter refuses a game script, after the value's cast but for RunContext's (measured, a playing client
 /// and its server: at script identity 2 on 0.747 and 0.748, at 4 on 0.747; tools/parity/probes/refused_writes.luau, refused_writes_four.luau):
 /// - Script.RunContext (reflection.rs CAPABILITY_WRITES), before its cast: a plugin's code (the edit run context) writes it through the setter it had, and
 ///   the harness's own code at `--identity 4` (Engine::capabilities) as the command bar's does ([`capability_write`]);
@@ -2812,7 +2812,7 @@ fn refused_write(engine: &Engine, price: f64, message: String) -> Result<(), Flo
 /// A value equal to the one held is not stored (-0 over 0 reads 0) and fires nothing. Changing a limit changes no value and fires its
 /// own signal alone; a Clone keeps the value as it is, and so does a client's copy of a server's, past its own limits too (a file's
 /// value is read as it is: not measured). ResetPropertyToDefault writes the default, within the limits too, and a TweenService tween's
-/// steps are writes as any other. Measured, roblox-sim 0.747, a client and a server, two sessions alike:
+/// steps are writes as any other. Measured in Roblox 0.747, a client and a server, two sessions alike:
 /// tools/parity/probes/constrained_values.luau, probes/loopback/constrained_values.luau.
 fn install_constrained_values(behaviors: &mut Behaviors, reflection: &Reflection) {
     for class_name in ["IntConstrainedValue", "DoubleConstrainedValue"] {
@@ -2847,7 +2847,7 @@ pub(crate) fn write_constrained(engine: &Engine, id: InstanceId, number: f64) {
 
 #[inline(never)]
 /// A write of a CAPABILITY_WRITES property (reflection.rs) by code that holds its capability: Script.RunContext as the command bar's
-/// identity 4 writes it in a playing client and a server (measured, roblox-sim 0.747, two captures each:
+/// identity 4 writes it in a playing client and a server (measured in Roblox 0.747, two captures each:
 /// tools/parity/probes/identity_four.luau): the value cast as the property's ("Unable to assign property RunContext. Invalid value
 /// "Nope" for enum RunContext"); a LocalScript keeps its own, firing nothing; a change fires Source's Changed and its property's
 /// signal, then RunContext's; the same value fires nothing.

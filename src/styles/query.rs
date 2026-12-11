@@ -1,6 +1,6 @@
 //! StyleQuery activation: which queries are active, and the `@Name` a rule's selector matches through them.
 //!
-//! Measured in a 0.747 playing client and its server (roblox-sim, script identity 2; tools/parity/probes/style_queries.luau,
+//! Measured in a 0.747 playing client and its server (Roblox, script identity 2; tools/parity/probes/style_queries.luau,
 //! style_extras.luau, twice on each side):
 //!
 //! - A StyleQuery is active while its parent is a GuiBase2d (a Frame, a TextLabel, a ScreenGui) in the DataModel (under any

@@ -1,4 +1,4 @@
-//! TextService:FilterStringAsync and its TextFilterResults, and the Chat service's filter methods (measured on roblox-sim 0.747, a
+//! TextService:FilterStringAsync and its TextFilterResults, and the Chat service's filter methods (measured on Roblox 0.747, a
 //! playing client and its server, every case twice: tools/parity/probes/text_filter.luau, loopback/text_filter_players.luau; a Studio
 //! 0.748 playtest prints the same lines). Roblox's filter is a web service, which a Studio session does not ask: its server answers the
 //! text as it is, at once, where a thread cannot yield too. ree answers so in every run and reports each call (Output `missing`): nothing

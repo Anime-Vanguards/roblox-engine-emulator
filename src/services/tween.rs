@@ -152,7 +152,7 @@ fn lerp_float(a: f64, b: f64, t: f64) -> f64 {
 
 /// A Color3 channel as TweenService blends it: a + (b - a) * eased in float32, as every float component, so an
 /// overshooting style's alpha outside 0..1 takes a channel past its ends (below 0 too). Measured on every Color3 property
-/// (GUI objects, parts, lights, Color3Value, ...) and every style and direction in roblox-sim's 0.747.0.7471481 client
+/// (GUI objects, parts, lights, Color3Value, ...) and every style and direction in Roblox 0.747.0.7471481 client
 /// and server with live flags, 2026-11-14 (tools/parity/probes/tween_color.luau: 1,485 channels bit-exact, captured
 /// twice on each side). Roblox switches this with the dynamic flag DFFlagStyleTransitionColorSpace: on, a channel is
 /// sqrt(a^2 + (b^2 - a^2) * eased) in float32, 0 where the mix is below 0 (what clients did until Roblox turned the

@@ -571,7 +571,7 @@ struct Arrival {
 /// join's copy is taken back to what a 0.747 client holds when they start, and the rest kept for its [`Load`] (None for a client
 /// with nothing held: not a joined loopback client, or one staged already).
 ///
-/// Measured, roblox-sim 0.747 (one server, a client in a process of its own, offline; a place `rojo build` made with values,
+/// Measured in Roblox 0.747 (one server, a client in a process of its own, offline; a place `rojo build` made with values,
 /// attributes and children in nine services, 40 and 20,000 parts, StreamingEnabled, Deferred and Immediate; two takes each, kit
 /// parity-backlog/probe/boot-rf-tree): at the first ReplicatedFirst script's first line the Workspace holds its Camera only, and
 /// the other containers nothing but ReplicatedFirst's own and Players' local player, which holds PlayerGui and PlayerScripts, both

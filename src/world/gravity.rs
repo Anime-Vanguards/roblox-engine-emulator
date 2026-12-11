@@ -4,7 +4,7 @@
 //! Velocity, AssemblyAngularVelocity or RotVelocity; ApplyImpulse, ApplyImpulseAtPosition and ApplyAngularImpulse take effect
 //! at its next step).
 //!
-//! Measured in a playing client (roblox-sim, Studio 0.744; notes/macro flyprobe.luau, bodyprobe.luau): each step updates the
+//! Measured in a playing client (Studio 0.744; notes/macro flyprobe.luau, bodyprobe.luau): each step updates the
 //! velocity, then moves the assembly by it (semi-implicit Euler), four steps of 1/240 s in an assembly's first simulated
 //! frame and one of 1/60 s a frame after: a dropped part, a thrown spinning cube, a thrown spinning brick and a thrown welded
 //! pair follow it within 0.0001 studs over their first ten frames, where the exact parabola ree flew was 0.25 studs off. A
@@ -42,7 +42,7 @@
 //! within the target radius about an added focus (400 out does).
 //!
 //! A server simulates every assembly, streaming or not: holding to foci is a client's (measured
-//! 2026-11-30 on roblox-sim's 0.747 server, a place with the game's streaming settings and one
+//! 2026-11-30 on Roblox 0.747 server, a place with the game's streaming settings and one
 //! without, four sessions: 4-stud cubes 600 studs over the character, beside a focus the server
 //! added 3,000 studs off, 4,200 and 12,700 studs from every focus, a welded pair and mesh-less
 //! MeshParts grown 4 and 70 times their InitialSize all fell alike from the same frame, owned by the

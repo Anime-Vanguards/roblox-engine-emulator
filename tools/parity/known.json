@@ -388,7 +388,7 @@
 		},
 		{
 			"line": "globals shared=table _G=table _VERSION=string workspace=userdata Workspace=userdata game=userdata Game=userdata script=nil plugin=nil settings=function UserSettings=function tick=function time=function elapsedTime=function wait=function delay=function spawn=function ypcall=function printidentity=function stats=function version=function PluginManager=function LoadLibrary=nil collectgarbage=function gcinfo=function require=function unpack=function Stats=function warn=function DebuggerManager=nil utf8=table buffer=table vector=table task=table bit32=table",
-			"why": "the capture's job environment has no script global (a LocalScript's has one); ree's harness has one; roblox-sim's session, the engine without Studio's editor, has no DebuggerManager; a playtest in Studio 0.748 has it, client and server, and refuses a game script as ree does (docs/engine.md, PluginManager)"
+			"why": "the capture's job environment has no script global (a LocalScript's has one); ree's harness has one; the harness's session, the engine without Studio's editor, has no DebuggerManager; a playtest in Studio 0.748 has it, client and server, and refuses a game script as ree does (docs/engine.md, PluginManager)"
 		}
 	],
 	"events_fired": [
@@ -888,83 +888,83 @@
 	"service_answers": [
 		{
 			"line": "GetCore ChatActive error GetCore: ChatActive has not been registered by the CoreScripts ",
-			"why": "the sim's clients run no core scripts, so every GetCore raises \"has not been registered by the CoreScripts\" there; ree answers the names Roblox's StarterGui documentation lists as a client with its core scripts does (services/mod.rs GET_CORE)"
+			"why": "the capture harness's clients run no core scripts, so every GetCore raises \"has not been registered by the CoreScripts\" there; ree answers the names Roblox's StarterGui documentation lists as a client with its core scripts does (services/mod.rs GET_CORE)"
 		},
 		{
 			"line": "GetCore PointsNotificationsActive error GetCore: PointsNotificationsActive has not been registered by the CoreScripts ",
-			"why": "the sim's clients run no core scripts, so every GetCore raises \"has not been registered by the CoreScripts\" there; ree answers the names Roblox's StarterGui documentation lists as a client with its core scripts does (services/mod.rs GET_CORE)"
+			"why": "the capture harness's clients run no core scripts, so every GetCore raises \"has not been registered by the CoreScripts\" there; ree answers the names Roblox's StarterGui documentation lists as a client with its core scripts does (services/mod.rs GET_CORE)"
 		},
 		{
 			"line": "GetCore BadgesNotificationsActive error GetCore: BadgesNotificationsActive has not been registered by the CoreScripts ",
-			"why": "the sim's clients run no core scripts, so every GetCore raises \"has not been registered by the CoreScripts\" there; ree answers the names Roblox's StarterGui documentation lists as a client with its core scripts does (services/mod.rs GET_CORE)"
+			"why": "the capture harness's clients run no core scripts, so every GetCore raises \"has not been registered by the CoreScripts\" there; ree answers the names Roblox's StarterGui documentation lists as a client with its core scripts does (services/mod.rs GET_CORE)"
 		},
 		{
 			"line": "GetCore GetBlockedUserIds error GetCore: GetBlockedUserIds has not been registered by the CoreScripts ",
-			"why": "the sim's clients run no core scripts, so every GetCore raises \"has not been registered by the CoreScripts\" there; ree answers the names Roblox's StarterGui documentation lists as a client with its core scripts does (services/mod.rs GET_CORE)"
+			"why": "the capture harness's clients run no core scripts, so every GetCore raises \"has not been registered by the CoreScripts\" there; ree answers the names Roblox's StarterGui documentation lists as a client with its core scripts does (services/mod.rs GET_CORE)"
 		},
 		{
 			"line": "GetCore PlayerBlockedEvent error GetCore: PlayerBlockedEvent has not been registered by the CoreScripts ",
-			"why": "the sim's clients run no core scripts, so every GetCore raises \"has not been registered by the CoreScripts\" there; ree answers the names Roblox's StarterGui documentation lists as a client with its core scripts does (services/mod.rs GET_CORE)"
+			"why": "the capture harness's clients run no core scripts, so every GetCore raises \"has not been registered by the CoreScripts\" there; ree answers the names Roblox's StarterGui documentation lists as a client with its core scripts does (services/mod.rs GET_CORE)"
 		},
 		{
 			"line": "GetCore PlayerUnblockedEvent error GetCore: PlayerUnblockedEvent has not been registered by the CoreScripts ",
-			"why": "the sim's clients run no core scripts, so every GetCore raises \"has not been registered by the CoreScripts\" there; ree answers the names Roblox's StarterGui documentation lists as a client with its core scripts does (services/mod.rs GET_CORE)"
+			"why": "the capture harness's clients run no core scripts, so every GetCore raises \"has not been registered by the CoreScripts\" there; ree answers the names Roblox's StarterGui documentation lists as a client with its core scripts does (services/mod.rs GET_CORE)"
 		},
 		{
 			"line": "GetCore PlayerMutedEvent error GetCore: PlayerMutedEvent has not been registered by the CoreScripts ",
-			"why": "the sim's clients run no core scripts, so every GetCore raises \"has not been registered by the CoreScripts\" there; ree answers the names Roblox's StarterGui documentation lists as a client with its core scripts does (services/mod.rs GET_CORE)"
+			"why": "the capture harness's clients run no core scripts, so every GetCore raises \"has not been registered by the CoreScripts\" there; ree answers the names Roblox's StarterGui documentation lists as a client with its core scripts does (services/mod.rs GET_CORE)"
 		},
 		{
 			"line": "GetCore PlayerUnmutedEvent error GetCore: PlayerUnmutedEvent has not been registered by the CoreScripts ",
-			"why": "the sim's clients run no core scripts, so every GetCore raises \"has not been registered by the CoreScripts\" there; ree answers the names Roblox's StarterGui documentation lists as a client with its core scripts does (services/mod.rs GET_CORE)"
+			"why": "the capture harness's clients run no core scripts, so every GetCore raises \"has not been registered by the CoreScripts\" there; ree answers the names Roblox's StarterGui documentation lists as a client with its core scripts does (services/mod.rs GET_CORE)"
 		},
 		{
 			"line": "GetCore PlayerFriendedEvent error GetCore: PlayerFriendedEvent has not been registered by the CoreScripts ",
-			"why": "the sim's clients run no core scripts, so every GetCore raises \"has not been registered by the CoreScripts\" there; ree answers the names Roblox's StarterGui documentation lists as a client with its core scripts does (services/mod.rs GET_CORE)"
+			"why": "the capture harness's clients run no core scripts, so every GetCore raises \"has not been registered by the CoreScripts\" there; ree answers the names Roblox's StarterGui documentation lists as a client with its core scripts does (services/mod.rs GET_CORE)"
 		},
 		{
 			"line": "GetCore PlayerUnfriendedEvent error GetCore: PlayerUnfriendedEvent has not been registered by the CoreScripts ",
-			"why": "the sim's clients run no core scripts, so every GetCore raises \"has not been registered by the CoreScripts\" there; ree answers the names Roblox's StarterGui documentation lists as a client with its core scripts does (services/mod.rs GET_CORE)"
+			"why": "the capture harness's clients run no core scripts, so every GetCore raises \"has not been registered by the CoreScripts\" there; ree answers the names Roblox's StarterGui documentation lists as a client with its core scripts does (services/mod.rs GET_CORE)"
 		},
 		{
 			"line": "GetCore DevConsoleVisible error GetCore: DevConsoleVisible has not been registered by the CoreScripts ",
-			"why": "the sim's clients run no core scripts, so every GetCore raises \"has not been registered by the CoreScripts\" there; ree answers the names Roblox's StarterGui documentation lists as a client with its core scripts does (services/mod.rs GET_CORE)"
+			"why": "the capture harness's clients run no core scripts, so every GetCore raises \"has not been registered by the CoreScripts\" there; ree answers the names Roblox's StarterGui documentation lists as a client with its core scripts does (services/mod.rs GET_CORE)"
 		},
 		{
 			"line": "GetCore ChatWindowPosition error GetCore: ChatWindowPosition has not been registered by the CoreScripts ",
-			"why": "the sim's clients run no core scripts, so every GetCore raises \"has not been registered by the CoreScripts\" there; ree answers the names Roblox's StarterGui documentation lists as a client with its core scripts does (services/mod.rs GET_CORE)"
+			"why": "the capture harness's clients run no core scripts, so every GetCore raises \"has not been registered by the CoreScripts\" there; ree answers the names Roblox's StarterGui documentation lists as a client with its core scripts does (services/mod.rs GET_CORE)"
 		},
 		{
 			"line": "GetCore ChatWindowSize error GetCore: ChatWindowSize has not been registered by the CoreScripts ",
-			"why": "the sim's clients run no core scripts, so every GetCore raises \"has not been registered by the CoreScripts\" there; ree answers the names Roblox's StarterGui documentation lists as a client with its core scripts does (services/mod.rs GET_CORE)"
+			"why": "the capture harness's clients run no core scripts, so every GetCore raises \"has not been registered by the CoreScripts\" there; ree answers the names Roblox's StarterGui documentation lists as a client with its core scripts does (services/mod.rs GET_CORE)"
 		},
 		{
 			"line": "GetCore ChatBarDisabled error GetCore: ChatBarDisabled has not been registered by the CoreScripts ",
-			"why": "the sim's clients run no core scripts, so every GetCore raises \"has not been registered by the CoreScripts\" there; ree answers the names Roblox's StarterGui documentation lists as a client with its core scripts does (services/mod.rs GET_CORE)"
+			"why": "the capture harness's clients run no core scripts, so every GetCore raises \"has not been registered by the CoreScripts\" there; ree answers the names Roblox's StarterGui documentation lists as a client with its core scripts does (services/mod.rs GET_CORE)"
 		},
 		{
 			"line": "GetCore AvatarContextMenuEnabled error GetCore: AvatarContextMenuEnabled has not been registered by the CoreScripts ",
-			"why": "the sim's clients run no core scripts, so every GetCore raises \"has not been registered by the CoreScripts\" there; ree answers the names Roblox's StarterGui documentation lists as a client with its core scripts does (services/mod.rs GET_CORE)"
+			"why": "the capture harness's clients run no core scripts, so every GetCore raises \"has not been registered by the CoreScripts\" there; ree answers the names Roblox's StarterGui documentation lists as a client with its core scripts does (services/mod.rs GET_CORE)"
 		},
 		{
 			"line": "GetCore TopbarEnabled error GetCore: TopbarEnabled has not been registered by the CoreScripts ",
-			"why": "the sim's clients run no core scripts, so every GetCore raises \"has not been registered by the CoreScripts\" there; a client running its core scripts answers TopbarEnabled, a boolean that SetCore(\"TopbarEnabled\", true or false) sets (measured with roblox-sim --core-scripts StarterScript, package R1), as ree does (services/mod.rs GET_CORE)"
+			"why": "the capture harness's clients run no core scripts, so every GetCore raises \"has not been registered by the CoreScripts\" there; a client running its core scripts answers TopbarEnabled, a boolean that SetCore(\"TopbarEnabled\", true or false) sets (measured in a client running its core scripts (StarterScript), package R1), as ree does (services/mod.rs GET_CORE)"
 		},
 		{
 			"line": "GetCore ResetButtonCallback error GetCore: ResetButtonCallback has not been registered by the CoreScripts ",
-			"why": "the sim's clients run no core scripts, so every GetCore raises \"has not been registered by the CoreScripts\" there; a client running its core scripts answers it (core_settings.luau, captured with roblox-sim --core-scripts StarterScript), as ree does (services/mod.rs GET_CORE)"
+			"why": "the capture harness's clients run no core scripts, so every GetCore raises \"has not been registered by the CoreScripts\" there; a client running its core scripts answers it (core_settings.luau, captured in a client running its core scripts: StarterScript), as ree does (services/mod.rs GET_CORE)"
 		},
 		{
 			"line": "GetCore AvatarContextMenuTarget error GetCore: AvatarContextMenuTarget has not been registered by the CoreScripts ",
-			"why": "the sim's clients run no core scripts, so every GetCore raises \"has not been registered by the CoreScripts\" there; a client running its core scripts answers it (core_settings.luau, captured with roblox-sim --core-scripts StarterScript), as ree does (services/mod.rs GET_CORE)"
+			"why": "the capture harness's clients run no core scripts, so every GetCore raises \"has not been registered by the CoreScripts\" there; a client running its core scripts answers it (core_settings.luau, captured in a client running its core scripts: StarterScript), as ree does (services/mod.rs GET_CORE)"
 		},
 		{
 			"line": "SetCore ChatActive error SetCore: ChatActive has not been registered by the CoreScripts ",
-			"why": "the sim's clients run no core scripts, so every SetCore raises \"has not been registered by the CoreScripts\" there; a client running its core scripts keeps it (core_settings.luau), as ree does (services/mod.rs CORE_SWITCHES)"
+			"why": "the capture harness's clients run no core scripts, so every SetCore raises \"has not been registered by the CoreScripts\" there; a client running its core scripts keeps it (core_settings.luau), as ree does (services/mod.rs CORE_SWITCHES)"
 		},
 		{
 			"line": "SetCore PointsNotificationsActive error SetCore: PointsNotificationsActive has not been registered by the CoreScripts ",
-			"why": "the sim's clients run no core scripts, so every SetCore raises \"has not been registered by the CoreScripts\" there; a client running its core scripts keeps it (core_settings.luau), as ree does (services/mod.rs CORE_SWITCHES)"
+			"why": "the capture harness's clients run no core scripts, so every SetCore raises \"has not been registered by the CoreScripts\" there; a client running its core scripts keeps it (core_settings.luau), as ree does (services/mod.rs CORE_SWITCHES)"
 		}
 	],
 	"table_breadth": [
@@ -1058,11 +1058,11 @@
 	"user_values": [
 		{
 			"line": "global DebuggerManager nil error @35: attempt to call a nil value",
-			"why": "roblox-sim's session, the engine without Studio's editor, has no DebuggerManager; a playtest in Studio 0.748 has it, client and server, and refuses a game script as ree does (docs/engine.md, PluginManager)"
+			"why": "the harness's session, the engine without Studio's editor, has no DebuggerManager; a playtest in Studio 0.748 has it, client and server, and refuses a game script as ree does (docs/engine.md, PluginManager)"
 		},
 		{
 			"line": "fromId alone error User: universe ID is not set",
-			"why": "no place was set for roblox-sim's session, so it has no universe; a playtest of an unpublished place in Studio 0.748 makes a user of the experience 0, as ree does (docs/engine.md, User)"
+			"why": "no place was set for the harness's session, so it has no universe; a playtest of an unpublished place in Studio 0.748 makes a user of the experience 0, as ree does (docs/engine.md, User)"
 		}
 	],
 	"plugin_services": [

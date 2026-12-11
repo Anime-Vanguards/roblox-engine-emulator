@@ -2,7 +2,7 @@
 //! data/reflection-security.json lists (services/reflection_data.rs), such as StudioService's methods and events, which rbx-dom does
 //! not describe (lua/instance.rs `get` asks [`read`] where it would raise "is not a valid member").
 //!
-//! What a client does with such a member, measured on roblox-sim 0.747 at identity 4, a playing client and a server
+//! What a client does with such a member, measured on Roblox 0.747 at identity 4, a playing client and a server
 //! (tools/parity/probes/studio_service_members.luau):
 //! - a property reads as its Read permit allows: one that needs a capability the code lacks raises "The current thread cannot read
 //!   'AlignDraggedObjects' (lacking capability RobloxScript)";

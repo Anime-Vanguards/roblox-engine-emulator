@@ -48,7 +48,7 @@ pub fn cframe_value(transform: &Affine3A) -> Value {
 
 /// A rotation (rows) as a client stores it in a part's CFrame: as written while every entry of RᵀR - I is within 1e-5 (a joint's
 /// C0 / C1 within 5e-7: [`orthonormalized_within`], lua/instance.rs JOINT_TOLERANCE), else orthonormalized as `CFrame:Orthonormalize()` does it (lune_roblox's float32 Gram-Schmidt), and identity where
-/// that is not a number (a zero column). Measured in a playing client (roblox-sim, Studio 0.746, 2026-11-07): a column
+/// that is not a number (a zero column). Measured in a playing client (Studio 0.746, 2026-11-07): a column
 /// stretched by 2e-6 or leaning 1e-5 toward another reads back as written, by 5e-6 or 2e-5 orthonormalized; a skewed
 /// rotation reads back to the bit as Orthonormalize gives it, written to a part, through BulkMoveTo or as a Motor6D's C0; a
 /// mirror stays one; a rotation with a zero column reads identity. (An Attachment's CFrame is stored otherwise:

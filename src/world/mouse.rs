@@ -14,10 +14,10 @@
 //!   none was. Every part counts (CanQuery, CanCollide, CanTouch and Transparency do not matter), but TargetFilter and its
 //!   descendants. They follow the camera within the frame.
 //! - Reading Hit, Target or TargetSurface casts that ray: it costs the work clock what a client spends on it (cost.rs
-//!   MOUSE_RAY; roblox-sim, Studio 0.747), sees only the parts the spatial index has taken in, and takes nothing into it
+//!   MOUSE_RAY; Studio 0.747), sees only the parts the spatial index has taken in, and takes nothing into it
 //!   ([`pointed`]).
 //! - Reading Icon, UnitRay or Origin costs the work clock what a client spends on it beyond a plain read (cost.rs MOUSE_ICON: Icon
-//!   4.49 us, UnitRay 0.06, Origin 0.09; roblox-sim, Studio 0.747).
+//!   4.49 us, UnitRay 0.06, Origin 0.09; Studio 0.747).
 //! - The computed members are read-only ("Unable to assign property Hit. Property is read only"); Icon and TargetFilter are not.
 //!
 //! The host's record (`shared.__rurMouse`, a plain table made at start: roblox-ui-renderer's input layer reads it) holds X, Y,

@@ -3,7 +3,7 @@
 //! gets. They are Roblox's code: ree holds none of it. It reads them at run time from the user's own Roblox Studio install
 //! (found as rur finds Studio's fonts: [`install`]), and a run with no install runs as before and says so once.
 //!
-//! Measured on a 0.747 playing client and its server (roblox-sim, headless and phone clients, R15 and R6 places, two
+//! Measured on a 0.747 playing client and its server (Roblox, headless and phone clients, R15 and R6 places, two
 //! sessions each, 2026-12-03; docs/engine.md "Default player scripts"):
 //! - **Where and when:** the server appends them to `StarterPlayerScripts` at its start, after its scripts' first
 //!   resumption and the deferred work it left, before the first frame's resumptions: `PlayerModule`, then

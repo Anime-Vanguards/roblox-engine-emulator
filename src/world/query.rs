@@ -1554,7 +1554,7 @@ fn limited(max_parts: usize, parts: Vec<InstanceId>) -> Vec<InstanceId> {
     if max_parts > 0 { parts.into_iter().take(max_parts).collect() } else { parts }
 }
 
-/// What a cast pays for the parts on its path, as a playing client's does (cost.rs RAY_MET, RAY_CROSSED; roblox-sim, Studio 0.747,
+/// What a cast pays for the parts on its path, as a playing client's does (cost.rs RAY_MET, RAY_CROSSED; Studio 0.747,
 /// a headless client): the parts it meets up to its hit (`hit`, the distance along `direction`), whatever its filter admits, since
 /// the engine's broadphase meets them before the filter is asked, and nothing for the parts behind the hit, where a client's cast
 /// stops (24 walls 2 studs apart behind the hit cost a Raycast 0.05 us over the hit alone, a Spherecast or Blockcast 0.07, filtered

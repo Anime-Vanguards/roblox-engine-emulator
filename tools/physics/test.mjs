@@ -1441,7 +1441,8 @@ test("a capture reads only the pinned flag file and every role must have applied
 	const { pinnedFlagFile, checkFlagCacheReads, flagCacheReads } = await import("./solver.mjs");
 	const { createHash } = await import("node:crypto");
 	const dir = fs.mkdtempSync(path.join(os.tmpdir(), "ree-flag-file-"));
-	const keys = ["REE_PHYSICS_FLAG_FILE", "ROBLOX_SIM_FLAG_FILE", "ROBLOX_SIM_FLAG_OVERRIDES"];
+	const { HARNESS_ENV } = await import("./harness.mjs");
+	const keys = ["REE_PHYSICS_FLAG_FILE", `${HARNESS_ENV}_FLAG_FILE`, `${HARNESS_ENV}_FLAG_OVERRIDES`];
 	const saved = Object.fromEntries(keys.map(k => [k, process.env[k]]));
 	try {
 		const text = JSON.stringify({ DFIntDebugSimPrimalPosStageMinComplianceE7: "1", DFFlagSimLevitationSkipInactiveBodyUpdates: "True" });
@@ -1459,9 +1460,9 @@ test("a capture reads only the pinned flag file and every role must have applied
 		fs.writeFileSync(file, text.replace("True", "False"));
 		assert.throws(() => pinnedFlagFile(profile, dir), /has SHA-256 .* the nextgen pin is/);
 		fs.writeFileSync(file, text);
-		process.env.ROBLOX_SIM_FLAG_OVERRIDES = "FFlagDebugNextGenerationPhysicsSolverDefaultEnabled=True";
-		assert.throws(() => pinnedFlagFile(profile, dir), /ROBLOX_SIM_FLAG_OVERRIDES is set/);
-		delete process.env.ROBLOX_SIM_FLAG_OVERRIDES;
+		process.env[`${HARNESS_ENV}_FLAG_OVERRIDES`] = "FFlagDebugNextGenerationPhysicsSolverDefaultEnabled=True";
+		assert.throws(() => pinnedFlagFile(profile, dir), new RegExp(`${HARNESS_ENV}_FLAG_OVERRIDES is set`));
+		delete process.env[`${HARNESS_ENV}_FLAG_OVERRIDES`];
 		// After the session: each role's last flag_cache line must name the file and its SHA-256.
 		const log = (name, line) => { const p = path.join(dir, name); fs.writeFileSync(p, "phase name=dll_init\r\n" + line + "\r\n"); return p; };
 		const good = `flag_cache source=file bytes=${text.length} sha256=${sha}`;

@@ -208,7 +208,7 @@ fn an_edit_sessions_resumption_points_run_as_a_playing_clients() {
 
 #[test]
 fn a_playing_clients_tween_step_follows_the_bindings() {
-    // Measured in rendered 0.747 and 0.748 clients (roblox-sim, two sessions each: tools/parity/probes/render_step_order.luau,
+    // Measured in rendered 0.747 and 0.748 clients (Roblox, two sessions each: tools/parity/probes/render_step_order.luau,
     // notes/macro bindprobe.luau and orderprobe.luau retaken): the tween step comes right after the render-step bindings, so a
     // tween played in a binding moves that frame and what the binding deferred, RenderStepped and PreRender read the stepped
     // value; a tween played in RenderStepped moves at the next render step; the tween step's Changed handlers run after the
@@ -266,7 +266,7 @@ fn a_playing_clients_tween_step_follows_the_bindings() {
 
 #[test]
 fn a_playing_clients_style_pass_follows_the_bindings_and_its_signals_the_prerender_handlers() {
-    // Measured in rendered 0.747 and 0.748 clients (roblox-sim, two sessions each: tools/parity/probes/render_step_order.luau):
+    // Measured in rendered 0.747 and 0.748 clients (Roblox, two sessions each: tools/parity/probes/render_step_order.luau):
     // the style pass runs after the render-step bindings and the tween step, so a rule changed in a binding is styled for what
     // the binding deferred and RenderStepped, one changed in RenderStepped at the next render step; after the PreRender
     // handlers come the tween step's events, then StyledPropertiesChanged, then IsActive's Changed, then what PreRender deferred.
@@ -647,7 +647,7 @@ fn an_erroring_heartbeat_handler_does_not_stop_the_others() {
 
 #[test]
 fn a_task_delay_counts_from_the_moment_of_its_call() {
-    // Measured in roblox-sim's Studio 0.746 client and server (tools/parity/probes/task_delay_time.luau and 5,000 delays
+    // Measured in Studio 0.746 client and server (tools/parity/probes/task_delay_time.luau and 5,000 delays
     // and waits timed with os.clock): a task.delay / task.wait counts from the call, and resumes at the first resumption
     // phase at least that far on. A delay of whole frames started in a RenderStepped handler (late in its frame) or after
     // a Heartbeat handler's work takes one frame more; 3 ms short of whole frames it does not. (A legacy wait or delay counts

@@ -1,7 +1,7 @@
 //! A StyleRule's values and transitions and a StyleQuery's conditions: the methods that read and write them, over the blobs
 //! that hold them ([`super::codec`]).
 //!
-//! Measured in a 0.747 playing client and its server (roblox-sim, script identity 2; tools/parity/probes/style_values.luau,
+//! Measured in a 0.747 playing client and its server (Roblox, script identity 2; tools/parity/probes/style_values.luau,
 //! style_transitions.luau, style_queries.luau, style_api_edges.luau, twice on each side):
 //!
 //! - SetProperty(name, value) keeps any name (a number's as its text, `""` too) and any value it can hold, as given: nothing is

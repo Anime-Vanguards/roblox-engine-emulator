@@ -1,6 +1,6 @@
 //! Sounds: their asset's length and their playback on ree's clock, one [`Playback`] per Sound that anything asked of (the one owner
 //! of a Sound's transport: methods, property writes, the step's natural ends and loops, a loopback client's replicated changes).
-//! Measured in roblox-sim's 0.747.0.7471481 playing client and server (headless, native audio; own Ogg Vorbis tones served as
+//! Measured in Roblox 0.747.0.7471481 playing client and server (headless, native audio; own Ogg Vorbis tones served as
 //! `rbxasset://` files, script identity 2, Workspace.SignalBehavior Deferred, each case captured twice; docs/engine.md, Log
 //! 2026-11-29, "Sounds"); a client and a server alike unless said:
 //!

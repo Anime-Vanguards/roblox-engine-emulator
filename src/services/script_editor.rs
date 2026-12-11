@@ -1,6 +1,6 @@
 //! ScriptEditorService's two calls for a script no editor has open (issue 78): `GetEditorSource(script): string` and
 //! `UpdateSourceAsync(script, callback: (string) -> string?): ()`, as Studio's own code makes them. A game script never reaches them (the
-//! service is hidden from it, and the calls' Call permit needs Plugin: lua/capabilities.rs). Measured alike on roblox-sim 0.747 (a
+//! service is hidden from it, and the calls' Call permit needs Plugin: lua/capabilities.rs). Measured alike on Roblox 0.747 (a
 //! playing client's and a server's job at identity 4, two captures each) and in a Studio 0.748 playtest (a local plugin at identity 5,
 //! its server and client, two playtests, and its edit DataModel): tools/parity/probes/script_editor.luau.
 //!

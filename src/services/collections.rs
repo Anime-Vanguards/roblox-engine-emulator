@@ -1,5 +1,5 @@
 //! CollectionService:CreateCollection's collections: the instances below a root that a QueryDescendants query matches, as a
-//! playing client and a server keep them (measured, roblox-sim 0.747, two sessions each side, a client and a server alike:
+//! playing client and a server keep them (measured in Roblox 0.747, two sessions each side, a client and a server alike:
 //! tools/parity/probes/collection_handles.luau and collection_callbacks.luau). The handle a script holds is services.luau's (its
 //! end block: typeof CollectionHandle, tostring Collection, Query, Root, GetCount, Destroy and the On* callbacks); this keeps each
 //! collection's members and runs its updates.

@@ -1233,7 +1233,7 @@ fn a_place_boots_both_sides_from_its_own_scripts() {
 }
 
 /// With no harness a loopback run starts a Rojo project's scripts where a 0.747 play session starts the place `rojo build` 7.6.1
-/// makes of it (roblox-sim, a LocalScript L and a Legacy, Client and Server Script G, C and S in each container, the RunContexts
+/// makes of it (Roblox, a LocalScript L and a Legacy, Client and Server Script G, C and S in each container, the RunContexts
 /// by meta files; two captures alike): the server's Server Scripts anywhere (ServerStorage and the Starter containers too) and its
 /// Legacy ones under the Workspace and ServerScriptService; the client's Client Scripts anywhere (StarterPlayerScripts' in place and
 /// as its PlayerScripts copy, StarterCharacterScripts', StarterGui's, StarterPack's), its LocalScripts under ReplicatedFirst and in
@@ -1492,7 +1492,7 @@ fn boot_order(name: &str, files: &[&str]) -> Vec<String> {
 }
 
 /// A 0.747 client starts a place's scripts at its load in an order of its own, the same in every session of a place and whatever
-/// the file's order (roblox-sim, places `rojo build` 7.6.1 made; each order below is two sessions', alike; loopback/mod.rs
+/// the file's order (Roblox, places `rojo build` 7.6.1 made; each order below is two sessions', alike; loopback/mod.rs
 /// load_order): what the services' containers hold first, service by service (TextChatService, ReplicatedStorage,
 /// LocalizationService, Chat, Teams, the Workspace, StarterPlayer, StarterGui, StarterPack, SoundService, MaterialService,
 /// Lighting), the last child first and a container's containers before its own scripts, StarterPlayerScripts' PlayerScripts
@@ -1573,7 +1573,7 @@ fn what_replicated_first_turns_off_does_not_start_at_the_load() {
 
 /// A client's game loads right after its ReplicatedFirst scripts start (IsLoaded false in them, true from their first
 /// resumption); then its other scripts' starts and its Loaded's handlers (the newest first, a Wait among them) run in the deferred
-/// queue after what those scripts queued. A server's game is never loaded and its Loaded never fires. (roblox-sim 0.747, a place
+/// queue after what those scripts queued. A server's game is never loaded and its Loaded never fires. (Roblox 0.747, a place
 /// `rojo build` made, Deferred: two sessions alike, line for line but for the frame phases left out here; services/starting.rs.)
 #[test]
 fn a_clients_replicated_first_starts_before_its_game_loads() {
@@ -1639,7 +1639,7 @@ fn a_clients_replicated_first_starts_before_its_game_loads() {
 /// A client's ReplicatedFirst scripts start in a place that has not arrived: the Workspace holds its Camera, the other containers
 /// nothing, the services their starting values, the player its PlayerGui and an empty PlayerScripts, its Team nil; the load brings
 /// the rest with its events (the services' changed values, their children, a team's Team, the tagged instances, WaitForChild),
-/// then the starts and Loaded, then the player's StarterGear and Backpack. (roblox-sim 0.747, two takes alike, kit
+/// then the starts and Loaded, then the player's StarterGear and Backpack. (Roblox 0.747, two takes alike, kit
 /// parity-backlog/probe/boot-rf-tree; replicate.rs stage.)
 #[test]
 fn replicated_first_starts_in_a_place_that_has_not_arrived() {

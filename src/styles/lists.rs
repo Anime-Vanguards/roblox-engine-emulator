@@ -1,6 +1,6 @@
 //! The rule lists of StyleSheets and StyleRules, and a StyleSheet's derives.
 //!
-//! Measured in a 0.747 playing client and its server (roblox-sim, script identity 2; tools/parity/probes/style_cascade.luau,
+//! Measured in a 0.747 playing client and its server (Roblox, script identity 2; tools/parity/probes/style_cascade.luau,
 //! style_nesting.luau, twice on each side):
 //!
 //! - A rule is in the list of its nearest ancestor that is no Folder, when that is a StyleSheet or a StyleRule ([`base_of`]): a

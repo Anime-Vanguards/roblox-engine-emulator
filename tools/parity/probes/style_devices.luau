@@ -1,7 +1,7 @@
 -- parity: device=phone
 -- StyleQuery's device conditions on a phone (a touch screen, 844 x 390): the facts they compare (UserInputService.PreferredInput,
 -- GuiService.ViewportDisplaySize, PreferredTextSize and ReducedMotionEnabled), which queries of each item hold, and a rule each
--- gates. (Measured on roblox-sim 0.747 clients beside this one: a gamepad's PreferredInput reads Gamepad and a keyboard and
+-- gates. (Measured on Roblox 0.747 clients beside this one: a gamepad's PreferredInput reads Gamepad and a keyboard and
 -- mouse's KeyboardAndMouse, the queries following it; ViewportDisplaySize reads Small on every screen tried, headless 1 x 1 to
 -- 1920 x 1080 and rendered 800 x 600 to 1600 x 900, Studio's display-size API being off.)
 local Players = game:GetService("Players")

@@ -1,7 +1,7 @@
 //! PhysicsService's collision groups: a registry of up to 32 named groups per DataModel and which pairs of them collide,
 //! and BasePart.CollisionGroup / CollisionGroupId as they follow it. Queries and rigid-body contacts use the world's masks.
 //!
-//! Measured in roblox-sim's 0.747.0.7471481 client and server, script identity 2 (tools/parity/probes/collision_groups.luau,
+//! Measured in Roblox 0.747.0.7471481 client and server, script identity 2 (tools/parity/probes/collision_groups.luau,
 //! collision_group_args.luau, loopback/collision_groups.luau):
 //!
 //! - A group has an id, 0 to 31: Default is 0 and always there; a new group takes the lowest free id. GetMaxCollisionGroups

@@ -2356,7 +2356,7 @@ pub(crate) fn namecalled(name: NameId) -> bool {
 }
 
 /// A method called through its function value (`local f = workspace.Raycast; f(workspace, ...)`, `pcall(part.GetAttribute, part,
-/// "a")`, a value called on another instance of the class) costs a client what the `:` call costs (roblox-sim 0.747, a headless
+/// "a")`, a value called on another instance of the class) costs a client what the `:` call costs (Roblox 0.747, a headless
 /// playing client, seven sessions of 15-sample medians of 200 calls scaled by a gauge in each sample, the value's call against the
 /// `:` call: FindFirstChild 0.072 / 0.073 us, IsA 0.041 / 0.041, GetAttribute 0.067 / 0.064, GetChildren of five 0.128 / 0.121,
 /// GetPivot 0.070 / 0.067, SetAttribute 0.097 / 0.095, GetFullName 0.064 / 0.064, IsDescendantOf 0.052 / 0.050, WaitForChild 0.070

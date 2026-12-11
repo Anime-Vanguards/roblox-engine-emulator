@@ -2,7 +2,7 @@
 //! client left, Kick, a script setting its Parent or destroying it, a loopback run's Context.Leave); a player's Character
 //! changing; and Kick's delay.
 //!
-//! Measured in roblox-sim's 0.747.0.7471481 play sessions of one server and two to four clients (Workspace.SignalBehavior
+//! Measured in Roblox 0.747.0.7471481 play sessions of one server and two to four clients (Workspace.SignalBehavior
 //! Deferred, script identity 2): a server script and one client watched the other players leave in each session, by Kick,
 //! Destroy, a Parent write and their own client's Kick, their characters the engine's own (a Model with a Humanoid) in the
 //! Workspace, in a folder, in ReplicatedStorage, parented to nil, destroyed, none, or a script's Model; the leavers' own
@@ -69,7 +69,7 @@ const CHARACTER_LIFETIME: f64 = 1.0;
 const PLAYER_LIFETIME: f64 = 5.0;
 /// Kick: the server closes the player's connection at the first frame that starts more than this long after the call
 const KICK_DELAY: f64 = 1.0;
-/// A joining player's character load starts this long after the join: the third frame on (measured, roblox-sim 0.747, two sessions
+/// A joining player's character load starts this long after the join: the third frame on (measured in Roblox 0.747, two sessions
 /// of three joins each: CharacterAdded 2 to 4 frames after PlayerAdded for a StarterCharacter or without the avatar's appearance; with
 /// it the load waits for the appearance too, server.luau JOIN_APPEARANCE)
 const JOIN_LOAD_DELAY: f64 = 0.05;
@@ -292,7 +292,7 @@ fn materialize_templates(engine: &Engine, player: InstanceId) {
     }
 }
 
-/// A server's load of a character the engine's Luau built and placed (server.luau LoadCharacter, measured in roblox-sim 0.747 sessions
+/// A server's load of a character the engine's Luau built and placed (server.luau LoadCharacter, measured in Roblox 0.747 sessions
 /// of a server and a client: tools/parity/probes/loopback/character_load.luau): CharacterRemoving with the old character, the old one
 /// leaving its parent, the player's Backpack made again ([`respawn_backpack`]), CharacterAdded, Character's Changed
 /// ([`set_character`]); then CharacterAppearanceLoaded when the appearance loaded with it (`appearance`); then the PlayerGui's guis
@@ -321,7 +321,7 @@ pub(crate) fn load_character(engine: &Rc<Engine>, player: InstanceId, model: Ins
 /// A server's SpawnerService: made by its first character load (LoadCharacter and its family, the engine's own loads), once the
 /// character is in the Workspace, as the DataModel's last child (its ChildAdded after the load's events), not Archivable, its Parent
 /// locked (Destroy and Parent writes refused), its Name writable; a game script's GetService and FindService answer it from then on,
-/// nil before (services/mod.rs). A script's Character write makes none. Measured, roblox-sim 0.747, two sessions:
+/// nil before (services/mod.rs). A script's Character write makes none. Measured in Roblox 0.747, two sessions:
 /// tools/parity/probes/loopback/character_placement.luau. (A client makes its own when its character spawns on a SpawnLocation:
 /// not followed, backlog CLIENT-SPAWNER-SERVICE.)
 fn make_spawner(engine: &Rc<Engine>) {
@@ -574,7 +574,7 @@ pub(crate) fn destroy_tree(state: &mut State, reflection: &Reflection, hooks: &H
     }
 }
 
-/// A spawn's Backpack (a server script's Character write of an instance, measured in roblox-sim 0.747 sessions: the paired probe
+/// A spawn's Backpack (a server script's Character write of an instance, measured in Roblox 0.747 sessions: the paired probe
 /// tools/parity/probes/loopback/character_respawn.luau): after the old character's removal and before CharacterAdded the
 /// player's Backpack is destroyed (its Destroying, then its removal events), what a script put in it with it, and a new one
 /// holding copies of StarterPack's children, then of the player's StarterGear's, takes its place (the player's ChildAdded, the copies

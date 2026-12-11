@@ -1,5 +1,5 @@
 //! Lighting's time of day: TimeOfDay and ClockTime are two views of one whole second of the day, which a place file stores
-//! as TimeOfDay. Measured in roblox-sim 0.747 (a server and a client alike, a Rojo-built place storing TimeOfDay 13:42:36,
+//! as TimeOfDay. Measured in Roblox 0.747 (a server and a client alike, a Rojo-built place storing TimeOfDay 13:42:36,
 //! 2026-11-30; probe in docs/engine.md "Lighting's time of day"):
 //! - ClockTime reads the second / 3600 as a float32 (13:42:36 is 13.710000038146973), TimeOfDay as "HH:MM:SS", and
 //!   GetMinutesAfterMidnight the second / 60 (822.6). A place that stores none reads 14:00:00 (the class default).
@@ -121,7 +121,7 @@ pub fn seconds(stored: Option<&Value>) -> i64 {
 
 /// A value a file gives Lighting, as Roblox loads it: a ClockTime (`rojo build` writes a project's as ClockTime) sets the time
 /// of day, as a write does (a place file holding ClockTime 14.5 reads 14.5 and 14:30:00, and one holding TimeOfDay "7" reads
-/// 07:00:00; measured in roblox-sim 0.747, a server and a client). TimeOfDay holds the time: a file's text is read as a write
+/// 07:00:00; measured in Roblox 0.747, a server and a client). TimeOfDay holds the time: a file's text is read as a write
 /// reads it when it is read (one that does not read is the class default's: not measured).
 pub fn mounted(reflection: &crate::Reflection, class: crate::ClassId, name: NameId, value: Value) -> (NameId, Value) {
     if &*reflection.class(class).name != "Lighting" || Some(name) != reflection.name_id("ClockTime") {
@@ -197,7 +197,7 @@ pub fn install(engine: &Rc<Engine>) {
 mod tests {
     use super::*;
 
-    /// The measured writes (module docs; roblox-sim 0.747, a server and a client).
+    /// The measured writes (module docs; Roblox 0.747, a server and a client).
     #[test]
     fn writes_land_on_the_measured_seconds() {
         let text = |t: &str| parse(t.as_bytes()).map(format);

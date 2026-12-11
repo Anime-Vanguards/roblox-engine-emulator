@@ -12,6 +12,7 @@
 import fs from "node:fs";
 import path from "node:path";
 import { createHash } from "node:crypto";
+import { HARNESS_ENV } from "./harness.mjs";
 
 const sha256 = bytes => createHash("sha256").update(bytes).digest("hex");
 
@@ -26,7 +27,7 @@ export const solvers = {
 		studioFolder: "version-7f4fdf0456f844a4",
 		property: 2, // Enum.RolloutState.Enabled
 		overrides: "FFlagNextGenerationPhysicsSolverBetaFeature=True;FFlagNextGenerationPhysicsSolverThreePhaseRolloutProperty=True",
-		// SHA-256 of the whole Studio flag cache every role reads (ROBLOX_SIM_FLAG_FILE), snapshotted 2026-12-03
+		// SHA-256 of the whole Studio flag cache every role reads (the capture harness's flag-file variable, harness.mjs), snapshotted 2026-12-03
 		// 02:28 local time. Studio refreshes the shared cache often, and flags outside the solver family moved
 		// nextgen bits on one build, so the capture reads this file instead and checks each role's read of it.
 		flagFile: "bd28d8f7e943666f16a9020731cc1541e288950639096a660cac1e1f05d2f335",
@@ -95,7 +96,7 @@ export function pinnedFlagFile(profile, cache) {
 	const actual = sha256(bytes);
 	if (actual !== profile.flagFile)
 		throw new Error(`${file} has SHA-256 ${actual.slice(0, 12)}, the ${profile.name} pin is ${profile.flagFile.slice(0, 12)}.`);
-	for (const [key, value] of [["ROBLOX_SIM_FLAG_FILE", path.resolve(file)], ["ROBLOX_SIM_FLAG_OVERRIDES", profile.overrides]])
+	for (const [key, value] of [[`${HARNESS_ENV}_FLAG_FILE`, path.resolve(file)], [`${HARNESS_ENV}_FLAG_OVERRIDES`, profile.overrides]])
 		if (process.env[key] && process.env[key] !== value) throw new Error(`${key} is set; unset it so the capture applies only the pinned ${profile.name} flags`);
 	const cacheText = bytes.toString("utf8");
 	return { file: path.resolve(file), flagFile: actual, overrides: profile.overrides,
@@ -119,7 +120,7 @@ export function checkFlagCacheReads(native, profile) {
 	if (!Object.keys(reads).length) throw new Error("The native session report names no role logs to check the flag file against.");
 	for (const [role, read] of Object.entries(reads))
 		if (read?.source !== "file" || read.sha256 !== profile.flagFile)
-			throw new Error(`${role} applied flag cache ${read ? read.source + " " + read.sha256.slice(0, 12) : "(no flag_cache line)"}, not the ${profile.name} flag file ${profile.flagFile.slice(0, 12)}. Use a simulator with ROBLOX_SIM_FLAG_FILE.`);
+			throw new Error(`${role} applied flag cache ${read ? read.source + " " + read.sha256.slice(0, 12) : "(no flag_cache line)"}, not the ${profile.name} flag file ${profile.flagFile.slice(0, 12)}. Use a capture harness that reads ${HARNESS_ENV}_FLAG_FILE.`);
 	return reads;
 }
 

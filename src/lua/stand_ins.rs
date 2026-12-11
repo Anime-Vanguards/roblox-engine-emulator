@@ -11,7 +11,7 @@
 //! - A method that waits (its name ends with Async, or Roblox's documentation says it yields) answers at the next frame's start, and one
 //!   called in a thread that cannot yield raises `thread is not yieldable`, after the checks and before it reports itself.
 //!
-//! Measured in a 0.747 playing client and its server (roblox-sim, script identity 2; every method here that could be reached, with
+//! Measured in a 0.747 playing client and its server (Roblox, script identity 2; every method here that could be reached, with
 //! arguments its casts take, in a thread that can yield and in one that cannot, twice; tools/parity/probes/stand_ins.luau holds what a
 //! probe can keep): of 621 methods on a client and 589 on a server 655 answered, 632 of them one value of the reflected type (one nil where
 //! it fixes none, no value where it returns none); the other 23 are a Tuple's, an InputObject or an AdReward. The 119 calls that waited

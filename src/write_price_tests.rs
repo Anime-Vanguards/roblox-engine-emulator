@@ -81,7 +81,7 @@ fn near(prices: &HashMap<String, f64>, row: &str, want_ns: f64, within: f64, sid
 }
 
 /// A numeric string written to a number property costs a client and a server its parse more than the number does, by member,
-/// changing the value or not (cost.rs numeric_string: measured in roblox-sim's 0.747 client and server); a member not measured,
+/// changing the value or not (cost.rs numeric_string: measured in Roblox 0.747 client and server); a member not measured,
 /// nothing more. Each was charged nothing more before.
 #[test]
 fn numeric_strings_cost_their_parse_by_member() {

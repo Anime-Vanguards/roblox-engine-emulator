@@ -447,7 +447,7 @@ enum Typed {
 }
 
 /// The value of one of the typed objects JSONEncode writes for what JSON cannot hold, read back; None for an object that is none.
-/// Measured on roblox-sim 0.747, a playing client and a server (tools/parity/probes/json_typed.luau): an object whose first `"m"`
+/// Measured on Roblox 0.747, a playing client and a server (tools/parity/probes/json_typed.luau): an object whose first `"m"`
 /// is `null` is one, whatever else it holds, and of each key it reads the first entry. Its `"t"` names the type, `"numeric"` or
 /// `"buffer"` (anything else, none or another case raises `Unknown engine type`); a numeric one's `"v"` is `"inf"`, `"-inf"` or
 /// `"nan"` (anything else, none or another spelling raises `Unknown numeric value`), a buffer's `"base64"` a string (else

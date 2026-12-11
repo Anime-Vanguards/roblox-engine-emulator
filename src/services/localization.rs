@@ -1,6 +1,6 @@
 //! LocalizationTable, Translator and LocalizationService's translators, as a playing client has them.
 //!
-//! Measured in roblox-sim's 0.747.0.7471481 play sessions, a client and a server at script identity 2 alike (the parity probes
+//! Measured in Roblox 0.747.0.7471481 play sessions, a client and a server at script identity 2 alike (the parity probes
 //! tools/parity/probes/localization_entries.luau, localization_templates.luau, localization_lookup.luau and
 //! localization_formats.luau; docs/engine.md, Log 2026-11-25):
 //!
@@ -1614,7 +1614,7 @@ pub fn install(engine: &Rc<Engine>, behaviors: &mut Behaviors) {
     }
     // SourceLocaleId keeps its locale lower case with `-`; DevelopmentLanguage reads and writes it (measured)
     // (each refuses a value by its own name: "Unable to assign property DevelopmentLanguage. string expected, got table", measured,
-    // roblox-sim 0.747, a client and a server: property_types.luau)
+    // Roblox 0.747, a client and a server: property_types.luau)
     let set_locale = |info: crate::reflection::PropertyInfo| -> super::SetterFn {
         Rc::new(move |lua, engine, id, value| {
             let coerced = crate::lua::convert::coerce(lua, engine, &info, &value)?;

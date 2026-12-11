@@ -5,7 +5,7 @@
 //
 //   node tools/luau-flags.mjs            fetch the client's settings, write data/luau-flags.json, rebuild vendor/
 //   node tools/luau-flags.mjs --dry-run  only print what would change
-//   node tools/luau-flags.mjs --studio   also list the flags Studio serves differently (the engine a roblox-sim session runs)
+//   node tools/luau-flags.mjs --studio   also list the flags Studio serves differently (the engine a capture session runs)
 //
 // Only the flags the vendored Luau defines are kept (LUAU_FASTFLAGVARIABLE and its kin in vendor/luau0-src/luau), with
 // the prefix Roblox serves them under: FFlag / FInt for static flags, DFFlag / DFInt for dynamic ones. The settings are

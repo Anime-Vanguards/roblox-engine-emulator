@@ -1,5 +1,5 @@
 //! What a session holds before a script makes anything: the services a playing client and a server list, and the instances the engine
-//! or the place puts in them (measured: the whole tree of a place holding two parts, roblox-sim 0.747 and 0.748, a playing client and
+//! or the place puts in them (measured: the whole tree of a place holding two parts, Roblox 0.747 and 0.748, a playing client and
 //! its server, alike line for line in both and in every session, and a Studio 0.748 playtest's client and server and its edit mode,
 //! two sessions; tools/parity/probes/starting_tree.luau, loopback/starting_tree.luau):
 //!
@@ -23,7 +23,7 @@
 //!   frames, after a player's join and spawn and 600 frames on, and its `Loaded` never fires. A client's is loaded from before
 //!   any script but ReplicatedFirst's runs: those start before (IsLoaded false), and the load comes right after their starts,
 //!   before their first resumption; at it the other scripts' starts are queued, then `Loaded` fires ([`begin_load`],
-//!   [`finish_load`]; a harness's code runs after it). Edit mode's is loaded. (Measured: roblox-sim 0.747, a place `rojo build`
+//!   [`finish_load`]; a harness's code runs after it). Edit mode's is loaded. (Measured: Roblox 0.747, a place `rojo build`
 //!   made whose scripts log IsLoaded, Loaded, their starts, first resumptions and each RunService signal's first frame, a client
 //!   in a process of its own; Deferred, Immediate and Default, two sessions each, alike but for one Deferred session whose load
 //!   came a frame later. The services listed at the first script of each side are the ones above.)
@@ -440,7 +440,7 @@ fn connection_items(state: &mut State, reflection: &Reflection, stats: InstanceI
     Some(holder)
 }
 
-/// What a write to the Terrain leaves as it was, once its value is cast: no Changed, no error (measured, roblox-sim 0.747, a client and a
+/// What a write to the Terrain leaves as it was, once its value is cast: no Changed, no error (measured in Roblox 0.747, a client and a
 /// server: every property of it a game script may write, tools/parity/probes/starting_terrain.luau). Its Rotation is here with its
 /// Orientation, its Velocity with RotVelocity (AssemblyLinearVelocity and AssemblyAngularVelocity are kept).
 const TERRAIN_KEEPS: &[&str] = &[

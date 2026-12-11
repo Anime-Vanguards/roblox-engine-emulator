@@ -69,7 +69,7 @@ pub(crate) fn check_sequence_times(kind: &str, times: &[f32]) -> LuaResult<()> {
 
 /// [`check_sequence_times`] with `between` checked after the count and the order and before the ends (a ColorSequence's
 /// colours: a client's `ColorSequence: color value out of range` comes after `all keypoints must be ordered by time` and
-/// before `must start at time=0.0`; roblox-sim 0.747)
+/// before `must start at time=0.0`; Roblox 0.747)
 pub(crate) fn check_sequence_times_then(kind: &str, times: &[f32], between: impl FnOnce() -> LuaResult<()>) -> LuaResult<()> {
     let fail = |message: String| Err(LuaError::RuntimeError(message));
     if times.len() < 2 {

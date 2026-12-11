@@ -2,7 +2,7 @@
 -- task.wait / task.delay resumptions and before their deferred pass (Debris items by their due time), a lifetime of 0 or less at the
 -- next step. A WaitForChild ends when a child takes the name (coming in with it, or renamed while a child: the child it had then is
 -- the answer) or at that step, and its thread resumes at the next wait / delay / spawn resumptions, first there. A timeout of 0 or
--- less raises. Lines leave out the render step, whose cadence a client keeps apart (roblox-sim 0.747, client and server alike).
+-- less raises. Lines leave out the render step, whose cadence a client keeps apart (Roblox 0.747, client and server alike).
 local RunService = game:GetService("RunService")
 local Debris = game:GetService("Debris")
 P.sync()

@@ -126,7 +126,7 @@ local UDim2 = Datatypes.UDim2
 -- Lune's two-value sequence constructors reuse the first value for the end keypoint (this block keeps its 12 lines: traces name the lines below)
 do
 	local LuneColorSequence, LuneNumberSequence = Datatypes.ColorSequence, Datatypes.NumberSequence
-	local function Within(C) -- (from colours a client keeps each component within 0 to 1, NaN as it is: roblox-sim 0.747)
+	local function Within(C) -- (from colours a client keeps each component within 0 to 1, NaN as it is: Roblox 0.747)
 		local R, G, B = C.R, C.G, C.B
 		return if R >= 0 and R <= 1 and G >= 0 and G <= 1 and B >= 0 and B <= 1 then C else Color3.new(math.clamp(R, 0, 1), math.clamp(G, 0, 1), math.clamp(B, 0, 1))
 	end

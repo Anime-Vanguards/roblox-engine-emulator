@@ -727,7 +727,7 @@ fn a_query_is_active_with_no_link() {
     assert!(!state.styles.pass.live && state.styles.pass.store.is_empty());
 }
 
-/// A device's queries (measured, roblox-sim 0.747 clients with `--device-input` keyboard and mouse, touch and gamepad on 1920 x
+/// A device's queries (measured in Roblox 0.747 clients with `--device-input` keyboard and mouse, touch and gamepad on 1920 x
 /// 1080, 844 x 390 and 1180 x 820 screens; tools/parity/probes/style_devices.luau the phone): PreferredInput's query of the
 /// device's input holds, and ViewportDisplaySize reads Small on every screen (Studio's display-size API is off), Medium text
 #[test]
@@ -777,7 +777,7 @@ fn a_devices_queries_hold_its_preferred_input() {
 /// restyling_5000`): the client takes about 1 us an instance (styling/probes/reference cost-1.txt); prints the median of 9.
 /// A layer's input state, stored at `Phase::Input` (its input step), restyles at the frame's state pass after the PreRender
 /// handlers: its Changed "GuiState" runs before the render-step bindings, which and RenderStepped read the styled value of
-/// before, and StyledPropertiesChanged comes before Heartbeat (measured in a 0.747 client, roblox-sim native input, two
+/// before, and StyledPropertiesChanged comes before Heartbeat (measured in a 0.747 client, native input, two
 /// sessions: ST4b st4_order)
 #[test]
 fn a_layers_input_state_restyles_after_the_prerender_handlers() {

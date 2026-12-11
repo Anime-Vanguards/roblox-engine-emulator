@@ -27,7 +27,7 @@
 //! a multiple of [`LOOK_UNITS`] or [`LOOK_ENGINE`]: all counted by the VM and the engine alike in every run, so a timeout fires
 //! at the same safepoint in every run of a script, with a profile's interrupt or without, once its resumption has run past
 //! the limit (never before), and a single call that takes the resumption past it is followed by the timeout at the next
-//! safepoint, as a client's script that ran too long in one call is (roblox-sim, Studio 0.747). Every [`HOST_LOOK_EVERY`]th
+//! safepoint, as a client's script that ran too long in one call is (Studio 0.747). Every [`HOST_LOOK_EVERY`]th
 //! safepoint looks at host time alone, for natively compiled code, which moves no counts. Host time is the thread's CPU time
 //! ([`thread_cpu_seconds`]), not the wall clock's: a thread that waits for a CPU while other processes run (a CI runner's 4
 //! CPUs shared by 20 busy threads) does no work in that time, and a backstop on wall time cut 0.25 s busy jobs of the
@@ -47,7 +47,7 @@ use std::{
 use mlua::ffi::{lua_Callbacks, lua_State};
 
 /// The error a script gets when its resumption runs past the timeout without yielding (a playing client's and a server's text,
-/// roblox-sim 0.747, ScriptContext:SetTimeout: tools/parity/probes/timeout_points.luau)
+/// Roblox 0.747, ScriptContext:SetTimeout: tools/parity/probes/timeout_points.luau)
 pub const TIMEOUT_MESSAGE: &str = "Script timeout: exhausted allowed execution time";
 
 /// The error a resumption gets when its resumption point ([`point`]) runs past the timeout while the resumption itself has not
@@ -55,7 +55,7 @@ pub const TIMEOUT_MESSAGE: &str = "Script timeout: exhausted allowed execution t
 pub const POINT_TIMEOUT_MESSAGE: &str = "Script timeout: exhausted allowed execution time for the current resumption point";
 
 /// ree's default limit, in seconds: Studio's default Script Timeout Length (Studio settings, Roblox's documentation). A playing
-/// client and a server set none (roblox-sim 0.747, which loads no Studio settings: a deferred thread busy for 12 s ran to its end on
+/// client and a server set none (Roblox 0.747, which loads no Studio settings: a deferred thread busy for 12 s ran to its end on
 /// both, tools/parity/probes/timeout_points.luau notes); ree keeps this one as its guard against a script that never yields
 /// (`--script-timeout 0` turns it off)
 pub const DEFAULT_SCRIPT_TIMEOUT: f64 = 10.0;
@@ -565,7 +565,7 @@ pub struct Point(Option<Arc<Watch>>);
 /// The engine opens a resumption point (scheduler.rs: a flush of the deferred queue, an engine event's handlers with the flush
 /// after them, the Heartbeat step): the resumptions it begins share one timer, counted from the first one's start, as a client's
 /// do. Past the limit the running one raises [`POINT_TIMEOUT_MESSAGE`] (or [`TIMEOUT_MESSAGE`] when it has itself run the limit)
-/// and each later one of the point at its first safepoint. Measured in roblox-sim's 0.747 headless client and its server
+/// and each later one of the point at its first safepoint. Measured in Roblox 0.747 headless client and its server
 /// (ScriptContext:SetTimeout at identity 4; tools/parity/probes/timeout_points.luau): the threads of one flush of the deferred
 /// queue, deferred from anywhere and by each other, the handlers of one engine event (PreAnimation, PostSimulation, RenderStepped;
 /// Stepped and PreSimulation together, RenderStepped and PreRender together) and the deferred work they leave share one, and so do
@@ -1077,7 +1077,7 @@ fn in_engine_luau(state: *mut lua_State) -> bool {
 }
 
 /// Raises the timeout's error in `state` ([`POINT_TIMEOUT_MESSAGE`] for its resumption point's), after the position of the running
-/// function's caller as luaL_where(1) gives it when that caller is a script's Luau, as a playing client and a server do (roblox-sim
+/// function's caller as luaL_where(1) gives it when that caller is a script's Luau, as a playing client and a server do (Roblox
 /// 0.747): a busy loop in a thread's own function raises the message alone, one in a function it called names the calling line
 /// (`<chunk>:<line>: Script timeout: ...`; called from that one, its own caller's line), and so does one inside a C function a
 /// script called (a backtracking string.find); tools/parity/probes/timeout_points.luau
@@ -1584,7 +1584,7 @@ mod tests {
     /// A call that alone charges past the limit, after some script work in its resumption (here before the first frame, a
     /// build, where os.clock takes no charges) or at the start of one after the frames have begun: the timeout's error comes
     /// at the first safepoint after the call, from the timeout's own interrupt and from a profile's alike. A client stops such
-    /// a script there too (roblox-sim, Studio 0.747, ScriptContext:SetTimeout at half a 3,000,000-number sort's time: a sort
+    /// a script there too (Studio 0.747, ScriptContext:SetTimeout at half a 3,000,000-number sort's time: a sort
     /// at a resumption's start, or after a third of the limit of busy work, raised the timeout's error at the next safepoint).
     /// The watchdog's count began at its first look, after the call, so a plain run went on, while under a profile, whose
     /// interrupt had looked before the call, the same script timed out.
@@ -1617,7 +1617,7 @@ mod tests {
     }
 
     /// Script work and a call each under the limit and together past it, in one resumption: the timeout's error comes at the
-    /// first safepoint after the call, as a client's (roblox-sim, Studio 0.747, a 0.5 s limit: 0.3 s busy, then a 0.43 s sort);
+    /// first safepoint after the call, as a client's (Studio 0.747, a 0.5 s limit: 0.3 s busy, then a 0.43 s sort);
     /// the call alone runs to its end
     #[test]
     fn script_work_and_a_call_each_under_the_limit_time_out_together() {

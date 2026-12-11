@@ -599,7 +599,7 @@ pub fn install(engine: &Rc<Engine>) {
     // Decal's ColorMap and ColorMapContent are its Texture and TextureContent under other names: what one of the four is written
     // the other three read, and a write of any (that changes it) fires TextureContent's events, Texture's, ColorMap's and then
     // ColorMapContent's, each Changed with its property's signal; a write of what it holds fires none, and a clone holds the four
-    // as its template did (measured, roblox-sim 0.747, a client and a server: a Decal and a Texture, each of the four written a
+    // as its template did (measured in Roblox 0.747, a client and a server: a Decal and a Texture, each of the four written a
     // string or a Content; tools/parity/probes/decal_color_map.luau). ree kept ColorMap apart.
     let texture = name_of("Texture");
     let color_map: ReadFn = Rc::new(|value| value.cloned().filter(|value| !value.is_nil()).unwrap_or_else(|| Value::String(Str::default())));

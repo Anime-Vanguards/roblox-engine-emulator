@@ -432,7 +432,7 @@ fn shape(font: &Font, column: Option<usize>, paragraph: &str, size: f64, lettere
 }
 
 /// (width, height) of `text` at `size` in `font` (an Enum.Font item's name, or a table of data/text-faces.json) inside a frame `limit`
-/// wide, as a playing client lays it out (Studio 0.747, roblox-sim: 24,000 texts of FredokaOne, and sweeps of SourceSans, GothamBold,
+/// wide, as a playing client lays it out (Studio 0.747: 24,000 texts of FredokaOne, and sweeps of SourceSans, GothamBold,
 /// Arial and Legacy). Each paragraph
 /// (a newline ends one) is laid out on one line, kerned, and broken greedily: a line's width is the distance from its first cluster's
 /// pen position to the next line's, so the kern across a break counts on the line before it. A cluster that does not fit goes to the
@@ -665,7 +665,7 @@ mod tests {
         assert_eq!(own("Roboto", "Bold Normal"), own("Roboto", "SemiBold Normal"));
     }
 
-    /// A playing client's GetTextBoundsAsync of faces of their own (Studio 0.747, roblox-sim, 2026-12-03, two takes alike), each of
+    /// A playing client's GetTextBoundsAsync of faces of their own (Studio 0.747, 2026-12-03, two takes alike), each of
     /// which ree measured as the nearest Enum.Font face before. Their tables read 6,515 of the 8,928 sample strings exactly, 95 % within
     /// 3 px (as data/text-advances.json reads Studio's: no kerning), and every line's height. `(family, face, text, size, width, height)`.
     const OWN_FACES: &[(&str, &str, &str, f64, f64, f64)] = &[
@@ -729,7 +729,7 @@ mod tests {
     }
 
     /// A client's GetTextBoundsAsync of labels in the cloud families a game's UI names (Roblox's font catalogue: Poppins, Prompt,
-    /// PT Serif, Rubik, Builder Mono; Studio 0.747, roblox-sim, 2026-12-03), which ree measured as SourceSans before.
+    /// PT Serif, Rubik, Builder Mono; Studio 0.747, 2026-12-03), which ree measured as SourceSans before.
     /// `(id, face, text, size, width)`. Poppins has no kerning (its tables read 1,249 of the sweep's 1,296 samples exactly) and Builder
     /// Mono measures as Code; the others kern (TEXT-KERN), so within 3 px.
     const CLOUD_FACES: &[(u64, &str, &str, f64, f64)] = &[
@@ -785,7 +785,7 @@ mod tests {
         }
     }
 
-    /// A family's content id read as a client reads it (Studio 0.747, roblox-sim, 2026-12-03): the asset and the family its loads are
+    /// A family's content id read as a client reads it (Studio 0.747, 2026-12-03): the asset and the family its loads are
     /// of ("load"), an id that is no asset (its load fails: "Request asset was not found"), a cloud id ree does not read as a family,
     /// and a text read as a family file's path (its load fails: "Temp read failed.").
     #[test]
@@ -910,7 +910,7 @@ mod tests {
         ("Unit Limit: 6/6", 48.0, 275.0, 48.0),
     ];
 
-    /// A playing client's FredokaOne layouts (Studio 0.747, roblox-sim, GetTextSize), each one ree measured otherwise before:
+    /// A playing client's FredokaOne layouts (Studio 0.747, GetTextSize), each one ree measured otherwise before:
     /// sizes 1-3 (the table started at 4), ligatures (never broken, kerned as glyphs of their own), the marks before a text's first
     /// letter (unkerned), a word wider than the frame breaking after what fits and never inside a ligature, a line's width up to the
     /// next line's pen position, the empty first line of a frame narrower than the first glyph, and trailing spaces.

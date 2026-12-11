@@ -2,7 +2,7 @@
 //! replication: the server loads them and sends their instances. So a client script reads each stored rotation as the
 //! server's load stores it and the network carries it, not as the file holds it.
 //!
-//! Measured in a playing client (roblox-sim, Studio 0.746, 2026-11-07). The sample was 2,347 rotations of 23 of the
+//! Measured in a playing client (Studio 0.746, 2026-11-07). The sample was 2,347 rotations of 23 of the
 //! game's bundles: the server loaded them from a place file, and a client read them after they replicated.
 //! - **The server's load.** A part's CFrame more than 1e-5 off orthonormal is stored as `CFrame:Orthonormalize()` gives
 //!   it, as a script's write is (`world::frame::stored_rotation`). A joint's C0 and an attachment's or bone's CFrame are
@@ -283,7 +283,7 @@ mod tests {
     }
 
     /// Rotations stored in the game's bundles, and what a playing client read of them once the server had loaded and
-    /// sent them (roblox-sim, Studio 0.746, 2026-11-07). They are one case of each property, each side of the 1e-5
+    /// sent them (Studio 0.746, 2026-11-07). They are one case of each property, each side of the 1e-5
     /// tolerance and each branch of the quaternion, from the probe's 2,347 (2,328 of which come out to the bit).
     #[test]
     fn a_received_rotation_is_what_a_client_read() {

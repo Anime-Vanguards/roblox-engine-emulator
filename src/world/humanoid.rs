@@ -1,5 +1,5 @@
 //! Humanoid health, death, script-requested states and MoveTo's clock. Measured in
-//! roblox-sim's 0.747.0.7471481 playing client and server, script identity 2 (tools/parity/probes/humanoid_damage.luau,
+//! Roblox 0.747.0.7471481 playing client and server, script identity 2 (tools/parity/probes/humanoid_damage.luau,
 //! humanoid_death.luau, humanoid_states.luau, humanoid_root.luau, humanoid_move_to.luau and loopback/humanoid_replication.luau,
 //! each captured twice; a client and a server alike unless said):
 //!

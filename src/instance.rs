@@ -38,7 +38,7 @@ pub enum WriteGate {
     Granted,
 }
 
-/// Properties reflection.rs CAPABILITY_PROPERTIES gates that ree leaves as they were (measured, roblox-sim 0.747, a client and a server):
+/// Properties reflection.rs CAPABILITY_PROPERTIES gates that ree leaves as they were (measured in Roblox 0.747, a client and a server):
 /// - GuiService.CoreGuiNavigationEnabled reads and writes for a game script though its Read permit names RobloxScript, and
 ///   VoiceChatInternal.VoiceChatState refuses a read with "VoiceChatInternal API security check failed" and a write as read only: their
 ///   own behaviours say so (reflection.rs PROPERTY_SUPPLEMENT, services/mod.rs install_gui_and_input);
@@ -62,7 +62,7 @@ const OPEN_PROPERTIES: &[(&str, &str)] = &[
 ];
 
 /// Properties a client refuses a game script's write of, before the value is cast, with a capability their permits do not name (measured,
-/// roblox-sim, a client and a server: Player.GameplayPaused, which a game script reads, "The current thread cannot write 'GameplayPaused'
+/// Roblox, a client and a server: Player.GameplayPaused, which a game script reads, "The current thread cannot write 'GameplayPaused'
 /// (lacking capability NotAccessible)"; of every property a game script reaches and may not write, these; Humanoid.UsesAvatarCollider is
 /// 0.748's). Debris.MaxItems and a Player's refuse in words of their own: services/mod.rs install_refused_writes.
 const REFUSED_WRITES: &[(&str, &str, &str)] = &[
@@ -277,7 +277,7 @@ pub fn create_named_str(state: &mut State, reflection: &Reflection, class: Class
 }
 
 /// Services a script's `Instance.new` makes all the same: a new instance of the class outside the DataModel, as a playing client and a
-/// server make one (measured, roblox-sim 0.747, every class data/reflection.json, data/reflection-security.json and rbx-dom's database
+/// server make one (measured in Roblox 0.747, every class data/reflection.json, data/reflection-security.json and rbx-dom's database
 /// name: tools/parity/probes/instance_new_refusals.luau); every other service is "Unable to create an Instance of type".
 const MADE_SERVICES: &[&str] = &["HeightmapImporterService", "MemoryStoreService", "ProximityPromptService", "TestService", "VirtualInputManager"];
 
@@ -1297,7 +1297,7 @@ pub fn set_parent(
         return Err(ScriptError::plain(message));
     }
     // (a service Instance.new made goes under no instance: "Invalid parent for Service. TestService cannot be parented to Workspace .",
-    // measured, roblox-sim 0.747, a client and a server, tools/parity/probes/instance_new_refusals.luau)
+    // measured in Roblox 0.747, a client and a server, tools/parity/probes/instance_new_refusals.luau)
     if let Some(parent) = new_parent
         && reflection.class(state.dom.at(id).class).service
         && Some(state.dom.at(parent).class) != reflection.k(crate::reflection::KClass::DataModel)
@@ -1354,7 +1354,7 @@ fn parent_rule(reflection: &Reflection, class: ClassId, parent: ClassId) -> Opti
 #[inline(never)]
 fn parent_rule_slow(reflection: &Reflection, child_rule: u8, parent_rule: u8, parent: ClassId) -> Option<&'static str> {
     use crate::reflection::parent_rules as pr;
-    // (a TextChannelWindow takes scripts and three UI objects only, a client and a server alike: measured, roblox-sim 0.747,
+    // (a TextChannelWindow takes scripts and three UI objects only, a client and a server alike: measured in Roblox 0.747,
     // tools/parity/probes/parent_rules.luau)
     if (parent_rule & pr::TEXT_CHANNEL_WINDOW) != 0 && (child_rule & pr::TEXT_CHANNEL_CHILD) == 0 {
         return Some("TextChannelWindow only accepts Script, LocalScript, ModuleScript, UICorner, UIAspectRatioConstraint, or UISizeConstraint as children");
@@ -1534,7 +1534,7 @@ fn reparent(
         // (Studio: every DescendantAdded of the subtree, then any before-child-added setup such as Players.PlayerAdded, then ChildAdded)
         fire_descendant_events(state, &new_chain[..new_chain.len() - kept], id, K::DescendantAdded as NameId);
         // (CollectionService's added signal for a tagged subtree entering the DataModel comes with them, before ChildAdded: measured,
-        // roblox-sim 0.747, tools/parity/probes/collection_updates.luau)
+        // Roblox 0.747, tools/parity/probes/collection_updates.luau)
         if now_inside && !was_inside {
             super::services::subtree_moved(state, id, true);
         }
@@ -1709,7 +1709,7 @@ struct CopySeen {
 
 /// Classes whose instances are copied by nothing, as if not Archivable: Clone of one is nil, a clone of what holds one leaves it out,
 /// Instance.fromExisting raises "Unable to create an Instance of type" and ResetPropertyToDefault "cannot be used on" it (measured,
-/// roblox-sim 0.747, a client and a server: tools/parity/probes/pathfinding.luau, a server's text_filter.luau; a Translator's and an
+/// Roblox 0.747, a client and a server: tools/parity/probes/pathfinding.luau, a server's text_filter.luau; a Translator's and an
 /// AnimationTrack's fromExisting and ResetPropertyToDefault raise the same there, which is not followed)
 pub const UNCOPIED: &[&str] = &["Path", "TextFilterResult"];
 

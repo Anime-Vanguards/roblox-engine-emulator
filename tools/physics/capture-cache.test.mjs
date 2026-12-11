@@ -18,6 +18,7 @@ import {
 	simBinaryDigest,
 } from "./capture-cache.mjs";
 import { quarterStepResidue, requestedSiblingResidues } from "./capture.mjs";
+import { HARNESS_FILES } from "./harness.mjs";
 
 const require = createRequire(import.meta.url);
 const here = path.dirname(fileURLToPath(import.meta.url));
@@ -208,7 +209,7 @@ test("captureCacheOff respects AV_CAPTURE_CACHE=0 and binary/CLI helpers round-t
 		fs.mkdirSync(binDir, { recursive: true });
 		const studioExe = path.join(binDir, "Studio.exe");
 		const simExe = path.join(binDir, "sim-cli.exe");
-		const bootDll = path.join(binDir, "roblox_sim_bootstrap.dll");
+		const bootDll = path.join(binDir, HARNESS_FILES[0]);
 		const binCache = path.join(dir, "bin-cache.json");
 		fs.writeFileSync(studioExe, "studio-v1");
 		fs.writeFileSync(simExe, "sim-v1");

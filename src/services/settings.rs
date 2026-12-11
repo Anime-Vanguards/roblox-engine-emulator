@@ -1,5 +1,5 @@
 //! The two settings roots outside the DataModel, `settings()` (GlobalSettings) and `UserSettings()` (UserSettings, made in
-//! services::user_settings), and their settings services, as Studio 0.747.0.7471481 answers them in roblox-sim
+//! services::user_settings), and their settings services, as Studio 0.747.0.7471481 answers them in Roblox
 //! (tools/parity/probes/global_settings.luau, global_settings_tree.luau and global_settings_services.luau; 2026-11-20).
 //!
 //! - `settings()` is refused to a game script (script identity 2, a playing client's and a server's): "The current thread

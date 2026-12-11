@@ -105,7 +105,7 @@ fn instance_new_refuses_what_a_game_script_may_not_make_and_makes_five_services(
 }
 
 /// A game script cannot make a Player on a client or a server: refused for WritePlayer before the parent argument is looked at,
-/// a copy with Instance.fromExisting too, and Clone answers nil (measured, roblox-sim 0.747, identity 2 and 4:
+/// a copy with Instance.fromExisting too, and Clone answers nil (measured in Roblox 0.747, identity 2 and 4:
 /// tools/parity/probes/player_new.luau). ree made one until its harnesses had Context.Join. The edit run context still makes
 /// one (Studio's edit mode is not measured).
 #[test]

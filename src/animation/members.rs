@@ -1,4 +1,4 @@
-//! The animation classes' smaller members, as a 0.747 playing client and server answer them (measured in roblox-sim's client
+//! The animation classes' smaller members, as a 0.747 playing client and server answer them (measured in the harness's client
 //! and its server, each probe twice: tools/parity/probes/animation_lists.luau, animation_members.luau; docs/engine.md
 //! "Animation members"):
 //!

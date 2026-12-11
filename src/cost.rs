@@ -89,13 +89,13 @@ pub fn dump_tally() {
 /// 281 / - / 63; IsA 313 / - / 72; a Motor6D.Transform write 344 / - / 92; three properties of one part, three parts, twice 99:
 /// the miss belongs to the instance, not the property). That probe ran in a Studio playtest client on animated rigs; the parity bench
 /// (tools/cost-parity) reads one static part of 100 once each a frame at 74.6 ns where a hot read of the same property is 29.4, in a
-/// rendered client of a game's match place (roblox-sim, Studio 0.744): a static instance's first touch adds 45 ns. A cold geometry read
+/// rendered client of a game's match place (Studio 0.744): a static instance's first touch adds 45 ns. A cold geometry read
 /// is dearer (the bench's CFrame of 100 parts once each, 175 ns, a row held out of the fit; the rig probe's 322): not modelled apart.
 pub const COLD_TOUCH: f64 = 0.045e-6;
 
 /// The first touch in a frame of a GUI object or a UI component ([`COLD_TOUCH`] is a part's): a client lays out and draws every GUI
 /// object every frame, so a script that walks a GUI finds each one out of its caches. Measured in a rendered client of a game's lobby
-/// (roblox-sim, Studio 0.744; a grid of 300 cards laid out in a ScrollingFrame, one loop in a frame of its own each, the median of 15
+/// (Studio 0.744; a grid of 300 cards laid out in a ScrollingFrame, one loop in a frame of its own each, the median of 15
 /// frames): AbsolutePosition of 300 distinct cards 273 ns a read against 71 for one card read 300 times, a UIGradient's Color read on
 /// 90 distinct gradients 416 against a hot read's 77; Color written on 90 distinct gradients 754 against one gradient's 425, Offset 539
 /// against 178, a Frame's BackgroundColor3 698 against 318. The first touch is 270 ns (the reads' 202 and 339), a write's dirtying
@@ -111,7 +111,7 @@ pub fn cold_touch(reflection: &Reflection, class: ClassId) -> f64 {
 /// The first touch in a frame of an instance touched by itself: one not made right after (or right before) the instance touched cold
 /// before it. [`COLD_TOUCH`] is what a client pays for instances made together, one after another, and touched in that order (the
 /// hardware fetches the next one ahead); an effect's instances, cloned over many frames between other work and touched among other
-/// code's, are each a miss of their own. Measured in rendered and headless clients of a game's match place (roblox-sim, Studio 0.744;
+/// code's, are each a miss of their own. Measured in rendered and headless clients of a game's match place (Studio 0.744;
 /// notes/macro castprobe, four rendered sessions, the median of 15 frames): 48 parts, each from a clone made a frame apart with other
 /// clones and allocations between, touched once each in a frame (after a first touch of the kind, so the member's code is warm),
 /// against 48 parts made together in one loop: GetAttribute 0.52 us against 0.10, FindFirstChild 0.78 / 0.11, IsA 0.30 / 0.10, a Size
@@ -125,7 +125,7 @@ pub const COLD_TOUCH_ALONE: f64 = 0.32e-6;
 /// The engine paths whose code a client runs cold at their first use in a frame, beyond a member's first use ([`FIRST_CALL`] and the
 /// rest): a frame runs render, physics and animation work between two frames' scripts, so the first clone, destroy, move or emit of a
 /// frame runs the engine's code for it, and for each class it handles, out of the CPU's caches. Measured in rendered clients of a
-/// game's match place (roblox-sim, Studio 0.744; notes/macro castprobe, four sessions, each case in a frame of its own after a few
+/// game's match place (Studio 0.744; notes/macro castprobe, four sessions, each case in a frame of its own after a few
 /// engine calls every frame makes anyway, the median of 15 rounds), as the frame's first such call less a second one on another cold
 /// copy, less what the member's first use already costs here: a clone 25 us and each class it holds that the frame has not cloned yet
 /// ([`first_cloned`]: a part 55 us in all, a part with 4 emitters 96, a model of 5 parts each with an attachment and 2 emitters 128,
@@ -327,7 +327,7 @@ pub enum MemberUse {
 pub const CHILD_LOOKUP: crate::reflection::NameId = crate::reflection::NameId::MAX;
 
 /// The first use in a frame of each of an instance's members a script reads, writes or calls, by kind: the engine's code for it
-/// runs cold after the frame's render and physics steps (a rendered client of a game's lobby, roblox-sim, Studio 0.744: one call at
+/// runs cold after the frame's render and physics steps (a rendered client of a game's lobby, Studio 0.744: one call at
 /// a time right after Heartbeat resumed the probe, each on an instance of its own, the median of 42 frames, against the same
 /// sequence run again in the frame on other instances; notes/macro firstprobe): a frame's first GUI property write 1.65 us more,
 /// the first write of another property 1.1-1.45, a part's first writes 0.9 (Transparency) and 2.35 (CFrame), a child found by name
@@ -1107,7 +1107,7 @@ impl Touched {
 // below that says "client" is that bench's number.
 //
 // Third pass (2026-11-07): "the parity bench" is tools/cost-parity, whose workloads run unchanged in ree and in a rendered client of a
-// game's match place in roblox-sim (Studio 0.744.0.7441077, Deferred signals, two sessions, the median of 9 rounds), each figure less
+// game's match place in Roblox (Studio 0.744.0.7441077, Deferred signals, two sessions, the median of 9 rounds), each figure less
 // the Luau around the call at these prices (fit.py residuals). A third of its rows, chosen by a hash of their names, is held out: no
 // price is set from them, and a figure quoted from one says so. Studio playtest clients, where most prices were measured before, read
 // many engine calls 1.3-4x dearer: their Explorer, Properties window and script debugger listen to the DataModel.
@@ -1154,7 +1154,7 @@ pub const READ_INSTANCE_EXTRA: f64 = 13.0e-9;
 pub const READ_CHILD_EXTRA: f64 = 11.0e-9;
 /// What reaching a member by its name with the first letter lower-cased (`part.anchored`, `part:getFullName()`) adds to
 /// the member's own price: the engine looks the key up, finds no member and no child, and looks again (a headless client,
-/// roblox-sim, Studio 0.744, the minimum of 7 rounds of 200,000, less the exact name's: reads of a property, an event and a
+/// Studio 0.744, the minimum of 7 rounds of 200,000, less the exact name's: reads of a property, an event and a
 /// method and a method call +33 to +47 ns on a part without children; a read pays 2.4 ns more for each child the failed
 /// child lookup passes, not charged, as no child lookup is charged by its children)
 pub const LOWER_FIRST: f64 = 40.0e-9;
@@ -1162,7 +1162,7 @@ pub const LOWER_FIRST: f64 = 40.0e-9;
 /// to what it holds 52 ns, Bone.Transform and Motor6D.Transform 55-68 ns)
 pub const WRITE_QUIET: f64 = 0.055e-6;
 /// A script's Parent write of the parent the instance has, which changes nothing (lua/raw.rs, lua/instance.rs assign), beyond the
-/// Luau around it: a playing client and a server (roblox-sim, Studio 0.747, two sessions each; os.clock around 400 writes, the median
+/// Luau around it: a playing client and a server (Studio 0.747, two sessions each; os.clock around 400 writes, the median
 /// of 15 less an empty loop, each sample beside a part's unchanged CastShadow write): a Part in the Workspace 0.038-0.039 us, a
 /// Folder in ReplicatedStorage 0.036-0.037, where ree charged nothing (0.003 to 0.004 in all).
 pub const PARENT_KEPT: f64 = 0.034e-6;
@@ -1218,7 +1218,7 @@ pub const CONNECTED_PART: f64 = 0.068e-6;
 /// sessions: a part with no joints 0.13 to 0.22 us, a hub with 20 welds 1.19 to 1.92)
 pub const JOINT_LISTED: f64 = 0.069e-6;
 /// ReflectionService: a class's entry GetClass or GetClasses makes ([`REFLECTED_CLASS`]), what its Display table adds, and a class
-/// GetClasses tests against its filter. A playing client (roblox-sim, Studio 0.744, a headless client of an empty place; os.clock
+/// GetClasses tests against its filter. A playing client (Studio 0.744, a headless client of an empty place; os.clock
 /// around single calls, the median of 15; the parity bench's ReflectionService rows are newer than its reference sessions):
 /// GetClasses() of its 656 classes 1.235 ms, with ExcludeDisplay 0.866 ms, with IsA = "BasePart" (19 entries) 39.5 us;
 /// GetClass("Part") 2.22 us, of which 0.28 is the lookup ([`method`]).
@@ -1228,7 +1228,7 @@ pub const REFLECTED_CLASS_TESTED: f64 = 0.006e-6;
 /// ReflectionService:GetClass beyond its call ([`method`] 0.033 us) and its filter's read ([`REFLECTED_FILTER`]): each byte of the name
 /// looked up [`REFLECTED_NAME_BYTE`]; a class the name names [`REFLECTED_CLASS_FOUND`] (its capabilities tested against the set), and
 /// when it has subclasses [`REFLECTED_SUBCLASS_LIST`] and [`REFLECTED_SUBCLASS`] for each its Subclasses list names, whether the set
-/// gives it or not; the entry of a class the set gives [`GETCLASS_ENTRY`] and [`REFLECTED_CLASS_DISPLAY`] for its Display table. A playing 0.747 client (roblox-sim, headless, four sessions
+/// gives it or not; the entry of a class the set gives [`GETCLASS_ENTRY`] and [`REFLECTED_CLASS_DISPLAY`] for its Display table. A playing 0.747 client (Roblox, headless, four sessions
 /// of 15-sample medians of 50 to 200 calls beside an unchanged CastShadow write, gauge-scaled): a name no class has 0.055 us with an
 /// empty name, 0.068 with 13 bytes, 0.142 with 60; a class the default set refuses 0.46 to 0.48 (CoreGui, Player, StudioService,
 /// NetworkClient, Plugin; UserGameSettings 0.29); Part refused by an empty or one-capability set 1.41 to 1.44 with the filter's 0.52,
@@ -1242,7 +1242,7 @@ pub const REFLECTED_SUBCLASS: f64 = 0.064e-6;
 pub const GETCLASS_ENTRY: f64 = 0.71e-6;
 /// ReflectionService's member queries (GetPropertiesOfClass, GetMethodsOfClass, GetEventsOfClass): an answer's list, each entry of
 /// each kind, each parameter, permit value and Display table in it, and a property the filter's capabilities leave out; a class
-/// they may not query ([`REFLECTED_MEMBERS_REFUSED`]). Fitted on a playing 0.747 client (roblox-sim, headless; os.clock around
+/// they may not query ([`REFLECTED_MEMBERS_REFUSED`]). Fitted on a playing 0.747 client (Roblox, headless; os.clock around
 /// single calls, the median of 15 samples less an empty call's, the faster of two sessions; 44 calls from 1 to 133 entries, every
 /// one within 15 % of the fit): GetPropertiesOfClass("Part") 209 us (94 entries), with ExcludeDisplay 173, Workspace's
 /// GetMethodsOfClass 402 us (119 entries, 144 parameters), Part's GetEventsOfClass 36 us (16); a name no class has 0.06 us in all
@@ -1259,7 +1259,7 @@ pub const REFLECTED_MEMBERS_REFUSED: f64 = 0.18e-6;
 /// A filter given to ReflectionService (a ReflectionClassFilter or ReflectionMemberFilter dictionary) is read into the engine at the
 /// call, whatever the class named (one no class has too) and whether the query answers or is refused: the table
 /// [`REFLECTED_FILTER`], each SecurityCapabilities value in it [`REFLECTED_FILTER_CAPS`], each string [`REFLECTED_FILTER_TEXT`], each
-/// other value [`REFLECTED_FILTER_FIELD`]. A playing 0.747 client (roblox-sim, headless, six sessions of 15-sample medians of 200
+/// other value [`REFLECTED_FILTER_FIELD`]. A playing 0.747 client (Roblox, headless, six sessions of 15-sample medians of 200
 /// calls, the gauge-scaled figures): GetPropertiesOfClass("CoreGui") refused 0.228 us, with `{}` 0.578, `{ExcludeInherited = true}`
 /// 0.687, both flags 0.750, `{Other = "x"}` 0.602, `{Security = SecurityCapabilities.new()}` 0.752 (the empty set's refusal ree
 /// charged 0.264), that and both flags 0.960; a name no class has 0.071, with the empty set 0.591; GetClass("Part") 2.57, with `{}`
@@ -1271,7 +1271,7 @@ pub const REFLECTED_FILTER_TEXT: f64 = 0.025e-6;
 /// A LogService logging call (Output, Info, Warn, Error, Log), whole: the same client, `LogService:Info("L {a}", { a = 1 })` 1.10 us
 /// with the Luau around it (20 calls a sample, the median of 15 samples), the table constructor about 0.1 of that.
 pub const LOG_CALL: f64 = 1.0e-6;
-/// PathfindingService and Path calls (services/pathfinding.rs) beyond their prices in [`method`] (roblox-sim 0.747, a headless playing
+/// PathfindingService and Path calls (services/pathfinding.rs) beyond their prices in [`method`] (Roblox 0.747, a headless playing
 /// client and its server, three sessions of 21-sample medians less an empty loop, on a loaded machine: the calm session's figures,
 /// IsA 0.043 beside them): CreatePath() 0.53 to 0.72 us, of {} 0.96 to 1.06 (past the copy of a table as BindableEvent's:
 /// [`PATH_PARAMETERS`]; an entry 0.08, 10 unknown ones 1.8 to 2.0, 100 8.5 to 9.1), a PathSettings table 1.34 to 1.76
@@ -1288,7 +1288,7 @@ pub const PATH_REQUEST: f64 = 28.0e-6;
 pub const PATH_TOO_LONG: f64 = 2.0e-6;
 pub const PATH_FLOAT_REFUSED: f64 = 3.3e-6;
 pub const PATH_BOOL_REFUSED: f64 = 1.6e-6;
-/// The text filter's calls (services/text_filter.rs) beyond their prices in [`method`] (roblox-sim 0.747, a headless playing client and
+/// The text filter's calls (services/text_filter.rs) beyond their prices in [`method`] (Roblox 0.747, a headless playing client and
 /// its server, three sessions of 31-sample medians less an empty loop on a loaded machine: the calm session's figures, IsA 0.035 to
 /// 0.043 beside them and FindFirstChild(nil) 3.86, which the raises are scaled by to its 3.45): TextService:FilterStringAsync of "hello"
 /// 1.25 to 1.38 us ([`TEXT_FILTER_RESULT`] past Chat's method of the name; 600 bytes 1.9 to 2.3 and 12,000 4.2 to 6.1, not followed),
@@ -1301,7 +1301,7 @@ pub const TEXT_FILTER_RESULT: f64 = 1.0e-6;
 pub const TEXT_FILTER_REFUSED: f64 = 1.7e-6;
 pub const TEXT_FILTER_TARGET_REFUSED: f64 = 1.3e-6;
 pub const TEXT_FILTER_FOR_PLAYER: f64 = 22.8e-6;
-/// ContextActionService calls (services/context_actions.rs) beyond their prices in [`method`] (roblox-sim 0.747, a headless playing
+/// ContextActionService calls (services/context_actions.rs) beyond their prices in [`method`] (Roblox 0.747, a headless playing
 /// client, three sessions of 21-sample medians less an empty loop; IsA 0.036 beside them): BindAction without an input 2.9 to 3.1 us,
 /// whatever is bound ([`ACTION_BOUND`]); with a key 4.1, two more 0.8 each ([`ACTION_INPUT`]), and 31 ns for each bound input it is
 /// compared with (100 others bound to another key 3.1 more, to none nothing: [`ACTION_INPUT_COMPARED`]); UnbindAction of a bound name
@@ -1328,7 +1328,7 @@ pub const ACTION_ACTIVATE_KEY: f64 = 0.62e-6;
 pub const ACTION_EMPTY_NAME_REFUSED: f64 = 2.3e-6;
 pub const ACTION_HOTKEY_REFUSED: f64 = 4.6e-6;
 pub const ACTION_KEY_CODE_REFUSED: f64 = 1.5e-6;
-/// StarterGui:SetCore (services/core_settings.rs) beyond its price in [`method`] (roblox-sim 0.747, rendered clients running their core
+/// StarterGui:SetCore (services/core_settings.rs) beyond its price in [`method`] (Roblox 0.747, rendered clients running their core
 /// scripts, two sessions, the median of 15 samples of two calls; a switch set warm 2.1 to 3.3, cold 6 to 10): a notification with a
 /// Title and a Text 397 to 412 us, ChatActive 97 to 124, AvatarContextMenuTarget 29 to 37, ResetButtonCallback 30 to 40,
 /// DevConsoleVisible 42 to 56, a value refused 80 to 134 (its two logged lines).
@@ -1363,7 +1363,7 @@ pub const LOCALIZATION_NOT_FOUND: f64 = 3.3e-6;
 pub const LOCALIZATION_LOCALE_READ: f64 = 0.14e-6;
 pub const LOCALIZATION_SERVICE_LOCALE_READ: f64 = 0.05e-6;
 /// A PhysicsService group change that works out every part's CollisionGroupId in the Workspace again (Register, Create, Unregister,
-/// Remove, Rename: services/physics.rs), beyond the call: a part it looks at, and one whose id it changes. A server (roblox-sim,
+/// Remove, Rename: services/physics.rs), beyond the call: a part it looks at, and one whose id it changes. A server (Roblox,
 /// Studio 0.747, a Script of a headless play session; os.clock around single calls, the median of 15, two passes of each scene):
 /// with 0, 1,000, 5,000 and 20,000 parts whose id stays, a register 0.5, 2.2, 8.7-8.8 and 34.7-34.9 us (unregister and rename
 /// alike), so 1.7 ns a part, in models or not; with parts of the group, whose id changes each time, 360-364 us at 1,000 and
@@ -1374,12 +1374,12 @@ pub const LOCALIZATION_SERVICE_LOCALE_READ: f64 = 0.05e-6;
 pub const COLLISION_GROUP_PART: f64 = 1.7e-9;
 pub const COLLISION_GROUP_CHANGED: f64 = 0.38e-6;
 /// A part's CollisionGroup written "", which changes nothing (services/physics.rs), beyond a write that changes nothing
-/// ([`WRITE_QUIET`]): a playing client (roblox-sim, Studio 0.747, a part below 0, 100 and 300 WorldModels in the Workspace and in
+/// ([`WRITE_QUIET`]): a playing client (Studio 0.747, a part below 0, 100 and 300 WorldModels in the Workspace and in
 /// ReplicatedStorage, the median of 15 less an empty loop) spent 0.89 to 1.32 us a write whatever the levels (median 1.07), where
 /// a write of the name the part has cost 0.08 to 0.15.
 pub const COLLISION_GROUP_IGNORED: f64 = 1.0e-6;
 /// What a client spends taking in a snapshot of its server's groups that works out its parts' ids again (services/physics.rs
-/// apply): a part it looks at, and one whose id it changes. A playing client of a loopback session (roblox-sim, Studio 0.747,
+/// apply): a part it looks at, and one whose id it changes. A playing client of a loopback session (Studio 0.747,
 /// headless, its server in a process of its own; every frame kept busy for 20 ms in Heartbeat and the rest of each frame timed,
 /// six rounds a scene): with 2,000, 5,000, 10,000 and 20,000 parts in the Workspace named a group the server registers and
 /// unregisters, the frame that took the change in (and the next) spent 3.1 to 61 ms more, 1.0 to 3.1 us a part (median 1.89,
@@ -1389,7 +1389,7 @@ pub const COLLISION_GROUP_IGNORED: f64 = 1.0e-6;
 pub const CLIENT_GROUP_PART: f64 = 30e-9;
 pub const CLIENT_GROUP_CHANGED: f64 = 1.86e-6;
 /// CollisionGroupSetCollidable on a server beyond [`method`]'s price for the call, and for each part of the Workspace in either of
-/// its two groups past [`COLLISION_GROUP_PART`], which every part of the Workspace pays (services/physics.rs; roblox-sim, Studio
+/// its two groups past [`COLLISION_GROUP_PART`], which every part of the Workspace pays (services/physics.rs; Roblox, Studio
 /// 0.747, a server, 20 calls a sample, three sessions): 1.1-1.4 us with no parts; 2,000 or 8,000 parts in Default or in a third
 /// group 1.2-2.3 ns a part; in one of the pair's groups 10.7 and 16.3 ns a part more (2,000 and 8,000), and 20 and 41 with 2,500
 /// and 10,000 of 5,000 and 20,000 parts: the cost grows with the scene, [`COLLISION_MASK_PART`] the middle of those. The same call
@@ -1412,7 +1412,7 @@ pub const CLIENT_GROUP_MASK_PART: f64 = 45e-9;
 pub const RAY_MET: f64 = 0.175e-6;
 pub const RAY_CROSSED: f64 = 0.0424e-6;
 /// FindPartOnRay, FindPartOnRayWithIgnoreList and FindPartOnRayWithWhitelist beyond [`method`]'s price for the call
-/// (world/query.rs find_part_on_ray), which otherwise pay a Raycast's walk, parts and filter checks: a playing client (roblox-sim,
+/// (world/query.rs find_part_on_ray), which otherwise pay a Raycast's walk, parts and filter checks: a playing client (Roblox,
 /// Studio 0.747, a headless client, two sessions, 5,000 studs out; os.clock around 200 to 400 calls in pcall, 15 samples less an
 /// empty pcall) spends 0.54-0.56 us on a miss where a Raycast's costs 0.23-0.25, and 0.72-0.76 on a hit on one wall (a Raycast
 /// 0.49-0.52); ree charged the call alone (0.07). A list given to the last two costs [`FIND_PART_ON_RAY_LIST`] and
@@ -1439,7 +1439,7 @@ pub const QUERY_TAKEN_PART: f64 = 1.1e-6;
 /// A step up the tree of the walks that put a collision-group change's parts whose ids change in the Workspace's order
 /// (world/broadphase.rs sort_by_order: up from the parts at once until their paths meet; services/physics.rs; the spatial
 /// queries list theirs in their grid's order, world/grid.rs, and walk no tree), past [`QUERY_ORDER_FREE`] steps for each part
-/// it orders: ree's own host work, as a playing client's queries cost the same however deep their parts are (roblox-sim, Studio 0.747, a headless
+/// it orders: ree's own host work, as a playing client's queries cost the same however deep their parts are (Studio 0.747, a headless
 /// client; os.clock around 100 calls, the median of 15 less an empty loop: GetPartBoundsInBox finding 100 parts 12.1 to 12.2 us
 /// in a folder of the Workspace, 12.2 at the bottom of a 1,000-deep folder chain, 12.5 at 3,000, 17.3 with each part 300 deep in
 /// a chain of its own; 1,000 parts 17.7 to 25.0 in a folder, 22.9 1,000 deep, 18.0 each 30 deep; a Raycast through the first
@@ -1450,7 +1450,7 @@ pub const QUERY_TAKEN_PART: f64 = 1.1e-6;
 /// 35, a Raycast entering those 15 to 26), 20 on average.
 pub const QUERY_ORDER_STEP: f64 = 20e-9;
 pub const QUERY_ORDER_FREE: usize = 2;
-/// Camera:GetPartsObscuringTarget beyond its call (world/camera.rs parts_obscuring), in a playing client (roblox-sim, Studio 0.747, a
+/// Camera:GetPartsObscuringTarget beyond its call (world/camera.rs parts_obscuring), in a playing client (Studio 0.747, a
 /// headless client; os.clock around calls, 15 samples less an empty loop, two rounds of 90 cases: 0 to 100 walls across a point's
 /// segment, in a folder or at the bottom of chains of 10 to 300 folders, ignore lists of 1 to 1,000 parts elsewhere or of the walls'
 /// folder, 1 to 1,000 points behind the same walls, behind a wall each or behind none). A client casts again for each part it lists,
@@ -1471,7 +1471,7 @@ pub const OBSCURING_STEP: f64 = 2.7;
 pub const OBSCURING_SKIPPED: f64 = 0.02e-6;
 pub const OBSCURING_NOT_FINITE: f64 = 0.1e-6;
 /// An entry of Camera:GetPartsObscuringTarget's or GetLargestCutoffDistance's ignore list read (world/mod.rs ignore_list), in a
-/// playing client (roblox-sim, Studio 0.747, a headless client; os.clock around 10 to 200 calls in pcall, the median of 15 less
+/// playing client (Studio 0.747, a headless client; os.clock around 10 to 200 calls in pcall, the median of 15 less
 /// a pcall of an empty function, lists of 0 to 10,000 parts, two sessions): an Instance 19 ns on a GetPartsObscuringTarget that
 /// goes on and 25 on a GetLargestCutoffDistance (10 when the points after the list raise), a nil hole 46 and 48. When an entry
 /// is no Instance the call raises, and each entry before it cost 177 to 221 ns in all three of these lists' calls (BulkMoveTo's
@@ -1480,7 +1480,7 @@ pub const OBSCURING_NOT_FINITE: f64 = 0.1e-6;
 pub const IGNORE_LISTED: f64 = 0.022e-6;
 pub const IGNORE_HOLE: f64 = 0.047e-6;
 pub const LIST_CAST_FAILED: f64 = 0.19e-6;
-/// Camera:GetLargestCutoffDistance beyond its call (world/camera_moves.rs), in a playing client (roblox-sim, Studio 0.747, a headless
+/// Camera:GetLargestCutoffDistance beyond its call (world/camera_moves.rs), in a playing client (Studio 0.747, a headless
 /// client; os.clock around 200 calls on a new camera, the median of 21 samples less an empty loop, two passes of each scene): its
 /// five rays missing 1.12 us whether the Workspace holds 0, 1,000, 5,000 or 20,000 parts off them (in models or not: the
 /// broadphase), of which ree's call to the method counts 0.07; the five each meeting a wall 1.80, so 0.137 a ray that meets a
@@ -1489,7 +1489,7 @@ pub const LIST_CAST_FAILED: f64 = 0.19e-6;
 pub const CUTOFF_CALL: f64 = 1.055e-6;
 pub const CUTOFF_MET: f64 = 0.137e-6;
 /// A PlayerMouse ray read (Target, target, TargetSurface; Hit and hit add [`MOUSE_FRAME`]: world/mouse.rs) beyond [`READ`], in a
-/// playing client (roblox-sim, Studio 0.747, a headless client; os.clock around 2,000 reads, the median of 21 samples less an empty
+/// playing client (Studio 0.747, a headless client; os.clock around 2,000 reads, the median of 21 samples less an empty
 /// loop and a plain read, two passes; a scratch probe through tools/parity's capture harness). Each read casts the mouse's ray its
 /// 10,000 studs: a miss 0.44 us for Target, 0.48 for TargetSurface and 0.64 for Hit; the parts off the ray cost nothing (5,000
 /// behind the camera, 200 in TargetFilter). The parts it meets up to its hit (the hit, and those under TargetFilter before it,
@@ -1502,7 +1502,7 @@ pub const MOUSE_FRAME: f64 = 0.19e-6;
 pub const MOUSE_HIT: f64 = 0.10e-6;
 pub const MOUSE_FILTERED: f64 = 0.115e-6;
 /// Reading a PlayerMouse's Icon, UnitRay and Origin beyond a plain read of the mouse (X; world/mouse.rs), in a playing client
-/// (roblox-sim, Studio 0.747, a headless client; os.clock around 2,000 reads, the median of 21 samples less an empty loop, three
+/// (Studio 0.747, a headless client; os.clock around 2,000 reads, the median of 21 samples less an empty loop, three
 /// sessions): Icon 4.48 to 4.65 us in all with no Icon set, 4.66 to 5.20 with one, UnitRay 0.113 to 0.123 and Origin 0.143 to 0.152,
 /// where X reads 0.056 to 0.058 (and a part's Transparency 0.026).
 pub const MOUSE_ICON: f64 = 4.49e-6;
@@ -1524,7 +1524,7 @@ pub const MOUSE_READ: f64 = 0.019e-6;
 pub const SPHERE_CROSSED: f64 = 0.405e-6;
 pub const BLOCK_CROSSED: f64 = 0.259e-6;
 /// The first part a Spherecast's and a Blockcast's path meets, in place of a Raycast's [`RAY_MET`]: a shape's hit costs a client more
-/// over its miss than a ray's (roblox-sim, Studio 0.747, a headless client, one wall 50 studs out; three sessions, two on 2026-11-26
+/// over its miss than a ray's (Studio 0.747, a headless client, one wall 50 studs out; three sessions, two on 2026-11-26
 /// 5,000 studs out and one on 2026-11-22 200 studs out, us a call, hit less miss): a Raycast 0.27 / 0.24 / 0.12, a Spherecast (radius
 /// 1) 0.33 / 0.35 / 0.17, a Blockcast (2 x 2 x 2) 0.50 / 0.53 / 0.33, a Shapecast of a 2-stud block 0.43 / 0.50 / 0.30 (of a ball 0.17
 /// in the third): in each session a Spherecast's 1.2-1.4x and a Blockcast's 1.8-2.8x a Raycast's, so [`RAY_MET`] (the parity bench's)
@@ -1536,7 +1536,7 @@ pub const BLOCK_MET: f64 = 0.385e-6;
 pub const SHAPECAST_CALL: f64 = 0.08e-6;
 /// A part GetPartBoundsInBox returns and one GetPartBoundsInRadius returns (the same geometry: an empty box 0.15 us whether it is 4
 /// studs or 40 across, a line of 10 parts in a box 1.54, a radius that touches 2 parts 0.33; held out: a box of 24 parts 3.80).
-/// A box's part is the grid's measure (roblox-sim, Studio 0.747, a headless client; os.clock around call loops, calls doubled to 2
+/// A box's part is the grid's measure (Studio 0.747, a headless client; os.clock around call loops, calls doubled to 2
 /// ms a sample, the median of 9 less an empty loop, two sessions within 3 %): 1,000 parts in one cell listed 0.115 us each, one to
 /// a cell over 1,024 cells 0.14 each, the cell's own [`QUERY_CELL`] the difference. The radius's part is the parity bench's fit,
 /// its cells included (not refitted).
@@ -1558,7 +1558,7 @@ pub const QUERY_UNQUERYABLE: f64 = 0.055e-6;
 /// Each part a GetPartBoundsInBox or GetPartBoundsInRadius that reaches everywhere lists, past [`QUERY_BOX_PART`] or
 /// [`QUERY_RADIUS_PART`]: a box or a radius reaching the clamp (7,500 studs from its centre on an axis), an infinite one
 /// included, which also pays the clamped box's walk ([`QUERY_ROOT_CELL`] and the rest; it paid nothing for its walk before). Measured
-/// on a headless playing client (roblox-sim, Studio 0.747, two sessions; the capture place's 69 parts and 100 or 1,000 of a probe's own
+/// on a headless playing client (Studio 0.747, two sessions; the capture place's 69 parts and 100 or 1,000 of a probe's own
 /// 6 studs apart, 10 calls a sample): an infinite box 263-317 us beside the 69, an infinite radius 268-286, a 15,000-stud box
 /// 249-280; each part more 0.19-0.20 us for the infinite box, 0.12-0.16 for the radius and 0.17-0.23 for the 15,000-stud box (a
 /// 5,000-part scene read 0.25-0.9 us a part, session to session: not fitted). ree charged the infinite radius 0.17 us, and 0.13 and
@@ -1576,7 +1576,7 @@ pub const QUERY_PARAMS_GROUP: f64 = 0.25e-6;
 pub const RAY_LENGTH: f64 = 13e-9;
 pub const RAY_CELL: f64 = 45e-9;
 pub const RAY_TESTED: f64 = 9e-9;
-/// What an overlap query whose geometry is not finite costs beyond its call (world/query.rs), in a playing client (roblox-sim,
+/// What an overlap query whose geometry is not finite costs beyond its call (world/query.rs), in a playing client (Roblox,
 /// Studio 0.747, a headless client; os.clock around calls in pcall, 15 samples less an empty loop, beside 0, 1,000, 5,000 and
 /// 10,000 parts, which change nothing): GetPartBoundsInBox with a frame that is not finite 2.9 to 3.1 us where one that finds
 /// a part reads 0.40, GetPartBoundsInRadius with a position that is not finite 2.7 to 3.0 ([`QUERY_NOT_FINITE`]); a NaN radius
@@ -1585,7 +1585,7 @@ pub const QUERY_NOT_FINITE: f64 = 2.7e-6;
 pub const QUERY_SIDE_NOT_FINITE: f64 = 1.3e-6;
 /// An error an engine function raises, beyond its call: an Instance's method, a property read or write, a service's method, a
 /// library's function, a datatype's, a spatial query's (lua/cfunction.rs charge_raised, where ree raises one). The error is the
-/// cost, whatever raised it: in a playing client and a server alike (roblox-sim, Studio 0.747, headless; os.clock around 10 to
+/// cost, whatever raised it: in a playing client and a server alike (Studio 0.747, headless; os.clock around 10 to
 /// 20,000 calls in pcall, 15 samples less an empty pcall, three sessions), past the same call going on, a plain error (the
 /// engine's own words, no position) 3.1 to 3.7 us ([`RAISED`]): FindFirstChild(nil) 3.4-3.6, GetAttribute(nil) 3.5, IsA(nil)
 /// 3.4, WaitForChild(nil) 3.4, a method called with `.` and no instance 3.2-3.3, an unknown method 3.2, an unknown member read
@@ -1606,7 +1606,7 @@ pub const RAISED_AT_CALLER: f64 = 2.5e-6;
 /// member error, and an engine call's error (of which [`RAISED`] and [`RAISED_AT_CALLER`] are the totals). The VM counts each throw
 /// (VmCounters hostops[[`SCRIPT_ERRORS_SLOT`]], patches/luau/29-script-error-work.patch: luaD_throw with a script's frame
 /// innermost; one thrown inside the engine's own Luau is not counted) and [`luau`] prices it. Measured in a headless playing
-/// client, its server and a rendered client (roblox-sim, Studio 0.747; os.clock around 400 calls in pcall, 15 samples less an empty
+/// client, its server and a rendered client (Studio 0.747; os.clock around 400 calls in pcall, 15 samples less an empty
 /// pcall, each sample beside 200 calls of FindFirstChild(nil), whose 3.45 us (RAISED and the call) scales the row: the machine was
 /// loaded and the ratio held where the absolute figures drifted), past an empty pcall, the three sessions' range: error("x") 1.86-1.93
 /// us, error("x", 0) 1.71-1.73, assert(false) 2.01-2.03, arithmetic on nil 2.08-2.20, indexing nil 2.03-2.11, calling nil 1.95-2.07,
@@ -1634,7 +1634,7 @@ pub const WRITE_REFUSED: f64 = 1.2e-6;
 pub const WRITE_CAST_REFUSED: f64 = 4.2e-6;
 /// A property access a client refuses for a capability the script lacks (reflection.rs CAPABILITY_PROPERTIES), past [`RAISED`]: a
 /// read 3.68 us in all past an empty pcall ([`CAPABILITY_READ_REFUSED`]), a write 3.91 ([`CAPABILITY_WRITE_REFUSED`]), whatever the
-/// capability, the value written or a child of the property's name (measured, roblox-sim 0.747, two sessions of a client and two of
+/// capability, the value written or a child of the property's name (measured in Roblox 0.747, two sessions of a client and two of
 /// a server on a loaded machine, each row a ratio to FindFirstChild(nil) timed in the same sample, 3.45 calm: reads of DataCost,
 /// RobloxLocked, UniqueId, AudioEmitter.AngleAttenuation, a shadowed DataCost and Model.LevelOfDetail 1.047-1.093; writes of
 /// RobloxLocked, UniqueId ({}), DataCost, Decal.MetalnessMapContent, AudioPlayer.IsPlaying (true and {}), Humanoid.CollisionType and
@@ -1643,7 +1643,7 @@ pub const CAPABILITY_READ_REFUSED: f64 = 0.28e-6;
 pub const CAPABILITY_WRITE_REFUSED: f64 = 0.51e-6;
 /// A write a property's own setter refuses a game script, past [`RAISED`] (services/mod.rs install_refused_writes): Debris.MaxItems and a
 /// Player's UserId 4.4-4.6 us in all past an empty pcall ([`OWN_WRITE_REFUSED`]), its DisplayName 5.2-5.3 ([`DISPLAY_NAME_REFUSED`]), and
-/// on a client its movement, camera and mouse-lock modes, with the line each logs, 7.7-8.2 ([`PLAYER_MODE_REFUSED`]): measured, roblox-sim
+/// on a client its movement, camera and mouse-lock modes, with the line each logs, 7.7-8.2 ([`PLAYER_MODE_REFUSED`]): measured in Roblox
 /// 0.747, three sessions of a client and three of a server, each row the median of 41 samples as a ratio to a FindFirstChild that raises
 /// timed beside it, 3.45 calm (1.28-1.33, 1.32-1.34, 1.51-1.54, 2.22-2.37). A method call refused for a capability costs what any error
 /// does (0.97-1.00 through its value, 1.00-1.04 with `:`, where a `:FindFirstChild()` that raises costs 0.99-1.01).
@@ -1658,7 +1658,7 @@ pub const PLAYER_MODE_REFUSED: f64 = 4.7e-6;
 pub const CAPABILITY_CALL_REFUSED: f64 = 0.8e-6;
 /// A method argument a client cannot cast (`Unable to cast Array to float`, lua/arguments.rs), past [`RAISED`]: a plain method's
 /// 3.72-3.99 us in all past an empty pcall, a yielding one's 4.41-4.71 ([`ARGUMENT_REFUSED_YIELDING`]), a missing argument as any error
-/// (3.09-3.63), a string that is no number 2 us more (measured, roblox-sim 0.747, two client sessions and a server's, each row the median
+/// (3.09-3.63), a string that is no number 2 us more (measured in Roblox 0.747, two client sessions and a server's, each row the median
 /// of 41 samples between two of FindFirstChild(nil)'s, 3.45 calm: a Vector3, a function, an Instance and an empty table for Humanoid's
 /// TakeDamage 3.72-3.96, 5 for EquipTool 3.95-3.99, an empty table for AwardBadgeAsync's badge 4.41-4.45 and user 4.68-4.71). ree
 /// charged RAISED (3.4).
@@ -1708,7 +1708,7 @@ pub const CHARACTER_LOAD_PART: f64 = 42e-6;
 pub const CHARACTER_LOAD_R15: f64 = 5.3e-3;
 
 /// An error a dictionary key's `__tostring` raises while a copy names the key (lua/bindable.rs key_name), beyond the [`RAISED`] the
-/// call charges when it raises it again. A 0.747 playing client and server (roblox-sim, three sessions each; 20 calls a sample, the
+/// call charges when it raises it again. A 0.747 playing client and server (Roblox, three sessions each; 20 calls a sample, the
 /// median of 15 less an empty loop): `{[key] = 1}` whose key's `__tostring` returns nil took BindableEvent:Fire 5.4 to 9.4 us more
 /// than one whose `__tostring` returns a string (median 9.1) and JSONEncode 6.5 to 9.6 more (median 9.0); ree charged RAISED, 3.4.
 pub const COPY_KEY_RAISED: f64 = 5.6e-6;
@@ -1720,7 +1720,7 @@ pub const COPY_KEY_RAISED: f64 = 5.6e-6;
 /// server 21.2 us more than a spawned thread that returns; that report is not charged.
 pub const CALLBACK_ERROR_REPORTED: f64 = 36.2e-6;
 /// A RaycastParams' or OverlapParams' instance list a query reads (world/query.rs list_reads: FilterDescendantsInstances,
-/// ExcludeInstances, IncludeInstances), in a playing client (roblox-sim, Studio 0.747, a headless client; os.clock around calls,
+/// ExcludeInstances, IncludeInstances), in a playing client (Studio 0.747, a headless client; os.clock around calls,
 /// 15 samples less an empty loop, two rounds; lists of 0, 10, 100, 1,000 and 10,000 parts away from the query, which it finds
 /// nothing near): a GetPartBoundsInBox 0.13 to 0.2 us with an empty list, 0.31 with 10, 1.03 with 100, 7.96 with 1,000 and 78
 /// with 10,000, whichever list, Exclude or Include; a Raycast's miss 0.30, 0.51, 1.30, 8.73 and 83.5: 7.8 to 8.3 ns an entry at
@@ -1730,7 +1730,7 @@ pub const PARAMS_LIST: f64 = 0.1e-6;
 pub const PARAMS_LISTED: f64 = 7.8e-9;
 /// The copy a RaycastParams' or OverlapParams' instance list costs a script when it is assigned or read (the prelude's
 /// FilterParamsType ListCopy) or added to (AddToFilter), past the proxy's host call (LUAU_HOSTCALL, what a write of IgnoreWater
-/// costs a client too). In a playing client and a server (roblox-sim, Studio 0.747, headless; os.clock around 13 to 20,000 calls
+/// costs a client too). In a playing client and a server (Studio 0.747, headless; os.clock around 13 to 20,000 calls
 /// in pcall, 15 samples less an empty pcall, two sessions; lists of 0, 1, 10, 100, 1,000 and 10,000 parts): assigning
 /// FilterDescendantsInstances 0.14 us with an empty list, 0.22 with 10, 1.37-1.41 with 100, 13.1-13.4 with 1,000 and 137-139
 /// with 10,000, either params type ([`PARAMS_LIST_WRITE`], [`PARAMS_WRITTEN`] an entry: x0.71 for the empty list, x0.90 to x1.13
@@ -1749,7 +1749,7 @@ pub const PARAMS_LIST_READ: f64 = 0.02e-6;
 pub const PARAMS_READ: f64 = 11e-9;
 /// A step of a client's FilterDescendantsInstances check of a query's part (world/query.rs Filter::check): for each instance of
 /// the list in its order until one is the part or an ancestor of it, a walk up from the part, to the top of the tree for each
-/// instance before it. In a playing client (roblox-sim, Studio 0.747, a headless client; os.clock around GetPartBoundsInBox
+/// instance before it. In a playing client (Studio 0.747, a headless client; os.clock around GetPartBoundsInBox
 /// finding 1 or 10 parts at the bottom of a chain of 1 to 998 folders, lists of 1 to 1,000 parts elsewhere, an Exclude filter;
 /// less the same query with no list and the list's read, [`PARAMS_LISTED`]), each step of each walk: 0.17 to 0.29 ns with 3 to
 /// 30 ancestors, 0.40 at 60, 0.50 at 100 and 0.80 to 0.89 from 200 to 1,000 (a deep part's ancestors no longer in a cache):
@@ -1855,7 +1855,7 @@ pub const TOUCHING_FAR: f64 = 0.0107e-6;
 /// world) or in a walk of its world when the index is made or made again after its log overflowed, [`FIND_NODE`] each; and
 /// each part such a walk files, `MODEL_INDEX_PART` (a part that waits for the spatial index is filed when a query takes it in,
 /// at [`QUERY_TAKEN_PART`]). Both are ree's own prices, not a client's: a client files a world's parts as they come in and at
-/// each write, at the price of taking them in, and spends about twice [`FIND_NODE`] on such changes (roblox-sim, Studio
+/// each write, at the price of taking them in, and spends about twice [`FIND_NODE`] on such changes (Roblox, Studio
 /// 0.748, a playing client: ArePartsTouchingOthers after a Folder of 1,000 parts entered its WorldModel and left, 7.8 us,
 /// ree 4.3). MODEL_INDEX_PART measured on ree's host (a release build, the fastest of six runs): a WorldModel of 200,000 parts
 /// made and queried once took 123 ms more than made alone, one of 200,000 Folders under 1 ms more.
@@ -1880,7 +1880,7 @@ pub const QUERY_FOUND: f64 = 0.015e-6;
 pub const ATTRIBUTE_CHANGED: f64 = 0.38e-6;
 /// What [`ATTRIBUTE_CHANGED`] (a DataModel's) costs less out of the DataModel, on a client and a server alike: a Folder's SetAttribute
 /// 0.27-0.285 us in a Folder of ReplicatedStorage, ServerStorage or the Workspace against 0.195-0.235 with no parent or in a parentless
-/// Folder (roblox-sim 0.747, two sessions of each side, the least of 15 samples, as [`DATA_MODEL_WRITE`])
+/// Folder (Roblox 0.747, two sessions of each side, the least of 15 samples, as [`DATA_MODEL_WRITE`])
 pub const ATTRIBUTE_OUT_OF_DATA_MODEL: f64 = 0.063e-6;
 pub const ATTRIBUTE_SAME: f64 = 0.032e-6;
 /// One attribute GetAttributes lists (the same bench: five 0.205 us beyond the luau)
@@ -1939,7 +1939,7 @@ pub const EXTRA_HANDLER_THREAD: f64 = 0.95e-6 * 0.247;
 /// One more handler of a frame event (PreSimulation, Heartbeat, PreRender, ...), charged for each handler after the first (the first
 /// one's dispatch is the frame's) and booked to it: 100 handlers on one event, the span from the first handler's first line to the last,
 /// over 99 (a match place's client, three runs: PreSimulation 0.73, Heartbeat 0.63, PreRender 0.71 us).
-/// The parity bench (tools/cost-parity, a rendered client of a game's match place in roblox-sim): 100 Heartbeat handlers 0.49-0.51 us apart.
+/// The parity bench (tools/cost-parity, a rendered client of a game's match place in Roblox): 100 Heartbeat handlers 0.49-0.51 us apart.
 pub const FRAME_HANDLER: f64 = 0.50e-6;
 
 /// What a fire of `kind` with a handler connected costs the firer, and what each handler's thread costs when it runs (seconds). Queueing,
@@ -1952,7 +1952,7 @@ pub const FRAME_HANDLER: f64 = 0.50e-6;
 /// 1.69 (1.44).
 ///
 /// Those were Studio playtest clients, whose handler threads carry Studio's script hooks. The parity bench (a rendered client of a game's
-/// match place in roblox-sim, Deferred signals) reads a heard BindableEvent:Fire through its handler at 0.64 us, of which the call is
+/// match place in Roblox, Deferred signals) reads a heard BindableEvent:Fire through its handler at 0.64 us, of which the call is
 /// 0.05: 0.57 for the queueing and the thread, a quarter of Studio's 2.31. Its other kinds' rows are in the held-out third, so every
 /// kind's pair is Studio's scaled by that quarter (`STUDIO_HOOKS`), but Changed's queueing, which the bench reads directly (a heard
 /// Transparency write 0.20 us over the write: [`SIGNAL_FIRED`]).
@@ -2000,7 +2000,7 @@ pub struct SignalKinds {
 /// What resuming a thread parked in task.wait (or wait) and in task.delay costs a client beyond the thread's own instructions, booked
 /// to the line it waited on (scheduler.rs run_timers): the parity bench's `task.wait.resume_spacing` and `task.delay.resume_spacing`,
 /// 100 threads resumed in one frame, the span from the first one's stamp to the last's over 99, less the instructions each runs (a
-/// rendered client of a game's match place, roblox-sim, Studio 0.744, the fastest of four sessions). Charged nothing before: 30,000
+/// rendered client of a game's match place, Studio 0.744, the fastest of four sessions). Charged nothing before: 30,000
 /// resumptions were free.
 pub const RESUMED_WAIT: f64 = 0.35e-6;
 pub const RESUMED_DELAY: f64 = 0.20e-6;
@@ -2014,7 +2014,7 @@ pub const RESUMED_SIGNAL_WAIT: f64 = 0.445e-6;
 /// clients: 1.10 us hot against a function's 0.95)
 pub const THREAD: f64 = 0.72e-6;
 /// task.spawn of a thread it cannot resume and leaves as it is (one that returned or was cancelled), in place of [`THREAD`]: a
-/// playing client and a server (roblox-sim, Studio 0.747, headless; os.clock around 20 calls, the median of 9 to 15 rounds, five
+/// playing client and a server (Studio 0.747, headless; os.clock around 20 calls, the median of 9 to 15 rounds, five
 /// sessions) 0.37 to 0.65 us where a suspended one costs 0.47 to 1.13 in the same session, 0.6 of it
 pub const THREAD_NOT_RESUMED: f64 = 0.43e-6;
 /// The task library's refusals beyond the error's own price ([`RAISED`]): a thread already 'deferred', 'delayed' or 'waiting', and
@@ -2049,7 +2049,7 @@ pub const BULK_MOVED_ALL_EVENTS: f64 = 2.58e-6;
 pub const BULK_LISTED: f64 = 0.055e-6;
 pub const BULK_HOLE: f64 = 0.081e-6;
 /// BulkMoveTo's call once its lists passed their checks, beyond the price of a call the cost table does not name ([`CALL`]) and
-/// before its parts ([`BULK_MOVED`]; a call that raises costs its error: [`RAISED`]): a playing client and a server (roblox-sim,
+/// before its parts ([`BULK_MOVED`]; a call that raises costs its error: [`RAISED`]): a playing client and a server (Roblox,
 /// Studio 0.747, two sessions each; BulkMoveTo({}, {}) 400 calls a sample, the median of 15 less an empty loop, beside a part's
 /// unchanged CastShadow write): the same two tables 0.28-0.30 us, new ones each call 0.34-0.36, where ree charged 0.07 and 0.105.
 pub const BULK_CALL: f64 = 0.21e-6;
@@ -2101,7 +2101,7 @@ pub const JOINT_LIST_LEFT: f64 = 0.5e-6;
 /// 1.29 at 1,000 but the nil holes (0.50 to 0.56) and a call that raises (0.64 to 0.70), the Welds taken out 1.07 to 1.25 (each
 /// case's whole call against both runs'). What a joint
 /// taken off a part that keeps many others costs a client follows the parts of the part's assembly, not the joints it keeps
-/// (roblox-sim, Studio 0.747, two sessions; one leaf's Weld out at a frame's start, an anchored hub keeping N joints, less 51 to 72 us
+/// (Studio 0.747, two sessions; one leaf's Weld out at a frame's start, an anchored hub keeping N joints, less 51 to 72 us
 /// with none): 0.082 and 0.096 us a joint kept at N = 1,000 and 10,000 for Welds to unanchored parts (ree's LINK_PART 0.085 a part
 /// of the assembly: x1.0 and x0.88), 0.093 for Glue to unanchored parts (a client's Glue joins assemblies as a Weld does, and ree's
 /// since: as the Welds), 0.073 and 0.045 for N Welds between the hub and the leaf (parallel, the link kept: x0.34 and x0.08), 0.005 for
@@ -2115,7 +2115,7 @@ pub const UNJOIN_NAMED: f64 = 0.07e-6;
 pub const UNJOIN_REMOVED: f64 = 1.7e-6;
 /// Workspace:JoinToOutsiders (world/mod.rs, world/joints.rs join_to_outsiders), beyond its list's entries ([`UNJOIN_ENTRY`],
 /// [`UNJOIN_HOLE`], read as UnjoinFromOutsiders reads them; a call whose mode is None reads the list and stops there). Measured
-/// in a playing client (roblox-sim, Studio 0.747, headless; os.clock around single calls, each in a frame of its own, the median
+/// in a playing client (Studio 0.747, headless; os.clock around single calls, each in a frame of its own, the median
 /// of 7, 5 at 10,000; N listed 2 x 1 x 2 parts 6 studs apart, at N = 10, 100, 1,000 and 10,000): every call [`JOIN_CAST`] (an
 /// empty list 6 to 15 us, where a method call's own price is 2), a call that reaches a part [`JOIN_CALL`] (one lone part 18 to 39
 /// us), each part it reaches [`JOIN_PART`] (lone parts 1.5 us each at 1,000, 2.5 at 10,000), each other part whose box meets the
@@ -2142,7 +2142,7 @@ pub const PIVOT_BASE: f64 = 0.15e-6;
 /// ... out of the workspace, a part (a CFrame write there 0.16 us, and the walk)
 pub const PIVOT_LOOSE: f64 = 0.20e-6;
 pub const PIVOT_SINGLE: f64 = 1.14e-6;
-/// ... each descendant of the model that is no part, which its walk looks at (a playing client, roblox-sim, Studio 0.747, headless;
+/// ... each descendant of the model that is no part, which its walk looks at (a playing client, Studio 0.747, headless;
 /// os.clock around single Model:PivotTo calls of a Model holding one anchored part with N = 1,000 and 10,000 Folders, Attachments
 /// or Welds under it, the median of 15 samples, less the same call with none: 11.0 to 11.9 ns each whatever their class; 2026-11-24)
 pub const PIVOT_DESCENDANT: f64 = 11.3e-9;
@@ -2167,7 +2167,7 @@ pub const MODEL_EXTENTS_QUERY: f64 = 0.008e-6;
 pub const REPARENTED: f64 = 0.51e-6 - reparent_chains(4, 4, 3) - REPARENTED_INSTANCE - REPARENTED_KEPT;
 pub const REPARENTED_LOOSE: f64 = 0.15e-6 - reparent_chains(1, 1, 0) - REPARENTED_LOOSE_INSTANCE;
 /// What every Parent change spends on the ancestor chains of the old parent and the new one (`old` and `new` ancestors each, the
-/// DataModel or a parentless root included, `kept` of them in both): a playing client (roblox-sim, Studio 0.747, a headless client;
+/// DataModel or a parentless root included, `kept` of them in both): a playing client (Studio 0.747, a headless client;
 /// os.clock around single moves of a Part, the median of 15; docs/engine.md "Moves and ancestor reads") moved it between two
 /// Folders at the bottom of one chain of D Folders in ReplicatedStorage or the Workspace (D = 1 to 5,000: 0.6 us at 1, 3.0 at 100,
 /// 30.6 at 1,000, 170 at 5,000), between the bottoms of two such chains (0.45 us at 1, 20.7 at 100, 2,853 at 1,000, 92,900 at
@@ -2191,14 +2191,14 @@ pub const REPARENT_LEFT_PAIR: f64 = 0.95e-9;
 pub const REPARENT_JOINED_PAIR: f64 = 1.85e-9;
 /// A place a client's search for a child passes to take it out of its parent's list (a Parent write, a Remove or a Destroy), in the
 /// order the client keeps the list in: it looks at the last child first, then from the start (dom.rs ClientOrder, Dom::reparent).
-/// A playing client (roblox-sim, Studio 0.747, a headless client; os.clock around single removals of Folders from one parentless
+/// A playing client (Studio 0.747, a headless client; os.clock around single removals of Folders from one parentless
 /// Folder of 1,000, 100,000 or 1,000,000, the median of 9 to 15) took one out at the start or the end in 0.2-0.4 us however long the
 /// list (Destroy 0.6-1.0), and one 50,000 places in 9.4 (1,000,000 lists: 499,999 places 96, 999,000 places 187), as much after a
 /// removal moved the last child 50,000 places in (9.6-10.1 each of 40 last children after it), and 100,000 taken out first to last
 /// in 323 ms (a Destroy of their Folder the same): 0.20 ns a place, within x0.69 to x1.41 of each of 44 such rows, x1.07 at the median.
 pub const CHILD_SEARCHED: f64 = 0.2e-9;
 /// What each instance a Parent change carries costs it, the written one and its descendants, by class, while the move stays inside
-/// the DataModel ([`REPARENTED`]). A playing client (roblox-sim, Studio 0.747, headless and rendered; os.clock around single moves, the
+/// the DataModel ([`REPARENTED`]). A playing client (Studio 0.747, headless and rendered; os.clock around single moves, the
 /// median of 15; docs/engine.md "Moves and ancestor reads") moved Models and Folders of 10 to 10,000 instances between two Folders of
 /// ReplicatedStorage, of the Workspace, and between ReplicatedStorage and Lighting: 0.066 to 0.093 us an instance (Parts, Models,
 /// Folders, values; a part's Attachment, Decal, Texture, ParticleEmitter or PointLight 0.072 to 0.087), a ScreenGui's Frames,
@@ -2265,7 +2265,7 @@ pub const PLACED_OTHER: f64 = 0.10e-6;
 /// instances it carries: each joint in a world it looks at ([`JOINT_LOOKED_AT`]: those in the lists of the parts it carries, and
 /// each joint it carries or that links a part it carries, once at its part that stays), each link it makes ([`JOINT_LINKED`]) and
 /// each joint it brings into the world itself ([`JOINT_ENTERED`]); and, when a link it makes reaches a part that was in the world
-/// already, a link change's price ([`LINK_CHANGED`] and the rest). A playing client (roblox-sim, Studio 0.747, headless; os.clock around single moves of a Part named by N
+/// already, a link change's price ([`LINK_CHANGED`] and the rest). A playing client (Studio 0.747, headless; os.clock around single moves of a Part named by N
 /// Welds into the Workspace and into a WorldModel in ReplicatedStorage, from nil and from ReplicatedStorage, the median of 11 at a
 /// frame's start, N = 1,000 and 10,000, less the same move of a Part with none; docs/engine.md "Rigid assemblies") spent 0.043 to
 /// 0.089 us a weld in a world that could not link (disabled, Part1 nil, its other part outside every world or in another world, in
@@ -2286,7 +2286,7 @@ pub fn joints_entering(looked: usize, made: usize, entered: usize) -> f64 {
 /// What moving an assembly spends on its other parts and joints (world/joints.rs part_moved, end_batch), beyond the write: each part a
 /// CFrame write (a script's, a tween's, BulkMoveTo's) or a PivotTo / ScaleTo carries with the part it wrote through their joints
 /// ([`JOINT_CARRIED`]), and each joint between the moved assembly and another ([`JOINT_ACROSS`]; BulkMoveTo's moves do not pay it).
-/// A playing client (roblox-sim, Studio 0.747, headless; os.clock around single writes, the median of 15 samples of 10 to 20,000,
+/// A playing client (Studio 0.747, headless; os.clock around single writes, the median of 15 samples of 10 to 20,000,
 /// less an empty loop; docs/engine.md "Rigid assemblies", 2026-11-24): an anchored part welded to N = 100 to 10,000 unanchored parts
 /// moved by a CFrame write, by PivotTo of a Model holding it, by BulkMoveTo (either mode), or one of those parts moved, 0.077 to 0.081
 /// us a part beyond the 1.0 to 1.3 of a part with none (one run read 0.09 to 0.21 at 10,000); an unanchored part welded to N anchored
@@ -2329,7 +2329,7 @@ pub fn joints_reanchored(changed: usize, links: usize) -> f64 {
 /// What a link change costs (world/joints.rs charge_link), beyond the write: an Enabled write that links or unlinks a joint's two
 /// parts, a Part0 or Part1 write that re-points a joint that links, a Parent write or Destroy that takes a linking joint or part
 /// out of its world, a Parent write that takes one into a world where it links a part that was there, or an Anchored write of a
-/// part that links others. A playing client (roblox-sim, Studio 0.747, headless; os.clock around
+/// part that links others. A playing client (Studio 0.747, headless; os.clock around
 /// single writes at a frame's start and in turn after it, the median of 9 to 11 samples, an anchored or unanchored part welded to N
 /// = 1 to 10,000 parts and chains of them; docs/engine.md "Rigid assemblies", 2026-11-24) spends 31 to 66 us on a frame's first
 /// link change ([`LINK_FRAME`] beyond the rest), on the first change of each assembly in that frame its assembly's price
@@ -2365,7 +2365,7 @@ pub const LINK_SPLIT_AGAIN: f64 = 2.6e-6;
 /// 1,000; at 10,000 x0.46 (that change of a hub changed before another's costs a client more with its size).
 pub const LINK_SPLIT_THIRD: f64 = 2.0e-6;
 /// A later change of an assembly the frame changed before (its parts marked: world/joints.rs charge_link) costs a client more by its
-/// kind, whatever the assembly's size (roblox-sim 0.747, a headless playing client, four sessions of 9-sample medians, the geometric
+/// kind, whatever the assembly's size (Roblox 0.747, a headless playing client, four sessions of 9-sample medians, the geometric
 /// mean of their medians; an anchored hub of 4, 10, 100 and 1,000 leaves and a free one of 10, 100 and 1,000, a leaf's weld
 /// disabled, enabled, parented out or back or the leaf anchored, in turn in one frame after another assembly's first change):
 /// - a split: the frame's second and third that end a link cost [`LINK_SPLIT_AGAIN`] and [`LINK_SPLIT_THIRD`] more also after a
@@ -2411,7 +2411,7 @@ pub const LINK_ANCHORED: f64 = 0.005e-6;
 pub fn link_assembly(parts: usize, free: bool, anchored: usize) -> f64 {
     LINK_ASSEMBLY + parts as f64 * (LINK_PART + if free { LINK_FREE_PART } else { 0.0 }) + parts.min(LINK_SMALL_PARTS) as f64 * LINK_SMALL_PART + anchored as f64 * LINK_ANCHORED
 }
-/// A small assembly's first link change in a frame costs a client more a part than [`LINK_PART`] says (roblox-sim, Studio 0.747,
+/// A small assembly's first link change in a frame costs a client more a part than [`LINK_PART`] says (Studio 0.747,
 /// headless, three sessions, the geometric mean of their medians; package I, 2026-11-26): four anchored hubs of n leaves, a leaf's weld
 /// of each disabled in turn after three pairs' were, 6.8 to 8.7 us at n = 1, 6.6 to 9.0 at 3, 9.2 to 12.4 at 10, 13.0 to 16.5 at 30, 16.1
 /// to 24.3 at 100, where [`link_assembly`] read x0.44 to x0.82 (and 1,000 leaves' 86 us fitted [`LINK_PART`]): each of its first
@@ -2422,7 +2422,7 @@ pub const LINK_SMALL_PARTS: usize = 24;
 /// of a world or into one; world/joints.rs charge_link), beyond its first link change's price: each further link that reaches a part
 /// in a world ([`LINK_MORE`]) and each further piece holding no anchored part that it splits off or joins ([`LINK_PIECE`]), whether
 /// or not the frame changed its assembly before (a piece split off that the frame did not pays [`link_assembly`] too). A playing
-/// client (roblox-sim, Studio 0.747, headless; os.clock around single Parent writes at a frame's start, after another link change and
+/// client (Studio 0.747, headless; os.clock around single Parent writes at a frame's start, after another link change and
 /// right after the opposite write in the same frame, the median of 9 samples, 5 sessions; N = 1 to 10,000 links: an anchored part
 /// welded to N unanchored or anchored parts taken out and put back, the same welds in a Folder, N pairs' welds in a Folder, N welds
 /// among a star's leaves, N welds between two parts, less the same with the welds disabled; docs/engine.md "Rigid assemblies",
@@ -2463,7 +2463,7 @@ pub fn links_more(links: usize, pieces: usize, parallel: usize) -> f64 {
     links as f64 * LINK_MORE + pieces as f64 * LINK_PIECE + parallel as f64 * LINK_PARALLEL
 }
 /// What a link change spends on the parts it gives another root (world/joints.rs `Shape`, split_pieces), beyond the first of each side
-/// it re-roots, a part split off alone or joined alone costing what the other prices say (roblox-sim, Studio 0.747, headless, three
+/// it re-roots, a part split off alone or joined alone costing what the other prices say (Studio 0.747, headless, three
 /// sessions, the geometric mean of their medians; package I, 2026-11-26):
 /// - a piece that leaves an assembly holding an anchored part ([`LINK_PIECE_PART`]): an anchored hub's arm of K parts in a chain, its weld
 ///   to the hub disabled at a frame's start, 300 / 548 us at K = 10 / 100 among 1,000 parts and 526 at K = 30 among 3,000, where a leaf's
@@ -2534,7 +2534,7 @@ pub const BODY_REBUILT_PART: f64 = 0.08e-6;
 pub const ASSEMBLY_VELOCITY_PART: f64 = 4.5e-9;
 /// What a client spends working a part out again at a placed read (where it is or how it moves: world/gravity.rs placed_read), for the
 /// parts above it on its path from the root that were not worked out since its assembly moved: each of the first 9 [`PLACED_WALK_NEAR`],
-/// of the next 90 [`PLACED_WALK_MID`], of the rest [`PLACED_WALK_FAR`]. A headless 0.747 playing client (roblox-sim), a chain of N
+/// of the next 90 [`PLACED_WALK_MID`], of the rest [`PLACED_WALK_FAR`]. A headless 0.747 playing client (Roblox), a chain of N
 /// welded parts flying free, the first read of the last part's Velocity, RotVelocity, AssemblyAngularVelocity, Position, CFrame,
 /// Orientation or GetPivot in a frame after the step, each row the median of 11 frames, five sessions (the median over them, and the
 /// range): 1.1 us (0.7 to 1.7) at N = 1, a cold part's first read (ree's first-touch prices), 3.1 (2.4 to 3.7) at 10, 8.9 (7.0 to 19.1)
@@ -2579,7 +2579,7 @@ pub const WORLD_LEVEL_PAIR: f64 = 1.6e-9;
 /// ancestors below the DataModel's child it is under, or below the topmost instance of a tree out of the DataModel), at a price by
 /// where the part is (in the Workspace, elsewhere in the DataModel, out of it), each Model among them that is no WorldModel more, and
 /// each level above each of those Models ([`crate::dom::Ancestry::model_levels`]: each Model looks again at what is above it). A
-/// playing client (roblox-sim, Studio 0.747, a headless client, three sessions; os.clock around 5 to 400 writes alternating two values,
+/// playing client (Studio 0.747, a headless client, three sessions; os.clock around 5 to 400 writes alternating two values,
 /// the median of 15 less an empty loop, each sample beside a part's unchanged CastShadow write) changed a Part at the bottom of L
 /// instances nested one in another, the outermost in a Folder in the Workspace, and spent this much more than on the same part with
 /// none: below Folders a Transparency write 0.8 to 1.2 us at L = 100, 2.6 to 3.6 at 300 and 7.9 to 13.2 at 1,000 (10 ns a level, a
@@ -2639,12 +2639,12 @@ pub fn full_name(names: usize, bytes: usize) -> f64 {
 /// write by [`SHARED_OVERWRITE_STRING`] and after. Charged on top of what the instructions count.
 pub const ACTOR_INVOKE: f64 = 0.35e-6;
 /// BindableFunction:Invoke running its callback on a thread of its own (lua/bindable.rs run_own), past what ree's call and the
-/// callback's Luau count: an Invoke whose callback returns at once costs a playing 0.747 client 0.72 to 0.76 us (roblox-sim,
+/// callback's Luau count: an Invoke whose callback returns at once costs a playing 0.747 client 0.72 to 0.76 us (Roblox,
 /// headless, six sessions of 15-sample medians of 100 calls, the callback's thread reused), where ree charged 0.154. Its copies of
 /// the arguments and results: lua/bindable.rs copy_price.
 pub const BINDABLE_INVOKE: f64 = 0.59e-6;
 /// SharedTable.increment of a key the table holds, its write included, beyond the call and its key's hash, and the nodes it copies (a
-/// marked table's at every increment, as its writes: lua/shared_table.rs `node_mut`). A playing client (roblox-sim, Studio 0.747, a
+/// marked table's at every increment, as its writes: lua/shared_table.rs `node_mut`). A playing client (Studio 0.747, a
 /// headless client, two sessions; os.clock around 1,000 calls, the median of 15 less an empty loop, beside a part's unchanged CastShadow
 /// write): 0.080-0.083 us at 10 entries, 0.086-0.097 at 1,000 and 0.096-0.100 at 10,000; the same table held by SharedTableRegistry
 /// 0.29-0.32, 0.58-0.59 and 0.77-0.83. The actor_cost probe's 0.37-0.43 was of a table it had sent to an Actor, so marked; ree charged
@@ -2793,7 +2793,7 @@ pub const SHARED_FOUND_INTEGER: f64 = 0.03e-6;
 /// runs): SharedTable.new of `table.create(n)` holding one entry took 19.9-20.0 us at n = 100,000 and 196-213 at 1,000,000 (0.20 to
 /// 0.21 ns a slot), of `{x = 1}` 0.33-0.37. Fitted up to 1,000,000 slots. From there a client's time a slot grows (the table's slots
 /// pass a core's caches: 16 MB at 1,000,000): each slot of a conversion past [`SHARED_NEAR_SLOTS`] costs [`SHARED_FAR_SLOT`] more. A
-/// playing client (roblox-sim, Studio 0.747, a headless client, two sessions, 9 conversions of one table each, beside 2,000 to 20,000
+/// playing client (Studio 0.747, a headless client, two sessions, 9 conversions of one table each, beside 2,000 to 20,000
 /// unchanged part writes in the same sample): 23-38 us at 100,000 slots, 264-281 at 1,000,000, 951-1,291 at 2,000,000, 1,716-2,355 at
 /// 3,000,000 and 2,847-5,197 at 4,000,000 (an earlier session's `table.create(4000000)` 4,634); ree charged 20, 200, 400, 600 and 800,
 /// now 20, 200, 1,100, 2,000 and 2,900 (x0.94 to x1.15 of the three sessions' geometric means). Only an array was measured, and an empty hash node is priced as an array slot.
@@ -2810,7 +2810,7 @@ pub const SHARED_FAR_SLOT: f64 = 0.7e-9;
 /// and 0.27 us, 1.6x under it).
 pub const SHARED_CLEARED_ENTRY: f64 = 40e-9;
 /// EncodingService's members by what they handle, beyond the price of a call the cost table does not name ([`CALL`]) and the Luau
-/// around it (services/encoding.rs), in seconds. A playing client (roblox-sim, Studio 0.747, a headless client, three sessions;
+/// around it (services/encoding.rs), in seconds. A playing client (Studio 0.747, a headless client, three sessions;
 /// os.clock around 1 to 200 calls on inputs of 3 bytes to 1 MB, the median of 15 less an empty loop, each sample beside a part's
 /// unchanged CastShadow write; a text of a repeated 44-byte pattern and a pseudo-random one, which Zstd squeezes to 62-150 and to
 /// 1,034-15,396 bytes), each fitted for the least relative error over the sessions' geometric means:
@@ -2883,7 +2883,7 @@ pub fn decompressed(output: usize) -> f64 {
 
 /// A ModuleScript's first require, which loads its chunk (lua/modules.rs require_begin), beyond the chunk's own run, in seconds: by the
 /// run context ([`REQUIRE_LOADED`]: a client, a server) and a byte of the module's source ([`REQUIRE_LOADED_BYTE`]). A playing client
-/// and a server (roblox-sim, Studio 0.747, two client sessions and one of the server, at identity 4; os.clock around single requires
+/// and a server (Studio 0.747, two client sessions and one of the server, at identity 4; os.clock around single requires
 /// of new ModuleScripts, the median of 9 less the empty call, beside part writes in the same sample) whose source the engine had
 /// compiled before (another ModuleScript of the same source, or a Clone of a required one: the bytecode a client is sent for a game's
 /// modules, which it never compiles): a module of 21 bytes 3.0 to 15.7 us on the client (three sessions) and 3.7 to 7.6 on the
@@ -2907,7 +2907,7 @@ pub const REQUIRE_KEPT: f64 = 0.085e-6;
 pub const REQUIRE_FAILED: [f64; 2] = [1.17e-3, 1.3e-3];
 
 /// A write that takes a script to where it runs, or enables it there, queuing its start (scripts.rs start), beyond the write: on a
-/// client and on a server. A playing client and a server (roblox-sim, Studio 0.747, two sessions a round; os.clock around single
+/// client and on a server. A playing client and a server (Studio 0.747, two sessions a round; os.clock around single
 /// writes at a frame's start after a warm-up write, the median of 9 or 15, clones of a started script so the engine had compiled the
 /// source): a LocalScript's Parent write into the PlayerGui 46.2-54.3 us over a disabled one's (four rounds, 32 B to 62 KB of
 /// source alike), a Client Script's into a Folder in the Workspace 36.5-57.6, an Enabled true there 40-51 over a parentless
@@ -3096,7 +3096,7 @@ pub fn write(reflection: &Reflection, class: ClassId, property: &str, changed: b
                 // (this property's price, which only reads like 1/pi: FRAC_1_PI is 0.31830988..., another number, and
                 // the work clock's prices must not move, so the literal stays; a TextStrokeColor3 or an ImageColor3 costs what
                 // a GuiObject's other members do: 0.21-0.24 us under a ScreenGui, 0.10-0.12 in a Folder of ReplicatedStorage,
-                // against a TextColor3's 0.31-0.35 and 0.15, two roblox-sim 0.747 sessions)
+                // against a TextColor3's 0.31-0.35 and 0.15, two Roblox 0.747 sessions)
                 #[allow(clippy::approx_constant)]
                 "BackgroundColor3" | "BorderColor3" | "TextColor3" => 0.318,
                 _ => 0.203,
@@ -3112,7 +3112,7 @@ pub fn write(reflection: &Reflection, class: ClassId, property: &str, changed: b
 }
 
 /// A Camera's CFrame, Focus or FieldOfView changed by a script, in the Workspace (the current camera or another) or out of it, in a
-/// playing client and a server alike (roblox-sim, Studio 0.747: a headless client, its server and a rendered client, two sessions
+/// playing client and a server alike (Studio 0.747: a headless client, its server and a rendered client, two sessions
 /// each; os.clock around 2,000 writes a sample alternating two values, the median of 15 less an empty loop, each sample beside a
 /// part's unchanged Transparency write): CFrame 0.17-0.19 us in the Workspace and 0.11-0.12 out of it, Focus 0.10 and 0.07,
 /// FieldOfView 0.21-0.23 and 0.12-0.13. ree charged 0.345 for CFrame (the parity bench's rendered client in a game's place, 0.42-0.48
@@ -3131,7 +3131,7 @@ fn camera_write(property: &str, placed: bool) -> Option<f64> {
 }
 
 /// A script's write of a Sound's TimePosition or PlaybackSpeed (world/sound.rs script_write), `[client, server]` (index by
-/// `usize::from(server)`, as [`REQUIRE_LOADED`]): a playing client and its server (roblox-sim, Studio 0.747, headless; seven sessions
+/// `usize::from(server)`, as [`REQUIRE_LOADED`]): a playing client and its server (Studio 0.747, headless; seven sessions
 /// of each; os.clock around 700-20,000 writes a sample alternating two values or writing the one held, the median of 15 less an empty
 /// loop; a Sound playing, paused and stopped, with a looped asset loaded and with none). TimePosition: a seek whatever it stores
 /// (the value it holds: a client 0.29-0.31 us, a server 0.55-0.70; no Changed), more when it changes (0.36-0.41 and 0.70-1.08) and
@@ -3169,7 +3169,7 @@ pub fn sound_write(property: &str, heard: bool, server: bool) -> Option<f64> {
 
 /// What a server spends more on a script's write that changes a property its clients get: the instance in the replicated
 /// containers and the property one that replicates (loopback/replicate.rs replication), `[no client, clients]`. Measured in
-/// roblox-sim's 0.747 server (four sessions of a server and its client, two of a server and two clients, and the server's first
+/// Roblox 0.747 server (four sessions of a server and its client, two of a server and two clients, and the server's first
 /// frame before any client joined, twice; the least of 15 or 9 samples), each write in ReplicatedStorage against the same in
 /// ServerStorage, which costs what a client's does: a part's Transparency, Reflectance, CanCollide, CastShadow and Material, a
 /// Value's Value (numbers, bools, strings, Vector3s, CFrames), Name, a GUI object's BackgroundTransparency, Size, Position, Visible
@@ -3241,7 +3241,7 @@ pub enum Place {
     Gui,
 }
 
-/// What a changed write costs in the DataModel more than out of it, on a client and a server alike (roblox-sim 0.747, a headless
+/// What a changed write costs in the DataModel more than out of it, on a client and a server alike (Roblox 0.747, a headless
 /// client and its server, two sessions of each; the instance in a fresh Folder of ReplicatedStorage, ServerStorage or the Workspace
 /// against one with no parent or in a parentless Folder, the least of 15 samples): a NumberValue's, StringValue's and ObjectValue's
 /// Value, an Attachment's Position, a PointLight's Brightness, a ParticleEmitter's Rate, a Motor6D's C0, a Humanoid's WalkSpeed and a
@@ -3266,7 +3266,7 @@ pub fn part_in_data_model(property: &str) -> f64 {
 
 /// A GUI object's changed write by where it is, as shares of [`write`]'s price (a client's under a layer collector in the DataModel,
 /// as in a PlayerGui), `[client, server]`, each `[out of the DataModel, in it, out of it under a layer collector, in it under one]`.
-/// Measured in roblox-sim's 0.747 headless client and its server (four sessions, the least of 15 samples; a Frame's
+/// Measured in Roblox 0.747 headless client and its server (four sessions, the least of 15 samples; a Frame's
 /// BackgroundTransparency, Size, Visible, Position, ZIndex and Rotation and a TextLabel's TextStrokeColor3 and Text here, a Frame's
 /// BackgroundColor3 and a TextLabel's TextColor3 in [`GUI_COLOUR`], an ImageLabel's Image in [`GUI_IMAGE`]). A layer collector above
 /// the object (a ScreenGui, SurfaceGui or BillboardGui, enabled or not, in a PlayerGui, StarterGui, ReplicatedStorage or the Workspace
@@ -3327,7 +3327,7 @@ pub fn name_by_place(reflection: &Reflection, class: ClassId, server: bool) -> O
 }
 
 /// A script's Name write that changes it, by class and whether the instance is in the DataModel, `[in, out]` in us (lua/instance.rs
-/// name_price); None for a class not measured, which keeps [`write`]'s 0.30. Measured in roblox-sim's 0.747 headless client (three
+/// name_price); None for a class not measured, which keeps [`write`]'s 0.30. Measured in Roblox 0.747 headless client (three
 /// sessions; each instance in a fresh Folder of the Workspace, in a fresh parentless Folder, or with no parent; the least of 15
 /// samples): most classes 0.21-0.23 in the DataModel and 0.10-0.12 out of it (Model, Folder, Configuration, the Values, Attachment,
 /// Sound, Tool, the joints, ParticleEmitter, Beam, Highlight, PointLight, UICorner, RemoteEvent, BindableEvent, Animation); GUI
@@ -3707,9 +3707,9 @@ pub fn moved(reflection: &Reflection, class: ClassId) -> f64 {
 pub const MOVE_BASE: f64 = 0.50e-6 - (reparent_chains(0, 4, 0) + reparent_chains(4, 0, 0)) / 2.0;
 
 /// The client the prices were measured in, as the profile's headline names it: the parity bench's sessions (tools/cost-parity,
-/// reference/), a roblox-sim client (Studio 0.744's engine, and 0.747's since string.split's refit) rendering a game's match place on one
+/// reference/), a playing client (Studio 0.744's engine, and 0.747's since string.split's refit) rendering a game's match place on one
 /// desktop PC, not Studio
-pub const REFERENCE_CLIENT: &str = "a rendered roblox-sim client (Studio 0.744 and 0.747 engines) of a game's match place, one desktop PC";
+pub const REFERENCE_CLIENT: &str = "a rendered playing client (Studio 0.744 and 0.747 engines) of a game's match place, one desktop PC";
 
 /// A component's band in [`BENCH_BANDS`]
 pub struct BenchBand {
@@ -4298,7 +4298,7 @@ pub fn host_instructions(c: &VmCounters) -> u64 {
 /// runs a function made before the frame (VmCounters `coldtables` and below; patches/luau/13-cold-touches.patch `lua_coldframe`), beyond the hot
 /// prices above. A client runs its engine work (layout, rendering, physics) between two frames' scripts, so code that runs once a
 /// frame over data it made over time finds both out of the CPU's caches, which a hot loop never does. Measured in rendered clients of
-/// a game's lobby and match place (roblox-sim, Studio 0.744; notes/macro coldprobe, six sessions): records walked once a frame cost
+/// a game's lobby and match place (Studio 0.744; notes/macro coldprobe, six sessions): records walked once a frame cost
 /// over the same walk hot 14 ns a record made together in one loop, 50-70 spread among other allocations, 85-180 made one a frame,
 /// 140-210 made over many frames between instances and other allocations (a walk of the same records as a list costs the same:
 /// it is where they lie, not the walk), more for wide records (16 keys: 110-125); a closure 41-59 ns (made spread), a module's
@@ -4310,7 +4310,7 @@ pub fn host_instructions(c: &VmCounters) -> u64 {
 pub const LUAU_COLD_TABLE: f64 = 200.0;
 /// A script's first call in a frame of a C function (the libraries, the task and coroutine functions) and of an operation of a
 /// datatype the engine serves (a constructor, a method, an operator), made before the frame, in nanoseconds: the engine's code for it
-/// runs cold, as an Instance member's does ([`FIRST_CALL`]). Measured in rendered clients of a game's match place (roblox-sim,
+/// runs cold, as an Instance member's does ([`FIRST_CALL`]). Measured in rendered clients of a game's match place (Roblox,
 /// Studio 0.744; notes/macro pathprobe, two sessions, and two headless ones alike: each case in a frame of its own after a few calls
 /// every frame makes anyway, the frame's first call less a second right after, less the 0.7 us its own function's first run adds,
 /// [`LUAU_RARE_PROTO`]): task.spawn of a function 4.0 us, of a parked coroutine 2.0, coroutine.resume 1.9, task.defer 3.0, task.delay

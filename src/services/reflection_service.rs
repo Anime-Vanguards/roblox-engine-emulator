@@ -2,7 +2,7 @@
 //! GetEventsOfClass, answered from services/reflection_data.rs (data/reflection.json, a game script's default view, and
 //! data/reflection-security.json, what a Security filter adds).
 //!
-//! Measured in roblox-sim's 0.747 playing client and its server, which answer alike (identity 2; tools/parity/probes/
+//! Measured in Roblox 0.747 playing client and its server, which answer alike (identity 2; tools/parity/probes/
 //! reflection.luau and reflection_members.luau; docs/engine.md "ReflectionService"):
 //! - GetClasses lists the classes the filter's Security set may get in name order, each call a new frozen list of new frozen
 //!   entries: `Name`, `Superclass` (absent for Object), `Serialized` (true, or absent), `Subclasses` (every subclass in name

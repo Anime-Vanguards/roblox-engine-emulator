@@ -579,7 +579,7 @@ fn value_key_arg(engine: &Engine, args: &Args) -> Result<(), Flow> {
     }
 }
 
-/// ValueCurve and CompositeValueCurve as a 0.747 playing client and server have them (measured in roblox-sim, twice:
+/// ValueCurve and CompositeValueCurve as a 0.747 playing client and server have them (measured in Roblox, twice:
 /// tools/parity/probes/animation_value_curves.luau): every method casts its arguments as its API types say, from the last to
 /// the first, and keeps nothing. InsertKey and InsertKeyValue answer an empty table, Length stays 0 and ValueType "nil", GetKeys
 /// and GetKeyIndicesAtTime are empty tables, GetValueAtTime nil, RemoveKeyAtIndex and SetKeys 0 (an array of anything), and

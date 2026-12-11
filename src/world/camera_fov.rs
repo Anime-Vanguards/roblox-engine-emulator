@@ -1,5 +1,5 @@
 //! A Camera's DiagonalFieldOfView and MaxAxisFieldOfView: views of its FieldOfView through the camera's viewport, as a
-//! playing client answers them (Studio 0.748; roblox-sim's headless client, whose cameras are 1 x 1, and its rendered
+//! playing client answers them (Studio 0.748; the harness's headless client, whose cameras are 1 x 1, and its rendered
 //! 1920 x 1080 one: tools/parity/probes/camera_fov.luau and camera_fov_wide.luau, every value to the bit).
 //!
 //! - A client keeps the field of view in radians, `FieldOfView * pi / 180` in float32, and reads FieldOfView back as

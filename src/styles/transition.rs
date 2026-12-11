@@ -1,6 +1,6 @@
 //! Style transitions: a styled value that changes moves to its new value over a TweenInfo's time, stepped at each style pass.
 //!
-//! Measured in a 0.747 playing client and its server (roblox-sim, script identity 2; tools/parity/probes/style_transitions.luau,
+//! Measured in a 0.747 playing client and its server (Roblox, script identity 2; tools/parity/probes/style_transitions.luau,
 //! style_motion.luau, twice on each side; reference/transition-samples.txt):
 //!
 //! - **Which TweenInfo.** Of the rules that match the instance (or its pseudo-instance), the last in cascade order that names the

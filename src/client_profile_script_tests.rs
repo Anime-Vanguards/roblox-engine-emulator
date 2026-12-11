@@ -207,7 +207,7 @@ fn each_field_changes_what_scripts_read() {
 }
 
 /// A User in a game (game.GameId set): fromId(id) is one of the game's, Player.User is of the game and carries the player's user id, and
-/// a method that takes a user takes either (measured, roblox-sim 0.747 with a universe id; in a place with none a client's Player.User
+/// a method that takes a user takes either (measured in Roblox 0.747 with a universe id; in a place with none a client's Player.User
 /// carries no user id, tools/parity/probes/loopback/user_remotes.luau)
 #[test]
 fn users_follow_the_games_id() {
