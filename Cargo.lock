@@ -1267,14 +1267,14 @@ dependencies = [
  "mlua",
  "mlua-sys",
  "png",
+ "r-object-archive",
+ "r-object-mesh",
  "rayon",
  "rbx_binary",
  "rbx_dom_weak",
  "rbx_reflection",
  "rbx_reflection_database",
  "rbx_xml",
- "ror-archive",
- "ror-mesh",
  "rustc-hash 2.1.3",
  "serde",
  "serde_json",
@@ -1312,6 +1312,31 @@ dependencies = [
  "r-engine",
  "r-engine-profile-view",
  "serde_json",
+]
+
+[[package]]
+name = "r-object-archive"
+version = "0.24.0"
+source = "git+https://github.com/Anime-Vanguards/r-object?rev=4e12e4c1eefe0a60c4152a5eff03591e919e61be#4e12e4c1eefe0a60c4152a5eff03591e919e61be"
+dependencies = [
+ "blake3",
+ "crc32fast",
+ "lz4_flex",
+ "serde",
+ "serde_json",
+ "thiserror 2.0.21",
+ "zstd",
+]
+
+[[package]]
+name = "r-object-mesh"
+version = "0.24.0"
+source = "git+https://github.com/Anime-Vanguards/r-object?rev=4e12e4c1eefe0a60c4152a5eff03591e919e61be#4e12e4c1eefe0a60c4152a5eff03591e919e61be"
+dependencies = [
+ "draco-core",
+ "lz4_flex",
+ "thiserror 2.0.21",
+ "zstd",
 ]
 
 [[package]]
@@ -1584,31 +1609,6 @@ checksum = "72f81bee8c8ef9b577d1681a70ebbc962c232461e397b22c208c43c04b67a155"
 dependencies = [
  "rmp",
  "serde",
-]
-
-[[package]]
-name = "ror-archive"
-version = "0.16.0"
-source = "git+https://github.com/Anime-Vanguards/r-object?rev=29328df2a776d450acd808ca787fdcb0758858ac#29328df2a776d450acd808ca787fdcb0758858ac"
-dependencies = [
- "blake3",
- "crc32fast",
- "lz4_flex",
- "serde",
- "serde_json",
- "thiserror 2.0.21",
- "zstd",
-]
-
-[[package]]
-name = "ror-mesh"
-version = "0.16.0"
-source = "git+https://github.com/Anime-Vanguards/r-object?rev=29328df2a776d450acd808ca787fdcb0758858ac#29328df2a776d450acd808ca787fdcb0758858ac"
-dependencies = [
- "draco-core",
- "lz4_flex",
- "thiserror 2.0.21",
- "zstd",
 ]
 
 [[package]]

@@ -78,11 +78,11 @@ serde_json = { version = "1.0.145", features = ["float_roundtrip", "raw_value"] 
 sha2 = { version = "0.10.9", optional = true }
 mimalloc = { version = "0.1.52", default-features = false, features = ["v2"], optional = true }
 dhat = { version = "0.3.3", optional = true }
-r-object-mesh = { package = "ror-mesh", git = "https://github.com/Anime-Vanguards/r-object", rev = "29328df2a776d450acd808ca787fdcb0758858ac", optional = true }
+r-object-mesh = { git = "https://github.com/Anime-Vanguards/r-object", rev = "4e12e4c1eefe0a60c4152a5eff03591e919e61be", optional = true }
 # Roblox archives (.rbx) read as the .rbxl / .rbxm they hold, with the values they keep outside the scene put back
 # (project::decode_model): r-object's reader, from the same commit as r-object-mesh. Not optional: rbx_binary reads an archive's
 # stored scene with every value kept outside it dropped and no error, so a build without it would run scripts empty.
-r-object-archive = { package = "ror-archive", git = "https://github.com/Anime-Vanguards/r-object", rev = "29328df2a776d450acd808ca787fdcb0758858ac" }
+r-object-archive = { git = "https://github.com/Anime-Vanguards/r-object", rev = "4e12e4c1eefe0a60c4152a5eff03591e919e61be" }
 # A project's data files read with the readers `rojo build` 7.6.1 uses (its Cargo.lock), so their edge cases read as in a
 # place it built (src/project/data_files.rs): JSON as lenient JSONC (modules, models, meta and project files), TOML and
 # YAML modules. (yaml-rust2 0.10.3 does not build without its default `encoding` feature, which adds encoding_rs for a byte
