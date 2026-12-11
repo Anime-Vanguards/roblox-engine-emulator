@@ -598,7 +598,7 @@ pub struct Scheduler {
     /// is skipped ([`skip_idle`])
     opaque_hooks: usize,
     /// What the hooks added with [`Scheduler::add_idle_hook`] say of a frame with nothing else to do
-    idle_hooks: Vec<IdleHook>,
+    idle_hooks: Rc<[IdleHook]>,
     /// Context.Advance's wait: the harness's thread (its address) and when the wait ends ([`skip_idle`])
     advance: Option<(usize, f64)>,
 
@@ -805,7 +805,7 @@ impl Scheduler {
             pattern_cache: Vec::new(),
             hooks: [const { None }; Phase::COUNT],
             opaque_hooks: 0,
-            idle_hooks: Vec::new(),
+            idle_hooks: Rc::new([]),
             advance: None,
             main_thread: None,
             track_build: false,
@@ -873,7 +873,7 @@ impl Scheduler {
     /// A frame phase's hook that says when it has nothing to do: Context.Advance skips a frame only while every such hook is idle
     /// ([`skip_idle`])
     pub fn add_idle_hook(&mut self, phase: Phase, hook: PhaseHook, idle: IdleHook) {
-        self.idle_hooks.push(idle);
+        self.idle_hooks = self.idle_hooks.iter().cloned().chain([idle]).collect();
         self.push_hook(phase, hook);
     }
 
@@ -2921,6 +2921,10 @@ fn run_timers_in(lua: &Lua, engine: &Rc<Engine>, legacy: bool, limit: Option<f64
                     if state.sched.queued_state(&timer.thread) == Some("waiting") {
                         state.sched.clear_task_state(&timer.thread);
                     }
+                    // (Context.Advance's wait ends with its timer, a cancelled one's too: skip_idle)
+                    if state.sched.advance.is_some_and(|(thread, due)| due == timer.due && thread == timer.thread.to_pointer() as usize) {
+                        state.sched.advance = None;
+                    }
                     LuaMultiValue::from_iter([LuaValue::Number(elapsed)])
                 }
                 TimerKind::LegacyWait => {
@@ -4101,7 +4105,7 @@ pub fn skip_idle(lua: &Lua, engine: &Rc<Engine>, deltas: impl IntoIterator<Item 
     }
     crate::services::freeze_heartbeat(engine);
     super::lua::raw::skip_collect_frames(engine, skipped);
-    for hook in &hooks {
+    for hook in hooks.iter() {
         if let Some(skipped_frames) = &hook.skipped {
             skipped_frames(engine, u64::from(skipped));
         }
@@ -4120,7 +4124,7 @@ pub fn skip_idle(lua: &Lua, engine: &Rc<Engine>, deltas: impl IntoIterator<Item 
 ///
 /// Returns how many frames may go before the next collection of parentless instances, or None for a frame that does something.
 /// A client's frame and an edit run's are never skipped.
-fn frame_idle(engine: &Rc<Engine>) -> Option<u32> {
+pub(crate) fn frame_idle(engine: &Rc<Engine>) -> Option<u32> {
     if !engine.options.server() || engine.options.physics || engine.peer.borrow().is_some() || engine.loopback().is_some() {
         return None;
     }

@@ -1270,7 +1270,8 @@ impl Hooks {
 /// views and world are in and before the DataModel is built, so a layer registers behaviours
 /// ([`Engine::behaviors`]), property / hierarchy hooks ([`Engine::hooks`]) and frame phases
 /// (`state.sched.add_hook`) exactly as the core does, and may keep its state in an
-/// [`Extension`].
+/// [`Extension`]. A frame hook added with `add_hook` makes every frame of a `Context.Advance` wait
+/// step, so one that can say when it has nothing to do is added with `add_idle_hook` instead.
 pub trait Layer {
     fn install(&self, engine: &Rc<Engine>);
 }

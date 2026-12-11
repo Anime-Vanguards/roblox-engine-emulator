@@ -2,10 +2,13 @@
 //! frames that would do nothing skipped, the run prints what stepping each frame prints, at the same times, with a frozen clock and
 //! a running one. Only the harness's own thread may call it.
 
+use mlua::prelude::*;
+
 use crate::{
-    env_track,
+    Engine, Options, RunContext, env_track,
     launch::Host,
     record::run::{self, RecordArgs},
+    scheduler,
 };
 
 /// What the harnesses print of the clocks a skipped frame moves
@@ -296,6 +299,23 @@ return function(Context)
 end
 "#;
     assert_advance_matches_wait("between", harness);
+}
+
+/// Once Context.Advance's wait is over, the harness waiting in task.wait leaves nothing to skip: frame_idle answers before it asks
+/// the hooks.
+#[test]
+fn a_finished_advance_is_not_checked_again() {
+    let engine = Engine::new(Options { mode: "play".into(), run_context: RunContext::Server, local_player: false, ..Options::default() }).expect("engine");
+    let lua = Lua::new();
+    crate::lua::start(&lua, &engine).expect("start");
+    let advance = crate::lua::globals::advance(&lua, &engine, |_| true).unwrap();
+    let globals = engine.lua.borrow().shared.clone().unwrap();
+    let harness = lua.load("local Advance = ... Advance(1) task.wait(100)").set_environment(globals).into_function().unwrap();
+    crate::lua::globals::call(&lua, &engine, harness, LuaMultiValue::from_iter([LuaValue::Function(advance)])).unwrap();
+    scheduler::run_until(&lua, &engine, 0.5).unwrap();
+    assert!(scheduler::frame_idle(&engine).is_some());
+    scheduler::run_until(&lua, &engine, 2.0).unwrap();
+    assert!(scheduler::frame_idle(&engine).is_none());
 }
 
 #[test]
