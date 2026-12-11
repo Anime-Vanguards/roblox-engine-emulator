@@ -84,7 +84,7 @@ impl Kinds {
     /// (name, kind, what it records)
     pub const NAMES: [(&'static str, Kinds, &'static str); 10] = [
         ("work", Kinds::WORK, "instructions and the work clock per function and line, by opcode, calls, callers and callees"),
-        ("caches", Kinds::CACHES, "Luau's inline caches per call site and ree's own caches"),
+        ("caches", Kinds::CACHES, "Luau's inline caches per call site and r-engine's own caches"),
         ("alloc", Kinds::ALLOC, "bytes and counts allocated by Luau stack and by type"),
         ("heap", Kinds::HEAP, "reachable-heap snapshots (garbage not swept yet apart) and the collector's work"),
         ("timeline", Kinds::TIMELINE, "one row a frame: work, host time, heap, allocations, instances, connections, threads"),
@@ -996,7 +996,7 @@ pub fn install(lua: &Lua) {
     if profiling_vm {
         unsafe { vm::chunks(state, kinds.has(Kinds::TIME)) };
         // (ree's tools' code is not the game's: the marks' cache totals leave it out, as the report's tables do)
-        let mut tools = vec!["=rur.", "=ree."];
+        let mut tools = vec!["=r-interface.", "=r-engine."];
         let harness = format!("={}.", report::HARNESS_FOLDER);
         if report::tool_harness_enabled() {
             tools.push(&harness);

@@ -17,11 +17,11 @@ const RELEASE_WORKFLOW = fs.readFileSync(new URL("../../.github/workflows/releas
 
 // Where cargo runs planted's binary (the ree-test-planted package's folder), and the package name it sets there
 const cwd = path.resolve("tests/planted");
-const env = { CARGO_PKG_NAME: "ree-test-planted" };
+const env = { CARGO_PKG_NAME: "r-engine-test-planted" };
 const planted = path.resolve("target/release/deps/planted-0123abcd.exe");
 // Standalone's binary belongs to the engine's package, which cargo runs in the repository's root
 const standalone = path.resolve("target/release/deps/standalone-0123abcd.exe");
-const engineEnv = { CARGO_PKG_NAME: "roblox-engine-emulator" };
+const engineEnv = { CARGO_PKG_NAME: "r-engine" };
 // A folder that is also named planted, but belongs to another package
 const otherPackage = path.resolve("tools/planted");
 
@@ -63,7 +63,7 @@ test("the measured times are read per binary as milliseconds, and a time that is
 	assert.deepEqual(Object.keys(weights).sort(), Object.keys(OWN_JOBS).sort());
 	assert.ok(weights.planted.size >= 10 && weights.standalone.size >= 2, "the slow tests have times");
 	for (const table of Object.values(weights)) for (const ms of table.values()) assert.ok(Number.isInteger(ms) && ms >= 0);
-	const dir = fs.mkdtempSync(path.join(os.tmpdir(), "ree-ci-weights-"));
+	const dir = fs.mkdtempSync(path.join(os.tmpdir(), "r-engine-ci-weights-"));
 	try {
 		const bad = path.join(dir, "weights.json");
 		fs.writeFileSync(bad, JSON.stringify({ planted: { "a::b": "slow" } }));
@@ -79,17 +79,17 @@ test("a list that is empty, repeats a name or does not read as libtest's fails, 
 });
 
 test("core skips only the two test binaries with jobs of their own and passes everything else through", () => {
-	assert.equal(jobOf(planted, "ree-test-planted"), "planted");
-	assert.equal(jobOf(standalone, "roblox-engine-emulator"), "standalone");
+	assert.equal(jobOf(planted, "r-engine-test-planted"), "planted");
+	assert.equal(jobOf(standalone, "r-engine"), "standalone");
 	// the same target in another package, each other's package, no package name, and other targets of the two packages
 	assert.equal(jobOf(planted, "another-package"), "core");
-	assert.equal(jobOf(planted, "ree-profile-view"), "core");
-	assert.equal(jobOf(planted, "roblox-engine-emulator"), "core");
-	assert.equal(jobOf(standalone, "ree-test-planted"), "core");
+	assert.equal(jobOf(planted, "r-engine-profile-view"), "core");
+	assert.equal(jobOf(planted, "r-engine"), "core");
+	assert.equal(jobOf(standalone, "r-engine-test-planted"), "core");
 	assert.equal(jobOf(planted, undefined), "core");
 	assert.equal(jobOf(standalone, undefined), "core");
-	assert.equal(jobOf(path.resolve("target/release/deps/engine-0123abcd.exe"), "ree-test-planted"), "core");
-	assert.equal(jobOf(path.resolve("target/release/deps/standalone_more-0123abcd.exe"), "roblox-engine-emulator"), "core");
+	assert.equal(jobOf(path.resolve("target/release/deps/engine-0123abcd.exe"), "r-engine-test-planted"), "core");
+	assert.equal(jobOf(path.resolve("target/release/deps/standalone_more-0123abcd.exe"), "r-engine"), "core");
 
 	for (const [binary, packageEnv] of [[planted, env], [standalone, engineEnv]]) {
 		const skipped = fakeSpawn({ status: 23 });
@@ -278,7 +278,7 @@ test("the environment script's variables are read as cmd prints them", () => {
 });
 
 test("the cache key follows a vendored file's bytes and name and the compilers' versions, and nothing else", (t) => {
-	const root = fs.mkdtempSync(path.join(os.tmpdir(), "ree-compile-cache-"));
+	const root = fs.mkdtempSync(path.join(os.tmpdir(), "r-engine-compile-cache-"));
 	t.after(() => fs.rmSync(root, { recursive: true, force: true }));
 	const source = path.join(root, "vendor", "vm", "lvm.cpp");
 	fs.mkdirSync(path.dirname(source), { recursive: true });
@@ -300,7 +300,7 @@ test("the cache key follows a vendored file's bytes and name and the compilers' 
 	assert.notEqual(edited, first);
 	fs.renameSync(source, path.join(root, "vendor", "vm", "lgc.cpp"));
 	assert.notEqual(key(), edited);
-	assert.match(cacheKey(root, ["Cargo.lock"], ["rustc 1.90.0"], "ree-release-sccache"), /^ree-release-sccache-[0-9a-f]{32}$/);
+	assert.match(cacheKey(root, ["Cargo.lock"], ["rustc 1.90.0"], "r-engine-release-sccache"), /^r-engine-release-sccache-[0-9a-f]{32}$/);
 });
 
 test("sccache pins cover Windows x64, Linux x64 and macOS arm64 with SHA-256 digests", () => {

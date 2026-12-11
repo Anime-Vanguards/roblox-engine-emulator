@@ -3,15 +3,15 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { runBatch } from "../tools/parity/run.mjs";
-import { reeRun, scenariosDirect } from "../tools/physics/scenario.mjs";
+import { rEngineRun, scenariosDirect } from "../tools/physics/scenario.mjs";
 import { parseTrace } from "../tools/physics/trace.mjs";
 
 // Keep the first Studio take used for each historical position score. Each row
 // gives the first frame at which that position was observed, including PH0.
 const fixtures = JSON.parse(fs.readFileSync(new URL("./data/contact-peaks.json", import.meta.url), "utf8"));
 const scenes = scenariosDirect(Object.keys(fixtures));
-const scratch = fs.mkdtempSync(path.join(os.tmpdir(), "ree-contact-peaks-"));
-const runs = scenes.map(scene => reeRun(scene, scratch, ["--physics", "on"]));
+const scratch = fs.mkdtempSync(path.join(os.tmpdir(), "r-engine-contact-peaks-"));
+const runs = scenes.map(scene => rEngineRun(scene, scratch, ["--physics", "on"]));
 const clockFile = path.join(scratch, "server-times.json");
 
 // The original server takes did not record their creation residue. Check both
@@ -24,7 +24,7 @@ function checkWallPassage() {
 		{ ticks: "444444444435444444354444", residues: [1, 3], firstX: -0.125, finalX: -0.550000012, speed: 0 },
 		{ ticks: "363444444444444444444445", residues: [2], firstX: -0.625, finalX: 46.5323105, speed: 120 },
 	];
-	const run = reeRun(wall, scratch, ["--physics", "on", "--frame-times", clockFile]);
+	const run = rEngineRun(wall, scratch, ["--physics", "on", "--frame-times", clockFile]);
 	runs.push(run);
 	for (const { ticks, residues, firstX, finalX, speed } of takes) {
 		assert.equal(ticks.length, wall.frames);

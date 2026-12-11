@@ -49,7 +49,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { zstdDecompressSync } from "node:zlib";
-import { compareSolve, pairFrame, parseReeTrace, parseStudioTrace } from "./solve-diff.mjs";
+import { compareSolve, pairFrame, parseREngineTrace, parseStudioTrace } from "./solve-diff.mjs";
 
 export const FIXED = -1;
 const DEFAULT_SWITCHES = { distanceProjector: true, forceFlat: true, dualAfterCut: false, slackExitIterate: 2, penaltyMax: 1e9,
@@ -1042,8 +1042,8 @@ export function compareStep(step, result, tol = 1e-9) {
 		return { al: it.al, residual, mu, obj, kkt: kktDiff, error: log ? scalarDiff(log.error, it.error) : null,
 			pcr: [log?.newton?.iterations ?? null, it.newton.iterations], linearSolver: log?.newton?.linear_solver ?? null };
 	});
-	const end = { ree: step.end ? num(step.end.maxSpeed) : null, replay: result.maxSpeed };
-	end.rel = end.ree === null ? null : scalarDiff(step.end.maxSpeed, result.maxSpeed);
+	const end = { rEngine: step.end ? num(step.end.maxSpeed) : null, replay: result.maxSpeed };
+	end.rel = end.rEngine === null ? null : scalarDiff(step.end.maxSpeed, result.maxSpeed);
 	// A row-listed step logs each body's velocity-stage result too (end.v, 6 per body): compare every component.
 	if (Array.isArray(step.end?.v)) {
 		end.v = vectorDiff(step.end.v.flat(), (result.v ?? []).flat());
@@ -1074,8 +1074,8 @@ export function readStudioTrace(file) {
 }
 
 /** Studio's solve paired with a ree step on the step's frame (solve-diff's pairFrame over both traces), or null. */
-export function studioPair(studioSolves, reeSolves, step, tol = 1e-6) {
-	const pairs = pairFrame(studioSolves.filter(s => s.frame === step.f), reeSolves.filter(r => r.frame === step.f), tol);
+export function studioPair(studioSolves, rEngineSolves, step, tol = 1e-6) {
+	const pairs = pairFrame(studioSolves.filter(s => s.frame === step.f), rEngineSolves.filter(r => r.frame === step.f), tol);
 	return pairs.find(([s, r]) => s && r && r.solve === step.solve && r.island === step.island)?.[0] ?? null;
 }
 
@@ -1084,12 +1084,12 @@ export function studioPair(studioSolves, reeSolves, step, tol = 1e-6) {
 const velocityOnly = solve => ({ ...solve, position: null, end: solve.end ? { maxSpeed: solve.end.maxSpeed } : null });
 
 /** The replayed solve in solve-diff's shape: the ree step's own (parseReeTrace) with the replay's iterates and end. */
-export function replayedSolve(reeSolve, result) {
+export function replayedSolve(rEngineSolve, result) {
 	return velocityOnly({
-		...reeSolve,
+		...rEngineSolve,
 		its: result.its.map((it, k) => ({
-			...reeSolve.its[k], al: it.al, inertialBefore: it.obj.inertialBefore, inertialAfter: it.obj.inertialAfter, alBefore: it.obj.alBefore,
-			alAfter: it.obj.alAfter, linearIterations: Number.isFinite(it.newton?.iterations) ? it.newton.iterations : reeSolve.its[k]?.linearIterations,
+			...rEngineSolve.its[k], al: it.al, inertialBefore: it.obj.inertialBefore, inertialAfter: it.obj.inertialAfter, alBefore: it.obj.alBefore,
+			alAfter: it.obj.alAfter, linearIterations: Number.isFinite(it.newton?.iterations) ? it.newton.iterations : rEngineSolve.its[k]?.linearIterations,
 		})),
 		end: { maxSpeed: result.maxSpeed },
 	});
@@ -1099,15 +1099,15 @@ const TERMS = ["inertialBefore", "alBefore", "inertialAfter", "alAfter"];
 
 /** The replay against Studio's paired solve: each dual iteration's objective terms side by side (Studio, ree's log,
  * replay) and solve-diff's verdict on the velocity stage (compareSolve: the first differing stage, null when it agrees). */
-export function compareStudio(studio, reeSolve, result, tol = 1e-6) {
-	const replayed = replayedSolve(reeSolve, result);
+export function compareStudio(studio, rEngineSolve, result, tol = 1e-6) {
+	const replayed = replayedSolve(rEngineSolve, result);
 	const count = Math.max(replayed.its.length, studio.its.length);
 	const its = Array.from({ length: count }, (_, k) => ({
-		al: k, ...Object.fromEntries(TERMS.map(t => [t, { studio: studio.its[k]?.[t] ?? null, ree: reeSolve.its[k]?.[t] ?? null, replay: replayed.its[k]?.[t] ?? null }])),
+		al: k, ...Object.fromEntries(TERMS.map(t => [t, { studio: studio.its[k]?.[t] ?? null, rEngine: rEngineSolve.its[k]?.[t] ?? null, replay: replayed.its[k]?.[t] ?? null }])),
 	}));
 	const first = compareSolve(velocityOnly(studio), replayed, tol);
 	return { studio: `${studio.solve}:${studio.island}`, its, first, pass: first === null,
-		end: { studio: studio.end?.maxSpeed ?? null, ree: reeSolve.end?.maxSpeed ?? null, replay: result.maxSpeed } };
+		end: { studio: studio.end?.maxSpeed ?? null, rEngine: rEngineSolve.end?.maxSpeed ?? null, replay: result.maxSpeed } };
 }
 
 // ---------------------------------------------------------------------------------------------------------------------
@@ -1160,49 +1160,49 @@ function report(step, result, check, quiet, { studio = null, rule = false, studi
 	const lines = [`${head}: dt ${step.dt}, ${s.bodies.length} bodies, ${s.rows.length} rows (${s.pivots.length} pivots, ${s.distances.length} distance), ` +
 		`${result.solver}, ${result.its.length} dual iterations${rule ? ", with --rule" : ""}`];
 	if (!quiet) {
-		lines.push("   al   |Δresidual|  rel        |Δmu|       rel        obj rel    kkt rel    pcr ree/replay");
+		lines.push("   al   |Δresidual|  rel        |Δmu|       rel        obj rel    kkt rel    pcr r-engine/replay");
 		for (const it of check.its) {
 			lines.push(`  ${String(it.al).padStart(3)}   ${fmt(it.residual?.abs).padEnd(10)}  ${fmt(it.residual?.rel).padEnd(9)}  ${fmt(it.mu?.abs).padEnd(10)}  ` +
 				`${fmt(it.mu?.rel).padEnd(9)}  ${fmt(it.obj).padEnd(9)}  ${fmt(it.kkt).padEnd(9)}  ${it.pcr[0] ?? "-"}/${it.pcr[1]}`);
 		}
 	}
-	lines.push(`  end maxSpeed  ree ${check.end.ree ?? "-"}  replay ${check.end.replay}  rel ${fmt(check.end.rel)}${check.end.v ? `  (with per-body v, max abs ${fmt(check.end.v.abs)})` : ""}`);
-	lines.push(`  ${check.pass ? "MATCH" : "DIFFER"} ree's log${rule ? " (the rule changes it on purpose; not counted)" : ""}: worst relative ${fmt(check.worst)}${check.problems.length ? ` (${check.problems.join("; ")})` : ""}`);
-	if (studioMissing) lines.push(`  Studio: no solve pairs with this one on frame ${step.f} (trace ree on the take's own schedule: solve-diff.mjs <scene> --ree <exe> --keep <trace>)`);
+	lines.push(`  end maxSpeed  r-engine ${check.end.rEngine ?? "-"}  replay ${check.end.replay}  rel ${fmt(check.end.rel)}${check.end.v ? `  (with per-body v, max abs ${fmt(check.end.v.abs)})` : ""}`);
+	lines.push(`  ${check.pass ? "MATCH" : "DIFFER"} r-engine's log${rule ? " (the rule changes it on purpose; not counted)" : ""}: worst relative ${fmt(check.worst)}${check.problems.length ? ` (${check.problems.join("; ")})` : ""}`);
+	if (studioMissing) lines.push(`  Studio: no solve pairs with this one on frame ${step.f} (trace r-engine on the take's own schedule: solve-diff.mjs <scene> --r-engine <exe> --keep <trace>)`);
 	if (studio) {
 		if (!quiet) {
-			lines.push(`  against Studio's solve ${studio.studio}:   Studio | ree | replay`);
+			lines.push(`  against Studio's solve ${studio.studio}:   Studio | r-engine | replay`);
 			for (const it of studio.its) {
-				const cellOf = t => `${g(it[t].studio)} | ${g(it[t].ree)} | ${g(it[t].replay)}`;
+				const cellOf = t => `${g(it[t].studio)} | ${g(it[t].rEngine)} | ${g(it[t].replay)}`;
 				lines.push(`  ${String(it.al).padStart(3)}  inertial ${cellOf("inertialBefore")} -> ${cellOf("inertialAfter")}`);
 				lines.push(`       AL       ${cellOf("alBefore")} -> ${cellOf("alAfter")}`);
 			}
-			lines.push(`  end maxSpeed  ${g(studio.end.studio)} | ${g(studio.end.ree)} | ${g(studio.end.replay)}`);
+			lines.push(`  end maxSpeed  ${g(studio.end.studio)} | ${g(studio.end.rEngine)} | ${g(studio.end.replay)}`);
 		}
 		const f = studio.first;
-		lines.push(`  ${studio.pass ? "MATCH" : "DIFFER"} Studio's solve ${studio.studio} (velocity stage)${f ? `: first at ${f.stage}, ${f.what}: Studio ${g(f.studio)}, replay ${g(f.ree)}` : ""}`);
+		lines.push(`  ${studio.pass ? "MATCH" : "DIFFER"} Studio's solve ${studio.studio} (velocity stage)${f ? `: first at ${f.stage}, ${f.what}: Studio ${g(f.studio)}, replay ${g(f.rEngine)}` : ""}`);
 	}
 	return lines.join("\n");
 }
 
 if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
-	const usage = "usage: node tools/physics/replay.mjs <ree-trace.jsonl> [--solve n] [--frame f] [--island i] [--tol 1e-9] [--studio <take.flog[.zst]>] [--studio-tol 1e-6] [--rule <module.mjs>] [--quiet] [--json | --json=<file>]\n" +
+	const usage = "usage: node tools/physics/replay.mjs <r-engine-trace.jsonl> [--solve n] [--frame f] [--island i] [--tol 1e-9] [--studio <take.flog[.zst]>] [--studio-tol 1e-6] [--rule <module.mjs>] [--quiet] [--json | --json=<file>]\n" +
 		"  The trace comes from R_ENGINE_PHYSICS_SOLVER_TRACE=<file> with R_ENGINE_PHYSICS_SOLVER_TRACE_ROWS=<n> [R_ENGINE_PHYSICS_SOLVER_TRACE_ROWS_FROM=<frame>],\n" +
-		"  or from solve-diff.mjs <group/name> --ree <exe> --keep <file>, which traces ree on the Studio take's own frame schedule.\n" +
+		"  or from solve-diff.mjs <group/name> --r-engine <exe> --keep <file>, which traces r-engine on the Studio take's own frame schedule.\n" +
 		"  --studio compares each replayed solve with Studio's paired solve (solve-diff's pairing and stages, velocity stage only).\n" +
-		"  --rule loads overrides for replayStep (default export or `overrides`) to fit a rule offline; ree's log is then not a check.";
-	let opts, steps, text, studioSolves = null, reeSolves = null, overrides = {};
+		"  --rule loads overrides for replayStep (default export or `overrides`) to fit a rule offline; r-engine's log is then not a check.";
+	let opts, steps, text, studioSolves = null, rEngineSolves = null, overrides = {};
 	try {
 		opts = parseArgs(process.argv.slice(2));
 		if (opts.help) { console.log(usage); process.exit(0); }
-		if (opts.rest.length !== 1) throw new Error("give one ree trace");
+		if (opts.rest.length !== 1) throw new Error("give one r-engine trace");
 		text = fs.readFileSync(opts.rest[0], "utf8");
 		steps = replaySteps(text, opts);
 		if (!steps.length) throw new Error("no step with a replay input matches (trace with R_ENGINE_PHYSICS_SOLVER_TRACE_ROWS, from a build with trace.rs Step::replay)");
 		if (opts.studio) {
 			studioSolves = parseStudioTrace(readStudioTrace(opts.studio));
 			if (!studioSolves.length) throw new Error(`${opts.studio} logs no NextGen solve`);
-			reeSolves = parseReeTrace(text);
+			rEngineSolves = parseREngineTrace(text);
 		}
 		if (opts.rule) {
 			const mod = await import(pathToFileURL(path.resolve(opts.rule)).href);
@@ -1220,8 +1220,8 @@ if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.me
 			result = replayStep(step, overrides);
 			check = result.covered ? compareStep(step, result, opts.tol) : null;
 			if (result.covered && studioSolves) {
-				const pair = studioPair(studioSolves, reeSolves, step, opts.studioTol);
-				const own = reeSolves.find(r => r.frame === step.f && r.solve === step.solve && r.island === step.island);
+				const pair = studioPair(studioSolves, rEngineSolves, step, opts.studioTol);
+				const own = rEngineSolves.find(r => r.frame === step.f && r.solve === step.solve && r.island === step.island);
 				if (pair && own) studio = compareStudio(pair, own, result, opts.studioTol);
 				else studioMissing = true;
 			}

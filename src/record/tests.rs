@@ -118,7 +118,7 @@ fn record_prepared_dyn(options: Options, source: &str, frames: u32, walk_always:
 {}", trace.unwrap_or_default());
     }
     let unique = TEST_DIRS.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
-    let out = std::env::temp_dir().join(format!("rur-record-test-{}-{}-{unique}", std::process::id(), std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_nanos()));
+    let out = std::env::temp_dir().join(format!("r-interface-record-test-{}-{}-{unique}", std::process::id(), std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_nanos()));
     let summary = recorder.write(&engine, &out, Map::new()).expect("write");
     KEPT_WALKS.with(|kept| kept.set(recorder.kept_walks()));
     let read = |name: &str| -> Json { serde_json::from_str(&std::fs::read_to_string(out.join(name)).unwrap()).unwrap() };
@@ -480,7 +480,7 @@ fn terrain_cloud_writes_play_on_the_stages_clouds() {
         if let CallOutcome::Failed(message, _) = call.outcome().unwrap() {
             panic!("harness failed: {message}");
         }
-        let out = std::env::temp_dir().join(format!("rur-record-test-{}-{}", std::process::id(), std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_nanos()));
+        let out = std::env::temp_dir().join(format!("r-interface-record-test-{}-{}", std::process::id(), std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_nanos()));
         let summary = recorder.write(&engine, &out, Map::new()).expect("write");
         let playback: Json = serde_json::from_str(&std::fs::read_to_string(out.join("playback.json")).unwrap()).unwrap();
         let scene = rbx_binary::from_reader(std::fs::read(out.join("scene.rbxm")).unwrap().as_slice()).expect("scene.rbxm");
@@ -920,7 +920,7 @@ fn a_bone_whose_track_starts_late_rode_its_part_until_then() {
 /// as they come (the command line's run: a write trace's ~600k lines are not kept in memory).
 #[test]
 fn a_spooled_run_prints_what_a_kept_one_prints() {
-    let root = std::env::temp_dir().join(format!("ree-spool-test-{}-{}", std::process::id(), std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_nanos()));
+    let root = std::env::temp_dir().join(format!("r-engine-spool-test-{}-{}", std::process::id(), std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_nanos()));
     std::fs::create_dir_all(root.join("none")).unwrap();
     let harness = root.join("Lines.luau");
     std::fs::write(
@@ -968,7 +968,7 @@ fn a_spooled_run_prints_what_a_kept_one_prints() {
 /// frame did is compared too
 #[test]
 fn a_timing_check_probes_faster_and_slower_clients() {
-    let root = std::env::temp_dir().join(format!("ree-record-probes-test-{}-{}", std::process::id(), std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_nanos()));
+    let root = std::env::temp_dir().join(format!("r-engine-record-probes-test-{}-{}", std::process::id(), std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_nanos()));
     std::fs::create_dir_all(root.join("none")).unwrap();
     // (the harnesses apart from the recordings: a harness's folder is mounted, and a recording's scene.rbxm in it with it)
     std::fs::create_dir_all(root.join("harness")).unwrap();
@@ -1020,7 +1020,7 @@ fn a_timing_check_probes_faster_and_slower_clients() {
 /// files are gone.
 #[test]
 fn a_timing_check_says_whether_a_recording_hinges_on_sub_frame_timing() {
-    let root = std::env::temp_dir().join(format!("ree-record-timing-test-{}-{}", std::process::id(), std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_nanos()));
+    let root = std::env::temp_dir().join(format!("r-engine-record-timing-test-{}-{}", std::process::id(), std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_nanos()));
     std::fs::create_dir_all(root.join("none")).unwrap();
     // (the harnesses apart from the recordings: a harness's folder is mounted, and a recording's scene.rbxm in it with it)
     std::fs::create_dir_all(root.join("harness")).unwrap();
@@ -1082,7 +1082,7 @@ fn a_timing_check_says_whether_a_recording_hinges_on_sub_frame_timing() {
 /// as events.json holds them, as they come (the command line's recording).
 #[test]
 fn a_spooled_recording_writes_what_a_kept_one_writes() {
-    let root = std::env::temp_dir().join(format!("ree-record-spool-test-{}-{}", std::process::id(), std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_nanos()));
+    let root = std::env::temp_dir().join(format!("r-engine-record-spool-test-{}-{}", std::process::id(), std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_nanos()));
     std::fs::create_dir_all(root.join("none")).unwrap();
     let harness = root.join("Lines.luau");
     std::fs::write(
@@ -1144,7 +1144,7 @@ fn a_spooled_recording_writes_what_a_kept_one_writes() {
 
 #[test]
 fn a_harness_requires_its_own_modules() {
-    let root = std::env::temp_dir().join(format!("ree-harness-test-{}-{}", std::process::id(), std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_nanos()));
+    let root = std::env::temp_dir().join(format!("r-engine-harness-test-{}-{}", std::process::id(), std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_nanos()));
     let write = |relative: &str, text: &str| {
         let file = root.join(relative);
         std::fs::create_dir_all(file.parent().unwrap()).unwrap();
@@ -1200,7 +1200,7 @@ fn a_harness_requires_its_own_modules() {
 /// original. A `--context` field named ReadSource does not replace it.
 #[test]
 fn a_harness_reads_a_scripts_source_through_its_context() {
-    let root = std::env::temp_dir().join(format!("ree-read-source-test-{}-{}", std::process::id(), std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_nanos()));
+    let root = std::env::temp_dir().join(format!("r-engine-read-source-test-{}-{}", std::process::id(), std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_nanos()));
     let write = |relative: &str, text: &str| {
         let file = root.join(relative);
         std::fs::create_dir_all(file.parent().unwrap()).unwrap();
@@ -1252,7 +1252,7 @@ fn a_harness_reads_a_scripts_source_through_its_context() {
     let _ = std::fs::remove_dir_all(&root);
     let mut wanted = Vec::new();
     for (harness, identity) in [("Split", "2"), ("Whole", "2"), ("Whole", "4")] {
-        let bad = format!("ReplicatedStorage.RURFixtures.{harness}:11: ReplicatedStorage.RURFixtures.{harness}.Bad: invalid JSON module (File contains malformed JSON: JSONC parse error (Unexpected token on line 1 column 7); Rojo refuses the build)");
+        let bad = format!("ReplicatedStorage.RInterfaceFixtures.{harness}:11: ReplicatedStorage.RInterfaceFixtures.{harness}.Bad: invalid JSON module (File contains malformed JSON: JSONC parse error (Unexpected token on line 1 column 7); Rojo refuses the build)");
         let at_four = identity == "4";
         wanted.extend([
             format!("{harness} {identity} print: module return {{ Name = 'original' }}"),
@@ -1262,8 +1262,8 @@ fn a_harness_reads_a_scripts_source_through_its_context() {
             format!("{harness} {identity} print: scripts print('server') print('client')"),
             format!("{harness} {identity} print: empty true"),
             format!("{harness} {identity} print: bad {at_four} {bad}"),
-            format!("{harness} {identity} print: refused false ReplicatedStorage.RURFixtures.{harness}:13: Context.ReadSource: a Script, LocalScript or ModuleScript expected"),
-            format!("{harness} {identity} print: refused false ReplicatedStorage.RURFixtures.{harness}:14: Context.ReadSource: a Script, LocalScript or ModuleScript expected"),
+            format!("{harness} {identity} print: refused false ReplicatedStorage.RInterfaceFixtures.{harness}:13: Context.ReadSource: a Script, LocalScript or ModuleScript expected"),
+            format!("{harness} {identity} print: refused false ReplicatedStorage.RInterfaceFixtures.{harness}:14: Context.ReadSource: a Script, LocalScript or ModuleScript expected"),
         ]);
         wanted.push(if harness == "Split" { format!("{harness} {identity} print: run print('server') x") } else { format!("{harness} {identity} print: whole function x") });
     }
@@ -1735,7 +1735,7 @@ fn apply_mesh_records_the_initial_size() {
 #[test]
 fn a_file_meshparts_initial_size_is_recorded() {
     use rbx_dom_weak::types::Vector3;
-    let dir = std::env::temp_dir().join(format!("ree-initial-size-{}-{}", std::process::id(), TEST_DIRS.fetch_add(1, std::sync::atomic::Ordering::Relaxed)));
+    let dir = std::env::temp_dir().join(format!("r-engine-initial-size-{}-{}", std::process::id(), TEST_DIRS.fetch_add(1, std::sync::atomic::Ordering::Relaxed)));
     std::fs::create_dir_all(&dir).unwrap();
     let mut model = rbx_dom_weak::WeakDom::new(rbx_dom_weak::InstanceBuilder::new("DataModel"));
     let knife = model.insert(
@@ -1914,7 +1914,7 @@ fn a_material_variant_switch_is_recorded() {
 /// cleared TextureID.
 #[test]
 fn a_cleared_mesh_part_texture_is_recorded_as_none() {
-    let dir = std::env::temp_dir().join(format!("ree-cleared-texture-{}-{}", std::process::id(), TEST_DIRS.fetch_add(1, std::sync::atomic::Ordering::Relaxed)));
+    let dir = std::env::temp_dir().join(format!("r-engine-cleared-texture-{}-{}", std::process::id(), TEST_DIRS.fetch_add(1, std::sync::atomic::Ordering::Relaxed)));
     std::fs::create_dir_all(&dir).unwrap();
     let mut model = rbx_dom_weak::WeakDom::new(rbx_dom_weak::InstanceBuilder::new("DataModel"));
     let textured = |name: &str, uri: &str| {
@@ -2031,7 +2031,7 @@ fn particle_beam_and_trail_texture_reaches_scene_texture_content() {
 /// where it runs; an asset id stays as it is. Before, `checker.png` went into the scene unchanged and ror refused it.
 #[test]
 fn a_relative_local_texture_is_recorded_as_the_file_read() {
-    let project = std::env::temp_dir().join(format!("ree-local-texture-{}-{}", std::process::id(), TEST_DIRS.fetch_add(1, std::sync::atomic::Ordering::Relaxed)));
+    let project = std::env::temp_dir().join(format!("r-engine-local-texture-{}-{}", std::process::id(), TEST_DIRS.fetch_add(1, std::sync::atomic::Ordering::Relaxed)));
     std::fs::create_dir_all(project.join("maps")).unwrap();
     std::fs::write(project.join("checker.png"), b"png").unwrap();
     std::fs::write(project.join("maps/other.png"), b"png").unwrap();
@@ -2584,7 +2584,7 @@ fn a_scene_of_clones_is_the_same_bytes_each_time() {
         let function = lua.load(source).set_name("=Harness").set_environment(env).into_function().expect("compile");
         engine_lua::globals::call(&lua, &engine, function, LuaMultiValue::new()).expect("call");
         recorder.sample(&engine, 0);
-        let out = std::env::temp_dir().join(format!("ree-scene-bytes-{}-{}", std::process::id(), std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_nanos()));
+        let out = std::env::temp_dir().join(format!("r-engine-scene-bytes-{}-{}", std::process::id(), std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_nanos()));
         recorder.write(&engine, &out, Map::new()).expect("write");
         let bytes = std::fs::read(out.join("scene.rbxm")).unwrap();
         let _ = std::fs::remove_dir_all(&out);
@@ -2962,7 +2962,7 @@ fn references_written_after_an_instance_appears_play_back() {
 /// write entered or left the Workspace, and nothing for a write the engine made (Debris).
 #[test]
 fn trace_writes_names_the_line_of_each_write() {
-    let root = std::env::temp_dir().join(format!("ree-trace-test-{}-{}", std::process::id(), std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_nanos()));
+    let root = std::env::temp_dir().join(format!("r-engine-trace-test-{}-{}", std::process::id(), std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_nanos()));
     std::fs::create_dir_all(&root).unwrap();
     let harness = root.join("Trace.luau");
     std::fs::write(
@@ -3026,7 +3026,7 @@ fn trace_writes_names_the_line_of_each_write() {
 /// attribute set to what it was report nothing.
 #[test]
 fn trace_writes_star_names_every_property_and_attribute_write() {
-    let root = std::env::temp_dir().join(format!("ree-trace-star-test-{}-{}", std::process::id(), std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_nanos()));
+    let root = std::env::temp_dir().join(format!("r-engine-trace-star-test-{}-{}", std::process::id(), std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_nanos()));
     std::fs::create_dir_all(&root).unwrap();
     let harness = root.join("TraceStar.luau");
     std::fs::write(
@@ -3093,7 +3093,7 @@ fn trace_writes_star_names_every_property_and_attribute_write() {
 #[test]
 fn profile_phase_splits_the_allocation_profile() {
     let stamp = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_nanos();
-    let root = std::env::temp_dir().join(format!("ree-phase-test-{}-{stamp}", std::process::id()));
+    let root = std::env::temp_dir().join(format!("r-engine-phase-test-{}-{stamp}", std::process::id()));
     std::fs::create_dir_all(&root).unwrap();
     let harness = root.join("Phase.luau");
     std::fs::write(
@@ -3164,7 +3164,7 @@ fn profile_phase_splits_the_allocation_profile() {
 /// counted.
 #[test]
 fn census_names_the_line_behind_what_accumulates() {
-    let root = std::env::temp_dir().join(format!("ree-census-test-{}-{}", std::process::id(), std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_nanos()));
+    let root = std::env::temp_dir().join(format!("r-engine-census-test-{}-{}", std::process::id(), std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_nanos()));
     std::fs::create_dir_all(&root).unwrap();
     let harness = root.join("Census.luau");
     std::fs::write(
@@ -3253,7 +3253,7 @@ fn census_names_the_line_behind_what_accumulates() {
 /// property holder let go is freed by the next report.
 #[test]
 fn holders_name_what_keeps_an_orphan_tree_alive() {
-    let root = std::env::temp_dir().join(format!("ree-holders-test-{}-{}", std::process::id(), std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_nanos()));
+    let root = std::env::temp_dir().join(format!("r-engine-holders-test-{}-{}", std::process::id(), std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_nanos()));
     std::fs::create_dir_all(&root).unwrap();
     let harness = root.join("Holders.luau");
     std::fs::write(
@@ -3325,7 +3325,7 @@ fn holders_name_what_keeps_an_orphan_tree_alive() {
 /// name map ([`crate::project::STUDIO_NAME_MAP`]: names a file system cannot hold), and a client mount keeps the file names.
 #[test]
 fn a_harness_reseeds_its_run_and_a_server_mount_takes_studio_names() {
-    let root = std::env::temp_dir().join(format!("ree-seed-names-test-{}-{}", std::process::id(), std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_nanos()));
+    let root = std::env::temp_dir().join(format!("r-engine-seed-names-test-{}-{}", std::process::id(), std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_nanos()));
     let write = |relative: &str, text: &str| {
         let file = root.join(relative);
         std::fs::create_dir_all(file.parent().unwrap()).unwrap();
@@ -3392,7 +3392,7 @@ fn a_harness_reseeds_its_run_and_a_server_mount_takes_studio_names() {
 /// connections made to it, with its arguments; an unknown event or a table argument raises.
 #[test]
 fn a_harness_fires_an_engine_event_to_its_connections() {
-    let root = std::env::temp_dir().join(format!("ree-fire-event-test-{}-{}", std::process::id(), std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_nanos()));
+    let root = std::env::temp_dir().join(format!("r-engine-fire-event-test-{}-{}", std::process::id(), std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_nanos()));
     std::fs::create_dir_all(root.join("place")).unwrap();
     std::fs::write(
         root.join("Harness.luau"),
@@ -3432,7 +3432,7 @@ fn a_harness_fires_an_engine_event_to_its_connections() {
 /// carries one, a copy of what was fired (writing the harness's buffer afterwards does not reach the handler's).
 #[test]
 fn a_harness_fires_a_remote_with_a_buffer() {
-    let root = std::env::temp_dir().join(format!("ree-fire-buffer-test-{}-{}", std::process::id(), std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_nanos()));
+    let root = std::env::temp_dir().join(format!("r-engine-fire-buffer-test-{}-{}", std::process::id(), std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_nanos()));
     std::fs::create_dir_all(root.join("place")).unwrap();
     std::fs::write(
         root.join("Harness.luau"),
@@ -3526,7 +3526,7 @@ fn studio_only_placeholders_are_not_drawn_whenever_they_are_built() {
             recorder.sample(&engine, frame);
         }
         let unique = TEST_DIRS.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
-        let out = std::env::temp_dir().join(format!("rur-record-test-{}-{}-{unique}", std::process::id(), std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_nanos()));
+        let out = std::env::temp_dir().join(format!("r-interface-record-test-{}-{}-{unique}", std::process::id(), std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_nanos()));
         recorder.write(&engine, &out, Map::new()).expect("write");
         let playback: Json = serde_json::from_str(&std::fs::read_to_string(out.join("playback.json")).unwrap()).unwrap();
         let scene = std::fs::read(out.join("scene.rbxm")).unwrap();
@@ -3837,7 +3837,7 @@ fn a_failed_scene_write_leaves_no_playback_json() {
     recorder.sample(&engine, 1);
     let unique = TEST_DIRS.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
     let out = std::env::temp_dir().join(format!(
-        "rur-scene-fail-{}-{}-{unique}",
+        "r-interface-scene-fail-{}-{}-{unique}",
         std::process::id(),
         std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_nanos(),
     ));
@@ -3898,7 +3898,7 @@ fn playback_json_is_compact_and_lossless() {
     }
     let unique = TEST_DIRS.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
     let out = std::env::temp_dir().join(format!(
-        "ree-compact-playback-{}-{}-{unique}",
+        "r-engine-compact-playback-{}-{}-{unique}",
         std::process::id(),
         std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_nanos(),
     ));

@@ -1,7 +1,7 @@
 //! Host registration is process-wide, so this regression has its own test binary.
 
 use mlua::{Function, Lua, Table, ffi};
-use roblox_engine_emulator::cost;
+use r_engine::cost;
 
 unsafe extern "C-unwind" {
     fn lua_sethostcfunction(function: ffi::lua_CFunction);

@@ -402,7 +402,7 @@ impl Compare {
         let text = std::fs::read(&file).map_err(|error| format!("{}: {error}", file.display()))?;
         let mut compare: Compare = serde_json::from_slice(&text).map_err(|error| format!("{}: {error}", file.display()))?;
         compare.dir = dir;
-        if compare.format != "ree-what-if" && compare.format != "" {
+        if compare.format != "r-engine-what-if" && !compare.format.is_empty() {
             return Err(format!("{}: not a what-if comparison (format {:?})", file.display(), compare.format));
         }
         if compare.metrics.is_empty() {

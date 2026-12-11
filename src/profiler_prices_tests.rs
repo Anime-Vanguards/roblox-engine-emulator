@@ -138,7 +138,7 @@ fn module_env(lua: &Lua, engine: &std::rc::Rc<Engine>) -> LuaTable {
 }
 
 fn compile(lua: &Lua, env: &LuaTable, source: &str) -> LuaTable {
-    lua.load(source).set_name("=ree.calibrate").set_compiler(engine_lua::modules::compiler()).set_environment(env.clone()).call::<LuaTable>(()).expect("calibration chunk")
+    lua.load(source).set_name("=r-engine.calibrate").set_compiler(engine_lua::modules::compiler()).set_environment(env.clone()).call::<LuaTable>(()).expect("calibration chunk")
 }
 
 /// One process's calibration: each base's cost and each case's ratio, the medians of its rounds, as `CALIBRATION <json>` lines
@@ -151,7 +151,7 @@ fn calibrate_prices_once() {
     engine_lua::start(&lua, &engine).expect("start");
     engine_lua::modules::interpret_all(&lua, &engine);
     let env = module_env(&lua, &engine);
-    let eval = |source: &str| -> LuaValue { lua.load(source).set_name("=ree.calibrate").set_environment(env.clone()).eval::<LuaValue>().expect("a value") };
+    let eval = |source: &str| -> LuaValue { lua.load(source).set_name("=r-engine.calibrate").set_environment(env.clone()).eval::<LuaValue>().expect("a value") };
     let loops = compile(&lua, &env, LOOPS);
     let get = |name: &str| loops.get::<LuaFunction>(name).unwrap();
     let slot_of: LuaFunction = lua.load(SLOT_OF).eval().unwrap();

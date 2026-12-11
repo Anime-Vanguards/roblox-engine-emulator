@@ -1,21 +1,21 @@
 [package]
-name = "ree-profile-view"
+name = "r-engine-profile-view"
 version = "0.26.0"
 edition = "2024"
 rust-version = "1.90"
 publish = false
 license = "GPL-2.0-or-later"
-repository = "https://github.com/Anime-Vanguards/roblox-engine-emulator"
-description = "ree's profile viewer: a keyboard-driven terminal UI over profile directories, and the same screens rendered headless to PNG, SVG or text"
+repository = "https://github.com/Anime-Vanguards/r-engine"
+description = "r-engine's profile viewer: a keyboard-driven terminal UI over profile directories, and the same screens rendered headless to PNG, SVG or text"
 
 [lib]
-name = "ree_profile_view"
+name = "r_engine_profile_view"
 path = "src/lib.rs"
 
 # `ree profile view|render` runs this binary (src/main.rs); `cargo build --release` in the workspace builds it beside ree.
 # src/main.rs is a thin wrapper over lib.rs with no unit tests, so skip compiling an empty binary test harness.
 [[bin]]
-name = "ree-profile-view"
+name = "r-engine-profile-view"
 path = "src/main.rs"
 test = false
 

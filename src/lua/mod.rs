@@ -400,7 +400,7 @@ unsafe fn script_frame<T>(state: *mut mlua::ffi::lua_State, read: impl FnOnce(&s
             }
             let source = std::ffi::CStr::from_ptr(debug.source).to_string_lossy();
             let chunk = source.strip_prefix('=').or_else(|| source.strip_prefix('@')).unwrap_or(&source);
-            if chunk == "[C]" || chunk.starts_with("rur.") || chunk.starts_with("ree.") {
+            if chunk == "[C]" || chunk.starts_with("r-interface.") || chunk.starts_with("r-engine.") {
                 continue;
             }
             // (it may point into `debug`'s own buffer)
@@ -472,7 +472,7 @@ pub unsafe fn script_of_thread(state: *mut mlua::ffi::lua_State) -> Option<Insta
                 && {
                     let source = std::ffi::CStr::from_ptr(debug.source).to_string_lossy();
                     let chunk = source.strip_prefix('=').or_else(|| source.strip_prefix('@')).unwrap_or(&source);
-                    chunk != "[C]" && !chunk.starts_with("rur.") && !chunk.starts_with("ree.")
+                    chunk != "[C]" && !chunk.starts_with("r-interface.") && !chunk.starts_with("r-engine.")
                 };
             if is_script {
                 ffi::lua_getfenv(state, -1);

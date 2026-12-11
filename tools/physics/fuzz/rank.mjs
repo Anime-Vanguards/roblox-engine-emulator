@@ -35,7 +35,7 @@ export function evidence(row) {
 	for (const [side, score] of Object.entries(row.sides)) {
 		const previousFindings = results.size;
 		const distribution = score.outcomeDistribution;
-		const nativeClass = distribution?.classes.find(c => c.label === distribution.reeClass);
+		const nativeClass = distribution?.classes.find(c => c.label === distribution.rEngineClass);
 		const classTakes = nativeClass && nativeClass.takes.length < row.takes ? nativeClass.takes : null;
 		const referenceValues = (refs, selected) => selected ? selected.map(n => refs[n - 1]) : refs;
 		const comparison = selected => selected ? { comparedTakes: selected, outcomeClass: nativeClass.label } : {};
@@ -63,22 +63,22 @@ export function evidence(row) {
 			if (!n.label.endsWith(".motion") || !n.roblox.every(v => typeof v === "string")) continue;
 			// Older reports only expose per-frame component values through the sampled notes.
 			if (score.items[n.label.slice(0, -7)]?.componentExcess) continue;
-			const observed = n.ree.split(" ").map(Number), refs = n.roblox.map(v => v.split(" ").map(Number));
+			const observed = n.rEngine.split(" ").map(Number), refs = n.roblox.map(v => v.split(" ").map(Number));
 			if (observed.length !== axes.length || refs.some(r => r.length !== axes.length)) continue;
 			for (const [i, axis] of axes.entries()) add(n.label.slice(0, -7), "sample " + axis, motionUnit(axis), n.frame, observed[i], refs.map(r => r[i]));
 		}
 		for (const [label, item] of Object.entries(score.items)) {
 			if (!item.outcome) for (const [axis, peak] of Object.entries(item.componentExcess ?? {})) {
-				const { frame, ree, roblox, excess } = peak;
+				const { frame, rEngine, roblox, excess } = peak;
 				put(side, label, "sample " + axis, motionUnit(axis), frame, {
-					actual: ree, roblox, direction: Math.sign(excess), excess: Math.abs(excess),
+					actual: rEngine, roblox, direction: Math.sign(excess), excess: Math.abs(excess),
 					severity: Math.abs(excess) / Math.max(1, Math.max(...roblox) - Math.min(...roblox)),
 				});
 			}
 			if (item.outcome) {
-				const { ree, roblox } = item.outcome;
-				for (const field of new Set([ree, ...roblox].flatMap(Object.keys))) {
-					const actual = ree[field] ?? null, refs = roblox.map(r => r[field] ?? null);
+				const { rEngine, roblox } = item.outcome;
+				for (const field of new Set([rEngine, ...roblox].flatMap(Object.keys))) {
+					const actual = rEngine[field] ?? null, refs = roblox.map(r => r[field] ?? null);
 					if (Number.isFinite(actual) && refs.every(Number.isFinite)) {
 						const unit = field === "settled" ? "frames" : field.startsWith("meanSpeed") ? "studs²/s²" : "studs";
 						add(label, field, unit, row.frames, actual, refs, undefined, classTakes);
@@ -96,35 +96,35 @@ export function evidence(row) {
 		}
 		const first = score.first;
 		if (!first) continue;
-		if (first.field === "pose and velocities" && Array.isArray(first.ree) && first.roblox.every(Array.isArray)) {
+		if (first.field === "pose and velocities" && Array.isArray(first.rEngine) && first.roblox.every(Array.isArray)) {
 			for (const axis of first.outside ?? []) {
 				if (axis === "rotation") {
-					const qs = first.roblox.map(r => r.slice(3, 7)), rotation = first.ree.slice(3, 7);
+					const qs = first.roblox.map(r => r.slice(3, 7)), rotation = first.rEngine.slice(3, 7);
 					const distances = qs.map(q => quaternionAngle(rotation, q));
 					const worst = Math.max(...distances), anchor = distances.indexOf(worst);
 					const m = excursion(worst, qs.map(q => quaternionAngle(q, qs[anchor])));
 					if (m) put(side, first.label, "first rotation", "deg", first.frame, { ...m, referenceTake: anchor + 1 });
 				} else if (axes.includes(axis)) {
 					const i = axes.indexOf(axis), index = i < 3 ? i : i + 4;
-					add(first.label, "first " + axis, motionUnit(axis), first.frame, first.ree[index], first.roblox.map(r => r[index]));
+					add(first.label, "first " + axis, motionUnit(axis), first.frame, first.rEngine[index], first.roblox.map(r => r[index]));
 				}
 			}
-		} else if (first.field === "humanoid" && Array.isArray(first.ree) && first.roblox.every(Array.isArray)) {
+		} else if (first.field === "humanoid" && Array.isArray(first.rEngine) && first.roblox.every(Array.isArray)) {
 			for (const f of first.outside ?? []) {
 				const i = ["state", "floor", "moveX", "moveY", "moveZ", "jump"].indexOf(f);
 				if (i < 0) continue;
 				const values = first.roblox.map(r => r[i]);
-				if (Number.isFinite(first.ree[i])) add(first.label, f, "direction", first.frame, first.ree[i], values);
-				else category(first.label, f, first.frame, first.ree[i], values);
+				if (Number.isFinite(first.rEngine[i])) add(first.label, f, "direction", first.frame, first.rEngine[i], values);
+				else category(first.label, f, first.frame, first.rEngine[i], values);
 			}
 		} else if (first.field === "event frame") {
-			add(first.label, first.field, "frames", first.frame, first.ree, first.roblox.filter(Number.isFinite));
+			add(first.label, first.field, "frames", first.frame, first.rEngine, first.roblox.filter(Number.isFinite));
 		}
 		if (results.size === previousFindings) {
 			// The harness itself classified this categorical/presence/payload result. Retain the identity of its evidence.
 			const detail = (first.outside ?? []).join(",");
 			put(side, first.label, first.field, "observation", first.frame,
-				{ actual: first.ree, roblox: first.roblox, direction: 0, excess: 1, severity: 0 }, detail);
+				{ actual: first.rEngine, roblox: first.roblox, direction: 0, excess: 1, severity: 0 }, detail);
 		}
 	}
 	return [...results.values()].sort((a, b) => b.severity - a.severity || a.key.localeCompare(b.key, "en"));

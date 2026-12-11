@@ -86,14 +86,14 @@ const numeric = v => (typeof v === "number" ? v : typeof v === "string" && v.tri
 export function firstDeparture(row) {
 	const first = row.first;
 	if (!first || first.frame == null) return null;
-	let component = first.field, ree = first.ree, takes = first.roblox ?? [];
+	let component = first.field, rEngine = first.rEngine, takes = first.roblox ?? [];
 	if (first.field === "pose and velocities") {
 		component = first.outside?.[0] ?? "pose";
 		const k = COMPONENTS.indexOf(component);
-		ree = k >= 0 && Array.isArray(ree) ? ree[k] : null;
+		rEngine = k >= 0 && Array.isArray(rEngine) ? rEngine[k] : null;
 		takes = k >= 0 ? takes.map(t => (Array.isArray(t) ? t[k] : null)) : [];
 	}
-	const value = numeric(ree);
+	const value = numeric(rEngine);
 	const studio = (Array.isArray(takes) ? takes : [takes]).map(numeric).filter(Number.isFinite);
 	let delta = null, ulps = null, nearest = null;
 	if (Number.isFinite(value) && studio.length) {
@@ -104,7 +104,7 @@ export function firstDeparture(row) {
 	}
 	return {
 		side: first.side ?? row.context, frame: first.frame, body: first.label ?? null, component,
-		ree: Number.isFinite(value) ? value : ree ?? null, studio: nearest ?? (studio.length ? null : takes), delta, ulps,
+		rEngine: Number.isFinite(value) ? value : rEngine ?? null, studio: nearest ?? (studio.length ? null : takes), delta, ulps,
 	};
 }
 
@@ -114,7 +114,7 @@ export function frameClass(frame) {
 
 export function sizeClass(departure) {
 	if (departure.delta == null) return "non-numeric";
-	if (Math.max(Math.abs(departure.ree), Math.abs(departure.studio)) < 1e-6) return "near zero (both < 1e-6)";
+	if (Math.max(Math.abs(departure.rEngine), Math.abs(departure.studio)) < 1e-6) return "near zero (both < 1e-6)";
 	const u = Math.abs(departure.ulps ?? Infinity);
 	if (u <= 1.5) return "1 ulp";
 	if (u <= 4.5) return "2-4 ulp";
@@ -127,7 +127,7 @@ export function sizeClass(departure) {
 export function valueKey(departure) {
 	if (departure.delta == null || departure.frame > 10) return null;
 	if (departure.ulps != null && Math.abs(departure.ulps) <= 4.5) return null;
-	if (Math.max(Math.abs(departure.ree), Math.abs(departure.studio)) < 1e-6) return null;
+	if (Math.max(Math.abs(departure.rEngine), Math.abs(departure.studio)) < 1e-6) return null;
 	return `${departure.frame}|${departure.component}|${departure.delta.toPrecision(3)}`;
 }
 
@@ -250,12 +250,12 @@ export function readStages(file) {
 export function clustersMarkdown({ file, board, clusters, metrics, top = 40, stages = null, ledger = "" }) {
 	const lines = [];
 	lines.push(`# Clusters by first departure`, "");
-	lines.push(`Board \`${file.replace(/\\/g, "/")}\` (${board.solver ?? "?"} solver, ree build ${typeof board.build === "string" ? board.build.slice(0, 12) : "?"}).`);
+	lines.push(`Board \`${file.replace(/\\/g, "/")}\` (${board.solver ?? "?"} solver, r-engine build ${typeof board.build === "string" ? board.build.slice(0, 12) : "?"}).`);
 	lines.push(`Made by \`node tools/physics/clusters.mjs\`. V = value cluster (same frame, component and wrong amount across`);
 	lines.push(`scenes), S = shape cluster (frame class x component x size). Sizes: ulps are float32 ulps at the value's`);
-	lines.push(`magnitude; d is ree minus the nearest Studio take. Lane: the lane owning most rows (L1 = peak < 1e-3).`);
+	lines.push(`magnitude; d is r-engine minus the nearest Studio take. Lane: the lane owning most rows (L1 = peak < 1e-3).`);
 	lines.push(stages
-		? `Stage: the first solver stage where ree's solve leaves Studio's, by \`solve-diff.mjs --record\` on the cluster's scenes with a Studio solver trace (${Object.keys(stages).length} scenes recorded). "row set": the island's bodies, constraints or rows differ; "missing in ree" / "missing in Studio": a solve on one side only.`
+		? `Stage: the first solver stage where r-engine's solve leaves Studio's, by \`solve-diff.mjs --record\` on the cluster's scenes with a Studio solver trace (${Object.keys(stages).length} scenes recorded). "row set": the island's bodies, constraints or rows differ; "missing in r-engine" / "missing in Studio": a solve on one side only.`
 		: `Stage: from \`solve-diff.mjs --record\` where a Studio solver trace exists (no stages file).`, "");
 	lines.push(`## Metrics`, "");
 	const s = metrics.status;
@@ -274,7 +274,7 @@ export function clustersMarkdown({ file, board, clusters, metrics, top = 40, sta
 	lines.push("| # | Rows | Signature | Bodies | Example scenes | Lane | Domain groups | Stage |", "|---|---:|---|---|---|---|---|---|");
 	for (const c of clusters.slice(0, top)) {
 		const examples = c.rows.slice().sort((a, b) => (a.peak ?? Infinity) - (b.peak ?? Infinity)).slice(0, 3)
-			.map(e => `${e.name}${e.departure?.delta != null ? ` (${fmt(e.departure.ree)} vs ${fmt(e.departure.studio)})` : ""}`);
+			.map(e => `${e.name}${e.departure?.delta != null ? ` (${fmt(e.departure.rEngine)} vs ${fmt(e.departure.studio)})` : ""}`);
 		const lane = `${c.lanes[0][0]} ${c.lanes[0][1]}/${c.rows.length}`;
 		const groups = c.groups.slice(0, 3).map(([g, n]) => `${g} ${n}`).join(", ");
 		const bodies = c.bodies.slice(0, 3).map(([b, n]) => `${b} ${n}`).join(", ");

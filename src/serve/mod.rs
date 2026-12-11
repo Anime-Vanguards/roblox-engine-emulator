@@ -12,7 +12,7 @@
 //! `<state dir>/services/<build>-<env>.json` (`build`: the binary, [`build_id`]; `env`: the
 //! environment variables a run reads, [`env_digest`]), so a client finds the service that runs
 //! its own build with its own environment. [`client`] (`ree record --service ...`) starts one when
-//! it is missing. Requests need an `X-REE: 1` header, a local Host and an `X-REE-Token` made for the service from
+//! it is missing. Requests need an `X-R-Engine: 1` header, a local Host and an `X-R-Engine-Token` made for the service from
 //! this account's token ([`token`]), all told from the request's head before any of its body is read.
 //!
 //! - `GET /health`: build, pid, uptime, job counters, prepared recordings (made, used, stale, held)
@@ -132,11 +132,11 @@ fn unix_now() -> u64 {
     SystemTime::now().duration_since(UNIX_EPOCH).map(|time| time.as_secs()).unwrap_or(0)
 }
 
-const USAGE: &str = "usage: ree serve [--idle <s>] [--workers <n>] [--state-dir <dir>]   run the service in the foreground (a client starts one detached when missing);
+const USAGE: &str = "usage: r-engine serve [--idle <s>] [--workers <n>] [--state-dir <dir>]   run the service in the foreground (a client starts one detached when missing);
                                                                      --idle: seconds without a job before it exits (default R_ENGINE_SERVE_IDLE, else 20)
                                                                      --workers: jobs at once (default R_ENGINE_SERVE_WORKERS, else one per 4 hardware threads and 4 GB, 1-4)
-       ree serve --status | --stop                                    the state dir's services: their health, or ask them to exit
-       ree serve --warm [record's engine options]                    start this build's service when missing and read in what a first recording of the
+       r-engine serve --status | --stop                                    the state dir's services: their health, or ask them to exit
+       r-engine serve --warm [record's engine options]                    start this build's service when missing and read in what a first recording of the
                                                                      project reads (compiled modules, the bundles recent recordings imported, the
                                                                      project scan, the Studio hierarchy); records nothing; prints a JSON summary";
 
@@ -157,7 +157,7 @@ pub fn cli(argv: &[String]) -> i32 {
             return 0;
         }
         Err(error) => {
-            eprintln!("ree serve: {error}\n{USAGE}");
+            eprintln!("r-engine serve: {error}\n{USAGE}");
             return 2;
         }
         Ok(false) => {}
@@ -173,7 +173,7 @@ pub fn cli(argv: &[String]) -> i32 {
     // An explicit directory needs no per-user cache, so that lookup (which can fail) runs only without one
     let state_dir = match value("--state-dir") {
         Some(dir) => PathBuf::from(dir),
-        None => match default_state_dir("ree serve") {
+        None => match default_state_dir("r-engine serve") {
             Some(dir) => dir,
             None => return 2,
         },
@@ -186,7 +186,7 @@ pub fn cli(argv: &[String]) -> i32 {
     }
     if args.iter().any(|a| a == "--stop") {
         let stopped = client::stop(&state_dir);
-        eprintln!("ree: asked {stopped} service(s) to exit");
+        eprintln!("r-engine: asked {stopped} service(s) to exit");
         return 0;
     }
     // (the service runs in its state dir: relative ones are the caller's)
@@ -207,7 +207,7 @@ pub fn cli(argv: &[String]) -> i32 {
     match serve(options) {
         Ok(()) => 0,
         Err(error) => {
-            eprintln!("ree serve: {error}");
+            eprintln!("r-engine serve: {error}");
             1
         }
     }
@@ -426,7 +426,7 @@ struct Service {
 pub fn serve(options: ServeOptions) -> Result<(), String> {
     // a process holds the folder it runs in (Windows will not delete it): never the caller's, a worktree say, for the service's lifetime
     if let Err(error) = std::fs::create_dir_all(&options.state_dir).and_then(|()| std::env::set_current_dir(&options.state_dir)) {
-        eprintln!("ree serve: working from {}: {error}", options.state_dir.display());
+        eprintln!("r-engine serve: working from {}: {error}", options.state_dir.display());
     }
     let listener = TcpListener::bind(("127.0.0.1", 0)).map_err(|e| format!("binding the service port: {e}"))?;
     let port = listener.local_addr().map_err(|e| e.to_string())?.port();
@@ -474,7 +474,7 @@ pub fn serve(options: ServeOptions) -> Result<(), String> {
     let record = record_path(&options.state_dir, &options.build, &options.env);
     std::fs::create_dir_all(services_dir(&options.state_dir)).map_err(|e| e.to_string())?;
     write_atomic(&record, serde_json::to_string_pretty(&info).map_err(|e| e.to_string())?.as_bytes()).map_err(|e| format!("{}: {e}", record.display()))?;
-    eprintln!("ree: service on 127.0.0.1:{port} (pid {}, build {}, env {}, {} worker(s))", info.pid, info.build, info.env, options.workers);
+    eprintln!("r-engine: service on 127.0.0.1:{port} (pid {}, build {}, env {}, {} worker(s))", info.pid, info.build, info.env, options.workers);
 
     // (the workers keep converted bundles in one store: a bundle is converted once for all of them)
     #[cfg(feature = "bundles")]
@@ -484,7 +484,7 @@ pub fn serve(options: ServeOptions) -> Result<(), String> {
         #[cfg(feature = "bundles")]
         let bundles = bundles.clone();
         std::thread::Builder::new()
-            .name(format!("ree-worker-{index}"))
+            .name(format!("r-engine-worker-{index}"))
             .stack_size(64 << 20)
             .spawn(move || {
                 #[cfg(feature = "bundles")]
@@ -600,18 +600,18 @@ fn handle(service: &Service, owned: Option<TcpStream>, stream: &TcpStream) -> Re
     }
 }
 
-/// Why a request is refused from its head, if it is: a web page's (no `X-REE: 1`, which a page cannot send unasked,
+/// Why a request is refused from its head, if it is: a web page's (no `X-R-Engine: 1`, which a page cannot send unasked,
 /// or a Host that is not this machine's), or one without this service's proof of the account's token ([`token`]). The
 /// latter refusal gives the service's nonce, so that a client that has none from a record can make its proof.
 fn refusal(service: &Service, head: &http::Head) -> Option<serde_json::Value> {
     let local_host = head.header("host").is_some_and(|host| host.starts_with("127.0.0.1:") || host.starts_with("localhost:"));
-    if head.header("x-ree") != Some("1") || !local_host {
-        return Some(json!({ "error": "requests need the X-REE: 1 header and a local Host" }));
+    if head.header("x-r-engine") != Some("1") || !local_host {
+        return Some(json!({ "error": "requests need the X-R-Engine: 1 header and a local Host" }));
     }
     let error = match head.header(token::HEADER) {
         Some(proof) if token::same(proof, &service.proof) => return None,
-        Some(_) => "the X-REE-Token header is not this service's: it was made with another token, or for another service",
-        None => "requests need an X-REE-Token header made from this account's service token (docs/cli.md, \"The warm service\"): a ree older than its service sends none, so update it",
+        Some(_) => "the X-R-Engine-Token header is not this service's: it was made with another token, or for another service",
+        None => "requests need an X-R-Engine-Token header made from this account's service token (docs/cli.md, \"The warm service\"): a r-engine older than its service sends none, so update it",
     };
     Some(json!({ "error": error, "nonce": service.nonce }))
 }
@@ -666,7 +666,7 @@ fn work(service: &Service, index: usize) {
         parked = None;
         let (reply, emulator, next) = match ran {
             Ok(ran) => ran,
-            Err(_) => (json!({ "code": 101, "stdout": "", "stderr": format!("ree {}: the job panicked\n", job.command) }), None, None),
+            Err(_) => (json!({ "code": 101, "stdout": "", "stderr": format!("r-engine {}: the job panicked\n", job.command) }), None, None),
         };
         let abandoned = reply["code"].as_i64() == Some(i64::from(crate::watchdog::EXIT_ORPHANED));
         // (a burst whose caller has gone has no next job to prepare for)
@@ -869,7 +869,7 @@ fn prepare_next(service: &Service, index: usize, ahead: &Ahead) -> Option<prepar
     let made = match std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| prepare::prepare(&ahead.args, &launch::Host::default(), ahead.record))) {
         Ok(Ok(prepared)) => Some(prepared),
         Ok(Err(why)) => {
-            eprintln!("ree serve: prepared run unmade ({why})");
+            eprintln!("r-engine serve: prepared run unmade ({why})");
             if let Ok(mut unmade) = service.prepared.unmade.lock() {
                 *unmade = Some(why);
             }
@@ -907,7 +907,7 @@ fn run_job(name: &str, args: &[String], parked: &mut Option<prepare::Prepared>, 
         return match warmed {
             Ok(summary) => (json!({ "code": 0, "stdout": format!("{summary}
 "), "stderr": stderr }), None, None),
-            Err(error) => (json!({ "code": 1, "stdout": "", "stderr": format!("{stderr}ree serve --warm: {error}
+            Err(error) => (json!({ "code": 1, "stdout": "", "stderr": format!("{stderr}r-engine serve --warm: {error}
 ") }), None, None),
         };
     }
@@ -969,11 +969,11 @@ fn run_job(name: &str, args: &[String], parked: &mut Option<prepare::Prepared>, 
             stderr.push_str(&done.line);
             stderr.push('\n');
             if let Some(why) = stale_reason {
-                eprintln!("ree serve: prepared run stale ({why}); ran from start");
+                eprintln!("r-engine serve: prepared run stale ({why}); ran from start");
                 stderr.push_str(&format!("{}: prepared run stale ({why}); ran from start\n", host.name));
             }
             if let Some(why) = skipped_reason {
-                eprintln!("ree serve: prepared run skipped ({why})");
+                eprintln!("r-engine serve: prepared run skipped ({why})");
                 stderr.push_str(&format!("{}: prepared run skipped ({why})\n", host.name));
             }
             stderr.push_str(&profile);
@@ -982,7 +982,7 @@ fn run_job(name: &str, args: &[String], parked: &mut Option<prepare::Prepared>, 
         }
         Err(error) => {
             if let Some(why) = stale_reason {
-                eprintln!("ree serve: prepared run stale ({why}); ran from start");
+                eprintln!("r-engine serve: prepared run stale ({why}); ran from start");
                 stderr.push_str(&format!("{}: prepared run stale ({why}); ran from start\n", host.name));
             }
             stderr.push_str(&profile);
@@ -1023,7 +1023,7 @@ mod tests {
     /// an engine of its own (nothing a job made is seen by the next).
     #[test]
     fn jobs_run_like_the_command_one_after_another() {
-        let root = std::env::temp_dir().join(format!("ree-serve-test-{}-{}", std::process::id(), SystemTime::now().duration_since(UNIX_EPOCH).unwrap().as_nanos()));
+        let root = std::env::temp_dir().join(format!("r-engine-serve-test-{}-{}", std::process::id(), SystemTime::now().duration_since(UNIX_EPOCH).unwrap().as_nanos()));
         std::fs::create_dir_all(&root).unwrap();
         let harness = root.join("Grow.luau");
         std::fs::write(
@@ -1055,14 +1055,14 @@ mod tests {
             let mut summary: serde_json::Value = serde_json::from_str(reply["stdout"].as_str().unwrap().trim()).unwrap();
             summary["out"] = serde_json::Value::Null;
             replies.push((summary, std::fs::read_to_string(out.join("playback.json")).unwrap(), std::fs::read_to_string(out.join("events.json")).unwrap()));
-            assert!(reply["stderr"].as_str().unwrap().starts_with("ree: record ok; 31 frames;"), "{reply}");
+            assert!(reply["stderr"].as_str().unwrap().starts_with("r-engine: record ok; 31 frames;"), "{reply}");
         }
         assert_eq!(replies[0], replies[1]);
         assert!(replies[0].2.contains("runs 1 grow"), "{}", replies[0].2);
         assert!(replies[0].1.contains("Grown"));
         let (reply, _) = job("record", &["--harness".to_string(), root.join("Missing.luau").to_string_lossy().into_owned(), "--out".into(), root.join("x").to_string_lossy().into_owned()]);
         assert_eq!(reply["code"], 1);
-        assert!(reply["stderr"].as_str().unwrap().contains("ree record:"), "{reply}");
+        assert!(reply["stderr"].as_str().unwrap().contains("r-engine record:"), "{reply}");
         let _ = std::fs::remove_dir_all(&root);
     }
 
@@ -1070,11 +1070,11 @@ mod tests {
     /// counts them; a run and a recording alike (`ree run --service`, `ree record --service`).
     #[test]
     fn a_served_job_lists_the_unemulated_members() {
-        let root = std::env::temp_dir().join(format!("ree-serve-unemulated-{}-{}", std::process::id(), SystemTime::now().duration_since(UNIX_EPOCH).unwrap().as_nanos()));
+        let root = std::env::temp_dir().join(format!("r-engine-serve-unemulated-{}-{}", std::process::id(), SystemTime::now().duration_since(UNIX_EPOCH).unwrap().as_nanos()));
         std::fs::create_dir_all(&root).unwrap();
         let harness = root.join("Hurt.luau");
         std::fs::write(&harness, "return function(Context)\n\tlocal Humanoid = Instance.new(\"Humanoid\")\n\tHumanoid:RemoveAccessories()\n\tHumanoid:RemoveAccessories()\nend\n").unwrap();
-        let expected = serde_json::json!([{ "member": "Humanoid.RemoveAccessories", "count": 2, "first": "ReplicatedStorage.RURFixtures.Hurt:3" }]);
+        let expected = serde_json::json!([{ "member": "Humanoid.RemoveAccessories", "count": 2, "first": "ReplicatedStorage.RInterfaceFixtures.Hurt:3" }]);
         for command in ["run", "record"] {
             let mut args: Vec<String> = ["--harness", &harness.to_string_lossy(), "--roots", &root.join("none").to_string_lossy(), "--seconds", "0.2"].iter().map(|s| s.to_string()).collect();
             if command == "record" {
@@ -1094,7 +1094,7 @@ mod tests {
     /// code), a run and a recording alike; a clean job of the same worker still replies 0.
     #[test]
     fn a_failed_job_replies_exit_1_and_its_whole_summary() {
-        let root = std::env::temp_dir().join(format!("ree-serve-failed-{}-{}", std::process::id(), SystemTime::now().duration_since(UNIX_EPOCH).unwrap().as_nanos()));
+        let root = std::env::temp_dir().join(format!("r-engine-serve-failed-{}-{}", std::process::id(), SystemTime::now().duration_since(UNIX_EPOCH).unwrap().as_nanos()));
         std::fs::create_dir_all(&root).unwrap();
         let fails = root.join("Fails.luau");
         std::fs::write(&fails, "return function() print('before') task.wait(0.1) error('boom') end").unwrap();
@@ -1111,7 +1111,7 @@ mod tests {
             let (reply, emulator) = job(command, &args(&fails, out));
             drop(emulator);
             assert_eq!(reply["code"], 1, "{reply}");
-            assert!(reply["stderr"].as_str().unwrap().contains(&format!("ree: {command} error; 31 frames;")), "{reply}");
+            assert!(reply["stderr"].as_str().unwrap().contains(&format!("r-engine: {command} error; 31 frames;")), "{reply}");
             let summary: serde_json::Value = serde_json::from_str(reply["stdout"].as_str().unwrap().trim()).unwrap();
             assert_eq!(summary["status"], "error", "{summary}");
             assert!(summary["failure"].as_str().unwrap().contains("boom"), "{summary}");
@@ -1128,7 +1128,7 @@ mod tests {
     /// summary, and the recording after it is what it is without it.
     #[test]
     fn a_warm_up_reads_ahead_and_changes_no_recording() {
-        let root = std::env::temp_dir().join(format!("ree-serve-warm-{}-{}", std::process::id(), SystemTime::now().duration_since(UNIX_EPOCH).unwrap().as_nanos()));
+        let root = std::env::temp_dir().join(format!("r-engine-serve-warm-{}-{}", std::process::id(), SystemTime::now().duration_since(UNIX_EPOCH).unwrap().as_nanos()));
         let modules = root.join("game").join("ReplicatedStorage");
         std::fs::create_dir_all(&modules).unwrap();
         std::fs::write(modules.join("Value.luau"), "return 41 + 1").unwrap();
@@ -1161,7 +1161,7 @@ mod tests {
     #[test]
     fn a_prepared_recording_records_what_one_records() {
         modules::reuse_compiled_modules();
-        let root = std::env::temp_dir().join(format!("ree-serve-prepared-{}-{}", std::process::id(), SystemTime::now().duration_since(UNIX_EPOCH).unwrap().as_nanos()));
+        let root = std::env::temp_dir().join(format!("r-engine-serve-prepared-{}-{}", std::process::id(), SystemTime::now().duration_since(UNIX_EPOCH).unwrap().as_nanos()));
         let storage = root.join("game").join("ReplicatedStorage");
         std::fs::create_dir_all(&storage).unwrap();
         std::fs::write(storage.join("Before.luau"), "return 'before 1'").unwrap();
@@ -1257,7 +1257,7 @@ mod tests {
     #[test]
     fn a_prepared_run_serves_only_its_client_profile() {
         modules::reuse_compiled_modules();
-        let root = std::env::temp_dir().join(format!("ree-serve-profile-{}-{}", std::process::id(), SystemTime::now().duration_since(UNIX_EPOCH).unwrap().as_nanos()));
+        let root = std::env::temp_dir().join(format!("r-engine-serve-profile-{}-{}", std::process::id(), SystemTime::now().duration_since(UNIX_EPOCH).unwrap().as_nanos()));
         std::fs::create_dir_all(root.join("empty")).unwrap();
         let harness = root.join("Who.luau");
         std::fs::write(&harness, "return function(Context) local P = game:GetService('Players').LocalPlayer Context.Checkpoint() print('who', P.UserId, P.Name) end").unwrap();
@@ -1296,7 +1296,7 @@ mod tests {
     #[test]
     fn a_prepared_run_serves_only_its_identity() {
         modules::reuse_compiled_modules();
-        let root = std::env::temp_dir().join(format!("ree-serve-identity-{}-{}", std::process::id(), SystemTime::now().duration_since(UNIX_EPOCH).unwrap().as_nanos()));
+        let root = std::env::temp_dir().join(format!("r-engine-serve-identity-{}-{}", std::process::id(), SystemTime::now().duration_since(UNIX_EPOCH).unwrap().as_nanos()));
         std::fs::create_dir_all(root.join("empty")).unwrap();
         let harness = root.join("Who.luau");
         std::fs::write(&harness, "return function(Context) Context.Checkpoint() print('editor', typeof(game:GetService('ScriptEditorService'))) end").unwrap();
@@ -1333,7 +1333,7 @@ mod tests {
     #[test]
     fn a_prepared_harness_with_prepare_serves_every_context() {
         modules::reuse_compiled_modules();
-        let root = std::env::temp_dir().join(format!("ree-serve-split-{}-{}", std::process::id(), SystemTime::now().duration_since(UNIX_EPOCH).unwrap().as_nanos()));
+        let root = std::env::temp_dir().join(format!("r-engine-serve-split-{}-{}", std::process::id(), SystemTime::now().duration_since(UNIX_EPOCH).unwrap().as_nanos()));
         let storage = root.join("game").join("ReplicatedStorage");
         std::fs::create_dir_all(&storage).unwrap();
         std::fs::write(storage.join("Setup.luau"), "return 'setup 1'").unwrap();
@@ -1438,7 +1438,7 @@ mod tests {
     #[test]
     fn a_prepared_server_run_ends_at_done_as_one_from_the_start() {
         modules::reuse_compiled_modules();
-        let root = std::env::temp_dir().join(format!("ree-serve-done-{}-{}", std::process::id(), SystemTime::now().duration_since(UNIX_EPOCH).unwrap().as_nanos()));
+        let root = std::env::temp_dir().join(format!("r-engine-serve-done-{}-{}", std::process::id(), SystemTime::now().duration_since(UNIX_EPOCH).unwrap().as_nanos()));
         std::fs::create_dir_all(root.join("game")).unwrap();
         let harness = root.join("Done.luau");
         std::fs::write(
@@ -1497,7 +1497,7 @@ mod tests {
     #[test]
     fn a_loopback_job_runs_cold_as_a_direct_run_does() {
         modules::reuse_compiled_modules();
-        let root = std::env::temp_dir().join(format!("ree-serve-loopback-{}-{}", std::process::id(), SystemTime::now().duration_since(UNIX_EPOCH).unwrap().as_nanos()));
+        let root = std::env::temp_dir().join(format!("r-engine-serve-loopback-{}-{}", std::process::id(), SystemTime::now().duration_since(UNIX_EPOCH).unwrap().as_nanos()));
         std::fs::create_dir_all(root.join("game")).unwrap();
         let harness = root.join("Pair.luau");
         std::fs::write(
@@ -1550,7 +1550,7 @@ mod tests {
     #[test]
     fn a_prepare_that_runs_frames_parks_between_frames() {
         modules::reuse_compiled_modules();
-        let root = std::env::temp_dir().join(format!("ree-serve-frames-{}-{}", std::process::id(), SystemTime::now().duration_since(UNIX_EPOCH).unwrap().as_nanos()));
+        let root = std::env::temp_dir().join(format!("r-engine-serve-frames-{}-{}", std::process::id(), SystemTime::now().duration_since(UNIX_EPOCH).unwrap().as_nanos()));
         std::fs::create_dir_all(root.join("game")).unwrap();
         let harness = root.join("Frames.luau");
         std::fs::write(
@@ -1634,7 +1634,7 @@ mod tests {
     #[test]
     fn a_prepared_framed_run_parked_past_max_wall_seconds_still_succeeds() {
         modules::reuse_compiled_modules();
-        let root = std::env::temp_dir().join(format!("ree-serve-framed-cap-{}-{}", std::process::id(), SystemTime::now().duration_since(UNIX_EPOCH).unwrap().as_nanos()));
+        let root = std::env::temp_dir().join(format!("r-engine-serve-framed-cap-{}-{}", std::process::id(), SystemTime::now().duration_since(UNIX_EPOCH).unwrap().as_nanos()));
         std::fs::create_dir_all(root.join("game")).unwrap();
         let harness = root.join("FramedCap.luau");
         std::fs::write(
@@ -1771,7 +1771,7 @@ mod tests {
         let secret = "cd".repeat(32);
         let server = answering(listener, 7, &secret, "fresh");
         let huge = 1u64 << 30;
-        let job = |extra: &str| format!("POST /job HTTP/1.1\r\nHost: 127.0.0.1:{port}\r\nX-REE: 1\r\n{extra}Content-Type: application/json\r\nContent-Length: {huge}\r\n\r\n");
+        let job = |extra: &str| format!("POST /job HTTP/1.1\r\nHost: 127.0.0.1:{port}\r\nX-R-Engine: 1\r\n{extra}Content-Type: application/json\r\nContent-Length: {huge}\r\n\r\n");
         let started = Instant::now();
         let (status, answer) = answer_to(port, &job(""));
         assert_eq!(status, 403);
@@ -1782,14 +1782,14 @@ mod tests {
             assert_eq!(status, 403);
             assert!(answer["error"].as_str().unwrap().contains("not this service's"), "{answer}");
         }
-        // a web page's plain POST, which cannot carry X-REE, even with the proof
+        // a web page's plain POST, which cannot carry X-R-Engine, even with the proof
         let good = token::proof(&secret, port, "fresh");
         let page = format!("POST /job HTTP/1.1\r\nHost: 127.0.0.1:{port}\r\nOrigin: https://page.example\r\n{}: {good}\r\nContent-Type: text/plain\r\nContent-Length: {huge}\r\n\r\n", token::HEADER);
         let (status, answer) = answer_to(port, &page);
         assert_eq!(status, 403);
         assert!(answer.get("nonce").is_none(), "{answer}");
         assert!(started.elapsed() < Duration::from_secs(10), "refused from the head, without waiting for a body: {:?}", started.elapsed());
-        let (status, answer) = answer_to(port, &format!("GET /health HTTP/1.1\r\nHost: localhost:{port}\r\nX-REE: 1\r\n{}: {good}\r\n\r\n", token::HEADER));
+        let (status, answer) = answer_to(port, &format!("GET /health HTTP/1.1\r\nHost: localhost:{port}\r\nX-R-Engine: 1\r\n{}: {good}\r\n\r\n", token::HEADER));
         assert_eq!((status, &answer["ok"]), (200, &json!(true)), "{answer}");
         server.join().unwrap();
     }
@@ -1799,7 +1799,7 @@ mod tests {
     /// A client sends the proof of the account's token in its state dir.
     #[test]
     fn a_stale_records_proof_is_refused_where_another_service_listens() {
-        let state = std::env::temp_dir().join(format!("ree-serve-stale-{}-{}", std::process::id(), SystemTime::now().duration_since(UNIX_EPOCH).unwrap().as_nanos()));
+        let state = std::env::temp_dir().join(format!("r-engine-serve-stale-{}-{}", std::process::id(), SystemTime::now().duration_since(UNIX_EPOCH).unwrap().as_nanos()));
         let secret = token::ensure(&services_dir(&state)).unwrap();
         let listener = TcpListener::bind(("127.0.0.1", 0)).unwrap();
         let port = listener.local_addr().unwrap().port();
@@ -1835,7 +1835,7 @@ mod tests {
     /// A job whose client has gone stops at its next frame (exit 125, no files); one whose client waits runs to its end
     #[test]
     fn a_job_stops_once_its_caller_has_gone() {
-        let root = std::env::temp_dir().join(format!("ree-serve-caller-{}-{}", std::process::id(), SystemTime::now().duration_since(UNIX_EPOCH).unwrap().as_nanos()));
+        let root = std::env::temp_dir().join(format!("r-engine-serve-caller-{}-{}", std::process::id(), SystemTime::now().duration_since(UNIX_EPOCH).unwrap().as_nanos()));
         std::fs::create_dir_all(&root).unwrap();
         let harness = root.join("Long.luau");
         std::fs::write(
@@ -1905,7 +1905,7 @@ mod tests {
     #[test]
     fn a_failed_preparation_is_not_retried_while_idle() {
         let service = idle_service(2);
-        let failing = Ahead { args: vec!["--harness".into(), std::env::temp_dir().join("ree-missing-harness.luau").to_string_lossy().into_owned()], split: false, framed: false, record: true };
+        let failing = Ahead { args: vec!["--harness".into(), std::env::temp_dir().join("r-engine-missing-harness.luau").to_string_lossy().into_owned()], split: false, framed: false, record: true };
         *service.recent.lock().unwrap() = Some(failing.clone());
         let Some(Work::Prepare(ahead_work)) = ahead(&service, 1, None) else { panic!("an idle worker prepares the recent recording") };
         assert!(prepare_next(&service, 1, &ahead_work).is_none());
@@ -1950,7 +1950,7 @@ mod tests {
     /// the checkpoint, it is prepared.
     #[test]
     fn a_run_that_read_an_image_before_its_checkpoint_is_not_prepared() {
-        let root = std::env::temp_dir().join(format!("ree-serve-unchecked-{}-{}", std::process::id(), SystemTime::now().duration_since(UNIX_EPOCH).unwrap().as_nanos()));
+        let root = std::env::temp_dir().join(format!("r-engine-serve-unchecked-{}-{}", std::process::id(), SystemTime::now().duration_since(UNIX_EPOCH).unwrap().as_nanos()));
         std::fs::create_dir_all(&root).unwrap();
         let image = root.join("missing.png").to_string_lossy().replace('\\', "/");
         let next = |before: bool| {
@@ -1966,7 +1966,7 @@ mod tests {
         };
         let (has_next, skipped, unmade, stderr) = next(true);
         assert_eq!((has_next, skipped, unmade), (false, 1, Some("an image was read".to_string())));
-        assert!(stderr.contains("ree: prepared run skipped (an image was read)"), "{stderr}");
+        assert!(stderr.contains("r-engine: prepared run skipped (an image was read)"), "{stderr}");
         let (has_next, skipped, unmade, stderr) = next(false);
         assert_eq!((has_next, skipped, unmade), (true, 0, None));
         assert!(!stderr.contains("prepared run skipped"), "{stderr}");
@@ -1981,7 +1981,7 @@ mod tests {
     #[test]
     fn a_run_that_reads_a_mesh_before_its_checkpoint_is_prepared_and_invalidates_on_edit() {
         modules::reuse_compiled_modules();
-        let root = std::env::temp_dir().join(format!("ree-serve-mesh-prep-{}-{}", std::process::id(), SystemTime::now().duration_since(UNIX_EPOCH).unwrap().as_nanos()));
+        let root = std::env::temp_dir().join(format!("r-engine-serve-mesh-prep-{}-{}", std::process::id(), SystemTime::now().duration_since(UNIX_EPOCH).unwrap().as_nanos()));
         std::fs::create_dir_all(root.join("game")).unwrap();
         let mesh_path = root.join("shape.mesh");
         std::fs::write(&mesh_path, crate::meshes::test_mesh_bytes(2.0, 1)).unwrap();
@@ -2043,7 +2043,7 @@ mod tests {
         assert_eq!(counts.used.load(Ordering::SeqCst), 1);
         assert_eq!(counts.stale.load(Ordering::SeqCst), 1, "edited mesh file must mark prepared run stale");
         let stderr = reply["stderr"].as_str().unwrap_or_default();
-        assert!(stderr.contains("ree: prepared run stale (") && stderr.contains("ran from start"), "{stderr}");
+        assert!(stderr.contains("r-engine: prepared run stale (") && stderr.contains("ran from start"), "{stderr}");
         let updated: serde_json::Value = serde_json::from_str(reply["stdout"].as_str().unwrap().trim()).unwrap();
         let messages: Vec<&str> = updated["output"].as_array().unwrap().iter().map(|line| line["message"].as_str().unwrap()).collect();
         assert_eq!(messages, ["mesh after 6 6", "@done"]);
@@ -2109,7 +2109,7 @@ mod tests {
     /// records alone.
     #[test]
     fn workers_side_by_side_record_what_one_records() {
-        let root = std::env::temp_dir().join(format!("ree-serve-workers-{}-{}", std::process::id(), SystemTime::now().duration_since(UNIX_EPOCH).unwrap().as_nanos()));
+        let root = std::env::temp_dir().join(format!("r-engine-serve-workers-{}-{}", std::process::id(), SystemTime::now().duration_since(UNIX_EPOCH).unwrap().as_nanos()));
         std::fs::create_dir_all(&root).unwrap();
         let harness = root.join("Spin.luau");
         std::fs::write(

@@ -16,7 +16,7 @@ const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const PIN = path.join(ROOT, "patches", "luau", "upstream.json");
 const UPSTREAM = "https://github.com/luau-lang/luau";
 const CLIENT_VERSION = "https://clientsettingscdn.roblox.com/v2/client-version/WindowsPlayer";
-const USER_AGENT = "ree-luau-release (+https://github.com/Anime-Vanguards/roblox-engine-emulator)";
+const USER_AGENT = "r-engine-luau-release (+https://github.com/Anime-Vanguards/r-engine)";
 // The account a workflow's own token writes as: only its issues are this tool's to move or close
 const AUTHOR = "github-actions[bot]";
 const TITLE = /^Update Luau to (0\.\d+)$/;

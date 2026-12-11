@@ -693,7 +693,7 @@ fn write_sequence(path: &std::path::Path) {
 /// one, as a decode gives); bytes the store's layout does not hold whole read as nothing.
 #[test]
 fn a_files_decoded_clip_is_kept_for_the_next_process() {
-    let directory = std::env::temp_dir().join(format!("ree-kept-clips-{}-{}", std::process::id(), std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_nanos()));
+    let directory = std::env::temp_dir().join(format!("r-engine-kept-clips-{}-{}", std::process::id(), std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_nanos()));
     std::fs::create_dir_all(&directory).unwrap();
     let file = directory.join("4343.rbxm");
     write_sequence(&file);
@@ -726,7 +726,7 @@ fn a_files_decoded_clip_is_kept_for_the_next_process() {
 
 #[test]
 fn sequences_load_from_mounted_files_and_missing_ids_warn_once() {
-    let directory = std::env::temp_dir().join(format!("ree-animations-{}", std::process::id()));
+    let directory = std::env::temp_dir().join(format!("r-engine-animations-{}", std::process::id()));
     std::fs::create_dir_all(&directory).unwrap();
     write_sequence(&directory.join("4242.rbxm"));
     let (lua, engine) = start("play");
@@ -764,7 +764,7 @@ fn sequences_load_from_mounted_files_and_missing_ids_warn_once() {
 
 #[test]
 fn an_asset_arrives_after_its_first_fetch() {
-    let directory = std::env::temp_dir().join(format!("ree-animation-fetch-{}", std::process::id()));
+    let directory = std::env::temp_dir().join(format!("r-engine-animation-fetch-{}", std::process::id()));
     std::fs::create_dir_all(&directory).unwrap();
     write_sequence(&directory.join("4444.rbxm"));
     write_sequence(&directory.join("4545.rbxm"));
@@ -824,7 +824,7 @@ fn an_asset_arrives_after_its_first_fetch() {
 /// words; and PreloadAsync calls back with each Animation's id and whether it loads.
 #[test]
 fn pinned_animation_ids_load_the_assets_latest_version() {
-    let directory = std::env::temp_dir().join(format!("ree-animation-pinned-{}", std::process::id()));
+    let directory = std::env::temp_dir().join(format!("r-engine-animation-pinned-{}", std::process::id()));
     std::fs::create_dir_all(&directory).unwrap();
     write_sequence(&directory.join("4848.rbxm"));
     let (lua, engine) = start("play");
@@ -991,7 +991,7 @@ fn get_keyframe_sequence_async_copies_a_registered_sequence() {
 
 #[test]
 fn get_keyframe_sequence_async_makes_a_files_sequence() {
-    let directory = std::env::temp_dir().join(format!("ree-keyframe-sequences-{}", std::process::id()));
+    let directory = std::env::temp_dir().join(format!("r-engine-keyframe-sequences-{}", std::process::id()));
     std::fs::create_dir_all(&directory).unwrap();
     write_sequence(&directory.join("4343.rbxm"));
     let (lua, engine) = start("play");

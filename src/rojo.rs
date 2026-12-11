@@ -1,7 +1,7 @@
 //! Rojo project files (`*.project.json`): the tree a project describes, as the mounts it comes to
 //! ([`crate::project::Mount`]: `--mount Service/Name=<path>` and `--instance Service/Name=<ClassName>`). `ree run` and
 //! `ree record` mount one with `--rojo <file>` ([`Tree`], [`crate::launch`]). The module is shared with
-//! roblox-ui-renderer's native commands, and its rules are those of that tool's Node CLI (cli/rojo.mjs), with Rojo's own
+//! r-interface's native commands, and its rules are those of that tool's Node CLI (cli/rojo.mjs), with Rojo's own
 //! for a `$path` to a project file:
 //!
 //! - A DataModel tree (`"$className": "DataModel"`): each node with a `$path` mounts that directory or file at its
@@ -298,7 +298,7 @@ pub fn mounts(project_file: &Path, at: Option<&str>, warnings: &mut Vec<String>)
 }
 
 /// [`mounts`], each `$path` first handed to `source`, which can stand another file or folder in for it
-/// (roblox-ui-renderer's `--git-ref`: the path as it is at a commit, extracted there)
+/// (r-interface's `--git-ref`: the path as it is at a commit, extracted there)
 pub fn mounts_with(
     project_file: &Path,
     at: Option<&str>,
@@ -358,7 +358,7 @@ fn walk<'a>(project_file: &Path, at: Option<&str>, source: &'a mut dyn FnMut(Pat
     Ok(walk)
 }
 
-/// How many project files deep a `$path` chain can go, as roblox-ui-renderer's cli/rojo.mjs stops
+/// How many project files deep a `$path` chain can go, as r-interface's cli/rojo.mjs stops
 const MAX_PROJECT_NESTING: usize = 32;
 
 /// `file` as the cycle check compares it: its real path, when it has one
@@ -625,7 +625,7 @@ mod tests {
     use super::*;
 
     fn temp_dir(name: &str) -> PathBuf {
-        let dir = std::env::temp_dir().join(format!("ree-rojo-{name}-{}", std::process::id()));
+        let dir = std::env::temp_dir().join(format!("r-engine-rojo-{name}-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(&dir).unwrap();
         dir

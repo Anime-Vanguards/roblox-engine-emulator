@@ -52,34 +52,34 @@ pub fn profile_of(counters_wanted: &[&protocol::Known]) -> String {
     }
     format!(
         r#"<?xml version="1.0" encoding="utf-8"?>
-<WindowsPerformanceRecorder Version="1.0" Author="ree-hw-counters" Comments="Registers the AMD counters ree's hardware-counter profiles read">
+<WindowsPerformanceRecorder Version="1.0" Author="r-engine-hw-counters" Comments="Registers the AMD counters r-engine's hardware-counter profiles read">
   <Profiles>
-    <SystemCollector Id="ReeSystemCollector" Name="ree counters registration">
+    <SystemCollector Id="REngineSystemCollector" Name="r-engine counters registration">
       <BufferSize Value="64"/>
       <Buffers Value="16"/>
     </SystemCollector>
-    <SystemProvider Id="ReeSystemProvider">
+    <SystemProvider Id="REngineSystemProvider">
       <Keywords>
         <Keyword Value="CSwitch"/>
       </Keywords>
     </SystemProvider>
-    <MicroArchitecturalConfig Id="ReeCounters" Strict="true">
+    <MicroArchitecturalConfig Id="REngineCounters" Strict="true">
       <ProfileSources Architecture="AMD" Description="AMD Family 1Ah: retire stalls, the L1 data cache's miss buffer, demand fills by source, load-store dispatch">
 {sources}      </ProfileSources>
     </MicroArchitecturalConfig>
-    <HardwareCounter Id="ReeHardwareCounter" Strict="true">
-      <MicroArchitecturalConfigId Value="ReeCounters"/>
+    <HardwareCounter Id="REngineHardwareCounter" Strict="true">
+      <MicroArchitecturalConfigId Value="REngineCounters"/>
       <Counters>
 {counters}      </Counters>
       <Events>
         <Event Value="CSwitch"/>
       </Events>
     </HardwareCounter>
-    <Profile Id="ReeCounters.Verbose.Memory" Name="ReeCounters" Description="Registers the counters ree reads" LoggingMode="Memory" DetailLevel="Verbose">
+    <Profile Id="REngineCounters.Verbose.Memory" Name="REngineCounters" Description="Registers the counters r-engine reads" LoggingMode="Memory" DetailLevel="Verbose">
       <Collectors>
-        <SystemCollectorId Value="ReeSystemCollector">
-          <SystemProviderId Value="ReeSystemProvider"/>
-          <HardwareCounterId Value="ReeHardwareCounter"/>
+        <SystemCollectorId Value="REngineSystemCollector">
+          <SystemProviderId Value="REngineSystemProvider"/>
+          <HardwareCounterId Value="REngineHardwareCounter"/>
         </SystemCollectorId>
       </Collectors>
     </Profile>
@@ -154,7 +154,7 @@ pub fn ensure(wanted: &[String], notes: &mut Vec<String>) -> Result<(), String> 
     let unregistered: Vec<&protocol::Known> = protocol::KNOWN.iter().filter(|known| known.custom.is_some() && !offered(&list, known.source)).collect();
     let path = own_folder()?.join("counters.wprp");
     std::fs::write(&path, profile_of(&unregistered)).map_err(|error| format!("writing {}: {error}", path.display()))?;
-    let code = run_wpr(&format!("-profiledetails \"{}!ReeCounters\"", path.display()))?;
+    let code = run_wpr(&format!("-profiledetails \"{}!REngineCounters\"", path.display()))?;
     let list = etw::sources()?;
     let still: Vec<&str> = wanted.iter().filter(|name| !offered(&list, name)).map(|name| name.as_str()).collect();
     if !still.is_empty() {
@@ -174,16 +174,16 @@ mod tests {
     #[test]
     fn the_profile_defines_every_custom_counter() {
         let text = profile();
-        assert!(text.contains(r#"<ProfileSource Name="ReeL2Misses" Event="0x43" Unit="0xFE" Interval="0x02000003"/>"#), "{text}");
-        assert!(text.contains(r#"<ProfileSource Name="ReeL1dAccesses" Event="0x29" Unit="0x07""#));
-        assert!(text.contains(r#"<ProfileSource Name="ReeLoadStallCycles" Event="0xD6" Unit="0xA2""#), "{text}");
-        assert!(text.contains(r#"<ProfileSource Name="ReeMabOccupancy" Event="0x5F" Unit="0x00""#), "{text}");
-        assert!(text.contains(r#"<ProfileSource Name="ReeMabAllocs" Event="0x41" Unit="0x0F""#), "{text}");
-        assert!(text.contains(r#"<Counter Value="ReeLlcMisses"/>"#));
+        assert!(text.contains(r#"<ProfileSource Name="REngineL2Misses" Event="0x43" Unit="0xFE" Interval="0x02000003"/>"#), "{text}");
+        assert!(text.contains(r#"<ProfileSource Name="REngineL1dAccesses" Event="0x29" Unit="0x07""#));
+        assert!(text.contains(r#"<ProfileSource Name="REngineLoadStallCycles" Event="0xD6" Unit="0xA2""#), "{text}");
+        assert!(text.contains(r#"<ProfileSource Name="REngineMabOccupancy" Event="0x5F" Unit="0x00""#), "{text}");
+        assert!(text.contains(r#"<ProfileSource Name="REngineMabAllocs" Event="0x41" Unit="0x0F""#), "{text}");
+        assert!(text.contains(r#"<Counter Value="REngineLlcMisses"/>"#));
         assert!(text.contains(r#"Architecture="AMD""#));
         let stall = protocol::known("load-stall-cycles").unwrap();
         let some = profile_of(&[stall]);
-        assert!(some.contains("ReeLoadStallCycles") && !some.contains("ReeL2Misses"), "{some}");
+        assert!(some.contains("REngineLoadStallCycles") && !some.contains("REngineL2Misses"), "{some}");
     }
 
     #[test]

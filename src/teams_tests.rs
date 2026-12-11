@@ -11,14 +11,14 @@ use crate::{
 /// A scratch folder of its own for a test
 fn scratch(name: &str) -> PathBuf {
     let nanos = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_nanos();
-    let dir = std::env::temp_dir().join(format!("ree-teams-{name}-{}-{nanos}", std::process::id()));
+    let dir = std::env::temp_dir().join(format!("r-engine-teams-{name}-{}-{nanos}", std::process::id()));
     std::fs::create_dir_all(&dir).unwrap();
     dir
 }
 
 /// `ree run` of `harness` with `extra` arguments, in an empty project: the output as `side kind: message` lines (side `-`
 /// outside a loopback run), none of which may be an error
-fn run_ree(name: &str, harness: &str, extra: &[&str]) -> Vec<String> {
+fn run_r_engine(name: &str, harness: &str, extra: &[&str]) -> Vec<String> {
     let dir = scratch(name);
     let file = dir.join(format!("{name}.luau"));
     std::fs::write(&file, harness).unwrap();
@@ -126,7 +126,7 @@ fn a_server_gives_each_joining_player_the_auto_assignable_team_with_the_fewest_p
 	end
 	print("counts " .. table.concat(Counts, " "))
 "#);
-    let lines = printed(&run_ree("spread", &harness, &["--mode", "play", "--run-context", "server"]));
+    let lines = printed(&run_r_engine("spread", &harness, &["--mode", "play", "--run-context", "server"]));
     for wanted in [
         "joining team=Zeta color=Bright blue neutral=false",
         "events Zeta.PlayerAdded P1 / PlayerAdded P1 team=Zeta color=Bright blue neutral=false / Alpha.PlayerAdded P2 / PlayerAdded P2 team=Alpha color=Bright yellow neutral=false / Mid.PlayerAdded P3 / PlayerAdded P3 team=Mid color=Bright red neutral=false / Kappa.PlayerAdded P4 / PlayerAdded P4 team=Kappa color=Lime green neutral=false / Zeta.PlayerAdded P5 / PlayerAdded P5 team=Zeta color=Bright blue neutral=false",
@@ -158,7 +158,7 @@ fn a_joining_player_stays_neutral_without_an_auto_assignable_team() {
 	task.wait()
 	print("late third " .. State(Third))
 "#);
-    let lines = printed(&run_ree("neutral", &harness, &["--mode", "play", "--run-context", "server"]));
+    let lines = printed(&run_r_engine("neutral", &harness, &["--mode", "play", "--run-context", "server"]));
     for wanted in [
         "no teams team=nil color=White neutral=true",
         "fixed only team=nil color=White neutral=true",
@@ -219,7 +219,7 @@ fn a_players_team_follows_its_team_color_and_neutral() {
 	print("outside players " .. tostring(select(2, pcall(function() return Instance.new("Team"):GetPlayers() end))))
 	print("red players " .. #Red:GetPlayers() .. " twin players " .. #Twin:GetPlayers())
 "#);
-    let lines = printed(&run_ree("links", &harness, &["--mode", "play"]));
+    let lines = printed(&run_r_engine("links", &harness, &["--mode", "play"]));
     for wanted in [
         "start team=nil color=White neutral=true | ",
         "team red team=Red color=Bright red neutral=false | TeamColor Neutral Red.PlayerAdded Team",
@@ -274,7 +274,7 @@ fn a_loopback_client_works_its_players_team_out_from_what_the_server_sends() {
 	print("client end " .. State(Player) .. " | " .. table.concat(Events, " / "))
 "#
     );
-    let lines = run_ree("loopback", &harness, &["--run-context", "loopback"]);
+    let lines = run_r_engine("loopback", &harness, &["--run-context", "loopback"]);
     for wanted in [
         "server print: joined team=Red color=Bright red neutral=false",
         "client print: first team=Red color=Bright red neutral=false",
@@ -301,8 +301,8 @@ fn a_client_only_runs_local_player_has_the_team_its_server_would_give() {
 	task.wait()
 	print("fired " .. Fired)
 "#);
-    let play = printed(&run_ree("client-play", &harness, &["--mode", "play", "--mount", "Teams={dir}/teams"]));
+    let play = printed(&run_r_engine("client-play", &harness, &["--mode", "play", "--mount", "Teams={dir}/teams"]));
     assert_eq!(play, ["first team=Red color=Bright red neutral=false", "teams 2", "fired 0"], "{play:#?}");
-    let edit = printed(&run_ree("client-edit", &harness, &["--mode", "edit", "--mount", "Teams={dir}/teams"]));
+    let edit = printed(&run_r_engine("client-edit", &harness, &["--mode", "edit", "--mount", "Teams={dir}/teams"]));
     assert_eq!(edit, ["first team=nil color=White neutral=true", "teams 2", "fired 0"], "{edit:#?}");
 }

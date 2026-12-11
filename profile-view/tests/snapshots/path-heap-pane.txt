@@ -1,4 +1,4 @@
- ◆ ree profile   ✓ run ok · Fixture.luau · 120 frames · 2.00 s                                     Studio work 13.20 ms
+ ◆ r-engine profile   ✓ run ok · Fixture.luau · 120 frames · 2.00 s                                Studio work 13.20 ms
   1 Overview  2 Flame  3 Calls  4 Source  5 Alloc  6 Heap  7 Timeline  8 Caches  9 Issues  d Diff  c Compare
 ╭ Heap  3 snapshots · ←→ ──────────────────────────────────────────────────────────────────────────────────────────────╮
 │  start · frame 0 · 500.0 KB  →  steady · frame 20 · 1.00 MB +524.0 KB  →  end · frame 120 · 3.50 MB +2.50 MB         │

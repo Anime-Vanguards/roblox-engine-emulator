@@ -1,7 +1,7 @@
 //! What a library user wrote against main's public API keeps compiling: an exhaustive `ScriptSource` literal (its six fields) and
 //! moving `options` out of an owned `Engine` (nothing the engine keeps for itself makes it a type with a drop of its own).
 
-use roblox_engine_emulator::{Engine, Options, dom::ScriptSource};
+use r_engine::{Engine, Options, dom::ScriptSource};
 
 /// An owned Engine gives up its options by a move
 fn options_of(engine: Engine) -> Options {

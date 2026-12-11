@@ -19,7 +19,7 @@ fn environments(lua: &Lua, engine: &std::rc::Rc<Engine>) -> Vec<(&'static str, L
     let forged = |vm: LuaValue| {
         let env = lua.create_table().unwrap();
         let meta = lua.create_table().unwrap();
-        meta.raw_set("ree.vm", vm).unwrap();
+        meta.raw_set("r-engine.vm", vm).unwrap();
         meta.raw_set("__index", lua.globals()).unwrap();
         env.set_metatable(Some(meta)).unwrap();
         LuaValue::Table(env)
@@ -263,16 +263,16 @@ fn the_realm_table_lives_and_goes_with_its_luau_state() {
     }
     let second = emulator();
     let lua = &*second.lua;
-    assert!(lua.named_registry_value::<Option<LuaTable>>("ree.realms").unwrap().is_none(), "a new VM has no realm table of its own yet");
+    assert!(lua.named_registry_value::<Option<LuaTable>>("r-engine.realms").unwrap().is_none(), "a new VM has no realm table of its own yet");
     let script = second.engine.world().workspace;
     let actor = super::modules::environment_in(lua, &second.engine, script, Vm::Actor(5)).unwrap();
-    let realms: LuaTable = lua.named_registry_value("ree.realms").unwrap();
+    let realms: LuaTable = lua.named_registry_value("r-engine.realms").unwrap();
     assert_eq!(realms.pairs::<LuaValue, LuaValue>().count(), 1, "the new VM's realm table holds its own metatable alone");
     for (env, expected) in [(LuaValue::Table(actor), (Vm::Actor(5), false))].into_iter().chain(
         (0..64).map(|_| {
             let env = lua.create_table().unwrap();
             let meta = lua.create_table().unwrap();
-            meta.raw_set("ree.vm", 3).unwrap();
+            meta.raw_set("r-engine.vm", 3).unwrap();
             env.set_metatable(Some(meta)).unwrap();
             (LuaValue::Table(env), (Vm::Game, false))
         }),

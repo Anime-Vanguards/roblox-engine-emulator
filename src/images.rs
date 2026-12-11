@@ -198,7 +198,7 @@ mod tests {
     fn save_does_not_overwrite_existing_snapshot_from_reused_pid() {
         let pid = std::process::id();
         let unique = SystemTime::now().duration_since(SystemTime::UNIX_EPOCH).unwrap_or_default().as_nanos();
-        let root = std::env::temp_dir().join(format!("ree-images-pid-reuse-{pid}-{unique}"));
+        let root = std::env::temp_dir().join(format!("r-engine-images-pid-reuse-{pid}-{unique}"));
         std::fs::create_dir_all(&root).unwrap();
         let engine = Engine::new(Options { repo: root.clone(), ..Options::default() }).unwrap();
         let directory = crate::state_dir(&engine.options.repo).join("editable-images");
@@ -235,7 +235,7 @@ mod tests {
     #[test]
     fn create_snapshot_advances_past_colliding_indices() {
         let unique = SystemTime::now().duration_since(SystemTime::UNIX_EPOCH).unwrap_or_default().as_nanos();
-        let dir = std::env::temp_dir().join(format!("ree-images-create-new-{}-{unique}", std::process::id()));
+        let dir = std::env::temp_dir().join(format!("r-engine-images-create-new-{}-{unique}", std::process::id()));
         std::fs::create_dir_all(&dir).unwrap();
         let first = dir.join("4242-0.png");
         let second = dir.join("4242-1.png");

@@ -95,11 +95,11 @@ export function collect(records, { repo, commit, measured = new Date().toISOStri
 	categories.push(...physicsCategories(join(records, 'physics')));
 
 	// (the results file goes with this commit's data alone: build.mjs refuses any other)
-	const data = { schema: 1, engine: 'ree', repo, commit, version, measured, categories };
+	const data = { schema: 1, engine: 'r-engine', repo, commit, version, measured, categories };
 	const results = {};
 	if (Object.keys(scripts).length) results.scripts = scripts;
 	if (Object.keys(networking.results).length) results.networking = networking.results;
-	return { data, results: { schema: 1, engine: 'ree', commit, categories: results } };
+	return { data, results: { schema: 1, engine: 'r-engine', commit, categories: results } };
 }
 
 // The Networking category: the probes whose results are what crosses between a server and its clients (a remote's values,
@@ -160,7 +160,7 @@ export function networkingCategory(rows) {
 			const paired = probe.startsWith('loopback/');
 			const base = paired ? probe.slice('loopback/'.length) : probe;
 			const path = `${PARITY}/probes/${probe}.luau`;
-			if (rendered(path)) throw new Error(`collect: the Networking probe ${probe} draws through rur, which CI cannot score`);
+			if (rendered(path)) throw new Error(`collect: the Networking probe ${probe} draws through r-interface, which CI cannot score`);
 			const runs = (paired ? ['loopback'] : ['client', 'server']).map((set) => [set, bySet[set]?.get(base)]).filter(([, row]) => row);
 			if (runs.length === 0) throw new Error(`collect: the Networking probe ${probe} has no record: renamed, removed or not captured?`);
 			group.total++;

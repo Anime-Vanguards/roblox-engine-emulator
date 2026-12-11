@@ -1,5 +1,5 @@
 {
-	"rule": "lags at frames where the remote view moves and the owner travels at least 0.03 stud a frame; lo/hi = p5 - 1 and p95 + 1; server = the server's view trails (client-owned bodies), client = the client's view trails, in each side's own frames, as Studio counts them (its client case starts about 3 frames after the server's; ree starts both together until it has a receive buffer); scenes: each take's measured lags as min-median-max",
+	"rule": "lags at frames where the remote view moves and the owner travels at least 0.03 stud a frame; lo/hi = p5 - 1 and p95 + 1; server = the server's view trails (client-owned bodies), client = the client's view trails, in each side's own frames, as Studio counts them (its client case starts about 3 frames after the server's; r-engine starts both together until it has a receive buffer); scenes: each take's measured lags as min-median-max",
 	"nextgen": {
 		"server": {
 			"lo": 14,

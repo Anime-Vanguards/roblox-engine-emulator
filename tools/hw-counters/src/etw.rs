@@ -23,8 +23,8 @@ use crate::{
 
 /// The sessions' names: the service runs one at a time, shared by its clients, and stops one of its name a crash left
 /// (`serve` in a console has a name of its own, so it never stops the service's)
-pub const SESSION_NAME: &str = "ree-hw-counters";
-pub const CONSOLE_SESSION_NAME: &str = "ree-hw-counters-console";
+pub const SESSION_NAME: &str = "r-engine-hw-counters";
+pub const CONSOLE_SESSION_NAME: &str = "r-engine-hw-counters-console";
 const KERNEL_LOGGER_NAME: &str = "NT Kernel Logger";
 
 /// Stops a session of the service's name that a crash left running
@@ -325,7 +325,7 @@ fn spawn_consumer(name: &str, collector: &Arc<Mutex<Collector>>, trace: &Arc<Mut
     let (trace, consumer_name) = (trace.clone(), name.to_string());
     let context = Arc::as_ptr(collector) as usize;
     let consumer = std::thread::Builder::new()
-        .name("ree-hw-counters-consumer".into())
+        .name("r-engine-hw-counters-consumer".into())
         .spawn(move || {
             let mut name = ffi::wide(&consumer_name);
             let mut logfile: ffi::EventTraceLogfile = unsafe { std::mem::zeroed() };
@@ -779,7 +779,7 @@ mod tests {
     #[test]
     fn a_drain_delivers_what_a_session_that_goes_on_has_written() {
         let stamp = crate::client::qpc() as u64;
-        let name = format!("ree-hw-counters-drain-{}-{stamp:x}", std::process::id());
+        let name = format!("r-engine-hw-counters-drain-{}-{stamp:x}", std::process::id());
         let session_guid = ffi::Guid { data1: stamp as u32, data2: (stamp >> 32) as u16, data3: std::process::id() as u16, data4: [0x5e, 0x55, 0x10, 0x4e, 0xd2, 0xa1, 0x17, 0x28] };
         let mut start = properties(Logger::System, &name);
         start.properties.wnode.guid = session_guid;
@@ -858,7 +858,7 @@ mod tests {
     #[test]
     fn a_real_time_session_reads_back_through_the_consumers_layouts() {
         let stamp = crate::client::qpc() as u64;
-        let name = format!("ree-hw-counters-test-{}-{stamp:x}", std::process::id());
+        let name = format!("r-engine-hw-counters-test-{}-{stamp:x}", std::process::id());
         let session_guid = ffi::Guid { data1: stamp as u32, data2: (stamp >> 32) as u16, data3: std::process::id() as u16, data4: [0xa1, 0xb2, 0xc3, 0xd4, 0xe5, 0xf6, 0x17, 0x28] };
         let provider = ffi::Guid { data1: (stamp >> 7) as u32 ^ 0x5a5a_5a5a, ..session_guid };
         let mut start = properties(Logger::System, &name);

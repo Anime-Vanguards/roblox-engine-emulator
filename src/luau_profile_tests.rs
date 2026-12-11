@@ -42,7 +42,7 @@ fn read(path: &std::path::Path) -> Vec<(String, u64)> {
 /// Runs [`PROBE`] under an allocation profile taking one sample per `step` bytes.
 fn profile(step: u64) -> Profile {
     let stamp = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_nanos();
-    let path = std::env::temp_dir().join(format!("ree-alloc-profile-{}-{step}-{stamp}", std::process::id()));
+    let path = std::env::temp_dir().join(format!("r-engine-alloc-profile-{}-{step}-{stamp}", std::process::id()));
     let lua = Lua::new();
     luau_profile::begin_allocations(path.clone(), step);
     let guard = luau_profile::ProfileGuard;
@@ -139,7 +139,7 @@ fn the_engine_step_has_its_own_row_in_the_host_time_profile() {
         }
     }
     let stamp = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_nanos();
-    let path = std::env::temp_dir().join(format!("ree-time-profile-{}-{stamp}", std::process::id()));
+    let path = std::env::temp_dir().join(format!("r-engine-time-profile-{}-{stamp}", std::process::id()));
     let lua = Lua::new();
     assert!(luau_profile::begin_time_at(path.clone(), false, false));
     let guard = luau_profile::ProfileGuard;
@@ -159,7 +159,7 @@ fn the_engine_step_has_its_own_row_in_the_host_time_profile() {
     let text = std::fs::read_to_string(&path).expect("profile");
     let _ = std::fs::remove_file(&path);
     let weight = |needle: &str| -> u64 { text.lines().filter(|line| line.contains(needle)).map(|line| line.rsplit_once(' ').unwrap().1.parse::<u64>().unwrap()).sum() };
-    let (engine, after, control) = (weight("(ree engine step: probe)"), weight(";handler after:"), weight(";handler control:") + weight("control:1"));
+    let (engine, after, control) = (weight("(r-engine engine step: probe)"), weight(";handler after:"), weight(";handler control:") + weight("control:1"));
     assert!(engine >= 20, "the engine step booked {engine} ticks\n{text}");
     assert!(after * 4 < engine, "the handler after the step carries {after} ticks of it\n{text}");
     assert!(control >= 20, "the control, native time in the handler's own call, carries {control} ticks\n{text}");
@@ -173,7 +173,7 @@ fn memory_readings(kinds: Option<crate::profiler::Kinds>) -> Vec<String> {
     let lua = Lua::new();
     engine_lua::start(&lua, &engine).expect("start");
     engine_lua::modules::interpret_all(&lua, &engine);
-    let out = std::env::temp_dir().join(format!("ree-hook-readings-{}-{}", std::process::id(), std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_nanos()));
+    let out = std::env::temp_dir().join(format!("r-engine-hook-readings-{}-{}", std::process::id(), std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_nanos()));
     let session = kinds.map(|kinds| crate::profiler::Session::begin(crate::profiler::Config { print: false, ..crate::profiler::Config::new(kinds, out.clone()) }));
     luau_profile::install(&lua);
     let run = |source: &str| {
@@ -230,7 +230,7 @@ fn hooking_the_vm_for_a_profile_leaves_what_a_script_reads_of_memory_as_it_was()
 fn a_started_profile_holds_the_profile_lock_until_its_guard_drops() {
     use std::sync::TryLockError;
     let stamp = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_nanos();
-    let path = std::env::temp_dir().join(format!("ree-lock-profile-{}-{stamp}", std::process::id()));
+    let path = std::env::temp_dir().join(format!("r-engine-lock-profile-{}-{stamp}", std::process::id()));
     luau_profile::begin_allocations(path.clone(), 1024);
     let guard = luau_profile::ProfileGuard;
     let blocked = std::thread::spawn(|| matches!(luau_profile::TEST_LOCK.try_lock(), Err(TryLockError::WouldBlock))).join().unwrap();

@@ -29,7 +29,7 @@ local function Raise(Message)
 		local Source, Line = debug.info(Level, "sl")
 		if Source == nil then
 			break
-		elseif Source ~= "[C]" and string.sub(Source, 1, 4) ~= "rur." then
+		elseif Source ~= "[C]" and string.sub(Source, 1, 12) ~= "r-interface." then
 			error(`{Source}:{Line}: {Message}`, 0)
 		end
 	end
@@ -139,7 +139,7 @@ local STACK_LIMIT = 300
 -- ree's guard on a copy (lua/bindable.rs COPY_VALUES): the values Data and Converted walk at most in one value, each array
 -- slot and dictionary entry counted, a table each time it appears
 local COPY_VALUES = 4194304
-local PAST_GUARD = `ree: this copy would make more than {COPY_VALUES} values (a table is copied once for each place it appears)`
+local PAST_GUARD = `r-engine: this copy would make more than {COPY_VALUES} values (a table is copied once for each place it appears)`
 
 -- The conversion's errors in a table at Height that Data stopped short of (it ends at the first thing it cannot store),
 -- walked as the conversion walks it: an array to its border, anything else by its pairs. Walk: Ancestors (the tables it is

@@ -50,7 +50,7 @@ fn record(set: &str, rows: &[Row]) {
 fn scratch_dir(label: &str) -> PathBuf {
     let nanos = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_nanos();
     let seq = SCRATCH_SEQ.fetch_add(1, Ordering::Relaxed);
-    let dir = std::env::temp_dir().join(format!("ree-parity-{label}-{}-{nanos}-{seq}", std::process::id()));
+    let dir = std::env::temp_dir().join(format!("r-engine-parity-{label}-{}-{nanos}-{seq}", std::process::id()));
     std::fs::create_dir_all(&dir).unwrap();
     dir
 }
@@ -125,7 +125,7 @@ fn run_batch_once(scratch: &Path, jobs: &[serde_json::Value], workers: Option<us
         None => serde_json::json!({ "jobs": ordered }),
     };
     std::fs::write(&batch_file, serde_json::to_string(&spec).unwrap()).unwrap();
-    let done = Command::new(env!("CARGO_BIN_EXE_ree"))
+    let done = Command::new(env!("CARGO_BIN_EXE_r-engine"))
         .args(["run", "--batch"])
         .arg(&batch_file)
         .env("R_INTERFACE_STATE_DIR", scratch.join("state"))

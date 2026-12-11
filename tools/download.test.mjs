@@ -117,6 +117,6 @@ test("tools/vendor.mjs downloads only through it, its pinned archives checked, a
 	assert.doesNotMatch(vendor, /\bfetch\(/);
 	assert.match(vendor, /await download\(url, \{ sha256, name: file \}\)/);
 	const server = await serve(t, 200);
-	await download(server.url, { headers: { "User-Agent": "ree-vendor" } });
-	assert.deepEqual(server.requests, ["ree-vendor"]);
+	await download(server.url, { headers: { "User-Agent": "r-engine-vendor" } });
+	assert.deepEqual(server.requests, ["r-engine-vendor"]);
 });

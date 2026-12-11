@@ -12,7 +12,7 @@ import { here, digest } from "../scenario.mjs";
 
 export const reductionVersion = digest(fs.readFileSync(new URL("./reduce.mjs", import.meta.url), "utf8").replace(/\r\n/g, "\n"));
 
-const help = `node tools/physics/fuzz/run.mjs <round|minimize|promote|audit> --out <round directory> --ree <executable>
+const help = `node tools/physics/fuzz/run.mjs <round|minimize|promote|audit> --out <round directory> --r-engine <executable>
   generate  --seed <uint32> [--out <recorded round> | --weights <previous ranked.json>]
   round     --seed <first uint32> --count <number> [--weights <previous ranked.json>] [--recorded-only]
   minimize  [--limit <number of divergent seeds>] [--first <seed to reduce first>] [--recorded-only]
@@ -32,9 +32,9 @@ function options(args) {
 		if (k === "--allow-legacy") { opt.allowLegacy = true; continue; }
 		if (k === "--recorded-only" && (command === "round" || command === "minimize")) { opt.recordedOnly = true; continue; }
 		if (k === "--first" && command !== "minimize") throw new Error("--first selects a seed for minimize");
-		if (!["--seed", "--count", "--batch", "--limit", "--first", "--out", "--ree", "--raw", "--weights", "--revision"].includes(k) ||
+		if (!["--seed", "--count", "--batch", "--limit", "--first", "--out", "--r-engine", "--raw", "--weights", "--revision"].includes(k) ||
 			!argv[i + 1] || argv[i + 1].startsWith("--")) throw new Error("Invalid option " + k);
-		opt[k.slice(2)] = argv[++i];
+		opt[k.slice(2).replace(/-(\w)/g, (_, c) => c.toUpperCase())] = argv[++i];
 	}
 	for (const [k, lo, hi] of [["batch", 1, 256], ["count", 1, 0x100000000], ["seed", 0, 0xffffffff], ["first", 0, 0xffffffff], ["limit", 1, 0x100000000]]) {
 		if (k === "first" && opt.first === undefined) continue;
@@ -43,7 +43,7 @@ function options(args) {
 		if (!Number.isSafeInteger(opt[k]) || opt[k] < lo || opt[k] > hi) throw new Error("Invalid --" + k);
 	}
 	if (command === "round" && opt.seed + opt.count > 0x100000000) throw new Error("Seed range exceeds uint32");
-	if (command !== "generate" && (!opt.out || !opt.ree)) throw new Error(help);
+	if (command !== "generate" && (!opt.out || !opt.rEngine)) throw new Error(help);
 	if (command === "audit" && !/^[a-f\d]{7,40}$/.test(opt.revision ?? "")) throw new Error("Supply the source commit of the audit executable with --revision");
 	return opt;
 }
@@ -93,7 +93,7 @@ function round(h, opt) {
 		console.log(`Ranked ${result.scored}/${scenes.length} seeds against ${h.info.engine}.`);
 	}
 	const result = save();
-	if (result.scored !== scenes.length) throw new Error(`${scenes.length - result.scored} seeds need valid paired captures or a successful ree run. Resume this round to retry.`);
+	if (result.scored !== scenes.length) throw new Error(`${scenes.length - result.scored} seeds need valid paired captures or a successful r-engine run. Resume this round to retry.`);
 }
 
 export function selectReductions(ranked, recipe, opt) {
@@ -328,7 +328,7 @@ export async function main(args) {
 		process.stdout.write(render(generate(opt.seed, weights, recipe?.version)));
 		return;
 	}
-	const h = new Harness(opt.out, opt.ree, opt.allowLegacy, opt.raw, opt.batch);
+	const h = new Harness(opt.out, opt.rEngine, opt.allowLegacy, opt.raw, opt.batch);
 	await withRunLock(h.out, !opt.recordedOnly && opt.command !== "audit", async () => {
 		h.identify();
 		if (opt.command === "round") round(h, opt);

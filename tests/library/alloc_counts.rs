@@ -62,15 +62,15 @@ fn peak_during(work: impl FnOnce()) -> i64 {
 }
 
 /// Runs a synchronous measurement or witness and propagates script assertions.
-fn run(emulator: &roblox_engine_emulator::Emulator, name: &str, source: &str) {
-    use roblox_engine_emulator::lua::globals::CallOutcome;
+fn run(emulator: &r_engine::Emulator, name: &str, source: &str) {
+    use r_engine::lua::globals::CallOutcome;
     if let CallOutcome::Failed(message, trace) = emulator.run(name, source).unwrap().outcome().unwrap() {
         panic!("{name} failed: {message}\n{}", trace.unwrap_or_default());
     }
 }
 
 mod loopback_alloc {
-    use roblox_engine_emulator::{Emulator, Engine, Options, RunContext, loopback, mount::ProjectSpec};
+    use r_engine::{Emulator, Engine, Options, RunContext, loopback, mount::ProjectSpec};
 
     use super::{allocations, live, run};
 
@@ -194,7 +194,7 @@ mod loopback_alloc {
     #[test]
     fn multi_client_idle_loopback_frame_allocates_nothing_of_its_own() {
         let (server, client) = (plain(RunContext::Server), plain(RunContext::Client));
-        let profile = |id: u64| roblox_engine_emulator::client_profile::ClientProfile::from_json(&serde_json::json!({"identity": {"userId": id}})).unwrap();
+        let profile = |id: u64| r_engine::client_profile::ClientProfile::from_json(&serde_json::json!({"identity": {"userId": id}})).unwrap();
         let mut opts = options(RunContext::Loopback);
         opts.profile = profile(1);
         opts.roster = vec![profile(2), profile(3)];
@@ -376,7 +376,7 @@ mod loopback_alloc {
 }
 
 mod query_memory {
-    use roblox_engine_emulator::{Emulator, Engine, Options, mount::ProjectSpec};
+    use r_engine::{Emulator, Engine, Options, mount::ProjectSpec};
 
     use super::{peak_during, run};
 

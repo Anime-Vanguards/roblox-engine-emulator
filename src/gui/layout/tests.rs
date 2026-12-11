@@ -1,6 +1,6 @@
 //! Layout tests through the script API of what needs no font: frames, lists, grids, pages, canvases, AutomaticSize, UIScale,
 //! the top bar's band, the lazy layout's prices and the layout's caches. Expected values were recorded from the Luau runtime
-//! (the reference) running the same script. Text laid out with a host's fonts is the host's to test (roblox-ui-renderer's
+//! (the reference) running the same script. Text laid out with a host's fonts is the host's to test (r-interface's
 //! layout tests run this layout with its text engine).
 
 use std::rc::Rc;

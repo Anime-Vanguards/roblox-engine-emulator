@@ -8,7 +8,7 @@ import { createHash } from "node:crypto";
 import { after, describe, test } from "node:test";
 import { realPath } from "../tools/release/common.mjs";
 import { pixelPng, removeTestFolder, servedRun, startManualService, stopServices } from "../tools/release/smoke.mjs";
-import { installRee, removeStage } from "./install.mjs";
+import { installREngine, removeStage } from "./install.mjs";
 
 const WINDOWS = process.platform === "win32";
 const CONCURRENCY = os.availableParallelism() >= 8 ? Math.min(6, Math.floor(os.availableParallelism() / 4)) : 1;
@@ -56,10 +56,10 @@ end`;
 // environment that redirects the user folders into it
 function checkFolder() {
 	// the real path of the temp folder: ree reports paths with links resolved, and the checks compare against them
-	const root = realPath(fs.mkdtempSync(path.join(os.tmpdir(), "ree-service-cache-")));
-	const executable = path.join(root, WINDOWS ? "ree.exe" : "ree");
+	const root = realPath(fs.mkdtempSync(path.join(os.tmpdir(), "r-engine-service-cache-")));
+	const executable = path.join(root, WINDOWS ? "r-engine.exe" : "r-engine");
 	// (a hard link to the staged ree: tests/install.mjs)
-	installRee(executable);
+	installREngine(executable);
 	const inputs = path.join(root, "inputs");
 	const project = path.join(root, "project");
 	for (const dir of [inputs, project, path.join(root, "temp")]) fs.mkdirSync(dir);
@@ -94,20 +94,20 @@ function check(name, body) {
 			assert.ifError(result.error);
 			return result;
 		};
-		const ree = async (args, cwd) => {
+		const rEngine = async (args, cwd) => {
 			const result = await run(args, cwd);
 			assert.equal(result.status, 0, result.stderr || result.stdout);
 			return result.stdout;
 		};
 		let passed = false;
 		try {
-			await body({ root, inputs, project, env, ree, run, executable });
+			await body({ root, inputs, project, env, rEngine, run, executable });
 			passed = true;
 		} finally {
 			// Bootstrap failures have no usable state folder and cannot have started a service. A failure to stop one keeps
 			// the folder, and fails the check only if its own body had passed.
 			try {
-				if (env.LOCALAPPDATA || env.HOME || env.R_INTERFACE_STATE_DIR || env.R_INTERFACE_CACHE_DIR) await stopServices(ree);
+				if (env.LOCALAPPDATA || env.HOME || env.R_INTERFACE_STATE_DIR || env.R_INTERFACE_CACHE_DIR) await stopServices(rEngine);
 			} catch (error) {
 				console.error(`service cleanup failed; files kept at ${root}: ${error.message}`);
 				if (passed) throw error;
@@ -136,8 +136,8 @@ function contentsOf(root, writable = []) {
 }
 
 // The records of the running services, one per line of `serve --status` (no line when none runs)
-async function runningServices(ree, cwd) {
-	return (await ree(["serve", "--status"], cwd)).trim().split("\n").filter(Boolean).map(JSON.parse);
+async function runningServices(rEngine, cwd) {
+	return (await rEngine(["serve", "--status"], cwd)).trim().split("\n").filter(Boolean).map(JSON.parse);
 }
 
 const VARIANTS ='return { sizes = {1}, variants = {{name = "one", run = function(n) return n end}} }';
@@ -145,15 +145,15 @@ const MISSING_CACHE_ERROR = "cannot find a per-user cache folder; set R_INTERFAC
 
 // Where the per-user cache of ree is on this platform, given the redirected user folders in `env`
 function perUserCache(env) {
-	if (process.platform === "win32") return path.join(env.LOCALAPPDATA, "ree");
-	if (process.platform === "darwin") return path.join(env.HOME, "Library/Caches/ree");
-	return path.join(env.HOME, ".cache/ree");
+	if (process.platform === "win32") return path.join(env.LOCALAPPDATA, "r-engine");
+	if (process.platform === "darwin") return path.join(env.HOME, "Library/Caches/r-engine");
+	return path.join(env.HOME, ".cache/r-engine");
 }
 
 // Stops the services of a check and then the service the check started by hand, if any
-async function stopAllServices(ree, started) {
+async function stopAllServices(rEngine, started) {
 	try {
-		await stopServices(ree);
+		await stopServices(rEngine);
 	} finally {
 		if (started) {
 			if (started.service.exitCode === null) started.service.kill();
@@ -167,20 +167,20 @@ after(removeStage);
 
 // A relative XDG_CACHE_HOME is ignored, so the cache is HOME/.cache/ree on Linux. A service normalizes its environment
 // and changes its folder, so every job it runs must still use the cache the client's environment chose.
-for (const manual of [false, true]) check(`relative XDG_CACHE_HOME keeps the per-user fallback, manual=${manual}`, async ({ root, project, env, ree, executable }) => {
+for (const manual of [false, true]) check(`relative XDG_CACHE_HOME keeps the per-user fallback, manual=${manual}`, async ({ root, project, env, rEngine, executable }) => {
 	env.XDG_CACHE_HOME = "relative";
 	const state = perUserCache(env);
 	fs.mkdirSync(path.dirname(state), { recursive: true });
 	const before = contentsOf(root, [state]);
 	const job = ["--harness", "Harness.luau", "--seconds", "0.05", "--offline"];
-	const direct = JSON.parse(await ree(["run", ...job]));
+	const direct = JSON.parse(await rEngine(["run", ...job]));
 	assert.equal(direct.errors, 0);
 	// every job leaves an image in the state it used, so the count shows which state that was
 	const images = () => fs.readdirSync(path.join(state, "editable-images")).length;
 	assert.equal(images(), 1);
 	// A lone --service call runs in the client; the next call in its burst starts the service.
 	if (!manual) {
-		const firstServiceFallback = await ree(["run", "--service", ...job]);
+		const firstServiceFallback = await rEngine(["run", "--service", ...job]);
 		assert.equal(JSON.parse(firstServiceFallback).errors, 0);
 	}
 	const imagesBeforeService = images();
@@ -189,31 +189,31 @@ for (const manual of [false, true]) check(`relative XDG_CACHE_HOME keeps the per
 		if (started) await started.listening;
 		let servicePid;
 		for (let attempt = 0; attempt < 2; attempt++) {
-			const served = JSON.parse(await servedRun(ree, ["run", "--service", ...job], servicePid ?? started?.service.pid));
+			const served = JSON.parse(await servedRun(rEngine, ["run", "--service", ...job], servicePid ?? started?.service.pid));
 			assert.equal(served.errors, 0);
 			assert.deepEqual(served.output, direct.output);
 			assert.equal(images(), imagesBeforeService + attempt + 1, "jobs keep the state chosen at service startup");
-			const services = await runningServices(ree);
+			const services = await runningServices(rEngine);
 			assert.equal(services.length, 1);
 			servicePid ??= started?.service.pid ?? services[0].pid;
 			assert.equal(services[0].pid, servicePid);
 		}
-		assert.equal(JSON.parse(await servedRun(ree, ["serve", "--warm", ...job], servicePid)).warm, true);
-		assert.equal((await runningServices(ree))[0].pid, servicePid, "warm-up finds the same service");
-		const warmServed = JSON.parse(await servedRun(ree, ["run", "--service", ...job], servicePid));
+		assert.equal(JSON.parse(await servedRun(rEngine, ["serve", "--warm", ...job], servicePid)).warm, true);
+		assert.equal((await runningServices(rEngine))[0].pid, servicePid, "warm-up finds the same service");
+		const warmServed = JSON.parse(await servedRun(rEngine, ["run", "--service", ...job], servicePid));
 		assert.equal(warmServed.errors, 0);
 		assert.deepEqual(warmServed.output, direct.output);
 		assert.equal(images(), imagesBeforeService + 3, "the warm run keeps the same state");
 		assert(fs.readdirSync(path.join(state, "record")).length > 0);
 		assert.deepEqual(contentsOf(root, [state]), before, "writes stay in the chosen per-user cache");
 	} finally {
-		await stopAllServices(ree, started);
+		await stopAllServices(rEngine, started);
 	}
 });
 
 // A failed job exits 1 through the service as it does on its own, with the same summary: the client exits with the job's
 // code. A run its script timeouts stop keeps 126 there too.
-check("a failed job exits 1 through the service with its summary", async ({ project, env, ree, run, executable }) => {
+check("a failed job exits 1 through the service with its summary", async ({ project, env, rEngine, run, executable }) => {
 	fs.writeFileSync(path.join(project, "Fails.luau"), 'return function() print("before") task.wait(0.1) error("boom") end');
 	fs.writeFileSync(path.join(project, "Spins.luau"), 'return function() game:GetService("RunService").Heartbeat:Connect(function() while true do end end) end');
 	const failing = ["--harness", "Fails.luau", "--seconds", "0.5", "--offline"];
@@ -233,12 +233,12 @@ check("a failed job exits 1 through the service with its summary", async ({ proj
 				return result.stdout;
 			};
 			// (the service ran it, not the client: it counts the job under `failed`)
-			const printed = JSON.parse(await servedRun(ree, ["run", "--service", ...job], started.service.pid, { run: exits, counted: "failed" }));
+			const printed = JSON.parse(await servedRun(rEngine, ["run", "--service", ...job], started.service.pid, { run: exits, counted: "failed" }));
 			assert.equal(printed.status, "error");
 			if (job === failing) assert.deepEqual(printed.output, summary.output);
 		}
 	} finally {
-		await stopAllServices(ree, started);
+		await stopAllServices(rEngine, started);
 	}
 });
 
@@ -252,7 +252,7 @@ for (const kind of ["work,cpu", "boundary", "environment"]) {
 		const result = await run(args);
 		assert.equal(result.status, 0, result.stderr);
 		// the user never named this folder, so the run says where the profile went
-		const profile = kind === "boundary" ? "ree-boundary.json" : "ree-profile/profile.json";
+		const profile = kind === "boundary" ? "r-engine-boundary.json" : "r-engine-profile/profile.json";
 		const output = path.join(env.R_INTERFACE_STATE_DIR, profile);
 		assert(fs.existsSync(output), `missing profile ${output}\n${result.stderr}`);
 		assert(result.stderr.includes(path.dirname(output)), result.stderr);
@@ -269,7 +269,7 @@ for (const fileInput of [false, true]) check(`profile diff and report keep unnam
 	const beforeInput = fileInput ? "before/profile.json" : "before";
 	const afterInput = fileInput ? "after/profile.json" : "after";
 	const namedOut = path.join(project, "comparison");
-	const stateOut = path.join(env.R_INTERFACE_STATE_DIR, "ree-profile");
+	const stateOut = path.join(env.R_INTERFACE_STATE_DIR, "r-engine-profile");
 	const unchanged = contentsOf(root, [env.R_INTERFACE_STATE_DIR, namedOut]);
 
 	// a diff goes to the folder `--out` names, else to state, and the command says where
@@ -295,7 +295,7 @@ for (const fileInput of [false, true]) check(`profile diff and report keep unnam
 check("checkout profile diff and report keep their host defaults", async ({ root, project, run }) => {
 	// a Cargo.lock and a Cargo.toml naming this package above the binary make it a binary in its own checkout
 	fs.writeFileSync(path.join(root, "Cargo.lock"), "");
-	fs.writeFileSync(path.join(root, "Cargo.toml"), '[package]\nname = "roblox-engine-emulator"\n');
+	fs.writeFileSync(path.join(root, "Cargo.toml"), '[package]\nname = "r-engine"\n');
 	const afterFolder = path.join(project, "after");
 	fs.writeFileSync(path.join(project, "before.json"), '{"summary":"before"}');
 	fs.mkdirSync(afterFolder);
@@ -310,7 +310,7 @@ check("checkout profile diff and report keep their host defaults", async ({ root
 	assert(fs.existsSync(path.join(afterFolder, "report.html")));
 });
 
-check("relative dump and clock paths keep their client meaning through a warm service", async ({ root, project, env, ree }) => {
+check("relative dump and clock paths keep their client meaning through a warm service", async ({ root, project, env, rEngine }) => {
 	// The paths point one folder above the project. The service runs in the state dir, two folders below the root,
 	// where the same relative names would reach cache/dump.txt and nothing for the clock.
 	env.R_INTERFACE_STATE_DIR = path.join(root, "cache/state");
@@ -322,13 +322,13 @@ check("relative dump and clock paths keep their client meaning through a warm se
 	const args = ["--harness", "Harness.luau", "--seconds", "0.01", "--offline"];
 
 	// a direct run is the reference for what the service must do
-	const direct = JSON.parse(await ree(["run", ...args]));
+	const direct = JSON.parse(await rEngine(["run", ...args]));
 	assert.equal(direct.errors, 0, JSON.stringify(direct));
 	const dump = fs.readFileSync(dumpFile, "utf8");
 	assert(dump.includes("DataModel"));
 
-	assert.equal(JSON.parse(await servedRun(ree, ["serve", "--warm", ...args])).warm, true);
-	const service = JSON.parse(await ree(["serve", "--status"]));
+	assert.equal(JSON.parse(await servedRun(rEngine, ["serve", "--warm", ...args])).warm, true);
+	const service = JSON.parse(await rEngine(["serve", "--status"]));
 	let jobsDone = service.health.jobs.done;
 	for (const absolute of [false, true]) {
 		if (absolute) {
@@ -337,11 +337,11 @@ check("relative dump and clock paths keep their client meaning through a warm se
 			env.R_INTERFACE_CLOCK = `${project}${path.sep}..${path.sep}clock.json`;
 		}
 		fs.unlinkSync(dumpFile);
-		const served = JSON.parse(await servedRun(ree, ["run", "--service", ...args], service.pid));
+		const served = JSON.parse(await servedRun(rEngine, ["run", "--service", ...args], service.pid));
 		assert.equal(served.errors, 0, JSON.stringify(served));
 		assert.deepEqual(served.output, direct.output);
 		assert.equal(fs.readFileSync(dumpFile, "utf8"), dump);
-		const services = await runningServices(ree);
+		const services = await runningServices(rEngine);
 		assert.equal(services.length, 1, "relative and absolute paths find the same service");
 		assert.equal(services[0].pid, service.pid);
 		assert.equal(services[0].health.jobs.done, ++jobsDone, "the warm service answered the job");
@@ -349,7 +349,7 @@ check("relative dump and clock paths keep their client meaning through a warm se
 	assert(!fs.existsSync(path.join(root, "cache/dump.txt")));
 });
 
-check("relative environment outputs distinguish services by client folder", async ({ root, project, env, ree }) => {
+check("relative environment outputs distinguish services by client folder", async ({ root, project, env, rEngine }) => {
 	env.R_INTERFACE_STATE_DIR = path.join(root, "state");
 	env.R_INTERFACE_ENGINE_DUMP = "dump.txt";
 	env.R_INTERFACE_BOUNDARY_PROFILE = "boundary.json";
@@ -364,18 +364,18 @@ check("relative environment outputs distinguish services by client folder", asyn
 	for (const folder of [project, second]) {
 		// each folder's relative names make its own service: the warm-up must start a new one, and the run must be
 		// completed by that one and not by the other folder's
-		const inFolder = (argv) => ree(argv, folder);
-		const pidsBefore = new Set((await runningServices(ree)).map((running) => running.pid));
+		const inFolder = (argv) => rEngine(argv, folder);
+		const pidsBefore = new Set((await runningServices(rEngine)).map((running) => running.pid));
 		const warmReply = await servedRun(inFolder, ["serve", "--warm", ...args], undefined, { newService: true });
 		assert.equal(JSON.parse(warmReply).warm, true);
-		const service = (await runningServices(ree)).find((running) => !pidsBefore.has(running.pid));
+		const service = (await runningServices(rEngine)).find((running) => !pidsBefore.has(running.pid));
 		const runReply = await servedRun(inFolder, ["run", "--service", ...args], service.pid);
 		assert.equal(JSON.parse(runReply).errors, 0);
 		assert(fs.existsSync(path.join(folder, "dump.txt")));
 	}
 
 	// each folder keyed its own service (the warm-up and the run share one, so each answered two jobs)
-	const services = await runningServices(ree);
+	const services = await runningServices(rEngine);
 	assert.equal(services.length, 2, "the same relative names refer to different files in each client folder");
 	assert(services.every((info) => info.health.jobs.done === 2), JSON.stringify(services));
 	assert(!fs.existsSync(path.join(env.R_INTERFACE_STATE_DIR, "dump.txt")));
@@ -429,25 +429,25 @@ check("explicit profiles and recording output aliases keep their paths", async (
 	assert.deepEqual(contentsOf(root, [env.R_INTERFACE_STATE_DIR, named]), before);
 });
 
-check("a warm standalone service reads relative frame times from the client", async ({ inputs, project, ree }) => {
+check("a warm standalone service reads relative frame times from the client", async ({ inputs, project, rEngine }) => {
 	fs.writeFileSync(path.join(project, "frames.json"), "[0,0.01,0.02]");
 	const args = ["--repo", inputs, "--harness", "Harness.luau", "--frame-times=frames.json", "--seconds", "0.02", "--offline"];
-	const direct = JSON.parse(await ree(["run", ...args]));
-	assert.equal(JSON.parse(await servedRun(ree, ["serve", "--warm", ...args])).warm, true);
-	const service = JSON.parse(await ree(["serve", "--status"]));
-	const served = JSON.parse(await servedRun(ree, ["run", "--service", ...args], service.pid));
+	const direct = JSON.parse(await rEngine(["run", ...args]));
+	assert.equal(JSON.parse(await servedRun(rEngine, ["serve", "--warm", ...args])).warm, true);
+	const service = JSON.parse(await rEngine(["serve", "--status"]));
+	const served = JSON.parse(await servedRun(rEngine, ["run", "--service", ...args], service.pid));
 	assert.equal(served.errors, 0);
 	assert.deepEqual(served.output, direct.output);
 	assert.equal(served.frames, direct.frames);
-	assert.equal(JSON.parse(await ree(["serve", "--status"])).pid, service.pid, "the same warm service handled the job");
+	assert.equal(JSON.parse(await rEngine(["serve", "--status"])).pid, service.pid, "the same warm service handled the job");
 });
 
-check("an input repo never substitutes for a missing per-user cache", async ({ root, inputs, project, env, ree, run }) => {
+check("an input repo never substitutes for a missing per-user cache", async ({ root, inputs, project, env, rEngine, run }) => {
 	for (const name of Object.keys(env)) if (/^(LOCALAPPDATA|XDG_CACHE_HOME|HOME|USERPROFILE)$/i.test(name)) delete env[name];
-	const [ver, help, serveHelp] = await Promise.all([ree(["--version"]), ree(["--help"]), ree(["serve", "--help"])]);
-	assert.match(ver, /^ree \d+\.\d+\.\d+/);
-	assert.match(help, /^usage: ree/);
-	assert.match(serveHelp, /^usage: ree serve/);
+	const [ver, help, serveHelp] = await Promise.all([rEngine(["--version"]), rEngine(["--help"]), rEngine(["serve", "--help"])]);
+	assert.match(ver, /^r-engine \d+\.\d+\.\d+/);
+	assert.match(help, /^usage: r-engine/);
+	assert.match(serveHelp, /^usage: r-engine serve/);
 	// Reports and diffs also need state for their unnamed outputs.
 	const prepare = (project) => {
 		fs.writeFileSync(path.join(project, "profile.json"), '{"summary":"report without state"}');
@@ -478,7 +478,7 @@ check("an input repo never substitutes for a missing per-user cache", async ({ r
 		["serve", "--stop"],
 		["serve", "--warm", ...args],
 	];
-	const commandError = new RegExp(`^ree(?: run| record| profile (?:try|diff|report)| serve| serve --warm)?: ${MISSING_CACHE_ERROR}\\r?\\n$`);
+	const commandError = new RegExp(`^r-engine(?: run| record| profile (?:try|diff|report)| serve| serve --warm)?: ${MISSING_CACHE_ERROR}\\r?\\n$`);
 	const cases = commandsIn(project, args).map((_, index) => ({
 		wrote: (command) => `writes before the missing-cache error: ${command.join(" ")}`,
 		command: (folder) => commandsIn(folder.project, jobArgs(folder.inputs))[index],
@@ -500,7 +500,7 @@ check("an input repo never substitutes for a missing per-user cache", async ({ r
 			wrote: () => `writes before the missing-cache error with ${variable}`,
 			command: (folder) => ["run", "--service", ...jobArgs(folder.inputs)],
 			env: (folder) => ({ ...folder.env, [variable]: variable === "R_ENGINE_PROFILE" ? "work" : "profile-from-env" }),
-			error: (stderr) => assert.match(stderr, new RegExp(`^ree(?: run)?: ${MISSING_CACHE_ERROR}\\r?\\n$`)),
+			error: (stderr) => assert.match(stderr, new RegExp(`^r-engine(?: run)?: ${MISSING_CACHE_ERROR}\\r?\\n$`)),
 		});
 	}
 	// Each command in a folder of its own, made as this check's is, with no per-user folder: they run at once, and each command
@@ -529,19 +529,19 @@ check("an input repo never substitutes for a missing per-user cache", async ({ r
 	assert(!fs.existsSync(path.join(inputs, ".cache", "editable-images")));
 	// An explicit cache also works without any per-user folder, including service startup and warm-up.
 	env.R_INTERFACE_STATE_DIR = path.join(project, "state");
-	assert.equal(JSON.parse(await ree(["run", ...args])).errors, 0);
-	assert.equal(JSON.parse(await servedRun(ree, ["serve", "--warm", ...args])).warm, true);
-	assert.equal(JSON.parse(await servedRun(ree, ["run", "--service", ...args])).errors, 0);
+	assert.equal(JSON.parse(await rEngine(["run", ...args])).errors, 0);
+	assert.equal(JSON.parse(await servedRun(rEngine, ["serve", "--warm", ...args])).warm, true);
+	assert.equal(JSON.parse(await servedRun(rEngine, ["run", "--service", ...args])).errors, 0);
 });
 
-for (const override of [null, "R_INTERFACE_CACHE_DIR", "R_INTERFACE_STATE_DIR"]) check(`--repo keeps standalone state, override=${override}`, async ({ root, inputs, project, env, ree }) => {
-	const userCache = WINDOWS ? path.join(env.LOCALAPPDATA, "ree")
-		: process.platform === "darwin" ? path.join(env.HOME, "Library/Caches/ree") : path.join(env.XDG_CACHE_HOME, "ree");
+for (const override of [null, "R_INTERFACE_CACHE_DIR", "R_INTERFACE_STATE_DIR"]) check(`--repo keeps standalone state, override=${override}`, async ({ root, inputs, project, env, rEngine }) => {
+	const userCache = WINDOWS ? path.join(env.LOCALAPPDATA, "r-engine")
+		: process.platform === "darwin" ? path.join(env.HOME, "Library/Caches/r-engine") : path.join(env.XDG_CACHE_HOME, "r-engine");
 	if (override) env[override] = path.join(root, "override");
 	const state = override ? env[override] : userCache;
 	const job = ["--repo", "", "--repo", inputs, "--harness", "Harness.luau", "--seconds", "0.05", "--offline"];
 	const images = () => fs.readdirSync(path.join(state, "editable-images")).length;
-	const direct = JSON.parse(await ree(["run", ...job]));
+	const direct = JSON.parse(await rEngine(["run", ...job]));
 	assert.equal(direct.errors, 0, JSON.stringify(direct));
 	assert.equal(images(), 1);
 	// Each service call gives the output of the direct run and adds one image. The first call may run in the client and
@@ -552,16 +552,16 @@ for (const override of [null, "R_INTERFACE_CACHE_DIR", "R_INTERFACE_STATE_DIR"])
 		assert.deepEqual(served.output, direct.output);
 		assert.equal(images(), imageCount);
 	};
-	const firstServiceFallback = await ree(["run", "--service", ...job]);
+	const firstServiceFallback = await rEngine(["run", "--service", ...job]);
 	assertServiceRun(firstServiceFallback, 2);
-	assertServiceRun(await servedRun(ree, ["run", "--service", ...job]), 3);
-	const before = (await ree(["serve", "--status"])).trim().split("\n").map(JSON.parse);
+	assertServiceRun(await servedRun(rEngine, ["run", "--service", ...job]), 3);
+	const before = (await rEngine(["serve", "--status"])).trim().split("\n").map(JSON.parse);
 	assert.equal(before.length, 1, "the burst started one service");
 	// Empty and repeated roots must retain the current-project default during warm-up too.
 	for (const roots of [[], ["--roots", ""], ["--roots", ";;"], ["--roots", "unused", "--roots", ""]]) {
-		assert.equal(JSON.parse(await servedRun(ree, ["serve", "--warm", ...job, ...roots], before[0].pid)).warm, true);
+		assert.equal(JSON.parse(await servedRun(rEngine, ["serve", "--warm", ...job, ...roots], before[0].pid)).warm, true);
 	}
-	assert.deepEqual((await ree(["serve", "--status"])).trim().split("\n").map(JSON.parse).map((info) => info.pid), before.map((info) => info.pid));
+	assert.deepEqual((await rEngine(["serve", "--status"])).trim().split("\n").map(JSON.parse).map((info) => info.pid), before.map((info) => info.pid));
 	assert(fs.readdirSync(path.join(state, "record")).length > 0, "run history uses standalone state too");
 	assert(!fs.existsSync(path.join(inputs, ".cache", "editable-images")));
 	assert(!fs.existsSync(path.join(inputs, ".cache", "record")));

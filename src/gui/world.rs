@@ -10,7 +10,7 @@
 use crate::{InstanceId, State, value::Value};
 
 /// The attribute naming the world GUI a ScreenGui's content stands for.
-pub const ATTRIBUTE: &[u8] = b"RurWorldGui";
+pub const ATTRIBUTE: &[u8] = b"RInterfaceWorldGui";
 
 /// The kind of world GUI a ScreenGui's content stands for.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]

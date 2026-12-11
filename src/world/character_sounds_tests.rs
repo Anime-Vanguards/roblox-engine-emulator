@@ -14,7 +14,7 @@ static DIRS: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0)
 fn record(name: &str, source: &str, files: &[(&str, &str)], seconds: f64, extra: &[&str]) -> Json {
     let unique = DIRS.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
     let nanos = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_nanos();
-    let dir: PathBuf = std::env::temp_dir().join(format!("ree-character-sounds-{name}-{}-{nanos}-{unique}", std::process::id()));
+    let dir: PathBuf = std::env::temp_dir().join(format!("r-engine-character-sounds-{name}-{}-{nanos}-{unique}", std::process::id()));
     let roots = dir.join("roots");
     std::fs::create_dir_all(&roots).unwrap();
     for (path, text) in files {

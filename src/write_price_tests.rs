@@ -214,7 +214,7 @@ fn server_writes_cost_more_where_they_replicate() {
 #[test]
 fn server_writes_with_a_client_cost_more_again() {
     let nanos = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_nanos();
-    let dir = std::env::temp_dir().join(format!("ree-write-prices-{}-{nanos}", std::process::id()));
+    let dir = std::env::temp_dir().join(format!("r-engine-write-prices-{}-{nanos}", std::process::id()));
     std::fs::create_dir_all(dir.join("empty")).unwrap();
     let harness = dir.join("Prices.luau");
     let server = format!(

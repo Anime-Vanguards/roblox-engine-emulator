@@ -3,7 +3,7 @@ given (tools/parity/clips). Run it after changing a clip, from the checkout:
 
     python -I tools/parity/clips/make.py tools/parity/clips
 
-ree serves the folder to every parity run (`--animations`, run.mjs, tests/parity.rs); the capture serves it offline as the
+r-engine serves the folder to every parity run (`--animations`, run.mjs, tests/parity.rs); the capture serves it offline as the
 asset delivery's answers for these ids (capture_sim.py), as a running game refuses RegisterKeyframeSequence. A clip poses the
 joint "Arm" under "Root" (a Pose "Root" of weight 0 holding a Pose "Arm"; for a CurveAnimation a Folder "Root" holding a Folder
 "Arm"). Ids are 7000000000000001 up: below 2^53, far above Roblox's own.
@@ -122,7 +122,7 @@ def sequence(name, keyframes, loop=False, priority=2):
 
 
 def float_keys(keys):
-	"""FloatCurve's ValuesAndTimes (ree curve.rs): keys are (time s, value, mode 0 Constant 1 Linear 2 Cubic)."""
+	"""FloatCurve's ValuesAndTimes (r-engine curve.rs): keys are (time s, value, mode 0 Constant 1 Linear 2 Cubic)."""
 	out = struct.pack("<II", 2, len(keys))
 	for _, value, mode in keys:
 		out += struct.pack("<BBfff", mode, 0, value, 0.0, 0.0)

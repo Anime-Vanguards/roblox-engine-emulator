@@ -6,12 +6,12 @@ Instructions for AI coding agents working in this repository; humans may find th
 
 ## What this is
 
-roblox-engine-emulator (`ree`) is an emulated Roblox engine in Rust that runs a game's own Luau offline: instances
+r-engine (`ree`) is an emulated Roblox engine in Rust that runs a game's own Luau offline: instances
 with Studio's properties, defaults and events, Roblox's datatypes, deferred signals, a virtual-time scheduler,
 services, `require` over a Rojo project, the 3D world scripts see, and a recorder whose output
-[roblox-object-renderer](https://github.com/Anime-Vanguards/roblox-object-renderer) (ror) draws. The Luau runs in an
-embedded, patched Luau VM (mlua). It is a crate (`roblox_engine_emulator`) and a command line (`ree`);
-[roblox-ui-renderer](https://github.com/Anime-Vanguards/roblox-ui-renderer) (rur) builds its UI previews on it and adds
+[r-object](https://github.com/Anime-Vanguards/r-object) (ror) draws. The Luau runs in an
+embedded, patched Luau VM (mlua). It is a crate (`r_engine`) and a command line (`ree`);
+[r-interface](https://github.com/Anime-Vanguards/r-interface) (rur) builds its UI previews on it and adds
 the GUI side as a layer. README.md and docs/ (index: [docs/README.md](docs/README.md)) say how to build, run and embed
 it; [docs/engine.md](docs/engine.md) is the contract (the APIs other code builds against, the measured rules, the
 formats). Read the section of docs/engine.md for the part you change, and change it in the same commit when an
@@ -92,7 +92,7 @@ nearly every file.
   (`src/client_profile.rs`, docs/engine.md "Client profile"): read them through it (`engine.profile()`, its accessors), add a
   field there for anything new a client reads about itself, and never add a constant, an Options field or a flag of its own.
 - **Names other tools set stay as they are**: environment variables (`R_INTERFACE_*`, `R_ENGINE_*`), chunk names (`=rur.prelude`,
-  `=rur.record`, ...) and the `RURFixtures` folder keep their names, because rur's tools set them and its golden output
+  `=rur.record`, ...) and the `RInterfaceFixtures` folder keep their names, because rur's tools set them and its golden output
   records them.
 
 ## Resource budgets

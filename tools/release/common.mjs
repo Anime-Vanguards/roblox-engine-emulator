@@ -6,7 +6,7 @@ import { fileURLToPath, pathToFileURL } from "node:url";
 import { spawnSync } from "node:child_process";
 
 export const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..");
-export const BINARY = "ree";
+export const BINARY = "r-engine";
 
 // The real path of a file, links resolved by the OS. Rust's canonicalize gives Windows paths a `\\?\` verbatim prefix, and
 // Node 22.23.4 (the CI runner's) fails on that spelling with EISDIR, `lstat 'C:'`, as it does on a verbatim drive root.
@@ -20,9 +20,9 @@ export const MANIFESTS = ["Cargo.toml", "profile-view/Cargo.toml"];
 
 // The platforms that ship, by the word used in the archive name
 export const PLATFORMS = {
-	windows: { arch: "x86_64", target: "x86_64-pc-windows-msvc", exe: "ree.exe" },
-	linux: { arch: "x86_64", target: "x86_64-unknown-linux-gnu", exe: "ree" },
-	macos: { arch: "aarch64", target: "aarch64-apple-darwin", exe: "ree" },
+	windows: { arch: "x86_64", target: "x86_64-pc-windows-msvc", exe: "r-engine.exe" },
+	linux: { arch: "x86_64", target: "x86_64-unknown-linux-gnu", exe: "r-engine" },
+	macos: { arch: "aarch64", target: "aarch64-apple-darwin", exe: "r-engine" },
 };
 
 // The public repository as owner/name, from the `repository` URL in Cargo.toml
@@ -183,7 +183,7 @@ export function sourceText(releaseVersion, commit, repository = REPOSITORY) {
 		"",
 		"The patched Luau VM and the other vendored sources are included in this repository.",
 		"Build with Rust 1.90.0 and a C++ toolchain: node tools/vendor.mjs --check, then",
-		"cargo build --release --locked --bin ree --target <target triple>, using the default features.",
+		"cargo build --release --locked --bin r-engine --target <target triple>, using the default features.",
 		'For Windows set RUSTFLAGS="-C target-feature=+crt-static" to link the C/C++ runtime into the executable,',
 		`and CXXFLAGS_x86_64_pc_windows_msvc="-DMI_WIN_INIT_USE_FLS=1" for mimalloc's initialization after the CRT.`,
 		"",

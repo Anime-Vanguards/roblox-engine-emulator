@@ -73,10 +73,10 @@ pub fn draw(buf: &mut Buffer, area: Rect, app: &mut App, theme: &Theme) {
         kit::empty(buf, inner, theme, "no cache counts in this profile (--profile caches)");
         return;
     };
-    let ree: Vec<&crate::model::ReeCache> = p.raw.ree_caches.iter().flatten().filter(|c| c.hits + c.misses + c.evictions > 0.0).collect();
+    let r_engine: Vec<&crate::model::REngineCache> = p.raw.r_engine_caches.iter().flatten().filter(|c| c.hits + c.misses + c.evictions > 0.0).collect();
     let kinds_height = caches.by_kind.len() as u16 + 3;
-    let ree_height = if ree.is_empty() { 0 } else { (ree.len() as u16 + 3).min(area.height / 3) };
-    let parts = kit::rows(area, &[kinds_height, area.height.saturating_sub(kinds_height + ree_height), ree_height]);
+    let r_engine_height = if r_engine.is_empty() { 0 } else { (r_engine.len() as u16 + 3).min(area.height / 3) };
+    let parts = kit::rows(area, &[kinds_height, area.height.saturating_sub(kinds_height + r_engine_height), r_engine_height]);
     // Luau's inline caches by kind: each one's hit rate as a gauge
     let inner = kit::draw_panel(buf, parts[0], kit::panel(theme, "Luau inline caches", "hit rate: of the lookups a table serves · not hit: the rest · charged / extra: µs a frame", false));
     let cols = [col("cache", 18), col_fill("hit rate", 2), col_r("lookups", 11), col_r("not hit", 10), col_r("charged", 10), col_r("extra", 10)];
@@ -150,13 +150,13 @@ pub fn draw(buf: &mut Buffer, area: Rect, app: &mut App, theme: &Theme) {
         list.offset = grid.offset;
     }
     app.caches.list = list;
-    if ree_height == 0 {
+    if r_engine_height == 0 {
         return;
     }
     // ree's own caches
-    let inner = kit::draw_panel(buf, parts[2], kit::panel(theme, "ree's caches", "the emulator's own", false));
+    let inner = kit::draw_panel(buf, parts[2], kit::panel(theme, "r-engine's caches", "the emulator's own", false));
     let cols = [col("cache", 20), col_r("hit rate", 9), col_r("lookups", 12), col_r("misses", 10), col_r("evicted", 10), col_fill("what it keeps", 1)];
-    let rows = ree
+    let rows = r_engine
         .iter()
         .map(|cache| {
             let lookups = cache.hits + cache.misses;

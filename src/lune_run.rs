@@ -1063,7 +1063,7 @@ fn install_native_vector3(lua: &Lua, roblox: &LuaTable) -> LuaResult<()> {
 /// its stored scene without the values it keeps outside it (crate::project::decode_model). What the archive's reader
 /// noted goes to stderr, as `ree lune`'s other warnings do; an archive it refuses is the call's error.
 fn unwrap_archive(bytes: Vec<u8>, function: &str) -> LuaResult<Vec<u8>> {
-    let flattened = match ror_archive::unwrap(&bytes) {
+    let flattened = match r_object_archive::unwrap(&bytes) {
         Ok(scene) if scene.package.is_none() => None,
         Ok(scene) => {
             for note in crate::project::archive_notes(&scene.report) {
@@ -1072,7 +1072,7 @@ fn unwrap_archive(bytes: Vec<u8>, function: &str) -> LuaResult<Vec<u8>> {
             Some(scene.bytes.into_owned())
         }
         // (not a Roblox file or an archive: the parser's error says so)
-        Err(ror_archive::Error::NotArchive) => None,
+        Err(r_object_archive::Error::NotArchive) => None,
         Err(error) => return Err(LuaError::runtime(format!("roblox.{function}: Roblox archive: {error}"))),
     };
     Ok(flattened.unwrap_or(bytes))
@@ -2790,7 +2790,7 @@ fn run_one(
 
     let code = match setup_result {
         Err(err) => {
-            rt.output.write_stderr(&format!("ree lune setup error: {err}\n"));
+            rt.output.write_stderr(&format!("r-engine lune setup error: {err}\n"));
             1
         }
         Ok(()) => {
@@ -2850,7 +2850,7 @@ struct LuneBatchJob {
 pub fn cli(argv: &[String]) -> i32 {
     if argv.is_empty() || argv[0] == "--help" || argv[0] == "-h" {
         println!(
-            "usage: ree lune <script.luau> [--] [args...]\n       ree lune --batch <jobs.json>"
+            "usage: r-engine lune <script.luau> [--] [args...]\n       r-engine lune --batch <jobs.json>"
         );
         return if argv.is_empty() { 2 } else { 0 };
     }
@@ -2860,7 +2860,7 @@ pub fn cli(argv: &[String]) -> i32 {
         } else if let Some(next) = argv.get(1) {
             next.clone()
         } else {
-            eprintln!("ree lune --batch: <jobs.json> is required");
+            eprintln!("r-engine lune --batch: <jobs.json> is required");
             return 2;
         };
         return batch_cli(&path);
@@ -2880,14 +2880,14 @@ fn batch_cli(spec_path: &str) -> i32 {
     let text = match fs::read_to_string(spec_path) {
         Ok(t) => t,
         Err(e) => {
-            eprintln!("ree lune --batch: {spec_path}: {e}");
+            eprintln!("r-engine lune --batch: {spec_path}: {e}");
             return 2;
         }
     };
     let spec: LuneBatchSpec = match serde_json::from_str(&text) {
         Ok(s) => s,
         Err(e) => {
-            eprintln!("ree lune --batch: {spec_path}: {e}");
+            eprintln!("r-engine lune --batch: {spec_path}: {e}");
             return 2;
         }
     };
@@ -2913,7 +2913,7 @@ fn batch_cli(spec_path: &str) -> i32 {
         let results = results.clone();
         let fs_cache = fs_cache.clone();
         let handle = std::thread::Builder::new()
-            .name(format!("ree-lune-{worker_idx}"))
+            .name(format!("r-engine-lune-{worker_idx}"))
             .stack_size(64 << 20)
             .spawn(move || loop {
                 let next = queue.lock().ok().and_then(|mut q| q.pop_front());
@@ -2937,7 +2937,7 @@ fn batch_cli(spec_path: &str) -> i32 {
         match handle {
             Ok(h) => handles.push(h),
             Err(e) => {
-                eprintln!("ree lune --batch: failed to spawn worker {worker_idx}: {e}");
+                eprintln!("r-engine lune --batch: failed to spawn worker {worker_idx}: {e}");
                 return 1;
             }
         }
@@ -2945,7 +2945,7 @@ fn batch_cli(spec_path: &str) -> i32 {
 
     for h in handles {
         if h.join().is_err() {
-            eprintln!("ree lune --batch: worker panicked");
+            eprintln!("r-engine lune --batch: worker panicked");
             return 1;
         }
     }
@@ -2993,7 +2993,7 @@ mod tests {
 
     #[test]
     fn lune_runner_executes_native_vector3_and_serde() {
-        let dir = std::env::temp_dir().join(format!("ree-lune-test-{}", std::process::id()));
+        let dir = std::env::temp_dir().join(format!("r-engine-lune-test-{}", std::process::id()));
         let _ = fs::create_dir_all(&dir);
         let script = dir.join("smoke.luau");
         fs::write(
@@ -3042,7 +3042,7 @@ print("OK")
     /// (named `"lerp"`, not `rawequal` to `Lerp`, naming `'lerp'` in dotted errors) matching the engine.
     #[test]
     fn lune_runner_vector3_lowercase_lerp_matches_client() {
-        let dir = std::env::temp_dir().join(format!("ree-lune-lerp-test-{}", std::process::id()));
+        let dir = std::env::temp_dir().join(format!("r-engine-lune-lerp-test-{}", std::process::id()));
         let _ = fs::create_dir_all(&dir);
         let script = dir.join("lerp.luau");
         fs::write(
@@ -3189,7 +3189,7 @@ end
     #[test]
     fn lune_deserializes_archives_with_their_scripts_sources() {
         use rbx_dom_weak::{InstanceBuilder, WeakDom};
-        let dir = std::env::temp_dir().join(format!("ree-lune-archive-{}", std::process::id()));
+        let dir = std::env::temp_dir().join(format!("r-engine-lune-archive-{}", std::process::id()));
         let _ = fs::create_dir_all(&dir);
         let source = format!("return \"{}\"
 ", "abcdefghij".repeat(40));
@@ -3201,13 +3201,13 @@ end
         let storage = dom.insert(dom.root_ref(), InstanceBuilder::new("ReplicatedStorage"));
         dom.transfer_within(module, storage);
         rbx_binary::to_writer(&mut place, &dom, &[storage]).unwrap();
-        let model = ror_archive::Builder::model(model).externalize(256).build().unwrap();
+        let model = r_object_archive::Builder::model(model).externalize(256).build().unwrap();
         let mut damaged = model.clone();
         let at = damaged.windows(10).position(|window| window == b"abcdefghij").unwrap();
         damaged[at] ^= 1;
         fs::write(dir.join("Model.rbx"), &model).unwrap();
         fs::write(dir.join("Damaged.rbx"), &damaged).unwrap();
-        fs::write(dir.join("Place.rbx"), ror_archive::Builder::place(place).externalize(256).build().unwrap()).unwrap();
+        fs::write(dir.join("Place.rbx"), r_object_archive::Builder::place(place).externalize(256).build().unwrap()).unwrap();
         let script = dir.join("archive.luau");
         fs::write(
             &script,
@@ -3258,7 +3258,7 @@ print(back.Name, back.Transparency, (pcall(function() return back.ColorMap end))
 
     #[test]
     fn lune_runner_roblox_datatypes_instance_identity_and_env_isolation() {
-        let dir = std::env::temp_dir().join(format!("ree-lune-compat-{}", std::process::id()));
+        let dir = std::env::temp_dir().join(format!("r-engine-lune-compat-{}", std::process::id()));
         let _ = fs::create_dir_all(&dir);
         let script = dir.join("compat.luau");
         fs::write(

@@ -7,10 +7,10 @@
 //! string a u16 length and UTF-8, a list a u32 count and its items.
 
 /// The service's pipe, and the one `ree-hw-counters serve` (the service run in a console, for tests) listens on
-pub const PIPE_NAME: &str = r"\\.\pipe\ree-hw-counters";
-pub const CONSOLE_PIPE_NAME: &str = r"\\.\pipe\ree-hw-counters-console";
+pub const PIPE_NAME: &str = r"\\.\pipe\r-engine-hw-counters";
+pub const CONSOLE_PIPE_NAME: &str = r"\\.\pipe\r-engine-hw-counters-console";
 /// The Windows service's name (tools/hw-counters/setup.ps1 installs it)
-pub const SERVICE_NAME: &str = "ree-hw-counters";
+pub const SERVICE_NAME: &str = "r-engine-hw-counters";
 /// The protocol's version: a service that speaks another one says so instead of counting
 pub const VERSION: u32 = 1;
 /// The most counters one request names (the CPU's own limit is lower: the service checks it)
@@ -348,7 +348,7 @@ mod tests {
     /// Every message reads back as it was written, slices' counts included (as many as the request's counters)
     #[test]
     fn messages_round_trip() {
-        let start = Request::Start { version: VERSION, counters: vec!["InstructionRetired".into(), "ReeL2Misses".into()], threads: vec![42, 7] };
+        let start = Request::Start { version: VERSION, counters: vec!["InstructionRetired".into(), "REngineL2Misses".into()], threads: vec![42, 7] };
         for request in [start, Request::Stop] {
             let bytes = request.encode();
             let (kind, body) = read_message(&mut &bytes[..], MAX_REQUEST_BYTES).unwrap();
@@ -397,11 +397,11 @@ mod tests {
     #[test]
     fn counter_names_map_to_sources() {
         assert_eq!(source_of("instructions"), "InstructionRetired");
-        assert_eq!(source_of("llc-misses"), "ReeLlcMisses");
-        assert_eq!(source_of("demand-fills-beyond-l3"), "ReeLlcMisses");
-        assert_eq!(source_of("load-stall-cycles"), "ReeLoadStallCycles");
+        assert_eq!(source_of("llc-misses"), "REngineLlcMisses");
+        assert_eq!(source_of("demand-fills-beyond-l3"), "REngineLlcMisses");
+        assert_eq!(source_of("load-stall-cycles"), "REngineLoadStallCycles");
         assert_eq!(source_of("IcacheMisses"), "IcacheMisses");
-        assert_eq!(name_of("ReeL2Misses"), "demand-fills-beyond-l2");
+        assert_eq!(name_of("REngineL2Misses"), "demand-fills-beyond-l2");
         assert_eq!(name_of("DcacheMisses"), "DcacheMisses");
         assert!(DEFAULT_COUNTERS.iter().all(|name| known(name).is_some()));
     }

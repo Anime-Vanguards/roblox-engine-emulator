@@ -20,7 +20,7 @@
 //!   4.49 us, UnitRay 0.06, Origin 0.09; Studio 0.747).
 //! - The computed members are read-only ("Unable to assign property Hit. Property is read only"); Icon and TargetFilter are not.
 //!
-//! The host's record (`shared.__rurMouse`, a plain table made at start: roblox-ui-renderer's input layer reads it) holds X, Y,
+//! The host's record (`shared.__rurMouse`, a plain table made at start: r-interface's input layer reads it) holds X, Y,
 //! ViewSizeX and ViewSizeY, which the host writes as the mouse moves (X and Y are the mouse location less the GUI inset, as
 //! measured), and the mouse's legacy events under their names (Button1Down to KeyUp), which become the PlayerMouse's own event
 //! signals: a host fires them and the PlayerMouse's handlers run. Without a host the mouse stays at (-1000, -1000).
@@ -45,8 +45,8 @@ use crate::{
 /// How far `Hit` reaches when nothing is in the way (measured: `Hit.Position = UnitRay.Origin + UnitRay.Direction * 10000`)
 const REACH: f32 = 10000.0;
 
-/// The key of the host's record in the shared globals (roblox-ui-renderer sets and reads it: keep the name)
-pub const RECORD: &str = "__rurMouse";
+/// The key of the host's record in the shared globals (r-interface sets and reads it: keep the name)
+pub const RECORD: &str = "__rInterfaceMouse";
 
 /// The mouse's legacy events, in the order the record always made their signals in.
 const EVENTS: [&str; 10] = ["Button1Down", "Button1Up", "Button2Down", "Button2Up", "Move", "Idle", "WheelForward", "WheelBackward", "KeyDown", "KeyUp"];

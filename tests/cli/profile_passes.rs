@@ -11,14 +11,14 @@ use serde_json::Value as Json;
 
 fn scratch(name: &str) -> PathBuf {
     let nanos = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_nanos();
-    let root = std::env::temp_dir().join(format!("ree-passes-{name}-{}-{nanos}", std::process::id()));
+    let root = std::env::temp_dir().join(format!("r-engine-passes-{name}-{}-{nanos}", std::process::id()));
     std::fs::create_dir_all(&root).unwrap();
     root
 }
 
 /// The built `ree` in `root`, with none of the environment's profiles or guards
-fn ree(root: &Path) -> Command {
-    let mut command = Command::new(env!("CARGO_BIN_EXE_ree"));
+fn r_engine(root: &Path) -> Command {
+    let mut command = Command::new(env!("CARGO_BIN_EXE_r-engine"));
     command.current_dir(root);
     for name in ["R_ENGINE_PROFILE", "R_ENGINE_PROFILE_OUT", "R_ENGINE_PROFILE_COUNTERS", "R_ENGINE_SCRIPT_TIMEOUT", "R_ENGINE_MAX_WALL_SECONDS", "R_ENGINE_MAX_SCRIPT_TIMEOUTS", "R_ENGINE_PARENT_WATCH", "R_ENGINE_HW_COUNTERS"] {
         command.env_remove(name);
@@ -39,7 +39,7 @@ fn rigid_physics_loopback_reports_each_engines_own_frames() {
         }
     "#).unwrap();
     let run = |timed: bool| {
-        let out = ree(&root).args(["run", "--harness", "Timing.luau", "--run-context", "loopback", "--seconds", "0.2", "--offline", "--physics", "on"])
+        let out = r_engine(&root).args(["run", "--harness", "Timing.luau", "--run-context", "loopback", "--seconds", "0.2", "--offline", "--physics", "on"])
             .env("R_ENGINE_PHYSICS_TIMING", if timed { "1" } else { "0" }).output().unwrap();
         assert!(out.status.success(), "{}", String::from_utf8_lossy(&out.stderr));
         serde_json::from_slice::<Json>(&out.stdout).unwrap()
@@ -76,7 +76,7 @@ end
 ";
 
 fn profile(root: &Path, kinds: &str, out: &str) -> Json {
-    let done = ree(root).args(["run", "--harness", "Busy.luau", "--seconds", "0.5", "--profile", kinds, "--profile-out", out]).output().unwrap();
+    let done = r_engine(root).args(["run", "--harness", "Busy.luau", "--seconds", "0.5", "--profile", kinds, "--profile-out", out]).output().unwrap();
     assert!(done.status.success(), "{}{}", String::from_utf8_lossy(&done.stdout), String::from_utf8_lossy(&done.stderr));
     serde_json::from_str(&std::fs::read_to_string(root.join(out).join("profile.json")).unwrap()).unwrap()
 }
@@ -148,7 +148,7 @@ fn phases_are_a_tree_whose_own_times_add_up() {
     let root = scratch("phases");
     std::fs::write(root.join("Busy.luau"), BUSY).unwrap();
     let out = root.join("recording");
-    let done = ree(&root).args(["record", "--harness", "Busy.luau", "--out", &out.to_string_lossy(), "--seconds", "0.1", "--profile", "phases", "--profile-out", "p"]).output().unwrap();
+    let done = r_engine(&root).args(["record", "--harness", "Busy.luau", "--out", &out.to_string_lossy(), "--seconds", "0.1", "--profile", "phases", "--profile-out", "p"]).output().unwrap();
     assert!(done.status.success(), "{}{}", String::from_utf8_lossy(&done.stdout), String::from_utf8_lossy(&done.stderr));
     let json: Json = serde_json::from_str(&std::fs::read_to_string(root.join("p").join("profile.json")).unwrap()).unwrap();
     let nodes = json["phase_tree"].as_array().unwrap_or_else(|| panic!("{}", json["phase_timing"]));
@@ -174,11 +174,11 @@ fn a_modules_main_chunk_is_a_function_of_the_profile() {
         "local config = table.clone({speed = 1, size = 2})\nlocal total = 0\nfor i = 1, 100 do\n\ttotal += config.speed + config.size\nend\nlocal M = {}\nfunction M.go()\n\treturn total\nend\nreturn M\n",
     )
     .unwrap();
-    let done = ree(&root).args(["run", "--harness", "Mod.luau", "--seconds", "0.05", "--profile", "work,caches", "--profile-out", "p"]).output().unwrap();
+    let done = r_engine(&root).args(["run", "--harness", "Mod.luau", "--seconds", "0.05", "--profile", "work,caches", "--profile-out", "p"]).output().unwrap();
     assert!(done.status.success(), "{}{}", String::from_utf8_lossy(&done.stdout), String::from_utf8_lossy(&done.stderr));
     let json: Json = serde_json::from_str(&std::fs::read_to_string(root.join("p").join("profile.json")).unwrap()).unwrap();
     let functions = json["functions"].as_array().unwrap();
-    let chunk = functions.iter().find(|f| f["module"] == "ReplicatedStorage.RURFixtures.Mod.Helper" && f["name"] == "" && f["line"].as_i64().is_some_and(|line| line <= 1)).unwrap_or_else(|| panic!("no main chunk of Helper: {:#}", json["functions"]));
+    let chunk = functions.iter().find(|f| f["module"] == "ReplicatedStorage.RInterfaceFixtures.Mod.Helper" && f["name"] == "" && f["line"].as_i64().is_some_and(|line| line <= 1)).unwrap_or_else(|| panic!("no main chunk of Helper: {:#}", json["functions"]));
     assert!(chunk["calls"].as_u64().unwrap() >= 1 && chunk["self"]["insns"].as_u64().unwrap() > 300, "{chunk}");
     let sites: Vec<&Json> = json["luau_caches"]["sites"].as_array().unwrap().iter().filter(|site| site["function"] == chunk["id"]).collect();
     assert!(sites.iter().any(|site| site["line"] == 4 && site["key"] == "size" && site["op"] == "GETTABLEKS"), "the chunk's own sites: {sites:?}");
@@ -201,12 +201,12 @@ fn a_recorders_host_time_is_its_own() {
     )
     .unwrap();
     let out = root.join("recording");
-    let done = ree(&root).args(["record", "--harness", "Parts.luau", "--out", &out.to_string_lossy(), "--seconds", "0.5", "--profile", "time", "--profile-out", "p"]).output().unwrap();
+    let done = r_engine(&root).args(["record", "--harness", "Parts.luau", "--out", &out.to_string_lossy(), "--seconds", "0.5", "--profile", "time", "--profile-out", "p"]).output().unwrap();
     assert!(done.status.success(), "{}{}", String::from_utf8_lossy(&done.stdout), String::from_utf8_lossy(&done.stderr));
     let json: Json = serde_json::from_str(&std::fs::read_to_string(root.join("p").join("profile.json")).unwrap()).unwrap();
     let functions = json["functions"].as_array().unwrap();
     let time = |named: &dyn Fn(&str) -> bool| functions.iter().filter(|f| f["name"].as_str().is_some_and(named)).map(|f| f["total"]["time_ms"].as_f64().unwrap()).sum::<f64>();
-    let (recorder, handler) = (time(&|name| name == "(ree engine step: recorder)"), time(&|name| name == "handler" || name.ends_with(".handler")));
+    let (recorder, handler) = (time(&|name| name == "(r-engine engine step: recorder)"), time(&|name| name == "handler" || name.ends_with(".handler")));
     assert!(recorder > 20.0 && handler < 0.1 * recorder, "the recorder {recorder:.1} ms, the handler {handler:.1} ms\n{}", json["summary"].as_str().unwrap_or(""));
     let _ = std::fs::remove_dir_all(&root);
 }
@@ -235,7 +235,7 @@ end
 fn a_timeout_host_time_fires_in_one_pass_only_is_told() {
     let root = scratch("timeout");
     std::fs::write(root.join("Allocates.luau"), ALLOCATES).unwrap();
-    let done = ree(&root)
+    let done = r_engine(&root)
         .args(["run", "--harness", "Allocates.luau", "--seconds", "0.1", "--script-timeout", "0.05", "--max-script-timeouts", "0", "--profile", "all", "--profile-out", "p"])
         .output()
         .unwrap();

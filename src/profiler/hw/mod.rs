@@ -332,12 +332,12 @@ fn missing_counter_source(error: &str) -> Option<&str> {
 fn with_reinstall_hint(error: String, sources: &[String]) -> String {
     let Some(missing_source) = missing_counter_source(&error) else { return error };
     let missing = counters::KNOWN.iter().find(|known| {
-        let is_ree_counter = known.custom.is_some();
+        let is_r_engine_counter = known.custom.is_some();
         let was_asked_for = sources.iter().any(|source| source == known.source);
-        is_ree_counter && was_asked_for && known.source == missing_source
+        is_r_engine_counter && was_asked_for && known.source == missing_source
     });
     match missing {
-        Some(known) => format!("{error}: the counter service was installed before ree counted {} ({}); run tools/hw-counters/setup.ps1 again (docs/cli.md \"Hardware counters\"), or name other counters with --profile-counters", known.name, known.source),
+        Some(known) => format!("{error}: the counter service was installed before r-engine counted {} ({}); run tools/hw-counters/setup.ps1 again (docs/cli.md \"Hardware counters\"), or name other counters with --profile-counters", known.name, known.source),
         None => error,
     }
 }
@@ -797,10 +797,10 @@ pub struct Report {
 }
 
 /// The engine's start before the VM ran, and what ran outside the sampled Luau calls: frames of their own
-pub const BEFORE_VM: &str = "ree before the VM: the mount and the engine's start";
-pub const OUTSIDE_CALLS: &str = "ree outside sampled Luau calls: the engine's other work and Luau calls too short to sample";
+pub const BEFORE_VM: &str = "r-engine before the VM: the mount and the engine's start";
+pub const OUTSIDE_CALLS: &str = "r-engine outside sampled Luau calls: the engine's other work and Luau calls too short to sample";
 /// The outside frame's name in profiles before the calls were sampled this way (the viewer and `profile diff` read both)
-pub const OUTSIDE_CALLS_BEFORE: &str = "ree outside Luau calls: the engine's own work between them";
+pub const OUTSIDE_CALLS_BEFORE: &str = "r-engine outside Luau calls: the engine's own work between them";
 
 fn add(total: &mut Figures, counts: &Figures, weight: f64) {
     for (total, count) in total.iter_mut().zip(counts) {
@@ -1532,9 +1532,9 @@ mod tests {
     /// A service that lacks one of ree's own counters (installed before it) says to install it again; other errors stay
     #[test]
     fn a_service_without_a_counter_says_to_install_it_again() {
-        let sources: Vec<String> = ["InstructionRetired", "TotalCycles", "ReeLoadStallCycles"].iter().map(|source| source.to_string()).collect();
-        let hinted = with_reinstall_hint("the CPU offers no counter ReeLoadStallCycles".into(), &sources);
-        assert!(hinted.starts_with("the CPU offers no counter ReeLoadStallCycles: ") && hinted.contains("load-stall-cycles") && hinted.contains("setup.ps1 again"), "{hinted}");
+        let sources: Vec<String> = ["InstructionRetired", "TotalCycles", "REngineLoadStallCycles"].iter().map(|source| source.to_string()).collect();
+        let hinted = with_reinstall_hint("the CPU offers no counter REngineLoadStallCycles".into(), &sources);
+        assert!(hinted.starts_with("the CPU offers no counter REngineLoadStallCycles: ") && hinted.contains("load-stall-cycles") && hinted.contains("setup.ps1 again"), "{hinted}");
         assert_eq!(with_reinstall_hint("the counter service is busy".into(), &sources), "the counter service is busy");
         assert_eq!(with_reinstall_hint("the CPU offers no counter IcacheMisses".into(), &["IcacheMisses".to_string()]), "the CPU offers no counter IcacheMisses", "a Windows source of its own: nothing to reinstall");
     }
@@ -1542,20 +1542,20 @@ mod tests {
     /// The hint names the counter the error says is missing, not one the error lists among those the service offers
     #[test]
     fn the_reinstall_hint_names_the_missing_counter_not_an_offered_one() {
-        let sources = vec!["ReeL1dMisses".to_string(), "ReeMabAllocsPrefetch".to_string()];
-        let error = "the CPU offers no counter ReeMabAllocsPrefetch (it offers TotalCycles, ReeL1dMisses)";
+        let sources = vec!["REngineL1dMisses".to_string(), "REngineMabAllocsPrefetch".to_string()];
+        let error = "the CPU offers no counter REngineMabAllocsPrefetch (it offers TotalCycles, REngineL1dMisses)";
         let hinted = with_reinstall_hint(error.into(), &sources);
-        assert!(hinted.contains("before ree counted miss-buffer-allocs-prefetch (ReeMabAllocsPrefetch)"), "{hinted}");
-        assert!(!hinted.contains("before ree counted demand-fills"), "{hinted}");
+        assert!(hinted.contains("before r-engine counted miss-buffer-allocs-prefetch (REngineMabAllocsPrefetch)"), "{hinted}");
+        assert!(!hinted.contains("before r-engine counted demand-fills"), "{hinted}");
     }
 
     /// The same when the missing counter is the one the other test's error lists as offered
     #[test]
     fn the_reinstall_hint_also_names_missing_demand_fills() {
-        let sources = vec!["ReeL1dMisses".to_string(), "ReeMabAllocsPrefetch".to_string()];
-        let error = "the CPU offers no counter ReeL1dMisses (it offers TotalCycles, ReeMabAllocsPrefetch)";
+        let sources = vec!["REngineL1dMisses".to_string(), "REngineMabAllocsPrefetch".to_string()];
+        let error = "the CPU offers no counter REngineL1dMisses (it offers TotalCycles, REngineMabAllocsPrefetch)";
         let hinted = with_reinstall_hint(error.into(), &sources);
-        assert!(hinted.contains("before ree counted demand-fills (ReeL1dMisses)"), "{hinted}");
+        assert!(hinted.contains("before r-engine counted demand-fills (REngineL1dMisses)"), "{hinted}");
     }
 
     /// Frame, engine-step and thread readings are not call readings: they come however many calls are sampled, so they

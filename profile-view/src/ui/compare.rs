@@ -76,7 +76,7 @@ fn selected(app: &App, compare: &Compare) -> (usize, usize) {
 pub fn draw(buf: &mut Buffer, area: Rect, app: &mut App, theme: &Theme) {
     let Some(compare) = app.compare.as_ref() else {
         let inner = kit::draw_panel(buf, area, kit::panel(theme, "Compare", "", false));
-        kit::empty(buf, inner, theme, "no comparison: open a folder ree profile try wrote (it holds compare.json)");
+        kit::empty(buf, inner, theme, "no comparison: open a folder r-engine profile try wrote (it holds compare.json)");
         return;
     };
     let Some(m) = metric(app) else {

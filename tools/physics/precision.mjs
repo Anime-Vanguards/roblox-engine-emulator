@@ -37,8 +37,8 @@ function samePayload(a,b) {
 // Compare authored PH records directly. Interpolation can align errors in time, but cannot prove bit identity.
 export function firstBitDifference(actual, reference, frames) {
 	let first = null;
-	function difference(frame, label, field, ree, native) {
-		if (!first || frame < first.frame) first = {frame, label, field, ree, roblox:[native]};
+	function difference(frame, label, field, rEngine, native) {
+		if (!first || frame < first.frame) first = {frame, label, field, rEngine, roblox:[native]};
 	}
 	for (const label of new Set([...actual.items.keys(), ...reference.items.keys()])) {
 		const a = actual.items.get(label), b = reference.items.get(label);

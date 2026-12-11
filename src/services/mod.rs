@@ -8,7 +8,7 @@
 //! Remote*, HttpService (GUIDs, URL / JSON encoding, disabled requests); TweenService (tween.rs),
 //! QueryDescendants (query.rs), PhysicsService's collision groups (physics.rs), LocalizationTable and Translator (localization.rs); derived property views are engine::derived. The GUI's
 //! layout (Absolute*, TextBounds, CanvasPosition clamping, UIPageLayout navigation) is crate::gui; ContentText, a
-//! host's own text measurement and live input are a host layer's (crate::Layer; roblox-ui-renderer installs them). The script-data stubs (Player methods, 3D model helpers,
+//! host's own text measurement and live input are a host layer's (crate::Layer; r-interface installs them). The script-data stubs (Player methods, 3D model helpers,
 //! humanoid stand-ins (AnimationTracks: crate::animation), EditableImage, ContentProvider, marketplace / policy /
 //! social mocks) are Luau (lua/services.luau). The UI Labs package is the Luau
 //! runtime's own file (runtime/engine/packages/ui-labs.luau, mounted by project.rs).
@@ -2315,7 +2315,7 @@ fn install_starter_debris(behaviors: &mut Behaviors, reflection: &Reflection, op
                     return Ok(values([crate::lua::bindable::rebuild(lua, kept)?]));
                 }
                 if !server && name.starts_with("Player") && name.ends_with("Event") {
-                    let key = format!("ree.coreevent.{name}");
+                    let key = format!("r-engine.coreevent.{name}");
                     if let Ok(event @ LuaValue::UserData(_)) = lua.named_registry_value::<LuaValue>(&key) {
                         return Ok(values([event]));
                     }

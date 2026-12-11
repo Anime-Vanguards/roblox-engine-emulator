@@ -113,12 +113,12 @@ pub fn short_module(module: &str) -> &str {
 
 /// Where a run's `--harness` module and what it brings along are mounted (record/run.rs): code there is the harness's,
 /// not the code it measures
-pub const HARNESS_FOLDER: &str = "ReplicatedStorage.RURFixtures";
+pub const HARNESS_FOLDER: &str = "ReplicatedStorage.RInterfaceFixtures";
 
 /// Whether a module is the harness's own code: under [`HARNESS_FOLDER`], or the engine's chunks that drive it
 /// (`rur.record`, which calls the harness, compiled as script code; the engine's own Luau is apart, `exempt`)
 pub fn harness_module(module: &str) -> bool {
-    module.strip_prefix(HARNESS_FOLDER).is_some_and(|rest| rest.is_empty() || rest.starts_with('.')) || module.starts_with("rur.") || module.starts_with("ree.")
+    module.strip_prefix(HARNESS_FOLDER).is_some_and(|rest| rest.is_empty() || rest.starts_with('.')) || module.starts_with("r-interface.") || module.starts_with("r-engine.")
 }
 
 /// The environment variable a tool of ree's own sets for the runs it makes (`ree profile try`: its harness is ree's, not the
@@ -162,11 +162,11 @@ pub(crate) fn with_tool_harness_env<R>(body: impl FnOnce() -> R) -> R {
 /// Whether a module is ree's own tool code, never the game's nor a user's harness: the engine's chunks that drive a harness
 /// (`rur.record`), and the harness itself when a tool of ree's ran it ([`TOOL_HARNESS_ENV`]: the what-if runner's)
 pub fn tool_module(module: &str) -> bool {
-    module.starts_with("rur.") || module.starts_with("ree.") || (tool_harness_enabled() && harness_module(module))
+    module.starts_with("r-interface.") || module.starts_with("r-engine.") || (tool_harness_enabled() && harness_module(module))
 }
 
 /// Each module's short name (its last segment), qualified with the segments before it where two modules would share one (the
-/// what-if runner's harness `RURFixtures.WhatIf` and a user's `ReplicatedStorage.WhatIf`)
+/// what-if runner's harness `RInterfaceFixtures.WhatIf` and a user's `ReplicatedStorage.WhatIf`)
 pub fn short_names<'a>(modules: impl Iterator<Item = &'a str>) -> FxHashMap<String, String> {
     let mut modules: Vec<&str> = modules.collect();
     crate::sort::ord(&mut modules);
@@ -243,7 +243,7 @@ impl Names<'_> {
             return format!("({})", self.outside.get((OUTSIDE_BASE - id) as usize).map_or("?", String::as_str));
         }
         if id <= ENGINE_STEP_BASE {
-            return format!("(ree engine step: {})", self.steps.get((ENGINE_STEP_BASE - id) as usize).map_or("?", String::as_str));
+            return format!("(r-engine engine step: {})", self.steps.get((ENGINE_STEP_BASE - id) as usize).map_or("?", String::as_str));
         }
         format!("{} [C]", self.c_name(id, false))
     }
@@ -294,7 +294,7 @@ impl Names<'_> {
                 return false;
             }
             let module = module_name(&f.source);
-            module.starts_with("rur.") || module.starts_with("ree.") || (self.tool_harness && harness_module(module))
+            module.starts_with("r-interface.") || module.starts_with("r-engine.") || (self.tool_harness && harness_module(module))
         })
     }
 
@@ -2826,7 +2826,7 @@ pub fn write(input: &Input) -> Result<String, String> {
         summary: String::new(),
         time: None,
         timeline: None,
-        tool: "ree",
+        tool: "r-engine",
         tree: tree_json,
         tree_lines: tree_lines_json,
         unmeasured_fires: None,
@@ -2838,7 +2838,7 @@ pub fn write(input: &Input) -> Result<String, String> {
     let mut summary = String::new();
     let _ = writeln!(
         summary,
-        "ree profile: {} {}; {} frames, {:.2} s emulated{}; kinds {}; {:.2} s wall",
+        "r-engine profile: {} {}; {} frames, {:.2} s emulated{}; kinds {}; {:.2} s wall",
         input.run.command,
         input.run.status,
         input.run.frames,
@@ -3101,7 +3101,7 @@ fn write_work_section<'a>(
         c_invocations: true,
         cold_work_ms: ms(kinds_total[vm::COLD]),
         collector: WorkCollectorJson {
-            basis: "every object the scripts' work allocated (its instructions and the library and engine calls it made), each swept once garbage and marked while it lives: the collector's share of the parity bench's churn rows on a heap of about 50 MB (its steps' time in ree's VM, which runs the client's collector) applied to a rendered client's time; booked to the allocating instruction",
+            basis: "every object the scripts' work allocated (its instructions and the library and engine calls it made), each swept once garbage and marked while it lives: the collector's share of the parity bench's churn rows on a heap of about 50 MB (its steps' time in r-engine's VM, which runs the client's collector) applied to a rendered client's time; booked to the allocating instruction",
             object_ns: crate::cost::LUAU_COLLECTOR_OBJECT,
             objects: collector_objects.round(),
         },
@@ -3643,7 +3643,7 @@ fn write_caches_section(input: &Input, summary: &mut String, report: &mut Profil
         userdata_collected: facts.userdata_collected,
         userdata_made: facts.userdata_made,
     });
-    let _ = writeln!(summary, "\nemulator: ree's own caches (how fast ree runs, not what the game costs)");
+    let _ = writeln!(summary, "\nemulator: r-engine's own caches (how fast r-engine runs, not what the game costs)");
     let _ = writeln!(summary, "{:<20} {:>8} {:>12} {:>10} {:>10}", "cache", "hit", "lookups", "misses", "evicted");
     for (name, _, counts) in input.caches {
         let lookups = counts.hits + counts.misses;
@@ -3653,7 +3653,7 @@ fn write_caches_section(input: &Input, summary: &mut String, report: &mut Profil
         let _ = writeln!(summary, "{:<20} {:>8} {:>12} {:>10} {:>10}", name, percent(counts.hits as f64, lookups as f64), group_digits(lookups), group_digits(counts.misses), group_digits(counts.evictions));
     }
     report.emulator = Some(EmulatorJson {
-        about: "ree's own caches: they measure how fast ree runs, not what the game costs",
+        about: "r-engine's own caches: they measure how fast r-engine runs, not what the game costs",
         caches: input.caches.iter().map(|&(name, about, counts)| EmulatorCacheJson { about, evictions: counts.evictions, hits: counts.hits, misses: counts.misses, name }).collect(),
     });
 }
@@ -4165,7 +4165,7 @@ Luau inline caches, {scope_label}: what each lookup did, as the interpreter did 
         let tool_hits: u64 = tool_kinds.iter().map(|totals| totals.outcomes[vm::HIT]).sum();
         let _ = writeln!(
             summary,
-            "ree's own code (a harness one of ree's tools ran, rur.record): {} lookups at {} sites, {} hit: left out of the rows above",
+            "r-engine's own code (a harness one of r-engine's tools ran, r-interface.record): {} lookups at {} sites, {} hit: left out of the rows above",
             group_digits(tool_lookups),
             tool_sites,
             percent(tool_hits as f64, tool_lookups as f64)
@@ -4299,7 +4299,7 @@ Luau inline caches, {scope_label}: what each lookup did, as the interpreter did 
             })
             .collect(),
         tool: CacheToolJson {
-            about: "ree's own code (a harness one of ree's tools ran, rur.record), left out of by_kind and sites",
+            about: "r-engine's own code (a harness one of r-engine's tools ran, r-interface.record), left out of by_kind and sites",
             by_kind: tool_kinds.iter().enumerate().filter(|(_, totals)| totals.outcomes.iter().any(|n| *n > 0)).map(|(kind, totals)| kind_json(kind, totals)).collect(),
             sites: tool_sites,
         },
@@ -4405,7 +4405,7 @@ builtin calls (the compiler's fast calls), {scope_label}: {} calls, {} served by
     }
     if !tool_rows.is_empty() {
         let (calls, fast): (u64, u64) = tool_rows.iter().fold((0, 0), |(calls, fast), (_, b)| (calls + b.all.fast + declined(b), fast + b.all.fast));
-        let _ = writeln!(summary, "ree's own code's builtin calls: {} calls, {} served by the fast path: left out of the table above", group_digits(calls), group_digits(fast));
+        let _ = writeln!(summary, "r-engine's own code's builtin calls: {} calls, {} served by the fast path: left out of the table above", group_digits(calls), group_digits(fast));
     }
     let declines_map = |declines: &[u64; vm::DECLINES]| -> SortedMap<&'static str, u64> { vm::DECLINE_NAMES.iter().copied().zip(declines.iter().copied()).collect() };
     report.builtins = Some(Some(
@@ -4717,7 +4717,7 @@ fn fidelity_json<'a>(input: &Input<'a>, total: f64, kinds: &[f64; vm::SPLITS], l
         ));
     }
     let text = format!(
-        "fidelity: the work clock reads about {lo:.2}-{hi:.2}x a client's time on {what}: each component's error on rows no fit saw (ree / client from the 10th to the 90th percentile, the Studio-era prices' over the range of their rows), weighted by that code's work: {}{device_note}. Size a cut in a client",
+        "fidelity: the work clock reads about {lo:.2}-{hi:.2}x a client's time on {what}: each component's error on rows no fit saw (r-engine / client from the 10th to the 90th percentile, the Studio-era prices' over the range of their rows), weighted by that code's work: {}{device_note}. Size a cut in a client",
         parts.join(", ")
     );
     let prices = if phone {
@@ -5621,8 +5621,8 @@ fn speedscope<'a>(files: &'a [(String, Vec<(String, u64)>)], name: &str) -> Spee
     SpeedscopeJson {
         schema: "https://www.speedscope.app/file-format-schema.json",
         activeProfileIndex: 0,
-        exporter: "ree",
-        name: format!("ree {name}"),
+        exporter: "r-engine",
+        name: format!("r-engine {name}"),
         profiles,
         shared: SpeedscopeShared { frames: frames.into_iter().map(|name| SpeedscopeFrame { name }).collect() },
     }

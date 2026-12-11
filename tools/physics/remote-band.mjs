@@ -202,7 +202,7 @@ function ownersAcross(perTake, frames) {
 // truthPositions holds each take's { server, client } positions; reeServer and reeClient are ree's, from one run.
 // band is the solver's section of remote-band.json. Returns { server?, client? }, each
 // { owner: [[frame, side]...], frames, lag: per take [min, max] or null, allowed, status: "within"|"outside", worst? }.
-export function bandCheck(s, label, views, truthPositions, reeServer, reeClient, band) {
+export function bandCheck(s, label, views, truthPositions, rEngineServer, rEngineClient, band) {
 	const perTake = views.labels[label], frames = s.frames;
 	const owners = ownersAcross(perTake, frames), out = {};
 	for (const side of ["server", "client"]) {
@@ -229,8 +229,8 @@ export function bandCheck(s, label, views, truthPositions, reeServer, reeClient,
 			return most + 1e-3;
 		});
 		let worst = null;
-		if (!reeServer || !reeClient) worst = { frame: null, distance: null, reason: "ree traced the body on one side only" };
-		else excessAt(reeServer, reeClient, owners).forEach((e, j) => {
+		if (!rEngineServer || !rEngineClient) worst = { frame: null, distance: null, reason: "r-engine traced the body on one side only" };
+		else excessAt(rEngineServer, rEngineClient, owners).forEach((e, j) => {
 			if (e > allowedAt[j] && (!worst || e - allowedAt[j] > worst.distance - worst.allowed)) worst = { frame: remoteFrames[j], distance: e, allowed: allowedAt[j] };
 		});
 		out[side] = { ...result, allowed: Math.max(...allowedAt), status: worst ? "outside" : "within", ...(worst ? { worst } : {}) };
@@ -241,13 +241,13 @@ export function bandCheck(s, label, views, truthPositions, reeServer, reeClient,
 // Every remote view of a loopback scene checked against the band: { server?, client? } per side, each
 // { bodies: { <label>: check }, frames, status } (status "outside" when any body is), plus the row summary
 // { status: "pass"|"fail", bodies, frames }. null when the scene shows no body remotely.
-export function scoreRemoteViews(s, views, decodedBySide, reeBySide, band) {
+export function scoreRemoteViews(s, views, decodedBySide, rEngineBySide, band) {
 	const labels = Object.keys(views.labels);
 	if (!labels.length) return null;
 	const sides = {};
 	for (const label of labels) {
 		const truthPositions = decodedBySide.server.map((t, i) => ({ server: positions(t, label, s.frames), client: positions(decodedBySide.client[i], label, s.frames) }));
-		const checks = bandCheck(s, label, views, truthPositions, positions(reeBySide.server, label, s.frames), positions(reeBySide.client, label, s.frames), band);
+		const checks = bandCheck(s, label, views, truthPositions, positions(rEngineBySide.server, label, s.frames), positions(rEngineBySide.client, label, s.frames), band);
 		for (const [side, check] of Object.entries(checks)) {
 			const entry = sides[side] ??= { bodies: {}, frames: 0, status: "within" };
 			entry.bodies[label] = check;
@@ -279,7 +279,7 @@ if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.me
 	if (process.argv[2] !== "measure") { console.error("Usage: node tools/physics/remote-band.mjs measure"); process.exit(2); }
 	const { useSolver, scenarios } = await import("./scenario.mjs");
 	const { readTruth, decode, cacheDirectory, truthPath, atomic, useExpected } = await import("./truth.mjs");
-	const out = { rule: "lags at frames where the remote view moves and the owner travels at least " + measureStep + " stud a frame; lo/hi = p5 - 1 and p95 + 1; server = the server's view trails (client-owned bodies), client = the client's view trails, in each side's own frames, as Studio counts them (its client case starts about 3 frames after the server's; ree starts both together until it has a receive buffer); scenes: each take's measured lags as min-median-max" };
+	const out = { rule: "lags at frames where the remote view moves and the owner travels at least " + measureStep + " stud a frame; lo/hi = p5 - 1 and p95 + 1; server = the server's view trails (client-owned bodies), client = the client's view trails, in each side's own frames, as Studio counts them (its client case starts about 3 frames after the server's; r-engine starts both together until it has a receive buffer); scenes: each take's measured lags as min-median-max" };
 	for (const solverName of ["nextgen", "legacy"]) {
 		useSolver(solverName);
 		useExpected(solverName);

@@ -12,7 +12,7 @@ use crate::{
 #[inline(never)]
 fn scratch(name: &str) -> PathBuf {
     let nanos = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_nanos();
-    let dir = std::env::temp_dir().join(format!("ree-loopback-{name}-{}-{nanos}", std::process::id()));
+    let dir = std::env::temp_dir().join(format!("r-engine-loopback-{name}-{}-{nanos}", std::process::id()));
     std::fs::create_dir_all(&dir).unwrap();
     dir
 }
@@ -205,7 +205,7 @@ return {
 }
 
 /// A project with a shared module in ReplicatedStorage, a secret in ServerStorage and a server script: the join copies
-/// what replicates, keeps what does not, and the harness's own RURFixtures stays each side's
+/// what replicates, keeps what does not, and the harness's own RInterfaceFixtures stays each side's
 #[inline(never)]
 fn project(name: &str) -> PathBuf {
     let root = scratch(name);
@@ -223,7 +223,7 @@ fn project(name: &str) -> PathBuf {
 }
 
 /// The join: the client has a copy of the replicated containers (a project module it requires, a rename and an attribute
-/// the server's harness made before the join), nothing of ServerStorage or ServerScriptService, and its own RURFixtures;
+/// the server's harness made before the join), nothing of ServerStorage or ServerScriptService, and its own RInterfaceFixtures;
 /// each side requires its own copy of a shared module
 #[test]
 fn the_join_copies_the_replicated_containers() {
@@ -248,7 +248,7 @@ return {
 		print("renamed", workspace:FindFirstChild("Renamed") ~= nil, workspace.Renamed:GetAttribute("Mark"), workspace.Renamed.Anchored)
 		print("made", Storage:FindFirstChild("MadeBeforeJoin") ~= nil)
 		print("server storage", #game:GetService("ServerStorage"):GetChildren(), "scripts", #game:GetService("ServerScriptService"):GetChildren())
-		print("fixtures", #Storage.RURFixtures:GetChildren(), Storage.RURFixtures:GetChildren()[1].Name)
+		print("fixtures", #Storage.RInterfaceFixtures:GetChildren(), Storage.RInterfaceFixtures:GetChildren()[1].Name)
 		print("@done")
 	end,
 }

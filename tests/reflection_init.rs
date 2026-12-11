@@ -1,7 +1,7 @@
 //! Reflection::shared() initializes a process-wide OnceLock, so this regression has its own test binary.
 
 use rayon::prelude::*;
-use roblox_engine_emulator::reflection::Reflection;
+use r_engine::reflection::Reflection;
 
 /// Calling Reflection::shared() from inside a rayon parallel iterator on first use must not deadlock
 /// by stealing another Reflection::shared() task while holding the OnceLock initialization lock.

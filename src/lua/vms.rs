@@ -150,7 +150,7 @@ pub fn running_owner(lua: &Lua) -> u32 {
 /// The registry field holding the VM's realm table: each environment metatable an engine made for a VM other than the game's, or
 /// for the harness's own modules (lua/modules.rs environment_with), keyed by the metatable itself, with what it names. It is the
 /// Luau state's own, so it lives and goes with the state; a table no engine made is no key of it, whatever its fields.
-const REALMS: &std::ffi::CStr = c"ree.realms";
+const REALMS: &std::ffi::CStr = c"r-engine.realms";
 
 /// `meta`, an environment metatable just made for the realm `(vm, private)` (lua/modules.rs environment_with), names it from now on
 /// ([`meta_realm`]): the private marker for the harness's own, true for the Studio VM, an Actor's whole key ([`actor_key_value`])

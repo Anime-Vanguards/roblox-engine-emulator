@@ -70,8 +70,8 @@ impl Gui {
         drop(self.layout.borrow_mut().take());
         drop(std::mem::take(&mut *self.layer_order.borrow_mut()));
         drop(std::mem::take(&mut *self.path_frames.borrow_mut()));
-        let ree: Rc<dyn text::TextLayouter> = Rc::new(text::StudioText);
-        drop(std::mem::replace(&mut *self.text.borrow_mut(), ree));
+        let r_engine: Rc<dyn text::TextLayouter> = Rc::new(text::StudioText);
+        drop(std::mem::replace(&mut *self.text.borrow_mut(), r_engine));
         self.laid_out.set(None);
         self.sleeping.set(false);
         drop(self.asleep.borrow_mut().take());

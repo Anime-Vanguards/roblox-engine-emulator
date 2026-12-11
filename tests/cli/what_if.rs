@@ -16,14 +16,14 @@ static SCRATCH_SEQ: AtomicU64 = AtomicU64::new(0);
 fn scratch(name: &str) -> PathBuf {
     let nanos = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_nanos();
     let seq = SCRATCH_SEQ.fetch_add(1, Ordering::Relaxed);
-    let root = std::env::temp_dir().join(format!("ree-what-if-{name}-{}-{nanos}-{seq}", std::process::id()));
+    let root = std::env::temp_dir().join(format!("r-engine-what-if-{name}-{}-{nanos}-{seq}", std::process::id()));
     std::fs::create_dir_all(root.join("empty")).unwrap();
     root
 }
 
 /// The built `ree` in `root`, with none of the environment's profiles or guards
-fn ree(root: &Path) -> Command {
-    let mut command = Command::new(env!("CARGO_BIN_EXE_ree"));
+fn r_engine(root: &Path) -> Command {
+    let mut command = Command::new(env!("CARGO_BIN_EXE_r-engine"));
     command.current_dir(root);
     for name in ["R_ENGINE_PROFILE", "R_ENGINE_PROFILE_OUT", "R_ENGINE_PROFILE_COUNTERS", "R_ENGINE_SCRIPT_TIMEOUT", "R_ENGINE_MAX_WALL_SECONDS", "R_ENGINE_MAX_SCRIPT_TIMEOUTS", "R_ENGINE_PARENT_WATCH", "R_ENGINE_HW_COUNTERS"] {
         command.env_remove(name);
@@ -32,7 +32,7 @@ fn ree(root: &Path) -> Command {
 }
 
 fn try_existing(root: &Path, path: &Path, out: &str, extra: &[&str], hw: bool) -> (Output, Json) {
-    let mut command = ree(root);
+    let mut command = r_engine(root);
     command.args(["profile", "try", &path.to_string_lossy(), "--out", &root.join(out).to_string_lossy()]).args(extra);
     if hw {
         command.env("R_ENGINE_HW_COUNTERS", "mock");
@@ -147,7 +147,7 @@ fn a_comparison_writes_profiles_and_an_index_of_what_they_show() {
     }
     let output = text(&done);
     assert_eq!(done.status.code(), Some(0), "{output}");
-    assert_eq!((compare["format"].as_str(), compare["version"].as_u64(), compare["baseline"].as_str()), (Some("ree-what-if"), Some(2), Some("by kind")));
+    assert_eq!((compare["format"].as_str(), compare["version"].as_u64(), compare["baseline"].as_str()), (Some("r-engine-what-if"), Some(2), Some("by kind")));
     let variants: Vec<(&str, &str, &str)> = compare["variants"].as_array().unwrap().iter().map(|v| (v["name"].as_str().unwrap(), v["slug"].as_str().unwrap(), v["kind"].as_str().unwrap())).collect();
     assert_eq!(variants, [("by kind", "by-kind", "function"), ("by item", "by-item", "function")]);
     assert_eq!(compare["sizes"], serde_json::json!([8.0, 64.0]));
@@ -534,7 +534,7 @@ fn a_profile_of_every_kind_leaves_a_recording_as_it_was() {
     };
     let record = |name: &str, profile: bool| -> PathBuf {
         let out = root.join(name);
-        let mut command = ree(&root);
+        let mut command = r_engine(&root);
         command.args(["record", "--harness", &harness.to_string_lossy(), "--roots", &root.join("empty").to_string_lossy(), "--out", &out.to_string_lossy(), "--seconds", "0.5"]);
         pinned(&mut command);
         if profile {
@@ -545,7 +545,7 @@ fn a_profile_of_every_kind_leaves_a_recording_as_it_was() {
         out
     };
     let run = |profile: bool| -> Json {
-        let mut command = ree(&root);
+        let mut command = r_engine(&root);
         command.args(["run", "--harness", &harness.to_string_lossy(), "--roots", &root.join("empty").to_string_lossy(), "--seconds", "0.5"]);
         pinned(&mut command);
         if profile {

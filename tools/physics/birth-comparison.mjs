@@ -45,7 +45,7 @@ export function compareBirthPhases(clocks, requested, getClock, compareGroup, co
 		const clock = getClock(ticks,cohort);
 		const group = { ticks, worldPhase, scheduleKey, takes: indices.map(i => i + 1), sessions: [...new Set(indices.map(i => clocks[i].birth.sessionId))], effective: clock ?? null };
 		groups.push(group);
-		if (!effectivePhase(clock,ticks,cohort)) { group.reason = worldPhase == null ? "ree did not confirm the requested birth count" : "ree did not confirm the measured creation residue and callback schedule"; continue; }
+		if (!effectivePhase(clock,ticks,cohort)) { group.reason = worldPhase == null ? "r-engine did not confirm the requested birth count" : "r-engine did not confirm the measured creation residue and callback schedule"; continue; }
 		// Takes whose setup frames fell in different part-making Async calls (birth.mjs setupYields) start
 		// from different scenes: they are not process-history branches of one another.
 		const sameYields = g => JSON.stringify(g.setupYields?.length ? g.setupYields : []) === JSON.stringify(cohort.setupYields?.length ? cohort.setupYields : []);

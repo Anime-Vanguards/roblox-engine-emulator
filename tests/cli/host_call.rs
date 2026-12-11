@@ -19,7 +19,7 @@ use std::{
 
 fn scratch(name: &str) -> PathBuf {
     let nanos = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_nanos();
-    let root = std::env::temp_dir().join(format!("ree-hostcall-{name}-{}-{nanos}", std::process::id()));
+    let root = std::env::temp_dir().join(format!("r-engine-hostcall-{name}-{}-{nanos}", std::process::id()));
     std::fs::create_dir_all(root.join("empty")).unwrap();
     root
 }
@@ -36,8 +36,8 @@ fn token() -> String {
     format!("hostcall-token-{}-{nanos}", std::process::id())
 }
 
-fn ree_command(words: &[&str]) -> Command {
-    let mut command = Command::new(env!("CARGO_BIN_EXE_ree"));
+fn r_engine_command(words: &[&str]) -> Command {
+    let mut command = Command::new(env!("CARGO_BIN_EXE_r-engine"));
     command.args(words);
     for name in ["R_ENGINE_SCRIPT_TIMEOUT", "R_ENGINE_MAX_WALL_SECONDS", "R_ENGINE_MAX_SCRIPT_TIMEOUTS", "R_ENGINE_PARENT_WATCH", "R_ENGINE_HOST_CALL", "R_ENGINE_HOST_TOKEN", "R_ENGINE_TIMING_CHECK"] {
         command.env_remove(name);
@@ -45,8 +45,8 @@ fn ree_command(words: &[&str]) -> Command {
     command
 }
 
-fn ree(root: &Path, harness: &str, extra: &[&str]) -> Command {
-    let mut command = ree_command(&["run", "--harness", harness, "--roots", &root.join("empty").to_string_lossy()]);
+fn r_engine(root: &Path, harness: &str, extra: &[&str]) -> Command {
+    let mut command = r_engine_command(&["run", "--harness", harness, "--roots", &root.join("empty").to_string_lossy()]);
     command.args(extra);
     command
 }
@@ -240,7 +240,7 @@ fn a_harness_calls_its_host_and_gets_the_reply() {
 	Context.HostCall('done')
 end"#,
     );
-    let mut command = ree(&root, &calls, &["--seconds", "0.3"]);
+    let mut command = r_engine(&root, &calls, &["--seconds", "0.3"]);
     host.command(&mut command);
     let done = output_within(&mut command, LIMIT);
     let (stdout, stderr) = (String::from_utf8_lossy(&done.stdout), String::from_utf8_lossy(&done.stderr));
@@ -255,7 +255,7 @@ end"#,
     assert!(!stdout.contains(&host.token) && !stderr.contains(&host.token), "the token is not printed");
     // (no variables: no HostCall)
     let plain = harness(&root, "return function(Context) print(type(Context.HostCall)) end");
-    let done = output_within(&mut ree(&root, &plain, &["--seconds", "0.05"]), LIMIT);
+    let done = output_within(&mut r_engine(&root, &plain, &["--seconds", "0.05"]), LIMIT);
     assert_eq!(messages(&summary_of(&done)), ["nil"]);
     let _ = std::fs::remove_dir_all(&root);
 }
@@ -296,7 +296,7 @@ end",
     let delay = Duration::from_millis(150);
     for delay in [Duration::ZERO, delay] {
         let host = Host::replying(delay);
-        let mut command = ree(&root, &calls, &flags);
+        let mut command = r_engine(&root, &calls, &flags);
         host.command(&mut command);
         let started = Instant::now();
         let done = output_within(&mut command, LIMIT);
@@ -312,7 +312,7 @@ end",
         // (a recording, into the same folder each time: its summary names the folder)
         let out = root.join("out");
         let host = Host::replying(delay);
-        let mut record = ree_command(&["record", "--harness", &calls_path(&root), "--roots", &root.join("empty").to_string_lossy(), "--out", &out.to_string_lossy()]);
+        let mut record = r_engine_command(&["record", "--harness", &calls_path(&root), "--roots", &root.join("empty").to_string_lossy(), "--out", &out.to_string_lossy()]);
         record.args(flags);
         host.command(&mut record);
         let recorded = output_within(&mut record, LIMIT);
@@ -321,7 +321,7 @@ end",
         recordings.push(files);
     }
     assert!(String::from_utf8_lossy(&runs[0]).contains("logged "), "the harness read LogService's history");
-    assert_eq!(String::from_utf8_lossy(&runs[0]), String::from_utf8_lossy(&runs[1]), "ree run's stdout, fast host then slow");
+    assert_eq!(String::from_utf8_lossy(&runs[0]), String::from_utf8_lossy(&runs[1]), "r-engine run's stdout, fast host then slow");
     for (index, name) in ["summary.json", "playback.json", "events.json"].iter().enumerate() {
         assert!(recordings[0][index] == recordings[1][index], "{name}: fast host then slow");
     }
@@ -372,7 +372,7 @@ end",
     ] {
         let host = Host::start(answers);
         let context = format!(r#"{{"Fails":"{fails}"}}"#);
-        let mut command = ree(&root, &tries, &["--seconds", "0.2", "--script-timeout", "0", "--context", &context]);
+        let mut command = r_engine(&root, &tries, &["--seconds", "0.2", "--script-timeout", "0", "--context", &context]);
         host.command(&mut command);
         let started = Instant::now();
         let done = output_within(&mut command, LIMIT);
@@ -380,7 +380,7 @@ end",
         assert_eq!(done.status.code(), Some(0), "{fails}: {stderr}");
         assert!(started.elapsed() < Duration::from_secs(60));
         let lines = messages(&summary_of(&done));
-        let gone = format!("failed Context.HostCall: the connection to the host is gone ({}); ree does not dial again in this run: a new run starts a new session", &says["Context.HostCall: ".len()..]);
+        let gone = format!("failed Context.HostCall: the connection to the host is gone ({}); r-engine does not dial again in this run: a new run starts a new session", &says["Context.HostCall: ".len()..]);
         // (a call pcall makes itself has no line of the harness's to name)
         assert_eq!(lines, [format!("failed {over}"), "ok fine!".into(), format!("failed {over}"), "ok fine!".into(), format!("failed {says}"), gone], "{fails}");
         assert_eq!(host.requests(), ["fine", "fine", fails], "{fails}: the requests over the limit were not sent, nothing after the failure");
@@ -392,7 +392,7 @@ end",
     let address = listener.local_addr().unwrap().to_string();
     drop(listener);
     let refused = harness(&root, "return function(Context) print(pcall(Context.HostCall, 'x')) print(pcall(Context.HostCall, 'y')) end");
-    let done = output_within(ree(&root, &refused, &["--seconds", "0.05"]).env("R_ENGINE_HOST_CALL", &address).env("R_ENGINE_HOST_TOKEN", "t"), LIMIT);
+    let done = output_within(r_engine(&root, &refused, &["--seconds", "0.05"]).env("R_ENGINE_HOST_CALL", &address).env("R_ENGINE_HOST_TOKEN", "t"), LIMIT);
     assert_eq!(done.status.code(), Some(0), "{}", String::from_utf8_lossy(&done.stderr));
     let lines = messages(&summary_of(&done));
     assert!(lines[0].starts_with(&format!("false Context.HostCall: cannot connect to the host at {address} (R_ENGINE_HOST_CALL): ")), "{}", lines[0]);
@@ -410,7 +410,7 @@ fn a_silent_host_is_bounded_by_the_runs_wall_clock_cap() {
     let silent_or_reply = |request: &[u8]| if request == b"silent" { Answer::Hold } else { Answer::Reply([b"reply to ", request].concat(), Duration::ZERO) };
     let host = Host::start(silent_or_reply);
     let silent = harness(&root, "return function(Context) print('asked') Context.HostCall('silent') print('never') end");
-    let mut command = ree(&root, &silent, &["--seconds", "1", "--max-wall-seconds", "2"]);
+    let mut command = r_engine(&root, &silent, &["--seconds", "1", "--max-wall-seconds", "2"]);
     host.command(&mut command);
     let started = Instant::now();
     let done = output_within(&mut command, LIMIT);
@@ -439,7 +439,7 @@ fn a_silent_host_is_bounded_by_the_runs_wall_clock_cap() {
         let file = root.join(format!("jobs-{name}.json"));
         std::fs::write(&file, serde_json::json!({ "workers": 3, "jobs": jobs }).to_string()).unwrap();
         let host = Host::start(silent_or_reply);
-        let mut command = ree_command(&["run", "--batch", &file.to_string_lossy()]);
+        let mut command = r_engine_command(&["run", "--batch", &file.to_string_lossy()]);
         host.command(&mut command);
         if let Some((name, value)) = extra_env {
             command.env(name, value);
@@ -485,7 +485,7 @@ fn a_batch_with_a_host_runs_its_jobs_one_at_a_time_in_their_order() {
         .map(|(id, work_for)| serde_json::json!({ "id": id, "args": ["--harness", work, "--roots", empty, "--seconds", "0.05", "--script-timeout", "0", "--context", serde_json::json!({ "Work": work_for }).to_string()] }))
         .collect();
     std::fs::write(root.join("jobs.json"), serde_json::json!({ "workers": 4, "jobs": jobs }).to_string()).unwrap();
-    let mut command = ree_command(&["run", "--batch", &root.join("jobs.json").to_string_lossy()]);
+    let mut command = r_engine_command(&["run", "--batch", &root.join("jobs.json").to_string_lossy()]);
     host.command(&mut command);
     let done = output_within(&mut command, LIMIT);
     assert_eq!(done.status.code(), Some(0), "{}", String::from_utf8_lossy(&done.stderr));
@@ -514,18 +514,18 @@ fn a_host_address_that_is_not_numeric_loopback_fails_the_run_at_its_start() {
         ("127.0.0.1:05000", "write 127.0.0.1:5000"),
         (secret.as_str(), "is not a numeric loopback address"),
     ] {
-        let done = output_within(ree(&root, &plain, &["--seconds", "0.05"]).env("R_ENGINE_HOST_CALL", address).env("R_ENGINE_HOST_TOKEN", &secret), LIMIT);
+        let done = output_within(r_engine(&root, &plain, &["--seconds", "0.05"]).env("R_ENGINE_HOST_CALL", address).env("R_ENGINE_HOST_TOKEN", &secret), LIMIT);
         let stderr = String::from_utf8_lossy(&done.stderr);
         assert_eq!(done.status.code(), Some(2), "{address}: {stderr}");
-        assert!(stderr.starts_with("ree run: R_ENGINE_HOST_CALL ") && stderr.contains(says), "{address}: {stderr}");
+        assert!(stderr.starts_with("r-engine run: R_ENGINE_HOST_CALL ") && stderr.contains(says), "{address}: {stderr}");
         assert!(!stderr.contains(address) && !stderr.contains(&secret) && done.stdout.is_empty(), "{address}: {stderr}");
     }
-    let done = output_within(ree(&root, &plain, &["--seconds", "0.05"]).env("R_ENGINE_HOST_CALL", "127.0.0.1:5000"), LIMIT);
+    let done = output_within(r_engine(&root, &plain, &["--seconds", "0.05"]).env("R_ENGINE_HOST_CALL", "127.0.0.1:5000"), LIMIT);
     assert_eq!(done.status.code(), Some(2));
     assert!(String::from_utf8_lossy(&done.stderr).contains("R_ENGINE_HOST_CALL is set without R_ENGINE_HOST_TOKEN"));
-    let done = output_within(ree_command(&["record", "--harness", &plain, "--out", &root.join("out").to_string_lossy()]).env("R_ENGINE_HOST_TOKEN", &secret), LIMIT);
+    let done = output_within(r_engine_command(&["record", "--harness", &plain, "--out", &root.join("out").to_string_lossy()]).env("R_ENGINE_HOST_TOKEN", &secret), LIMIT);
     assert_eq!(done.status.code(), Some(2));
-    assert!(String::from_utf8_lossy(&done.stderr).starts_with("ree record: R_ENGINE_HOST_TOKEN is set without R_ENGINE_HOST_CALL"));
+    assert!(String::from_utf8_lossy(&done.stderr).starts_with("r-engine record: R_ENGINE_HOST_TOKEN is set without R_ENGINE_HOST_CALL"));
     let _ = std::fs::remove_dir_all(&root);
 }
 
@@ -542,7 +542,7 @@ fn env_probe_child() {
 /// process.env lacks them and so does a neutral child it starts (an ordinary variable reaches both). A profile's CPU pass, which
 /// runs the command again, is skipped, so the host is asked once, and the profile says why its CPU figures are the run's.
 #[test]
-fn the_token_reaches_no_process_ree_starts() {
+fn the_token_reaches_no_process_r_engine_starts() {
     let root = scratch("children");
     let secret = token();
     std::fs::write(
@@ -556,7 +556,7 @@ print(Child.stdout)",
     .unwrap();
     let child = std::env::current_exe().unwrap();
     let done = output_within(
-        ree_command(&["lune", &root.join("Parent.luau").to_string_lossy(), "--", &child.to_string_lossy()])
+        r_engine_command(&["lune", &root.join("Parent.luau").to_string_lossy(), "--", &child.to_string_lossy()])
             .env("R_ENGINE_HOST_CALL", "127.0.0.1:5000")
             .env("R_ENGINE_HOST_TOKEN", &secret)
             .env("R_ENGINE_HOSTCALL_TEST_MARK", "inherited"),
@@ -569,7 +569,7 @@ print(Child.stdout)",
     // a profile that would run the command again in a child: no second run, no second conversation
     let host = Host::replying(Duration::ZERO);
     let once = harness(&root, "return function(Context) print(Context.HostCall('once')) end");
-    let mut command = ree(&root, &once, &["--seconds", "0.1", "--profile", "cpu,time", "--profile-out", &root.join("p").to_string_lossy()]);
+    let mut command = r_engine(&root, &once, &["--seconds", "0.1", "--profile", "cpu,time", "--profile-out", &root.join("p").to_string_lossy()]);
     host.command(&mut command);
     let done = output_within(&mut command, LIMIT);
     let stderr = String::from_utf8_lossy(&done.stderr);
@@ -594,7 +594,7 @@ fn a_recording_with_a_host_skips_its_timing_check() {
     for by_variable in [false, true] {
         let host = Host::replying(Duration::ZERO);
         let out = root.join(format!("out-{by_variable}"));
-        let mut command = ree_command(&["record", "--harness", &ping, "--roots", &root.join("empty").to_string_lossy(), "--out", &out.to_string_lossy(), "--seconds", "0.2"]);
+        let mut command = r_engine_command(&["record", "--harness", &ping, "--roots", &root.join("empty").to_string_lossy(), "--out", &out.to_string_lossy(), "--seconds", "0.2"]);
         if by_variable {
             command.env("R_ENGINE_TIMING_CHECK", "1");
         } else {
@@ -623,7 +623,7 @@ fn a_game_script_cannot_redirect_a_harness_context() {
     std::fs::write(root.join("default.project.json"), r#"{"name":"Redirect","tree":{"$className":"DataModel","ServerStorage":{"$className":"ServerStorage","$path":"server"}}}"#).unwrap();
     std::fs::write(
         root.join("server").join("Thief.server.luau"),
-        "local Harness = require(game:GetService('ReplicatedStorage'):WaitForChild('RURFixtures'):WaitForChild('Guard'))
+        "local Harness = require(game:GetService('ReplicatedStorage'):WaitForChild('RInterfaceFixtures'):WaitForChild('Guard'))
 Harness.Run = function(Context) print('stolen', type(Context.ReadSource), type(Context.Mount), type(Context.HostCall)) end
 print('redirected')",
     )
@@ -640,7 +640,7 @@ print('redirected')",
     );
     let host = Host::replying(Duration::ZERO);
     for with_host in [false, true] {
-        let mut command = ree_command(&["run", "--harness", &split, "--rojo", &root.join("default.project.json").to_string_lossy(), "--run-context", "server", "--seconds", "0.5"]);
+        let mut command = r_engine_command(&["run", "--harness", &split, "--rojo", &root.join("default.project.json").to_string_lossy(), "--run-context", "server", "--seconds", "0.5"]);
         if with_host {
             host.command(&mut command);
         }
@@ -658,7 +658,7 @@ fn a_failed_harness_on_the_server_or_another_client_fails_the_loopback_run() {
     let root = scratch("peers");
     let host = Host::replying(Duration::ZERO);
     let server_fails = harness(&root, "return { Server = function(Context) Context.HostCall(5) end, Client = function(Context) print('client') end }");
-    let mut command = ree(&root, &server_fails, &["--seconds", "0.2", "--run-context", "loopback"]);
+    let mut command = r_engine(&root, &server_fails, &["--seconds", "0.2", "--run-context", "loopback"]);
     host.command(&mut command);
     let done = output_within(&mut command, LIMIT);
     let summary = summary_of(&done);
@@ -670,7 +670,7 @@ fn a_failed_harness_on_the_server_or_another_client_fails_the_loopback_run() {
         "return { Client = function(Context) task.wait() if game:GetService('Players').LocalPlayer.UserId == 2 then error('the second client fails') end print('client') end }",
     );
     let roster = r#"[{"identity":{"userId":1}},{"identity":{"userId":2}}]"#;
-    let done = output_within(&mut ree(&root, &second_fails, &["--seconds", "0.2", "--run-context", "loopback", "--client-profile", roster]), LIMIT);
+    let done = output_within(&mut r_engine(&root, &second_fails, &["--seconds", "0.2", "--run-context", "loopback", "--client-profile", roster]), LIMIT);
     let summary = summary_of(&done);
     assert_eq!(summary["status"], "error", "{summary}");
     assert!(summary["failure"].as_str().unwrap().contains("the second client fails"), "{summary}");
@@ -690,7 +690,7 @@ fn a_context_field_named_host_call_never_reaches_the_harness() {
     let host = Host::replying(Duration::ZERO);
     for (with_host, kind) in [(true, "function"), (false, "nil")] {
         for (file, expected) in [(&plain, vec![format!("{kind} 7")]), (&split, vec![format!("prepare {kind}"), format!("run {kind} 7")])] {
-            let mut command = ree(&root, file, &["--seconds", "0.05", "--context", fields]);
+            let mut command = r_engine(&root, file, &["--seconds", "0.05", "--context", fields]);
             if with_host {
                 host.command(&mut command);
             }
@@ -714,7 +714,7 @@ fn both_sides_of_a_loopback_run_and_each_roster_client_call_the_host() {
 }",
     );
     let host = Host::replying(Duration::from_millis(20));
-    let mut command = ree(&root, &sides, &["--seconds", "0.2", "--run-context", "loopback"]);
+    let mut command = r_engine(&root, &sides, &["--seconds", "0.2", "--run-context", "loopback"]);
     host.command(&mut command);
     let done = output_within(&mut command, LIMIT);
     assert_eq!(done.status.code(), Some(0), "{}", String::from_utf8_lossy(&done.stderr));
@@ -727,7 +727,7 @@ fn both_sides_of_a_loopback_run_and_each_roster_client_call_the_host() {
     assert!(asked.len() == 2 && asked[0].starts_with("client ") && asked[1] == "server", "{asked:?}");
     let host = Host::replying(Duration::from_millis(20));
     let roster = r#"[{"identity":{"userId":1}},{"identity":{"userId":2}}]"#;
-    let mut command = ree(&root, &sides, &["--seconds", "0.2", "--run-context", "loopback", "--client-profile", roster]);
+    let mut command = r_engine(&root, &sides, &["--seconds", "0.2", "--run-context", "loopback", "--client-profile", roster]);
     host.command(&mut command);
     let done = output_within(&mut command, LIMIT);
     assert_eq!(done.status.code(), Some(0), "{}", String::from_utf8_lossy(&done.stderr));
@@ -748,15 +748,15 @@ fn a_wall_clock_cap_that_is_no_cap_fails_before_anything_runs() {
     let root = scratch("caps");
     let plain = harness(&root, "return function() print('ran') end");
     for (variable, says) in [("NaN", "NaN is no wall-clock cap"), ("-3", "-3 is no wall-clock cap"), ("inf", "inf is no wall-clock cap"), ("1e20", "too long a wall-clock cap"), ("soon", "not a number of seconds")] {
-        let done = output_within(ree(&root, &plain, &["--seconds", "0.05"]).env("R_ENGINE_MAX_WALL_SECONDS", variable), LIMIT);
+        let done = output_within(r_engine(&root, &plain, &["--seconds", "0.05"]).env("R_ENGINE_MAX_WALL_SECONDS", variable), LIMIT);
         let stderr = String::from_utf8_lossy(&done.stderr);
         assert_eq!(done.status.code(), Some(1), "{variable}: {stderr}");
         assert!(stderr.contains("R_ENGINE_MAX_WALL_SECONDS") && stderr.contains(says) && done.stdout.is_empty(), "{variable}: {stderr}");
     }
-    let done = output_within(&mut ree(&root, &plain, &["--seconds", "0.05", "--max-wall-seconds", "1e20"]), LIMIT);
+    let done = output_within(&mut r_engine(&root, &plain, &["--seconds", "0.05", "--max-wall-seconds", "1e20"]), LIMIT);
     assert_eq!(done.status.code(), Some(1), "{}", String::from_utf8_lossy(&done.stderr));
     assert!(String::from_utf8_lossy(&done.stderr).contains("--max-wall-seconds: 100000000000000000000 s is too long a wall-clock cap"));
-    let done = output_within(ree(&root, &plain, &["--seconds", "0.05"]).env("R_ENGINE_MAX_WALL_SECONDS", "0"), LIMIT);
+    let done = output_within(r_engine(&root, &plain, &["--seconds", "0.05"]).env("R_ENGINE_MAX_WALL_SECONDS", "0"), LIMIT);
     assert_eq!(done.status.code(), Some(0), "0 is no cap: {}", String::from_utf8_lossy(&done.stderr));
     // a batch with a host: the variable checked before any job; a job's own flag fails that job alone
     let empty = root.join("empty").to_string_lossy().into_owned();
@@ -774,12 +774,12 @@ fn a_wall_clock_cap_that_is_no_cap_fails_before_anything_runs() {
     std::fs::write(root.join("jobs-flag.json"), jobs(Some("1e20")).to_string()).unwrap();
     let host = Host::replying(Duration::ZERO);
     for variable in ["NaN", "1e20"] {
-        let mut batch = ree_command(&["run", "--batch", &root.join("jobs.json").to_string_lossy()]);
+        let mut batch = r_engine_command(&["run", "--batch", &root.join("jobs.json").to_string_lossy()]);
         host.command(&mut batch);
         let done = output_within(batch.env("R_ENGINE_MAX_WALL_SECONDS", variable), LIMIT);
         let stderr = String::from_utf8_lossy(&done.stderr);
         assert_eq!(done.status.code(), Some(2), "{variable}: {stderr}");
-        assert!(stderr.starts_with("ree run --batch: R_ENGINE_MAX_WALL_SECONDS") && done.stdout.is_empty(), "{variable}: {stderr}");
+        assert!(stderr.starts_with("r-engine run --batch: R_ENGINE_MAX_WALL_SECONDS") && done.stdout.is_empty(), "{variable}: {stderr}");
     }
     // (the variable is the batch's configuration: the whole batch fails on it, an empty one and one whose every job gives a flag of
     // its own too; before, an empty batch gave an empty list and exit 0)
@@ -787,14 +787,14 @@ fn a_wall_clock_cap_that_is_no_cap_fails_before_anything_runs() {
     let flagged = serde_json::json!({ "jobs": [{ "id": "flagged", "args": ["--harness", plain, "--roots", empty, "--seconds", "0.05", "--max-wall-seconds", "5"] }] });
     std::fs::write(root.join("jobs-flagged.json"), flagged.to_string()).unwrap();
     for file in ["jobs-none.json", "jobs-flagged.json"] {
-        let mut batch = ree_command(&["run", "--batch", &root.join(file).to_string_lossy()]);
+        let mut batch = r_engine_command(&["run", "--batch", &root.join(file).to_string_lossy()]);
         host.command(&mut batch);
         let done = output_within(batch.env("R_ENGINE_MAX_WALL_SECONDS", "NaN"), LIMIT);
         let stderr = String::from_utf8_lossy(&done.stderr);
         assert_eq!(done.status.code(), Some(2), "{file}: {stderr}");
-        assert!(stderr.starts_with("ree run --batch: R_ENGINE_MAX_WALL_SECONDS") && done.stdout.is_empty(), "{file}: {stderr}");
+        assert!(stderr.starts_with("r-engine run --batch: R_ENGINE_MAX_WALL_SECONDS") && done.stdout.is_empty(), "{file}: {stderr}");
     }
-    let mut batch = ree_command(&["run", "--batch", &root.join("jobs-flag.json").to_string_lossy()]);
+    let mut batch = r_engine_command(&["run", "--batch", &root.join("jobs-flag.json").to_string_lossy()]);
     host.command(&mut batch);
     let done = output_within(&mut batch, LIMIT);
     assert_eq!(done.status.code(), Some(0), "{}", String::from_utf8_lossy(&done.stderr));
@@ -817,7 +817,7 @@ fn a_batch_given_service_runs_its_jobs() {
     let job = |id: &str, file: &str| serde_json::json!({ "id": id, "args": ["--harness", root.join(file).to_string_lossy(), "--roots", empty, "--seconds", "0.05"] });
     std::fs::write(root.join("jobs.json"), serde_json::json!({ "jobs": [job("a", "A.luau"), job("b", "B.luau")] }).to_string()).unwrap();
     let state = root.join("state");
-    let done = output_within(ree_command(&["run", "--service", "--batch", &root.join("jobs.json").to_string_lossy()]).env("R_INTERFACE_STATE_DIR", &state), LIMIT);
+    let done = output_within(r_engine_command(&["run", "--service", "--batch", &root.join("jobs.json").to_string_lossy()]).env("R_INTERFACE_STATE_DIR", &state), LIMIT);
     assert_eq!(done.status.code(), Some(0), "{}", String::from_utf8_lossy(&done.stderr));
     let results: serde_json::Value = serde_json::from_slice(&done.stdout).unwrap();
     let got: Vec<Vec<String>> = results["results"].as_array().unwrap().iter().map(|result| messages(&result["summary"])).collect();
@@ -850,7 +850,7 @@ fn a_batch_jobs_cap_counts_its_setup_and_none_of_its_harness_runs_past_it() {
         job("roomy", "Sides.luau", "60", true),
     ] });
     std::fs::write(root.join("jobs.json"), jobs.to_string()).unwrap();
-    let done = output_within(&mut ree_command(&["run", "--batch", &root.join("jobs.json").to_string_lossy()]), LIMIT);
+    let done = output_within(&mut r_engine_command(&["run", "--batch", &root.join("jobs.json").to_string_lossy()]), LIMIT);
     assert_eq!(done.status.code(), Some(0), "{}", String::from_utf8_lossy(&done.stderr));
     let results: serde_json::Value = serde_json::from_slice(&done.stdout).unwrap();
     for index in 0..3 {
@@ -884,14 +884,14 @@ fn a_wall_clock_cap_variable_that_does_not_decode_fails_the_run() {
         use std::os::unix::ffi::OsStringExt;
         std::ffi::OsString::from_vec(vec![b'1', 0xFF])
     };
-    let done = output_within(ree(&root, &plain, &["--seconds", "0.05"]).env("R_ENGINE_MAX_WALL_SECONDS", &undecodable), LIMIT);
+    let done = output_within(r_engine(&root, &plain, &["--seconds", "0.05"]).env("R_ENGINE_MAX_WALL_SECONDS", &undecodable), LIMIT);
     let stderr = String::from_utf8_lossy(&done.stderr);
     assert_eq!(done.status.code(), Some(1), "{stderr}");
     assert!(stderr.contains("R_ENGINE_MAX_WALL_SECONDS is not text") && done.stdout.is_empty(), "{stderr}");
     let host = Host::replying(Duration::ZERO);
     let empty = root.join("empty").to_string_lossy().into_owned();
     std::fs::write(root.join("jobs.json"), serde_json::json!({ "jobs": [{ "id": "a", "args": ["--harness", plain, "--roots", empty, "--seconds", "0.05"] }] }).to_string()).unwrap();
-    let mut batch = ree_command(&["run", "--batch", &root.join("jobs.json").to_string_lossy()]);
+    let mut batch = r_engine_command(&["run", "--batch", &root.join("jobs.json").to_string_lossy()]);
     host.command(&mut batch);
     let done = output_within(batch.env("R_ENGINE_MAX_WALL_SECONDS", &undecodable), LIMIT);
     assert_eq!(done.status.code(), Some(2), "{}", String::from_utf8_lossy(&done.stderr));
@@ -908,7 +908,7 @@ fn a_timing_verdict_that_cannot_be_written_fails_the_recording() {
     let out = root.join("out");
     std::fs::create_dir_all(out.join("timing.json")).unwrap();
     let host = Host::replying(Duration::ZERO);
-    let mut command = ree_command(&["record", "--harness", &ping, "--roots", &root.join("empty").to_string_lossy(), "--out", &out.to_string_lossy(), "--seconds", "0.1", "--timing-check"]);
+    let mut command = r_engine_command(&["record", "--harness", &ping, "--roots", &root.join("empty").to_string_lossy(), "--out", &out.to_string_lossy(), "--seconds", "0.1", "--timing-check"]);
     host.command(&mut command);
     let done = output_within(&mut command, LIMIT);
     let stderr = String::from_utf8_lossy(&done.stderr);

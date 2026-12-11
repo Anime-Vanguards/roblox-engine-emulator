@@ -6,7 +6,7 @@
 //! this account's; elsewhere the file is 0600 in a 0700 folder). A service uses an existing file only when that still
 //! holds, and replaces one that does not.
 //!
-//! A request carries `X-REE-Token: <proof>`: the hex HMAC-SHA256 of `<port>/<nonce>`, keyed with the token's text,
+//! A request carries `X-R-Engine-Token: <proof>`: the hex HMAC-SHA256 of `<port>/<nonce>`, keyed with the token's text,
 //! where `nonce` is the service's own (its record's `nonce`, also given in the 403 that refuses a request without a
 //! good proof). A proof is good for that one service at that one port, so whatever listens at a port a stale record
 //! names learns nothing it could use, and the token never leaves the state dir.
@@ -20,7 +20,7 @@ use std::{
 use sha2::{Digest, Sha256};
 
 /// The header a request's proof travels in.
-pub const HEADER: &str = "X-REE-Token";
+pub const HEADER: &str = "X-R-Engine-Token";
 
 /// The token's file in a services folder.
 pub fn path(services_dir: &Path) -> PathBuf {
@@ -369,7 +369,7 @@ mod tests {
     use super::*;
 
     fn scratch(name: &str) -> PathBuf {
-        let dir = std::env::temp_dir().join(format!("ree-token-{name}-{}", std::process::id()));
+        let dir = std::env::temp_dir().join(format!("r-engine-token-{name}-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
         dir
     }

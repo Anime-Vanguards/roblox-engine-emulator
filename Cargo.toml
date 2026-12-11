@@ -1,20 +1,20 @@
 [package]
-name = "roblox-engine-emulator"
+name = "r-engine"
 version = "0.26.0"
 edition = "2024"
 rust-version = "1.90"
 publish = false
 license = "GPL-2.0-or-later"
-repository = "https://github.com/Anime-Vanguards/roblox-engine-emulator"
+repository = "https://github.com/Anime-Vanguards/r-engine"
 description = "An emulated Roblox engine that runs a game's own Luau offline: instances, reflection, signals, the scheduler, services, the 3D world and a recorder"
 
 [lib]
-name = "roblox_engine_emulator"
+name = "r_engine"
 path = "src/lib.rs"
 
 # `ree`: the command line (src/main.rs; docs/cli.md)
 [[bin]]
-name = "ree"
+name = "r-engine"
 path = "src/main.rs"
 required-features = ["cli"]
 
@@ -34,14 +34,14 @@ jit = ["mlua/luau-jit"]
 bundles = ["dep:sha2"]
 # EditableMesh from mesh assets: their FileMesh bytes decoded by ror's ror-mesh (src/meshes.rs); without it
 # CreateEditableMeshAsync of an asset starts empty with a warning
-meshes = ["dep:ror-mesh"]
+meshes = ["dep:r-object-mesh"]
 # The `ree` binary (sha2: the service token's HMAC, src/serve/token.rs)
 cli = ["dep:mimalloc", "dep:sha2"]
 # A heap profile of a `ree` command (dhat-heap.json in the working directory, for DHAT's viewer)
 # instead of mimalloc: `cargo build --release --features dhat-heap`
 dhat-heap = ["dep:dhat"]
 
-# Compatible versions (Cargo's ordinary requirements), so a host (roblox-ui-renderer, or a program of its own) can take
+# Compatible versions (Cargo's ordinary requirements), so a host (r-interface, or a program of its own) can take
 # newer releases of the crates it shares with the engine. Our builds and releases take the tested versions from
 # Cargo.lock (CI builds `--locked`), and a weekly CI job builds and tests the newest compatible ones. Only mlua and
 # mlua-sys (they bind the vendored VM's C API) and jsonc-parser (Rojo's JSON reader) are exact: each says why below.
@@ -78,11 +78,11 @@ serde_json = { version = "1.0.145", features = ["float_roundtrip", "raw_value"] 
 sha2 = { version = "0.10.9", optional = true }
 mimalloc = { version = "0.1.52", default-features = false, features = ["v2"], optional = true }
 dhat = { version = "0.3.3", optional = true }
-ror-mesh = { git = "https://github.com/Anime-Vanguards/roblox-object-renderer", rev = "29328df2a776d450acd808ca787fdcb0758858ac", optional = true }
+r-object-mesh = { package = "ror-mesh", git = "https://github.com/Anime-Vanguards/r-object", rev = "29328df2a776d450acd808ca787fdcb0758858ac", optional = true }
 # Roblox archives (.rbx) read as the .rbxl / .rbxm they hold, with the values they keep outside the scene put back
 # (project::decode_model): ror's reader, from the same commit as ror-mesh. Not optional: rbx_binary reads an archive's
 # stored scene with every value kept outside it dropped and no error, so a build without it would run scripts empty.
-ror-archive = { git = "https://github.com/Anime-Vanguards/roblox-object-renderer", rev = "29328df2a776d450acd808ca787fdcb0758858ac" }
+r-object-archive = { package = "ror-archive", git = "https://github.com/Anime-Vanguards/r-object", rev = "29328df2a776d450acd808ca787fdcb0758858ac" }
 # A project's data files read with the readers `rojo build` 7.6.1 uses (its Cargo.lock), so their edge cases read as in a
 # place it built (src/project/data_files.rs): JSON as lenient JSONC (modules, models, meta and project files), TOML and
 # YAML modules. (yaml-rust2 0.10.3 does not build without its default `encoding` feature, which adds encoding_rs for a byte

@@ -77,7 +77,7 @@ pub(crate) fn require_function_for(lua: &Lua, engine: &std::rc::Rc<crate::Engine
 
 /// The field of a script environment's metatable that holds its VM's key (lua/vms.rs to_lua: true for the Studio VM, an Actor's
 /// key), absent for the game VM's. Scripts never see it: the metatable is locked.
-pub const VM_FIELD: &std::ffi::CStr = c"ree.vm";
+pub const VM_FIELD: &std::ffi::CStr = c"r-engine.vm";
 
 /// The raw API pointer stored as `extra(3)` by [`require_function_for`], if present.
 #[inline]

@@ -78,7 +78,7 @@ fn stack(depth: usize) -> Vec<String> {
             }
             let source = CStr::from_ptr(debug.short_src).to_string_lossy();
             // (C functions and the engine's own Luau, the prelude, are not the writer)
-            if source == "[C]" || source.starts_with("ree.") || source.starts_with("rur.") || source.contains("prelude") {
+            if source == "[C]" || source.starts_with("r-engine.") || source.starts_with("r-interface.") || source.contains("prelude") {
                 continue;
             }
             // (a chunk loaded from a string is named `[string "Path"]`)

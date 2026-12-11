@@ -8,7 +8,7 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import test from "node:test";
-import { aloneTimeoutMs, batchWorkers, diffLines, probeNames, probeOptions, reeRun, reeRunLoopback, runBatch, longestFirst, runInRee, workerCap } from "./run.mjs";
+import { aloneTimeoutMs, batchWorkers, diffLines, probeNames, probeOptions, rEngineRun, rEngineRunLoopback, runBatch, longestFirst, runInREngine, workerCap } from "./run.mjs";
 
 // The diff as it was: the table over all the lines of both
 function tableDiff(expected, actual) {
@@ -88,15 +88,15 @@ test("a batch starts its runs with a script timeout first and keeps the others i
 	const jobs = [job("a"), job("b", ["--script-timeout", "0.3"]), job("c"), job("d", ["--script-timeout", "1"]), job("e")];
 	assert.deepEqual(longestFirst(jobs).map(j => j.id), ["b", "d", "a", "c", "e"]);
 	assert.deepEqual(jobs.map(j => j.id), ["a", "b", "c", "d", "e"], "the caller's list is left as it was");
-	const timed = reeRun("timeout_points", os.tmpdir(), false, false);
+	const timed = rEngineRun("timeout_points", os.tmpdir(), false, false);
 	assert(timed.args.includes("--script-timeout"), "timeout_points runs with its script timeout");
 });
 
 test("the paired character tools and spawn probes stand on the captured floor", t => {
-	const scratch = fs.mkdtempSync(path.join(os.tmpdir(), "ree-parity-floor-"));
+	const scratch = fs.mkdtempSync(path.join(os.tmpdir(), "r-engine-parity-floor-"));
 	t.after(() => fs.rmSync(scratch, { recursive: true, force: true }));
 	for (const name of ["character_tools", "character_spawn"]) {
-		const { args } = reeRunLoopback(name, scratch);
+		const { args } = rEngineRunLoopback(name, scratch);
 		const project = args.indexOf("--rojo");
 		assert.notEqual(project, -1, name);
 		const floor = JSON.parse(fs.readFileSync(args[project + 1], "utf8")).tree.Workspace.Baseplate;
@@ -107,10 +107,10 @@ test("the paired character tools and spawn probes stand on the captured floor", 
 	}
 });
 
-const ree = process.env.R_ENGINE_TEST_BINARY;
+const rEngine = process.env.R_ENGINE_TEST_BINARY;
 
-test("probes read from one batch as from a process each, and the batch writes no file", { skip: ree ? false : "R_ENGINE_TEST_BINARY names no ree" }, () => {
-	const root = fs.mkdtempSync(path.join(os.tmpdir(), "ree-parity-test-"));
+test("probes read from one batch as from a process each, and the batch writes no file", { skip: rEngine ? false : "R_ENGINE_TEST_BINARY names no r-engine" }, () => {
+	const root = fs.mkdtempSync(path.join(os.tmpdir(), "r-engine-parity-test-"));
 	const [batchScratch, aloneScratch] = [path.join(root, "batch"), path.join(root, "alone")];
 	for (const folder of [batchScratch, aloneScratch]) fs.mkdirSync(folder);
 	// (the runs' state, kept out of the checkout the binary is in)
@@ -126,24 +126,24 @@ test("probes read from one batch as from a process each, and the batch writes no
 			if (name) chosen.add(name);
 		}
 		assert.ok(chosen.size >= 4, `probes with options to run: ${[...chosen].join(", ")}`);
-		const runs = Object.fromEntries([...chosen].map(name => [name, reeRun(name, batchScratch)]));
+		const runs = Object.fromEntries([...chosen].map(name => [name, rEngineRun(name, batchScratch)]));
 		// (a run whose arguments ree refuses: its job has no summary, so it is read from a process of its own)
 		runs["refused-arguments"] = { harness: path.join(batchScratch, "refused-arguments.luau"), text: "return function() end\n", seconds: 300, args: ["--roots", path.join(batchScratch, "empty"), "--seconds", "soon"] };
-		const batched = runBatch(ree, runs);
+		const batched = runBatch(rEngine, runs);
 		assert.deepEqual(fs.readdirSync(batchScratch).sort(), ["empty", "refused-arguments.luau"], "the batch wrote no harness; the refused run's own process did");
 		for (const name of chosen) {
-			const alone = runInRee(name, ree, aloneScratch);
+			const alone = runInREngine(name, rEngine, aloneScratch);
 			assert.deepEqual(batched[name], alone, name);
 			assert.deepEqual(alone.errors, [], `${name} finished`);
 			assert.ok(alone.lines.length > 0, `${name} printed`);
 		}
 		assert.deepEqual(batched["refused-arguments"].lines, []);
-		assert.match(batched["refused-arguments"].errors[0], /^ree exited 1: .*--seconds/);
+		assert.match(batched["refused-arguments"].errors[0], /^r-engine exited 1: .*--seconds/);
 
 		// Duplicate explicit probe names passed as an array must each execute and keep their own results.
 		const first = [...chosen][0];
-		const dupRuns = [reeRun(first, batchScratch), reeRun(first, batchScratch)];
-		const dupResults = runBatch(ree, dupRuns);
+		const dupRuns = [rEngineRun(first, batchScratch), rEngineRun(first, batchScratch)];
+		const dupResults = runBatch(rEngine, dupRuns);
 		assert.equal(dupResults.length, 2, "duplicate probe entries are preserved");
 		assert.deepEqual(dupResults[0], dupResults[1]);
 		assert.deepEqual(dupResults[0], batched[first]);
@@ -162,7 +162,7 @@ test("probes read from one batch as from a process each, and the batch writes no
 			seconds: 5,
 			args: ["--roots", empty, "--seconds", "5"],
 		};
-		const capped = runBatch(ree, [loudRun, quietRun]);
+		const capped = runBatch(rEngine, [loudRun, quietRun]);
 		assert.equal(capped.length, 2);
 		assert.deepEqual(capped[1].lines, ["ok"]);
 		assert.equal(capped[0].lines.length, 20, "capped batch job fell back to one-shot runAlone");
@@ -176,7 +176,7 @@ test("probes read from one batch as from a process each, and the batch writes no
 			args: ["--roots", empty, "--seconds", "5", "--script-timeout", "0", "--max-wall-seconds", "0.35"],
 		};
 		const wallStarted = Date.now();
-		const wallRes = runBatch(ree, [hungRun, quietRun]);
+		const wallRes = runBatch(rEngine, [hungRun, quietRun]);
 		assert.ok(Date.now() - wallStarted < 15_000, "per-probe wall-clock cap aborted hung batch job promptly");
 		assert.deepEqual(wallRes[1].lines, ["ok"]);
 		assert.ok(wallRes[0].errors.length > 0, "hung probe reports failure after fallback");
@@ -192,7 +192,7 @@ test("probes read from one batch as from a process each, and the batch writes no
 				args: ["--roots", empty, "--seconds", "5"],
 			};
 			const supStarted = Date.now();
-			const supRes = runBatch(ree, [hungRun, slowBatch]);
+			const supRes = runBatch(rEngine, [hungRun, slowBatch]);
 			assert.ok(Date.now() - supStarted < 15_000, "supervisor timeout killed hung batch promptly");
 			assert.deepEqual(supRes[1].lines, ["recovered"], "non-hung probe succeeded via runAlone fallback");
 		} finally {
@@ -207,7 +207,7 @@ test("probes read from one batch as from a process each, and the batch writes no
 		try {
 			const endless = { ...hungRun, harness: path.join(batchScratch, "endless.luau"), args: ["--roots", empty, "--seconds", "5", "--script-timeout", "0", "--max-wall-seconds", "0"] };
 			const aloneStarted = Date.now();
-			const [stopped] = runBatch(ree, [endless]);
+			const [stopped] = runBatch(rEngine, [endless]);
 			assert.ok(Date.now() - aloneStarted < 20_000, "the endless run was stopped");
 			assert.deepEqual(stopped.lines, []);
 			assert.match(stopped.errors.join("\n"), /did not end within 1\.5 s on the clock and was stopped/);

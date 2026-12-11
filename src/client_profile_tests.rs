@@ -148,7 +148,7 @@ fn presets_read() {
 /// A layer is a preset, inline JSON, or a file; several separated by `;`
 #[test]
 fn layers_are_presets_files_or_inline_json() {
-    let folder = std::env::temp_dir().join(format!("ree-client-profile-{}", std::process::id()));
+    let folder = std::env::temp_dir().join(format!("r-engine-client-profile-{}", std::process::id()));
     std::fs::create_dir_all(&folder).unwrap();
     let file = folder.join("me.json");
     std::fs::write(&file, r#"{ "identity": { "name": "FromFile" } }"#).unwrap();

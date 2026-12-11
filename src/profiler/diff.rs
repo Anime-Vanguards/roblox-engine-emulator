@@ -66,7 +66,7 @@ fn harness_identity(profile: &Json) -> Option<(bool, String)> {
     }
     let path = profile["run"]["harness"].as_str()?;
     let stem = Path::new(path).file_stem().map(|stem| stem.to_string_lossy().into_owned())?;
-    let module = format!("ReplicatedStorage.RURFixtures.{stem}");
+    let module = format!("ReplicatedStorage.RInterfaceFixtures.{stem}");
     match profile["source_hashes"][&module].as_str() {
         Some(hash) => Some((true, hash.to_string())),
         None => Some((false, Path::new(path).file_name().map(|name| name.to_string_lossy().into_owned()).unwrap_or_default())),
@@ -764,7 +764,7 @@ fn diff_headline(before: &Json, after: &Json, versions: (u64, u64), same_version
     let mut notes: Vec<String> = Vec::new();
     if !same_version {
         notes.push(format!(
-            "the profiles are of two versions ({} and {}): left out is what changed meaning between them: a function's and a line's self work (a C function's work is its own row since version 2, not its caller's), a function's calls and instructions (version 1 counted a module's main chunk at none), the game's and the harness's code, host time (the wall clock's before version 2, the run thread's CPU time since), Luau's inline caches and builtin calls (outcomes as the interpreter ran them, builtins apart, since version 2), ree's own caches (what each counts)",
+            "the profiles are of two versions ({} and {}): left out is what changed meaning between them: a function's and a line's self work (a C function's work is its own row since version 2, not its caller's), a function's calls and instructions (version 1 counted a module's main chunk at none), the game's and the harness's code, host time (the wall clock's before version 2, the run thread's CPU time since), Luau's inline caches and builtin calls (outcomes as the interpreter ran them, builtins apart, since version 2), r-engine's own caches (what each counts)",
             versions.0, versions.1
         ));
     }
@@ -775,7 +775,7 @@ fn diff_headline(before: &Json, after: &Json, versions: (u64, u64), same_version
         let (b_heap, a_heap) = (heap_split(b), heap_split(a));
         for (side, split) in [("before", &b_heap), ("after", &a_heap)] {
             if !split.3 {
-                notes.push(format!("the {side} profile is from a ree that did not count reachable memory apart: its reachable heap is estimated, and its own objects and heap by type hold garbage"));
+                notes.push(format!("the {side} profile is from a r-engine that did not count reachable memory apart: its reachable heap is estimated, and its own objects and heap by type hold garbage"));
             }
         }
         // (the reachable heap is what a full collection keeps; the garbage not swept yet depends on where the collector's
@@ -840,7 +840,7 @@ fn diff_headline(before: &Json, after: &Json, versions: (u64, u64), same_version
     add("frames", num(&before["run"]["frames"]), num(&after["run"]["frames"]), "");
 
     let mut text = String::new();
-    let _ = writeln!(text, "ree profile diff: before {} ({} frames), after {} ({} frames)", before["run"]["status"].as_str().unwrap_or("?"), before["run"]["frames"], after["run"]["status"].as_str().unwrap_or("?"), after["run"]["frames"]);
+    let _ = writeln!(text, "r-engine profile diff: before {} ({} frames), after {} ({} frames)", before["run"]["status"].as_str().unwrap_or("?"), before["run"]["frames"], after["run"]["status"].as_str().unwrap_or("?"), after["run"]["frames"]);
     if before["run"]["frames"] != after["run"]["frames"] {
         let _ = writeln!(text, "note: the runs ran {} and {} frames; compare per-frame figures", before["run"]["frames"], after["run"]["frames"]);
     }
@@ -849,7 +849,7 @@ fn diff_headline(before: &Json, after: &Json, versions: (u64, u64), same_version
     let name = |profile: &Json| profile["run"]["harness"].as_str().map(|path| Path::new(path).file_name().map(|name| name.to_string_lossy().into_owned()).unwrap_or_default()).unwrap_or_default();
     let differ = match (harness_identity(before), harness_identity(after)) {
         (Some((true, b)), Some((true, a))) => (b != a).then_some("their contents differ"),
-        (Some(_), Some(_)) => (name(before) != name(after)).then_some("by their file names: a profile from before ree hashed the harness"),
+        (Some(_), Some(_)) => (name(before) != name(after)).then_some("by their file names: a profile from before r-engine hashed the harness"),
         _ => None,
     };
     if let Some(how) = differ {
@@ -1028,7 +1028,7 @@ fn diff_caches_and_types(before: &Json, after: &Json, same_version: bool, top: u
     // caches
     // (ree's own caches are profile.json's emulator.caches; a profile before that has them as ree_caches)
     let rates = |profile: &Json, path: &str| -> FxHashMap<String, (f64, f64)> {
-        let rows = if path == "ree_caches" && profile["emulator"]["caches"].is_array() { &profile["emulator"]["caches"] } else { &profile[path] };
+        let rows = if path == "r_engine_caches" && profile["emulator"]["caches"].is_array() { &profile["emulator"]["caches"] } else { &profile[path] };
         rows.as_array()
             .or_else(|| rows["by_kind"].as_array())
             .into_iter()
@@ -1048,7 +1048,7 @@ fn diff_caches_and_types(before: &Json, after: &Json, same_version: bool, top: u
             .collect()
     };
     let mut cache_rows: Vec<(&'static str, String, f64, f64, f64, f64)> = Vec::new();
-    let cache_groups: &[(&str, &str)] = if same_version { &[("Luau inline caches", "luau_caches"), ("ree's own caches (the emulator's)", "ree_caches")] } else { &[] };
+    let cache_groups: &[(&str, &str)] = if same_version { &[("Luau inline caches", "luau_caches"), ("r-engine's own caches (the emulator's)", "r_engine_caches")] } else { &[] };
     for &(title, path) in cache_groups {
         let (b, a) = (rates(before, path), rates(after, path));
         let mut names: Vec<&String> = b.keys().chain(a.keys()).collect();
@@ -1114,19 +1114,19 @@ pub fn cli(args: &[String]) -> i32 {
         index += 1;
     }
     let [before_dir, after_dir] = positional.as_slice() else {
-        eprintln!("usage: ree profile diff <before dir> <after dir> [--out <dir>] [--top <n>]");
+        eprintln!("usage: r-engine profile diff <before dir> <after dir> [--out <dir>] [--top <n>]");
         return 2;
     };
     // a standalone binary resolves its state before it reads or writes anything, so a missing cache stops the command
     if let Err(error) = crate::require_standalone_state(&crate::default_repo()) {
-        eprintln!("ree profile diff: {error}");
+        eprintln!("r-engine profile diff: {error}");
         return 2;
     }
     let top = value("--top").and_then(|top| top.parse().ok()).unwrap_or(20);
     let (before, after) = match (load(Path::new(before_dir)), load(Path::new(after_dir))) {
         (Ok(before), Ok(after)) => (before, after),
         (Err(error), _) | (_, Err(error)) => {
-            eprintln!("ree profile diff: {error}");
+            eprintln!("r-engine profile diff: {error}");
             return 1;
         }
     };
@@ -1139,7 +1139,7 @@ pub fn cli(args: &[String]) -> i32 {
             0
         }
         Err(error) => {
-            eprintln!("ree profile diff: {error}");
+            eprintln!("r-engine profile diff: {error}");
             1
         }
     }
@@ -1149,7 +1149,7 @@ pub fn cli(args: &[String]) -> i32 {
 /// into whatever folder it was started in, else beside the after profile as hosts always had it
 fn default_diff_out(after_dir: &str) -> PathBuf {
     if crate::is_standalone_binary() {
-        return crate::default_output_path("ree-profile");
+        return crate::default_output_path("r-engine-profile");
     }
     let after = Path::new(after_dir);
     if after.is_file() { after.parent().map(Path::to_path_buf).unwrap_or_default() } else { after.to_path_buf() }
@@ -1177,12 +1177,12 @@ pub fn load_profile(dir: &Path) -> Result<Json, String> {
 /// profile.json (a page made by an older build gets this build's page)
 pub fn report_cli(args: &[String]) -> i32 {
     let Some(dir) = args.iter().find(|arg| !arg.starts_with("--")) else {
-        eprintln!("usage: ree profile report <profile dir>");
+        eprintln!("usage: r-engine profile report <profile dir>");
         return 2;
     };
     // as in `profile diff`: the page needs state, even though the profile it reads may be anywhere
     if let Err(error) = crate::require_standalone_state(&crate::default_repo()) {
-        eprintln!("ree profile report: {error}");
+        eprintln!("r-engine profile report: {error}");
         return 2;
     }
     let dir = Path::new(dir);
@@ -1190,26 +1190,26 @@ pub fn report_cli(args: &[String]) -> i32 {
     let text = match std::fs::read_to_string(&path) {
         Ok(text) => text,
         Err(error) => {
-            eprintln!("ree profile report: {}: {error}", path.display());
+            eprintln!("r-engine profile report: {}: {error}", path.display());
             return 1;
         }
     };
     let json: Json = match serde_json::from_str(&text) {
         Ok(json) => json,
         Err(error) => {
-            eprintln!("ree profile report: {}: {error}", path.display());
+            eprintln!("r-engine profile report: {}: {error}", path.display());
             return 1;
         }
     };
     let page = match report_page(&path) {
         Ok(page) => page,
         Err(error) => {
-            eprintln!("ree profile report: {error}");
+            eprintln!("r-engine profile report: {error}");
             return 1;
         }
     };
     if let Err(error) = std::fs::write(&page, super::report::html(&text)) {
-        eprintln!("ree profile report: {}: {error}", page.display());
+        eprintln!("r-engine profile report: {}: {error}", page.display());
         return 1;
     }
     print!("{}", json["summary"].as_str().unwrap_or_default());
@@ -1226,7 +1226,7 @@ fn report_page(profile: &Path) -> Result<PathBuf, String> {
     if !crate::is_standalone_binary() {
         return Ok(profile.with_file_name("report.html"));
     }
-    let out = crate::default_output_path("ree-profile");
+    let out = crate::default_output_path("r-engine-profile");
     std::fs::create_dir_all(&out).map_err(|error| format!("{}: {error}", out.display()))?;
     Ok(out.join("report.html"))
 }
@@ -1234,7 +1234,7 @@ fn report_page(profile: &Path) -> Result<PathBuf, String> {
 /// The diff's page: its figures, functions, lines, caches and types as tables, a change bar on each row
 fn html(data: &str) -> String {
     const TEMPLATE: &str = r#"<!doctype html>
-<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>ree profile diff</title>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>r-engine profile diff</title>
 <style>
 :root { color-scheme: light; --page: #f9f9f7; --surface: #fcfcfb; --ink: #0b0b0b; --ink-2: #52514e; --muted: #898781; --grid: #e1e0d9; --ring: rgba(11,11,11,0.10); --less: #2a78d6; --more: #e34948; --mid: #f0efec; }
 @media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) { color-scheme: dark; --page: #0d0d0d; --surface: #1a1a19; --ink: #f0efec; --ink-2: #c3c2b7; --muted: #898781; --grid: #2c2c2a; --ring: rgba(255,255,255,0.10); --less: #3987e5; --more: #e66767; --mid: #383835; } }
@@ -1248,7 +1248,7 @@ th { color: var(--ink-2); font-weight: 600; } th.text, td.text { text-align: lef
 .delta span { position: absolute; height: 8px; top: 1px; } .legend { color: var(--ink-2); font-size: 12px; display: flex; gap: 14px; margin: 4px 0 8px; }
 .legend span::before { content: ""; display: inline-block; width: 10px; height: 10px; border-radius: 2px; margin-right: 5px; vertical-align: -1px; background: var(--key); }
 pre { font: 12px/1.45 ui-monospace, SFMono-Regular, Consolas, monospace; white-space: pre; overflow-x: auto; margin: 0; }
-</style></head><body><main><h1>ree profile diff</h1><p class="lead">Work, instructions and allocations are the same every run of the same code: a change there is the code's. Host time is noise unless the runs were interleaved.</p>
+</style></head><body><main><h1>r-engine profile diff</h1><p class="lead">Work, instructions and allocations are the same every run of the same code: a change there is the code's. Host time is noise unless the runs were interleaved.</p>
 <div class="legend"><span style="--key: var(--less)">less after</span><span style="--key: var(--more)">more after</span></div><div id="body"></div>
 <h2>Text</h2><div class="card"><pre id="text"></pre></div></main>
 <script>
@@ -1342,14 +1342,14 @@ mod tests {
     /// text: it and a newer profile of the same harness ran the same harness, either way round; where one profile has no
     /// hash at all, the files' names decide
     #[test]
-    fn a_harness_reads_the_same_across_ree_versions() {
+    fn a_harness_reads_the_same_across_r_engine_versions() {
         let new = profile(12, 0.9, 0.1, 100.0, ("a/run.luau", "h1"), 10.0);
         let mut old = new.clone();
         old["run"].as_object_mut().unwrap().remove("harness_hash");
-        old["source_hashes"] = json!({"ReplicatedStorage.RURFixtures.run": "h1"});
+        old["source_hashes"] = json!({"ReplicatedStorage.RInterfaceFixtures.run": "h1"});
         assert!(!compare(&old, &new, 20).0.contains("different harnesses"));
         assert!(!compare(&new, &old, 20).0.contains("different harnesses"));
-        old["source_hashes"] = json!({"ReplicatedStorage.RURFixtures.run": "h2"});
+        old["source_hashes"] = json!({"ReplicatedStorage.RInterfaceFixtures.run": "h2"});
         assert!(compare(&old, &new, 20).0.contains("note: the runs ran different harnesses (run.luau and run.luau: their contents differ)"));
         // (no hash in the old one: by the files' names, never a hash against a name)
         old["source_hashes"] = json!({});

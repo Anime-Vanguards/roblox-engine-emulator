@@ -41,7 +41,7 @@ mod server;
 #[cfg(windows)]
 mod service;
 
-const USAGE: &str = "usage: ree-hw-counters service --allow <SID> | serve [--allow <SID>] | probe [--console] | sources | profile";
+const USAGE: &str = "usage: r-engine-hw-counters service --allow <SID> | serve [--allow <SID>] | probe [--console] | sources | profile";
 
 #[cfg(windows)]
 fn allowed(args: &[String]) -> Result<ffi::Sid, String> {
@@ -71,7 +71,7 @@ fn main() {
         Some("service") => match allowed(&args).and_then(service::run) {
             Ok(()) => 0,
             Err(error) => {
-                eprintln!("ree-hw-counters: {error}");
+                eprintln!("r-engine-hw-counters: {error}");
                 1
             }
         },
@@ -82,13 +82,13 @@ fn main() {
                 unsafe { ffi::SetConsoleCtrlHandler(Some(on_console_control), 1) };
                 // (held only in an elevated console: then this counts as the service does)
                 ffi::enable_privilege("SeSystemProfilePrivilege");
-                eprintln!("ree-hw-counters: serving {} for {} (Ctrl+C stops)", protocol::CONSOLE_PIPE_NAME, allowed.text());
-                server::run(&allowed, protocol::CONSOLE_PIPE_NAME, etw::CONSOLE_SESSION_NAME, stop, Some(std::time::Duration::from_secs(600)), &|line| eprintln!("ree-hw-counters: {line}"))
+                eprintln!("r-engine-hw-counters: serving {} for {} (Ctrl+C stops)", protocol::CONSOLE_PIPE_NAME, allowed.text());
+                server::run(&allowed, protocol::CONSOLE_PIPE_NAME, etw::CONSOLE_SESSION_NAME, stop, Some(std::time::Duration::from_secs(600)), &|line| eprintln!("r-engine-hw-counters: {line}"))
             });
             match result {
                 Ok(()) => 0,
                 Err(error) => {
-                    eprintln!("ree-hw-counters: {error}");
+                    eprintln!("r-engine-hw-counters: {error}");
                     1
                 }
             }
@@ -104,11 +104,11 @@ fn main() {
                 println!("at once: {}", etw::max_counters().map_or("?".into(), |max| max.to_string()));
                 let (vendor, family) = register::cpu();
                 let custom: Vec<&str> = counters::KNOWN.iter().filter(|known| known.custom.is_some()).map(|known| known.name).collect();
-                println!("this CPU: {vendor} family {family:#x}; ree's AMD counters ({}) {}", custom.join(", "), if register::custom_counters_fit() { "are defined for it" } else { "are defined for AMD Family 1Ah only" });
+                println!("this CPU: {vendor} family {family:#x}; r-engine's AMD counters ({}) {}", custom.join(", "), if register::custom_counters_fit() { "are defined for it" } else { "are defined for AMD Family 1Ah only" });
                 0
             }
             Err(error) => {
-                eprintln!("ree-hw-counters: {error}");
+                eprintln!("r-engine-hw-counters: {error}");
                 1
             }
         },
@@ -117,7 +117,7 @@ fn main() {
             0
         }
         Some("version") => {
-            println!("ree-hw-counters {} (protocol {})", env!("CARGO_PKG_VERSION"), protocol::VERSION);
+            println!("r-engine-hw-counters {} (protocol {})", env!("CARGO_PKG_VERSION"), protocol::VERSION);
             0
         }
         _ => {
@@ -130,6 +130,6 @@ fn main() {
 
 #[cfg(not(windows))]
 fn main() {
-    eprintln!("ree-hw-counters runs on Windows only ({USAGE})");
+    eprintln!("r-engine-hw-counters runs on Windows only ({USAGE})");
     std::process::exit(2);
 }

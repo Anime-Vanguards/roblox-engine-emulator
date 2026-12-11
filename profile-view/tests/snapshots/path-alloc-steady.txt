@@ -1,4 +1,4 @@
- ◆ ree profile   ✓ run ok · Fixture.luau · 120 frames · 2.00 s                                     Studio work 13.20 ms
+ ◆ r-engine profile   ✓ run ok · Fixture.luau · 120 frames · 2.00 s                                Studio work 13.20 ms
   1 Overview  2 Flame  3 Calls  4 Source  5 Alloc  6 Heap  7 Timeline  8 Caches  9 Issues  d Diff  c Compare
 ╭ Allocated  2.63 MB · 48,973 objects over the run ────────────────────────────────────────────────────────────────────╮
 │ a frame of the steady phase  22.4 KB, 408 objects  (mean of 100 frames)                                              │

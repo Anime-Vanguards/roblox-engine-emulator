@@ -3,7 +3,7 @@
 
 use crate::common::Temp;
 use crate::fixture::*;
-use ree_profile_view::{
+use r_engine_profile_view::{
     app::View,
     cli,
     export::{self, CellFont, Format},
@@ -177,7 +177,7 @@ fn a_diff_pairs_a_moved_function_and_tags_a_price_move() {
             r#"{{
                 "version": 1, "kinds": ["work", "time"], "run": {{"status": "ok", "frames": 10, "harness": "Fixture.luau"}}, "phases": ["frames"],
                 "scope": {{"phases": ["frames"], "game_self_ms": 1.0, "harness_self_ms": 0.0}}, "work": {{"total_ms": 1.0, "per_frame_ms": 0.1, "script_insns": 1000.0}},
-                "source_hashes": {{"Game": "{game_hash}", "ReplicatedStorage.RURFixtures.Fixture": "aaaa"}}
+                "source_hashes": {{"Game": "{game_hash}", "ReplicatedStorage.RInterfaceFixtures.Fixture": "aaaa"}}
             }}"#
         ));
         profile["functions"] = serde_json::Value::Array(vec![
@@ -190,7 +190,7 @@ fn a_diff_pairs_a_moved_function_and_tags_a_price_move() {
             profile["run"]["harness_hash"] = serde_json::Value::from("aaaa");
         }
         std::fs::write(dir.join("profile.json"), serde_json::to_string(&profile).unwrap()).unwrap();
-        std::fs::write(dir.join("summary.txt"), "ree profile: run ok; kinds work\n").unwrap();
+        std::fs::write(dir.join("summary.txt"), "r-engine profile: run ok; kinds work\n").unwrap();
         // host time, sampled: first and second move, and a function only the after profile sampled
         let time = if handler_line == 12 { "frames;first Game:30 @31 2.0\nframes;second Game:40 @41 1.0\n" } else { "frames;first Game:30 @31 3.0\nframes;second Game:40 @41 0.5\nframes;extra Game:60 @61 1.0\n" };
         std::fs::write(dir.join("time.folded"), time).unwrap();
@@ -224,7 +224,7 @@ fn a_diff_pairs_a_moved_function_and_tags_a_price_move() {
     // a cold split that leaves most of the change unexplained: no tag either
     let after = write("after-unexplained", 15, 0.1, 0.9, 1000.0, Some((0.80, 0.10)), true);
     let before = write("before-unexplained", 12, 0.9, 0.1, 100.0, Some((0.85, 0.05)), true);
-    let pairs = ree_profile_view::diff::functions(&open(&[&before, &after]), Metric::Work);
+    let pairs = r_engine_profile_view::diff::functions(&open(&[&before, &after]), Metric::Work);
     let first = pairs.iter().find(|pair| pair.label.starts_with("first")).unwrap();
     assert!(!first.price_only, "{first:#?}");
 
@@ -258,7 +258,7 @@ fn a_host_time_diff_names_no_function_new_or_gone_that_ran_in_both() {
             }"#,
         );
         std::fs::write(dir.join("profile.json"), serde_json::to_string(&profile).unwrap()).unwrap();
-        std::fs::write(dir.join("summary.txt"), "ree profile: run ok; kinds time\n").unwrap();
+        std::fs::write(dir.join("summary.txt"), "r-engine profile: run ok; kinds time\n").unwrap();
         std::fs::write(dir.join("time.folded"), folded).unwrap();
         dir
     };
@@ -295,16 +295,16 @@ fn float_noise_is_no_move_in_the_diff() {
             }}"#
         ));
         std::fs::write(dir.join("profile.json"), serde_json::to_string(&profile).unwrap()).unwrap();
-        std::fs::write(dir.join("summary.txt"), "ree profile: run ok; kinds work\n").unwrap();
+        std::fs::write(dir.join("summary.txt"), "r-engine profile: run ok; kinds work\n").unwrap();
         dir
     };
     let work = 0.039f64;
     let noisy = f64::from_bits(work.to_bits() + 1);
     let (before, after) = (write("before", work), write("after", noisy));
-    let pairs = ree_profile_view::diff::functions(&open(&[&before, &after]), Metric::Work);
+    let pairs = r_engine_profile_view::diff::functions(&open(&[&before, &after]), Metric::Work);
     assert!(pairs.is_empty(), "{pairs:#?}");
     let after = write("after-ns", work + 2e-6);
-    assert_eq!(ree_profile_view::diff::functions(&open(&[&before, &after]), Metric::Work).len(), 1);
+    assert_eq!(r_engine_profile_view::diff::functions(&open(&[&before, &after]), Metric::Work).len(), 1);
 }
 
 /// What a profile of the `Walker:walk` function holds for a diff test: the profile's version, the cold and first-use part of
@@ -371,7 +371,7 @@ fn version_two_diffs_pair_contexts_and_keep_cross_version_allocations() {
     let nodes = app.profiles[1].raw_nodes();
     assert_eq!(nodes[1].line, Some(12));
     assert_eq!(nodes[2].line, Some(18));
-    let rows = ree_profile_view::diff::functions(&app, Metric::Work);
+    let rows = r_engine_profile_view::diff::functions(&app, Metric::Work);
     assert_eq!(rows.len(), 1, "{rows:#?}");
     assert_eq!(rows[0].calls, Some((5, 5)));
     assert_eq!(rows[0].insns, Some((300.0, 300.0)));
@@ -379,8 +379,8 @@ fn version_two_diffs_pair_contexts_and_keep_cross_version_allocations() {
 
     let app = open(&[&older, &after]);
 
-    assert!(ree_profile_view::diff::functions(&app, Metric::Work).is_empty());
-    let rows = ree_profile_view::diff::functions(&app, Metric::AllocBytes);
+    assert!(r_engine_profile_view::diff::functions(&app, Metric::Work).is_empty());
+    let rows = r_engine_profile_view::diff::functions(&app, Metric::AllocBytes);
     assert_eq!(rows.len(), 1, "{rows:#?}");
     assert_eq!((rows[0].before, rows[0].after), (100.0, 200.0));
     assert!(rows[0].calls.is_none() && rows[0].insns.is_none() && !rows[0].price_only);
@@ -478,7 +478,7 @@ fn every_character_the_views_draw_has_a_glyph() {
     let after = write_profile(&temp.path().join("after"), Shape::AFTER);
     let what_if = write_comparison(&temp.path().join("what-if"));
     let mut seen = std::collections::BTreeSet::new();
-    let mut take = |app: &mut ree_profile_view::app::App, keys: &str| {
+    let mut take = |app: &mut r_engine_profile_view::app::App, keys: &str| {
         let text = screen(app, keys, COLS, ROWS);
         seen.extend(text.chars().filter(|c| *c != '\n'));
     };
@@ -507,7 +507,7 @@ fn render_writes_a_file_a_view_and_prints_each() {
     let dir = write_profile(&temp.path().join("run"), Shape::BEFORE);
     let out = temp.path().join("shots");
     let args: Vec<String> = [dir.to_str().unwrap(), "--view", "all", "--out", out.to_str().unwrap(), "--size", "100x30"].iter().map(|s| s.to_string()).collect();
-    assert_eq!(cli::render("ree profile", &args), 0);
+    assert_eq!(cli::render("r-engine profile", &args), 0);
     for view in ["overview", "flame", "calls", "source", "alloc", "heap", "timeline", "caches", "issues"] {
         let file = out.join(format!("{view}.png"));
         assert!(file.is_file(), "{}", file.display());
@@ -518,7 +518,7 @@ fn render_writes_a_file_a_view_and_prints_each() {
         let path = temp.path().join(file);
         let view = file.split('.').next().unwrap();
         let args: Vec<String> = [dir.to_str().unwrap(), "--view", view, "--out", path.to_str().unwrap()].iter().map(|s| s.to_string()).collect();
-        assert_eq!(cli::render("ree profile", &args), 0);
+        assert_eq!(cli::render("r-engine profile", &args), 0);
         let text = std::fs::read_to_string(&path).unwrap();
         assert!(text.contains(check), "{file}: {text}");
     }
@@ -534,7 +534,7 @@ fn render_writes_a_file_a_view_and_prints_each() {
         (vec![temp.path().join("nothing").to_str().unwrap(), "--out", "x.png"], "no profile in"),
     ] {
         let args: Vec<String> = args.iter().map(|s| s.to_string()).collect();
-        assert_eq!(cli::render("ree profile", &args), 2, "{args:?} ({error})");
+        assert_eq!(cli::render("r-engine profile", &args), 2, "{args:?} ({error})");
     }
     assert!(!std::path::Path::new("x.png").exists());
 }
@@ -559,7 +559,7 @@ fn select_finds_a_function_or_a_line() {
 
 #[test]
 fn the_games_code_leads_and_the_harnesss_comes_apart() {
-    use ree_profile_view::ui::overview::{Side, sides};
+    use r_engine_profile_view::ui::overview::{Side, sides};
     let temp = Temp::new("sides");
     let dir = write_profile(&temp.path().join("run"), Shape::HARNESS);
     let mut app = open(&[&dir]);
@@ -568,7 +568,7 @@ fn the_games_code_leads_and_the_harnesss_comes_apart() {
     assert!(text.contains("The game's code") && text.contains("The harness's code"), "{text}");
     // the steady phase's self work: the game's code 10.63 ms (rank's call from the harness is the game's: a script
     // function is its module's side), the harness's 4.000 ms (its scan, a C function, goes with the harness)
-    let labels = |app: &ree_profile_view::app::App, side: &Side| side.rows.iter().map(|r| (app.profile().funcs[r.func as usize].label(), (r.own * 1e6).round() / 1e6)).collect::<Vec<_>>();
+    let labels = |app: &r_engine_profile_view::app::App, side: &Side| side.rows.iter().map(|r| (app.profile().funcs[r.func as usize].label(), (r.own * 1e6).round() / 1e6)).collect::<Vec<_>>();
     let got = sides(&app);
     assert!(got.apart);
     assert!((got.lead.total - 10.63).abs() < 1e-9 && (got.harness.total - 4.0).abs() < 1e-9, "{} {}", got.lead.total, got.harness.total);
@@ -677,7 +677,7 @@ fn a_stepping_profile_shows_no_host_time_a_frame() {
     let temp = Temp::new("host");
     let dir = write_profile(&temp.path().join("run"), Shape::BEFORE);
     let app = open(&[&dir]);
-    let series = ree_profile_view::ui::timeline::series(app.profile());
+    let series = r_engine_profile_view::ui::timeline::series(app.profile());
     assert!(!series.iter().any(|s| s == "host_ms" || s == "cycles" || s == "part"), "{series:?}");
     let mut app = open(&[&dir]);
     let text = screen(&mut app, "7", COLS, ROWS);
@@ -685,7 +685,7 @@ fn a_stepping_profile_shows_no_host_time_a_frame() {
     // a timeline of its own keeps it
     let dir = edited(&temp, "plain", Shape::BEFORE, |json| json["kinds"] = serde_json::json!(["timeline"]));
     let app = open(&[&dir]);
-    assert!(ree_profile_view::ui::timeline::series(app.profile()).iter().any(|s| s == "host_ms"));
+    assert!(r_engine_profile_view::ui::timeline::series(app.profile()).iter().any(|s| s == "host_ms"));
 }
 
 /// The harness fixture with each timeline row's work split by side, as a stepping profile's timeline has it: the game's
@@ -710,14 +710,14 @@ fn a_frames_figures_are_the_games_code_when_the_harness_is_apart() {
     assert!(text.contains("65.4 µs") && text.contains("max 0.600 ms"), "{text}");
     assert!(text.contains("The game's code a frame"), "the chart is the game's code a frame: {text}");
     // the Timeline opens on the same series
-    assert_eq!(ree_profile_view::ui::timeline::current(&app).as_deref(), Some("game_ms"));
+    assert_eq!(r_engine_profile_view::ui::timeline::current(&app).as_deref(), Some("game_ms"));
 }
 
 #[test]
 fn both_sides_hottest_functions_share_one_heat_scale() {
     // the harness's scan (2.5 ms) against the game's comparator (4.0 ms): heat and bars are shares of both sides'
     // 14.63 ms, so the harness's top row is not drawn as its side's whole
-    use ree_profile_view::ui::overview::sides;
+    use r_engine_profile_view::ui::overview::sides;
     let temp = Temp::new("heat");
     let dir = write_profile(&temp.path().join("run"), Shape::HARNESS);
     let mut app = open(&[&dir]);
@@ -779,7 +779,7 @@ fn host_time_a_frame_shows_when_a_run_of_its_own_measured_it() {
     let temp = Temp::new("cpu-pass");
     let dir = edited(&temp, "pass", Shape::BEFORE, |json| json["cpu"] = serde_json::json!({"pass": "a run of its own"}));
     let app = open(&[&dir]);
-    assert!(ree_profile_view::ui::timeline::series(app.profile()).iter().any(|s| s == "host_ms"));
+    assert!(r_engine_profile_view::ui::timeline::series(app.profile()).iter().any(|s| s == "host_ms"));
     let dir = edited(&temp, "null", Shape::BEFORE, |json| {
         json["kinds"] = serde_json::json!(["timeline"]);
         for row in json["timeline"]["rows"].as_array_mut().unwrap() {
@@ -787,7 +787,7 @@ fn host_time_a_frame_shows_when_a_run_of_its_own_measured_it() {
         }
     });
     let app = open(&[&dir]);
-    assert!(!ree_profile_view::ui::timeline::series(app.profile()).iter().any(|s| s == "host_ms"));
+    assert!(!r_engine_profile_view::ui::timeline::series(app.profile()).iter().any(|s| s == "host_ms"));
 }
 
 #[test]

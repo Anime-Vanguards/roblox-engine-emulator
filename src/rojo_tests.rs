@@ -8,7 +8,7 @@ use crate::{launch::Host, record::run};
 /// A scratch folder of its own for a test
 fn scratch(name: &str) -> PathBuf {
     let nanos = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_nanos();
-    let dir = std::env::temp_dir().join(format!("ree-rojo-run-{name}-{}-{nanos}", std::process::id()));
+    let dir = std::env::temp_dir().join(format!("r-engine-rojo-run-{name}-{}-{nanos}", std::process::id()));
     std::fs::create_dir_all(&dir).unwrap();
     dir
 }
@@ -121,7 +121,7 @@ fn a_rojo_project_mounts_its_tree_where_rojo_puts_it() {
         "print: server Folder Script",
         "print: client StarterPlayerScripts Folder LocalScript",
         // (by name, as Rojo orders a project node's children; the harness's own folder after them)
-        "print: order Inner,Lib,Prop,Remotes,Shared,RURFixtures",
+        "print: order Inner,Lib,Prop,Remotes,Shared,RInterfaceFixtures",
     ] {
         assert!(lines.iter().any(|line| line == wanted), "{wanted}: {lines:?}");
     }

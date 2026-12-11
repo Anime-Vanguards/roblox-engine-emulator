@@ -775,7 +775,7 @@ mod tests {
     }
 
     #[test]
-    fn mp3s_ree_cannot_count_have_no_length() {
+    fn mp3s_r_engine_cannot_count_have_no_length() {
         let data = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests").join("data").join("sounds");
         let valid = std::fs::read(data.join("noxing_cbr_22k_mono.mp3")).unwrap();
         let frame = Mp3Frame::at(&valid, 0).unwrap().size;

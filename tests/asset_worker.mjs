@@ -14,7 +14,7 @@ import { after, describe, test } from "node:test";
 import { setTimeout as sleep } from "node:timers/promises";
 import { realPath } from "../tools/release/common.mjs";
 import { SERVICE_WAIT_MS, removeTestFolder, servedRun, startManualService, stopServices, waitForProcesses } from "../tools/release/smoke.mjs";
-import { installNode, installRee, removeStage } from "./install.mjs";
+import { installNode, installREngine, removeStage } from "./install.mjs";
 
 const CONCURRENCY = os.availableParallelism() >= 8 ? Math.min(6, Math.floor(os.availableParallelism() / 4)) : 1;
 
@@ -74,7 +74,7 @@ if (process.env.R_ENGINE_WORKER_HELPER === "1") {
 	process.exit(0);
 }
 // With R_ENGINE_WORKER_USES_HELPER=1 the worker starts a tool by its bare name "helper" first, as a real worker would start
-// its own helpers: the lookup uses the PATH ree gave the worker.
+// its own helpers: the lookup uses the PATH r-engine gave the worker.
 if (process.env.R_ENGINE_WORKER_USES_HELPER === "1") {
 	const helperEnv = { ...process.env, R_ENGINE_WORKER_HELPER: "1" };
 	const result = require("node:child_process").spawnSync("helper", [], { encoding: "utf8", env: helperEnv });
@@ -150,9 +150,9 @@ function installWorker(file, mode = 0o755) {
 function check(name, body) {
 	test(name, async () => {
 		// the real path of the temp folder: ree reports paths with links resolved, and the checks compare against them
-		const root = realPath(fs.mkdtempSync(path.join(os.tmpdir(), "ree-worker-test-")));
-		const executable = path.join(root, WINDOWS ? "ree.exe" : "ree");
-		installRee(executable);
+		const root = realPath(fs.mkdtempSync(path.join(os.tmpdir(), "r-engine-worker-test-")));
+		const executable = path.join(root, WINDOWS ? "r-engine.exe" : "r-engine");
+		installREngine(executable);
 
 		const mock = path.join(root, "mock.cjs");
 		fs.writeFileSync(mock, MOCK_WORKER);
@@ -169,7 +169,7 @@ function check(name, body) {
 			NODE_OPTIONS: `--require=${JSON.stringify(mock)}`,
 		});
 
-		const ree = async (cwd, args) => {
+		const rEngine = async (cwd, args) => {
 			const result = await spawnAsync(executable, args, { cwd, env, timeout: 120_000 });
 			assert.ifError(result.error);
 			assert.equal(result.status, 0, result.stderr || result.stdout);
@@ -194,13 +194,13 @@ function check(name, body) {
 		// A passing check removes its folder; a failing one keeps it and says where it is
 		let passed = false;
 		try {
-			await body({ root, env, ree, failed, project, requests, executable });
+			await body({ root, env, rEngine, failed, project, requests, executable });
 			passed = true;
 		} finally {
 			// Stop the services, then wait for the workers they started, so nothing holds the folder when it is removed.
 			// A failure here keeps the folder, and fails the check only if its own body had passed.
 			try {
-				await stopServices((args) => ree(root, args));
+				await stopServices((args) => rEngine(root, args));
 				// the log exists only when a worker ran
 				if (fs.existsSync(env.R_ENGINE_WORKER_LOG)) await waitForWorkers(requests());
 			} catch (error) {
@@ -277,38 +277,38 @@ function assertAnimation(output) {
 }
 
 // `ree` as servedRun takes it: only the arguments, run from `directory`
-function inDirectory(ree, directory) {
-	return (args) => ree(directory, args);
+function inDirectory(rEngine, directory) {
+	return (args) => rEngine(directory, args);
 }
 
 // Runs the animation job. A direct job only has to be answered by the worker; a job through the service must also be
 // completed by it, which servedRun proves: `expectedPid` names that service, or the one running service is expected.
-async function fetchAnimation(ree, project, id, viaService = false, args = [], expectedPid) {
+async function fetchAnimation(rEngine, project, id, viaService = false, args = [], expectedPid) {
 	const job = animationJob(project, id, viaService, args);
-	const output = viaService ? await servedRun(inDirectory(ree, project), job, expectedPid) : await ree(project, job);
+	const output = viaService ? await servedRun(inDirectory(rEngine, project), job, expectedPid) : await rEngine(project, job);
 	assertAnimation(output);
 }
 
 // With no service running, the first `--service` call runs the job in the client (and starts the service), so it can't
 // be held to servedRun the way the calls after it are.
-async function fetchAnimationFallback(ree, project, id, args = []) {
-	assertAnimation(await ree(project, animationJob(project, id, true, args)));
+async function fetchAnimationFallback(rEngine, project, id, args = []) {
+	assertAnimation(await rEngine(project, animationJob(project, id, true, args)));
 }
 
 // Warms a service, waits until it has finished that job and returns its PID. With no `expectedPid` the warm-up must
 // start a new service, as a changed environment or client folder does; with one, that service must do the job.
 // (servedRun says which service did it: with a new service, the one that was not running when the warm-up began)
-async function warmService(ree, directory, args = [], expectedPid) {
+async function warmService(rEngine, directory, args = [], expectedPid) {
 	const warmUp = ["serve", "--warm", "--roots", "root", ...args];
 	let pid;
-	const reply = await servedRun(inDirectory(ree, directory), warmUp, expectedPid, { newService: expectedPid === undefined, answered: (answered) => { pid = answered; } });
+	const reply = await servedRun(inDirectory(rEngine, directory), warmUp, expectedPid, { newService: expectedPid === undefined, answered: (answered) => { pid = answered; } });
 	assert.equal(JSON.parse(reply).warm, true);
 	return pid;
 }
 
 // The completed-job count of each running service, by process id
-async function serviceJobCounts(ree, directory) {
-	const rows = (await ree(directory, ["serve", "--status"])).trim().split("\n").filter(Boolean).map((line) => JSON.parse(line));
+async function serviceJobCounts(rEngine, directory) {
+	const rows = (await rEngine(directory, ["serve", "--status"])).trim().split("\n").filter(Boolean).map((line) => JSON.parse(line));
 	return new Map(rows.map((row) => [row.pid, row.health.jobs.done]));
 }
 
@@ -321,9 +321,9 @@ after(removeStage);
 // The worker is a Node script that reports its environment. A service is keyed by everything the worker receives, so
 // each environment below differs from the one before it (NODE_PATH, then WORKER_VALUE set, then removed) and must
 // get a service of its own. `servicesAfter` is how many automatic services are running once it has run.
-for (const manual of [false, true]) check(`workers receive the full client environment after path resolution, manual=${manual}`, async ({ root, env, ree, project, requests, executable }) => {
+for (const manual of [false, true]) check(`workers receive the full client environment after path resolution, manual=${manual}`, async ({ root, env, rEngine, project, requests, executable }) => {
 	const directory = project("project");
-	const reeInProject = (args) => ree(directory, args);
+	const rEngineInProject = (args) => rEngine(directory, args);
 	fs.mkdirSync(path.join(directory, "root"));
 	env.R_ENGINE_ASSET_WORKER = path.join(directory, "helpers", WORKER_FILE);
 	// two folders that each hold a module of the same name, so the worker's `require` shows which NODE_PATH entry it got
@@ -348,7 +348,7 @@ for (const manual of [false, true]) check(`workers receive the full client envir
 		env.NODE_PATH = nodePath;
 		if (value === undefined) delete env.WORKER_VALUE;
 		else env.WORKER_VALUE = value;
-		await fetchAnimation(ree, directory, ++id);
+		await fetchAnimation(rEngine, directory, ++id);
 		const direct = requests().at(-1);
 		assert.equal(direct.nodePath, path.resolve(directory, nodePath));
 		assert.equal(direct.moduleValue, path.basename(nodePath));
@@ -371,28 +371,28 @@ for (const manual of [false, true]) check(`workers receive the full client envir
 		const started = manual ? startManualService(executable, directory, env) : null;
 		try {
 			if (started) await started.listening;
-			const pid = await warmService(ree, directory, [], started?.service.pid);
+			const pid = await warmService(rEngine, directory, [], started?.service.pid);
 			assert(pid, "a changed worker environment must select a new service");
 			// The automatic services all keep running, so each must have an id of its own. A manual service is stopped
 			// before the next one starts and Windows may give the next one its id (a CI run failed so); warmService has
 			// already checked that the service started for this environment did the job.
 			if (!manual) assert(!pidByEnv.includes(pid), "each environment must select a distinct service");
 			pidByEnv.push(pid);
-			const jobCounts = await serviceJobCounts(ree, directory);
+			const jobCounts = await serviceJobCounts(rEngine, directory);
 
 			// the served runs: the worker sees what the direct one saw
 			for (let job = 0; job < 2; job++) {
-				const output = await servedRun(reeInProject, animationJob(directory, ++id, true), pid);
+				const output = await servedRun(rEngineInProject, animationJob(directory, ++id, true), pid);
 				assert.equal(JSON.parse(output).errors, 0, output);
 				const served = requests().at(-1);
 				for (const field of WORKER_VIEW_FIELDS) assert.equal(served[field], direct[field], field);
 			}
-			const jobCountsAfter = await serviceJobCounts(ree, directory);
+			const jobCountsAfter = await serviceJobCounts(rEngine, directory);
 			assert.equal(jobCountsAfter.get(pid), jobCounts.get(pid) + 2, "the expected service answered both jobs");
 			assert.equal(jobCountsAfter.size, manual ? 1 : servicesAfter, "each environment gets its own service");
 		} finally {
 			if (started) {
-				await stopServices(reeInProject);
+				await stopServices(rEngineInProject);
 				await started.closed;
 			}
 		}
@@ -401,7 +401,7 @@ for (const manual of [false, true]) check(`workers receive the full client envir
 
 // The worker names the file it wrote by its real path while the state dir is reached through a link. That is the same
 // file, and copying it onto itself would fail or empty it.
-check("canonical asset replies through a state link never copy a file onto itself", async ({ root, env, ree, project }) => {
+check("canonical asset replies through a state link never copy a file onto itself", async ({ root, env, rEngine, project }) => {
 	const directory = project("project");
 	const real = path.join(root, "real-state");
 	fs.mkdirSync(real);
@@ -409,12 +409,12 @@ check("canonical asset replies through a state link never copy a file onto itsel
 	fs.symlinkSync(real, env.R_INTERFACE_STATE_DIR, WINDOWS ? "junction" : "dir");
 	env.R_ENGINE_ASSET_WORKER = path.join(directory, "helpers", WORKER_FILE);
 	env.R_ENGINE_REPLY_CANONICAL = "1";
-	await fetchAnimation(ree, directory, 8101);
-	await warmService(ree, directory);
-	await fetchAnimation(ree, directory, 8102, true);
+	await fetchAnimation(rEngine, directory, 8101);
+	await warmService(rEngine, directory);
+	await fetchAnimation(rEngine, directory, 8102, true);
 });
 
-check("a bare worker name uses PATH despite decoys in the project and copied service folder", async ({ root, env, ree, project, requests, executable }) => {
+check("a bare worker name uses PATH despite decoys in the project and copied service folder", async ({ root, env, rEngine, project, requests, executable }) => {
 	const directory = project("project");
 	// serve --warm reads in its project's roots
 	fs.mkdirSync(path.join(directory, "root"));
@@ -431,22 +431,22 @@ check("a bare worker name uses PATH despite decoys in the project and copied ser
 	env.PATH = path.join(directory, "helpers");
 
 	// a direct run, then an automatic service with a warm-up and a job through it
-	await fetchAnimation(ree, directory, 1001);
-	await fetchAnimationFallback(ree, directory, 1002);
-	const pid = await warmService(ree, directory);
-	await fetchAnimation(ree, directory, 1003, true, [], pid);
+	await fetchAnimation(rEngine, directory, 1001);
+	await fetchAnimationFallback(rEngine, directory, 1002);
+	const pid = await warmService(rEngine, directory);
+	await fetchAnimation(rEngine, directory, 1003, true, [], pid);
 
 	// the same through a service started by hand
-	await stopServices((args) => ree(root, args));
+	await stopServices((args) => rEngine(root, args));
 	const service = startManualService(executable, directory, env);
 	try {
 		await service.listening;
-		await fetchAnimation(ree, directory, 1004, true, [], service.service.pid);
-		await warmService(ree, directory, [], service.service.pid);
-		await fetchAnimation(ree, directory, 1005, true, [], service.service.pid);
-		assert.equal((await ree(directory, ["serve", "--status"])).trim().split("\n").length, 1, "clients reuse the manual service");
+		await fetchAnimation(rEngine, directory, 1004, true, [], service.service.pid);
+		await warmService(rEngine, directory, [], service.service.pid);
+		await fetchAnimation(rEngine, directory, 1005, true, [], service.service.pid);
+		assert.equal((await rEngine(directory, ["serve", "--status"])).trim().split("\n").length, 1, "clients reuse the manual service");
 	} finally {
-		await stopServices((args) => ree(root, args));
+		await stopServices((args) => rEngine(root, args));
 		await service.closed;
 	}
 	assert.equal(requests().length, 5);
@@ -456,7 +456,7 @@ check("a bare worker name uses PATH despite decoys in the project and copied ser
 // A worker installed beside the binary is named without a path. The client resolves it before a copied service moves to
 // the state dir, so a direct run, an automatic service and a manual one all run the same file, with no PATH to find it.
 // ".exe" is added to a name without a dot only, so each spelling must resolve to the one file.
-async function findsWorkerBesideBinary(name, { env, ree, project, requests, executable }) {
+async function findsWorkerBesideBinary(name, { env, rEngine, project, requests, executable }) {
 	const directory = project("project");
 	// serve --warm reads in its project's roots
 	fs.mkdirSync(path.join(directory, "root"));
@@ -466,21 +466,21 @@ async function findsWorkerBesideBinary(name, { env, ree, project, requests, exec
 	env.R_ENGINE_ASSET_WORKER = name;
 
 	// a direct run, a first-call fallback, then a warm-up and a served job
-	await fetchAnimation(ree, directory, 1401);
-	await fetchAnimationFallback(ree, directory, 1402);
-	await warmService(ree, directory);
-	await fetchAnimation(ree, directory, 1403, true);
+	await fetchAnimation(rEngine, directory, 1401);
+	await fetchAnimationFallback(rEngine, directory, 1402);
+	await warmService(rEngine, directory);
+	await fetchAnimation(rEngine, directory, 1403, true);
 
 	// stop that service, so the manual one is the service the clients find
-	await stopServices((args) => ree(directory, args));
+	await stopServices((args) => rEngine(directory, args));
 	const service = startManualService(executable, directory, env);
 	try {
 		await service.listening;
-		await fetchAnimation(ree, directory, 1404, true, [], service.service.pid);
-		await warmService(ree, directory, [], service.service.pid);
-		assert.equal((await ree(directory, ["serve", "--status"])).trim().split("\n").length, 1, "clients reuse the manual service");
+		await fetchAnimation(rEngine, directory, 1404, true, [], service.service.pid);
+		await warmService(rEngine, directory, [], service.service.pid);
+		assert.equal((await rEngine(directory, ["serve", "--status"])).trim().split("\n").length, 1, "clients reuse the manual service");
 	} finally {
-		await stopServices((args) => ree(directory, args));
+		await stopServices((args) => rEngine(directory, args));
 		await service.closed;
 	}
 
@@ -496,7 +496,7 @@ if (WINDOWS) {
 	}
 }
 
-check("direct, manual and warm workers resolve helper PATH and user folders", async ({ root, env, ree, project, requests, executable }) => {
+check("direct, manual and warm workers resolve helper PATH and user folders", async ({ root, env, rEngine, project, requests, executable }) => {
 	const directory = project("project");
 	const helper = path.join(directory, "helpers", WINDOWS ? "helper.exe" : "helper");
 	installWorker(helper);
@@ -508,19 +508,19 @@ check("direct, manual and warm workers resolve helper PATH and user folders", as
 	for (const name of USER_FOLDER_VARIABLES) env[name] = name.toLowerCase();
 	fs.mkdirSync(path.join(directory, "root"));
 	// one direct run, then a warm service and two served runs, then a manually started service and two more served runs
-	await fetchAnimation(ree, directory, 1201);
-	await warmService(ree, directory);
-	await fetchAnimation(ree, directory, 1202, true);
-	await fetchAnimation(ree, directory, 1203, true);
-	await stopServices((args) => ree(root, args));
+	await fetchAnimation(rEngine, directory, 1201);
+	await warmService(rEngine, directory);
+	await fetchAnimation(rEngine, directory, 1202, true);
+	await fetchAnimation(rEngine, directory, 1203, true);
+	await stopServices((args) => rEngine(root, args));
 	const service = startManualService(executable, directory, env);
 	try {
 		await service.listening;
-		await fetchAnimation(ree, directory, 1204, true, [], service.service.pid);
-		await warmService(ree, directory, [], service.service.pid);
-		await fetchAnimation(ree, directory, 1205, true, [], service.service.pid);
+		await fetchAnimation(rEngine, directory, 1204, true, [], service.service.pid);
+		await warmService(rEngine, directory, [], service.service.pid);
+		await fetchAnimation(rEngine, directory, 1205, true, [], service.service.pid);
 	} finally {
-		await stopServices((args) => ree(root, args));
+		await stopServices((args) => rEngine(root, args));
 		await service.closed;
 	}
 	const rows = requests();
@@ -533,7 +533,7 @@ check("direct, manual and warm workers resolve helper PATH and user folders", as
 
 if (WINDOWS) {
 	for (const kind of ["drive-relative", "drive-root", "verbatim-root"]) {
-		check(`Windows ${kind} environment paths keep their client meaning`, async ({ root, env, ree, project, requests, executable }) => {
+		check(`Windows ${kind} environment paths keep their client meaning`, async ({ root, env, rEngine, project, requests, executable }) => {
 			const directory = project("project");
 			const driveRoot = path.parse(directory).root;
 			const drive = driveRoot.slice(0, -1);
@@ -553,17 +553,17 @@ if (WINDOWS) {
 			setVariable(env, "SystemDrive", drive);
 			env.R_ENGINE_ASSET_WORKER = path.join(directory, "helpers", WORKER_FILE);
 			fs.mkdirSync(path.join(directory, "root"));
-			await fetchAnimation(ree, directory, 1251);
-			await warmService(ree, directory);
-			await fetchAnimation(ree, directory, 1252, true);
-			await stopServices((args) => ree(root, args));
+			await fetchAnimation(rEngine, directory, 1251);
+			await warmService(rEngine, directory);
+			await fetchAnimation(rEngine, directory, 1252, true);
+			await stopServices((args) => rEngine(root, args));
 			const service = startManualService(executable, directory, env);
 			try {
 				await service.listening;
-				await fetchAnimation(ree, directory, 1253, true, [], service.service.pid);
-				await warmService(ree, directory, [], service.service.pid);
+				await fetchAnimation(rEngine, directory, 1253, true, [], service.service.pid);
+				await warmService(rEngine, directory, [], service.service.pid);
 			} finally {
-				await stopServices((args) => ree(root, args));
+				await stopServices((args) => rEngine(root, args));
 				await service.closed;
 			}
 			const rows = requests();
@@ -584,7 +584,7 @@ if (WINDOWS) {
 // the worker in its own folder.
 if (!WINDOWS) {
 	for (const emptyAt of [0, 1, 2]) {
-		check(`empty PATH entry resolves in the client at position ${emptyAt}`, async ({ env, ree, project, requests }) => {
+		check(`empty PATH entry resolves in the client at position ${emptyAt}`, async ({ env, rEngine, project, requests }) => {
 			const first = project("first");
 			const second = project("second");
 			for (const directory of [first, second]) {
@@ -595,18 +595,18 @@ if (!WINDOWS) {
 			const entries = ["missing-first", "missing-second"];
 			entries.splice(emptyAt, 0, "");
 			env.PATH = entries.join(path.delimiter);
-			await fetchAnimation(ree, first, 1301);
-			const firstPid = await warmService(ree, first);
-			await fetchAnimation(ree, first, 1302, true, [], firstPid);
-			const secondPid = await warmService(ree, second);
-			await fetchAnimation(ree, second, 1303, true, [], secondPid);
-			await warmService(ree, first, [], firstPid);
-			await fetchAnimation(ree, second, 1304, true, [], secondPid);
+			await fetchAnimation(rEngine, first, 1301);
+			const firstPid = await warmService(rEngine, first);
+			await fetchAnimation(rEngine, first, 1302, true, [], firstPid);
+			const secondPid = await warmService(rEngine, second);
+			await fetchAnimation(rEngine, second, 1303, true, [], secondPid);
+			await warmService(rEngine, first, [], firstPid);
+			await fetchAnimation(rEngine, second, 1304, true, [], secondPid);
 			const rows = requests();
 			assert.equal(rows.length, 4);
 			assert(rows.slice(0, 2).every((row) => row.worker === path.join(first, WORKER_FILE)), JSON.stringify(rows));
 			assert(rows.slice(2).every((row) => row.worker === path.join(second, WORKER_FILE)), JSON.stringify(rows));
-			assert.equal((await ree(first, ["serve", "--status"])).trim().split("\n").length, 2, "resolved PATH separates client services");
+			assert.equal((await rEngine(first, ["serve", "--status"])).trim().split("\n").length, 2, "resolved PATH separates client services");
 		});
 	}
 }
@@ -621,7 +621,7 @@ function unrunnableModes() {
 // The lookup is the platform's own (execvp(3) on Linux and macOS), so it goes by the caller's permissions: a file the
 // caller cannot execute fails with EACCES, is skipped, and the search goes on to the next PATH entry.
 for (const mode of unrunnableModes()) {
-	check(`worker lookup skips a file the caller cannot execute, mode=${mode.toString(8)}`, async ({ env, ree, project, requests }) => {
+	check(`worker lookup skips a file the caller cannot execute, mode=${mode.toString(8)}`, async ({ env, rEngine, project, requests }) => {
 		const directory = project("project");
 		const notExecutable = path.join(directory, "decoys");
 		fs.mkdirSync(notExecutable);
@@ -629,9 +629,9 @@ for (const mode of unrunnableModes()) {
 		env.R_ENGINE_ASSET_WORKER = WORKER_FILE;
 		env.PATH = [notExecutable, path.join(directory, "helpers"), env.PATH].join(path.delimiter);
 		// one direct run, an explicit first-call fallback, then a job the service must answer
-		await fetchAnimation(ree, directory, 1101);
-		await fetchAnimationFallback(ree, directory, 1102);
-		await fetchAnimation(ree, directory, 1103, true);
+		await fetchAnimation(rEngine, directory, 1101);
+		await fetchAnimationFallback(rEngine, directory, 1102);
+		await fetchAnimation(rEngine, directory, 1103, true);
 		assert.equal(requests().length, 3);
 		assert(requests().every((row) => row.worker === path.join(directory, "helpers", WORKER_FILE)));
 	});
@@ -640,15 +640,15 @@ for (const mode of unrunnableModes()) {
 // Marks `root` as a ree checkout, so a copy of the binary in it is not a standalone run
 function makeCheckout(root) {
 	fs.writeFileSync(path.join(root, "Cargo.lock"), "");
-	fs.writeFileSync(path.join(root, "Cargo.toml"), '[package]\nname = "roblox-engine-emulator"\n');
+	fs.writeFileSync(path.join(root, "Cargo.toml"), '[package]\nname = "r-engine"\n');
 }
 
 // A binary in its own checkout is a host, so it starts its own worker as it did before standalone binaries: the
 // worker variable is passed on as it is and a missing worker fails at spawn.
-check("a missing host worker keeps its spawn error in a checkout", async ({ root, env, ree, failed, project }) => {
+check("a missing host worker keeps its spawn error in a checkout", async ({ root, env, rEngine, failed, project }) => {
 	const directory = project("project");
 	makeCheckout(root);
-	env[HOST_WORKER_VARIABLE] = "ree_missing_host_worker";
+	env[HOST_WORKER_VARIABLE] = "r_engine_missing_host_worker";
 	// Host lookup ignores the standalone failure channel, just as it ignores client-side resolution.
 	env[`${HOST_WORKER_VARIABLE}_ERROR`] = "standalone lookup must not reach this host";
 	fs.writeFileSync(path.join(directory, "Harness.luau"), `return function()
@@ -662,16 +662,16 @@ end`);
 	// through the service.
 	const serviceArgs = [...args, "--service"];
 	const firstServiceFallback = await failed(directory, serviceArgs);
-	const servedReply = await servedRun(inDirectory(ree, directory), serviceArgs, undefined, { run: inDirectory(failed, directory), counted: "failed" });
+	const servedReply = await servedRun(inDirectory(rEngine, directory), serviceArgs, undefined, { run: inDirectory(failed, directory), counted: "failed" });
 	for (const output of [firstServiceFallback, servedReply]) {
 		const served = JSON.parse(output);
 		assert.equal(served.failure, direct.failure, JSON.stringify(served));
 		assert.equal(served.errors, direct.errors);
 	}
-	assert((await ree(root, ["serve", "--status"])).trim(), "the service stays running after the failed job");
+	assert((await rEngine(root, ["serve", "--status"])).trim(), "the service stays running after the failed job");
 });
 
-check("an unresolved worker stays unresolved when a decoy exists in the service directory", async ({ root, env, ree, failed, project }) => {
+check("an unresolved worker stays unresolved when a decoy exists in the service directory", async ({ root, env, rEngine, failed, project }) => {
 	const directory = project("project");
 	// The name is on no PATH, but a worker of that name sits in the state dir's bin, beside the copied service's executable
 	env.R_ENGINE_ASSET_WORKER = WINDOWS ? "only-in-state.exe" : "only-in-state";
@@ -688,31 +688,31 @@ end`);
 	// failure through the service.
 	const serviceArgs = [...args, "--service"];
 	const firstServiceFallback = await failed(directory, serviceArgs);
-	const servedReply = await servedRun(inDirectory(ree, directory), serviceArgs, undefined, { run: inDirectory(failed, directory), counted: "failed" });
+	const servedReply = await servedRun(inDirectory(rEngine, directory), serviceArgs, undefined, { run: inDirectory(failed, directory), counted: "failed" });
 	for (const output of [firstServiceFallback, servedReply]) {
 		const served = JSON.parse(output);
 		assert.equal(served.failure, direct.failure, JSON.stringify(served));
 		assert.equal(served.errors, direct.errors);
 	}
 	assert(!fs.existsSync(env.R_ENGINE_WORKER_LOG), "the decoy worker must never run");
-	assert((await ree(root, ["serve", "--status"])).trim(), "the service stays running after the failed job");
+	assert((await rEngine(root, ["serve", "--status"])).trim(), "the service stays running after the failed job");
 });
 
-check("relative workers belong to their client, including the service environment key", async ({ env, ree, project, requests }) => {
+check("relative workers belong to their client, including the service environment key", async ({ env, rEngine, project, requests }) => {
 	const first = project("first");
 	const second = project("second");
 	env.R_ENGINE_ASSET_WORKER = `.${path.sep}helpers${path.sep}${WORKER_FILE}`;
 	// each client may fall back on its first call, then its own service must answer; run second's lone fallback before
 	// first's served job so first's automatic service only waits across one served run under parallel test load
-	await fetchAnimation(ree, first, 2001);
-	await fetchAnimationFallback(ree, first, 2002);
-	await fetchAnimationFallback(ree, second, 2004);
-	await fetchAnimation(ree, first, 2003, true);
-	const firstPid = [...(await serviceJobCounts(ree, first)).keys()][0];
+	await fetchAnimation(rEngine, first, 2001);
+	await fetchAnimationFallback(rEngine, first, 2002);
+	await fetchAnimationFallback(rEngine, second, 2004);
+	await fetchAnimation(rEngine, first, 2003, true);
+	const firstPid = [...(await serviceJobCounts(rEngine, first)).keys()][0];
 	// the second client names a different worker with the same text, so it must get its own service, not the first's
 	const secondJob = animationJob(second, 2005, true);
-	assertAnimation(await servedRun(inDirectory(ree, second), secondJob, undefined, { newService: true }));
-	const pids = [...(await serviceJobCounts(ree, second)).keys()];
+	assertAnimation(await servedRun(inDirectory(rEngine, second), secondJob, undefined, { newService: true }));
+	const pids = [...(await serviceJobCounts(rEngine, second)).keys()];
 	assert.equal(pids.length, 2, "each relative worker gets its own service");
 	assert(pids.includes(firstPid));
 	const rows = requests();
@@ -721,33 +721,33 @@ check("relative workers belong to their client, including the service environmen
 	assert.equal(rows.filter((row) => row.worker.startsWith(second)).length, 2, JSON.stringify(rows));
 });
 
-check("relative state directories send absolute asset output paths", async ({ env, ree, project, requests }) => {
+check("relative state directories send absolute asset output paths", async ({ env, rEngine, project, requests }) => {
 	const directory = project("project");
 	env.R_ENGINE_ASSET_WORKER = path.join(directory, "helpers", WORKER_FILE);
 	env.R_INTERFACE_STATE_DIR = "cache";
 	try {
-		await fetchAnimation(ree, directory, 3001);
-		await fetchAnimationFallback(ree, directory, 3002);
-		await fetchAnimation(ree, directory, 3003, true);
+		await fetchAnimation(rEngine, directory, 3001);
+		await fetchAnimationFallback(rEngine, directory, 3002);
+		await fetchAnimation(rEngine, directory, 3003, true);
 		assert(requests().every((row) => path.isAbsolute(row.out)));
 		// a relative path used from inside the state dir would land in cache/cache
 		assert(!fs.existsSync(path.join(directory, "cache/cache")));
 	} finally {
 		// the state dir is relative to the project here, so the check's own stop (from its root) would miss this service
-		await stopServices((args) => ree(directory, args));
+		await stopServices((args) => rEngine(directory, args));
 	}
 });
 
-for (const service of [false, true]) check(`relative asset replies are read from the worker directory, service=${service}`, async ({ env, ree, project, requests }) => {
+for (const service of [false, true]) check(`relative asset replies are read from the worker directory, service=${service}`, async ({ env, rEngine, project, requests }) => {
 	const directory = project("project");
 	env.R_ENGINE_ASSET_WORKER = path.join(directory, "helpers", WORKER_FILE);
 	env.R_ENGINE_REPLY_RELATIVE = "1";
 	if (service) {
 		fs.mkdirSync(path.join(directory, "root"));
-		await warmService(ree, directory);
+		await warmService(rEngine, directory);
 	}
-	await fetchAnimation(ree, directory, 7001, service);
-	await fetchAnimation(ree, directory, 7002, service);
+	await fetchAnimation(rEngine, directory, 7001, service);
+	await fetchAnimation(rEngine, directory, 7002, service);
 	assert.equal(requests().length, 2);
 	// the worker ran in the state dir, which is where its relative replies are read from
 	assert(requests().every((row) => realPath(row.cwd) === realPath(env.R_INTERFACE_STATE_DIR)));
@@ -757,34 +757,34 @@ for (const service of [false, true]) check(`relative asset replies are read from
 // that wrongly took the host path would show. The public build's host variable is R_ENGINE_ASSET_WORKER itself, so the
 // real worker is named after it.
 function useRelativeWorker(env) {
-	env[HOST_WORKER_VARIABLE] = "ree_missing_host_worker";
+	env[HOST_WORKER_VARIABLE] = "r_engine_missing_host_worker";
 	env.R_ENGINE_ASSET_WORKER = `.${path.sep}helpers${path.sep}${WORKER_FILE}`;
 	env.R_ENGINE_REPLY_RELATIVE = "1";
 }
 
-for (const warm of [false, true]) check(`an input repo keeps the standalone worker and service, warm=${warm}`, async ({ root, env, ree, project, requests }) => {
+for (const warm of [false, true]) check(`an input repo keeps the standalone worker and service, warm=${warm}`, async ({ root, env, rEngine, project, requests }) => {
 	const directory = project("project");
 	project("state"); // a decoy worker in the service folder must never replace the client's
 	const inputs = path.join(root, "inputs");
 	fs.mkdirSync(inputs);
 	useRelativeWorker(env);
 	fs.mkdirSync(path.join(directory, "root"));
-	const pid = await warmService(ree, directory);
+	const pid = await warmService(rEngine, directory);
 	const job = ["--repo", "", "--repo", inputs, "--project", directory];
-	await fetchAnimation(ree, directory, 7101, false, job);
-	if (warm) await warmService(ree, directory, job, pid);
-	await fetchAnimation(ree, directory, 7102, true, job, pid);
-	await fetchAnimation(ree, directory, 7103, true, job, pid);
+	await fetchAnimation(rEngine, directory, 7101, false, job);
+	if (warm) await warmService(rEngine, directory, job, pid);
+	await fetchAnimation(rEngine, directory, 7102, true, job, pid);
+	await fetchAnimation(rEngine, directory, 7103, true, job, pid);
 	const rows = requests();
 	const expected = path.join(directory, "helpers", WORKER_FILE);
 	assert.equal(rows.length, 3);
 	assert(rows.every((row) => row.workerEnv === expected && realPath(row.worker) === realPath(expected)), JSON.stringify(rows));
 	assert(rows.every((row) => path.isAbsolute(row.out) && realPath(row.cwd) === realPath(env.R_INTERFACE_STATE_DIR)));
 	assert(!fs.existsSync(path.join(inputs, ".cache")));
-	assert.equal((await ree(root, ["serve", "--status"])).trim().split("\n").length, 1, "--repo and --warm find the same service");
+	assert.equal((await rEngine(root, ["serve", "--status"])).trim().split("\n").length, 1, "--repo and --warm find the same service");
 });
 
-// The X-REE-Token a request to the service of `stateDir` at `port` carries (src/serve/token.rs): HMAC-SHA256 of
+// The X-R-Engine-Token a request to the service of `stateDir` at `port` carries (src/serve/token.rs): HMAC-SHA256 of
 // "<port>/<nonce>" keyed with the state dir's token, the nonce from the service's record
 function serviceProof(stateDir, port) {
 	const services = path.join(stateDir, "services");
@@ -797,7 +797,7 @@ function serviceProof(stateDir, port) {
 function postJson(stateDir, port, endpoint, data) {
 	return new Promise((resolve, reject) => {
 		const body = JSON.stringify(data);
-		const headers = { "X-REE": "1", "X-REE-Token": serviceProof(stateDir, port), "Content-Type": "application/json", "Content-Length": Buffer.byteLength(body) };
+		const headers = { "X-R-Engine": "1", "X-R-Engine-Token": serviceProof(stateDir, port), "Content-Type": "application/json", "Content-Length": Buffer.byteLength(body) };
 		const request = http.request({ hostname: "127.0.0.1", port, path: endpoint, method: "POST", headers }, (response) => {
 			let text = "";
 			response.on("data", (chunk) => text += chunk);
@@ -817,7 +817,7 @@ function postJson(stateDir, port, endpoint, data) {
 }
 
 // Manual services use the same key and worker resolution as clients, including --repo and --warm.
-for (const stateFlag of [false, true]) check(`a manual service is found by standalone run and warm clients with an input repo, stateFlag=${stateFlag}`, async ({ root, env, ree, project, requests, executable }) => {
+for (const stateFlag of [false, true]) check(`a manual service is found by standalone run and warm clients with an input repo, stateFlag=${stateFlag}`, async ({ root, env, rEngine, project, requests, executable }) => {
 	const caller = project("caller");
 	project("state"); // a decoy worker in the service folder must never replace the client's
 	const inputs = path.join(root, "inputs");
@@ -837,23 +837,23 @@ for (const stateFlag of [false, true]) check(`a manual service is found by stand
 	try {
 		port = await listening;
 		const job = ["--repo", inputs, "--project", caller];
-		await fetchAnimation(ree, caller, 7201, false, job);
+		await fetchAnimation(rEngine, caller, 7201, false, job);
 		// the direct job wrote the dump; remove it so the job through the manual service has to write it again
 		fs.unlinkSync(path.join(caller, "dump.txt"));
-		await fetchAnimation(ree, caller, 7202, true, job, service.pid);
+		await fetchAnimation(rEngine, caller, 7202, true, job, service.pid);
 		assert(fs.existsSync(path.join(caller, "dump.txt")), "the manual service uses the client's dump path");
 		assert(!fs.existsSync(path.join(env.R_INTERFACE_STATE_DIR, "dump.txt")));
 		// The manifest makes --warm read its catalog through normal CLI discovery.
 		fs.writeFileSync(manifest, 'return { ["Models/Props"] = { AssetId = 7203, Version = 1 } }');
-		await warmService(ree, caller, [...job, "--assets-at", "ReplicatedStorage.Bundles", "--assets", "*"], service.pid);
-		await fetchAnimation(ree, caller, 7204, true, job, service.pid);
+		await warmService(rEngine, caller, [...job, "--assets-at", "ReplicatedStorage.Bundles", "--assets", "*"], service.pid);
+		await fetchAnimation(rEngine, caller, 7204, true, job, service.pid);
 		const rows = requests();
 		const expected = path.join(caller, "helpers", WORKER_FILE);
 		assert(rows.some((row) => row.command === "catalog"), JSON.stringify(rows));
 		assert(rows.every((row) => row.workerEnv === expected && realPath(row.worker) === realPath(expected)), JSON.stringify(rows));
 		assert(rows.filter((row) => row.command === "asset").every((row) => path.isAbsolute(row.out)));
 		assert(rows.every((row) => realPath(row.cwd) === realPath(env.R_INTERFACE_STATE_DIR)));
-		const services = (await ree(caller, ["serve", "--status"])).trim().split("\n").map(JSON.parse);
+		const services = (await rEngine(caller, ["serve", "--status"])).trim().split("\n").map(JSON.parse);
 		assert.equal(services.length, 1, "--warm must reuse the manual service");
 		assert.equal(services[0].pid, service.pid, "run and warm discover the service started by hand");
 		assert(!fs.existsSync(path.join(inputs, ".cache")));
@@ -872,7 +872,7 @@ for (const stateFlag of [false, true]) check(`a manual service is found by stand
 // A bundle reply is imported from the output ree asked for, in the state dir, however the worker reports it: relative to
 // its folder, or as a cached file of its own that it may not have copied to `out`. Converting the bundle writes a plan
 // beside the imported model, so the plan must land in state too and never beside the worker's cache file.
-async function bundleRepliesLoad({ root, env, ree, project, requests }, { cached, relative, service }) {
+async function bundleRepliesLoad({ root, env, rEngine, project, requests }, { cached, relative, service }) {
 	const directory = project("project");
 	env.R_ENGINE_ASSET_WORKER = path.join(directory, "helpers", WORKER_FILE);
 	env.R_INTERFACE_STATE_DIR = "cache";
@@ -901,12 +901,12 @@ async function bundleRepliesLoad({ root, env, ree, project, requests }, { cached
 			if (environmentChanges) env.R_ENGINE_SKIP_OUTPUT = "1";
 			// The worker's environment is part of the service key, so a changed one needs a new service, and that one is
 			// warmed. Its PID is kept so that both the warm-up and the bundle job are held to the same process.
-			if (service) pid = await warmService(ree, directory, [], environmentChanges ? undefined : pid);
+			if (service) pid = await warmService(rEngine, directory, [], environmentChanges ? undefined : pid);
 			// A fresh asset version makes every run read a worker reply rather than a cached bundle
 			fs.writeFileSync(manifest, `return {\n\t["Models/Props"] = { AssetId = ${4001 + attempt}, Version = 1 },\n}`);
 			const viaService = service ? ["--service"] : [];
 			const job = ["run", "--harness", "Harness.luau", "--roots", "root", "--assets-at", "ReplicatedStorage.Bundles", "--assets", "*", "--seconds", "0.05", ...viaService];
-			const output = service ? await servedRun(inDirectory(ree, directory), job, pid) : await ree(directory, job);
+			const output = service ? await servedRun(inDirectory(rEngine, directory), job, pid) : await rEngine(directory, job);
 			assert.equal(JSON.parse(output).errors, 0, output);
 			assert.match(output, /worker bundle ok/);
 		}
@@ -922,7 +922,7 @@ async function bundleRepliesLoad({ root, env, ree, project, requests }, { cached
 			}
 		}
 	} finally {
-		await stopServices((args) => ree(directory, args));
+		await stopServices((args) => rEngine(directory, args));
 	}
 }
 
@@ -937,7 +937,7 @@ for (const cached of [false, true]) {
 // A build whose `target` directory is a Windows junction or Unix symlink pointing outside the checkout must still
 // detect its checkout directly and through `--service`, keeping caches in `<checkout>/.cache` rather than standalone mode.
 test("a junctioned or symlinked target directory stays in checkout mode directly and through the service", async () => {
-	const root = realPath(fs.mkdtempSync(path.join(os.tmpdir(), "ree-linked-target-")));
+	const root = realPath(fs.mkdtempSync(path.join(os.tmpdir(), "r-engine-linked-target-")));
 	const checkout = path.join(root, "checkout");
 	const realTarget = path.join(root, "real-target");
 	const realRelease = path.join(realTarget, "release");
@@ -946,13 +946,13 @@ test("a junctioned or symlinked target directory stays in checkout mode directly
 	for (const dir of [checkout, realRelease, path.join(project, "helpers"), path.join(project, "root"), userCache]) {
 		fs.mkdirSync(dir, { recursive: true });
 	}
-	fs.writeFileSync(path.join(checkout, "Cargo.toml"), '[package]\nname = "roblox-engine-emulator"\nversion = "0.1.0"\n');
+	fs.writeFileSync(path.join(checkout, "Cargo.toml"), '[package]\nname = "r-engine"\nversion = "0.1.0"\n');
 	fs.writeFileSync(path.join(checkout, "Cargo.lock"), "");
-	const reeName = WINDOWS ? "ree.exe" : "ree";
-	installRee(path.join(realRelease, reeName));
+	const rEngineName = WINDOWS ? "r-engine.exe" : "r-engine";
+	installREngine(path.join(realRelease, rEngineName));
 	const linkedTarget = path.join(checkout, "target");
 	fs.symlinkSync(realTarget, linkedTarget, WINDOWS ? "junction" : "dir");
-	const linkedExe = path.join(linkedTarget, "release", reeName);
+	const linkedExe = path.join(linkedTarget, "release", rEngineName);
 
 	const mock = path.join(root, "mock.cjs");
 	fs.writeFileSync(mock, MOCK_WORKER);
@@ -973,7 +973,7 @@ test("a junctioned or symlinked target directory stays in checkout mode directly
 		NODE_OPTIONS: `--require=${JSON.stringify(mock)}`,
 		[HOST_WORKER_VARIABLE]: worker,
 	});
-	const ree = async (cwd, args) => {
+	const rEngine = async (cwd, args) => {
 		const result = await spawnAsync(linkedExe, args, { cwd, env, timeout: 120_000 });
 		assert.ifError(result.error);
 		assert.equal(result.status, 0, result.stderr || result.stdout);
@@ -983,12 +983,12 @@ test("a junctioned or symlinked target directory stays in checkout mode directly
 
 	let passed = false;
 	try {
-		await fetchAnimation(ree, project, 9101, false);
-		const pid = await warmService(ree, project);
-		await fetchAnimation(ree, project, 9102, true, [], pid);
+		await fetchAnimation(rEngine, project, 9101, false);
+		const pid = await warmService(rEngine, project);
+		await fetchAnimation(rEngine, project, 9102, true, [], pid);
 
 		assert.equal(requests().length, 2);
-		assert(!fs.existsSync(path.join(userCache, "ree")), "checkout build must not fall back to standalone per-user cache");
+		assert(!fs.existsSync(path.join(userCache, "r-engine")), "checkout build must not fall back to standalone per-user cache");
 		const servicesDir = path.join(checkout, ".cache", "services");
 		const records = fs.readdirSync(servicesDir).filter((name) => name.endsWith(".json")).map((name) => JSON.parse(fs.readFileSync(path.join(servicesDir, name), "utf8")));
 		assert.equal(records.length, 1);
@@ -996,7 +996,7 @@ test("a junctioned or symlinked target directory stays in checkout mode directly
 		passed = true;
 	} finally {
 		try {
-			await stopServices((args) => ree(project, args));
+			await stopServices((args) => rEngine(project, args));
 			if (fs.existsSync(env.R_ENGINE_WORKER_LOG)) await waitForWorkers(requests());
 		} catch (error) {
 			console.error(`linked target cleanup failed; files kept at ${root}: ${error.message}`);
@@ -1016,7 +1016,7 @@ test("a junctioned or symlinked target directory stays in checkout mode directly
 // on Unix, or a directory junction outside the checkout on Windows) must hand its service the checkout path so both
 // direct and served jobs stay in checkout mode rather than falling into standalone mode.
 test("a checkout binary reached through a link outside the checkout keeps its service in checkout mode", async () => {
-	const root = realPath(fs.mkdtempSync(path.join(os.tmpdir(), "ree-outside-link-")));
+	const root = realPath(fs.mkdtempSync(path.join(os.tmpdir(), "r-engine-outside-link-")));
 	const checkout = path.join(root, "checkout");
 	const releaseDir = path.join(checkout, "target", "release");
 	const outsideDir = path.join(root, "local-bin");
@@ -1025,16 +1025,16 @@ test("a checkout binary reached through a link outside the checkout keeps its se
 	for (const dir of [releaseDir, outsideDir, path.join(project, "helpers"), path.join(project, "root"), userCache]) {
 		fs.mkdirSync(dir, { recursive: true });
 	}
-	fs.writeFileSync(path.join(checkout, "Cargo.toml"), '[package]\nname = "roblox-engine-emulator"\nversion = "0.1.0"\n');
+	fs.writeFileSync(path.join(checkout, "Cargo.toml"), '[package]\nname = "r-engine"\nversion = "0.1.0"\n');
 	fs.writeFileSync(path.join(checkout, "Cargo.lock"), "");
-	const reeName = WINDOWS ? "ree.exe" : "ree";
-	const checkoutExe = path.join(releaseDir, reeName);
-	installRee(checkoutExe);
+	const rEngineName = WINDOWS ? "r-engine.exe" : "r-engine";
+	const checkoutExe = path.join(releaseDir, rEngineName);
+	installREngine(checkoutExe);
 
-	const linkPath = WINDOWS ? path.join(outsideDir, "bin") : path.join(outsideDir, reeName);
+	const linkPath = WINDOWS ? path.join(outsideDir, "bin") : path.join(outsideDir, rEngineName);
 	if (WINDOWS) fs.symlinkSync(releaseDir, linkPath, "junction");
 	else fs.symlinkSync(checkoutExe, linkPath, "file");
-	const linkedExe = WINDOWS ? path.join(linkPath, reeName) : linkPath;
+	const linkedExe = WINDOWS ? path.join(linkPath, rEngineName) : linkPath;
 
 	const mock = path.join(root, "mock.cjs");
 	fs.writeFileSync(mock, MOCK_WORKER);
@@ -1055,7 +1055,7 @@ test("a checkout binary reached through a link outside the checkout keeps its se
 		NODE_OPTIONS: `--require=${JSON.stringify(mock)}`,
 		[HOST_WORKER_VARIABLE]: worker,
 	});
-	const ree = async (cwd, args) => {
+	const rEngine = async (cwd, args) => {
 		const result = await spawnAsync(linkedExe, args, { cwd, env, timeout: 120_000 });
 		assert.ifError(result.error);
 		assert.equal(result.status, 0, result.stderr || result.stdout);
@@ -1065,12 +1065,12 @@ test("a checkout binary reached through a link outside the checkout keeps its se
 
 	let passed = false;
 	try {
-		await fetchAnimation(ree, project, 9151, false);
-		const pid = await warmService(ree, project);
-		await fetchAnimation(ree, project, 9152, true, [], pid);
+		await fetchAnimation(rEngine, project, 9151, false);
+		const pid = await warmService(rEngine, project);
+		await fetchAnimation(rEngine, project, 9152, true, [], pid);
 
 		assert.equal(requests().length, 2);
-		assert(!fs.existsSync(path.join(userCache, "ree")), "symlinked checkout binary must not fall back to standalone per-user cache");
+		assert(!fs.existsSync(path.join(userCache, "r-engine")), "symlinked checkout binary must not fall back to standalone per-user cache");
 		const servicesDir = path.join(checkout, ".cache", "services");
 		const records = fs.readdirSync(servicesDir).filter((name) => name.endsWith(".json")).map((name) => JSON.parse(fs.readFileSync(path.join(servicesDir, name), "utf8")));
 		assert.equal(records.length, 1);
@@ -1078,7 +1078,7 @@ test("a checkout binary reached through a link outside the checkout keeps its se
 		passed = true;
 	} finally {
 		try {
-			await stopServices((args) => ree(project, args));
+			await stopServices((args) => rEngine(project, args));
 			if (fs.existsSync(env.R_ENGINE_WORKER_LOG)) await waitForWorkers(requests());
 		} catch (error) {
 			console.error(`outside link cleanup failed; files kept at ${root}: ${error.message}`);
@@ -1096,7 +1096,7 @@ test("a checkout binary reached through a link outside the checkout keeps its se
 
 // A standalone release layout explains why it is standalone when no worker is configured, and starts workers that
 // require subcommand arguments via R_ENGINE_ASSET_WORKER_ARGS.
-check("standalone release layout explains missing worker and starts subcommand workers", async ({ root, env, ree, failed, project, requests, executable }) => {
+check("standalone release layout explains missing worker and starts subcommand workers", async ({ root, env, rEngine, failed, project, requests, executable }) => {
 	const directory = project("project");
 	fs.mkdirSync(path.join(directory, "root"));
 	fs.writeFileSync(path.join(directory, "Harness.luau"), `return function()
@@ -1114,10 +1114,10 @@ end`);
 		assert(directMissing.failure.includes(expected), `${expected} missing from: ${directMissing.failure}`);
 	}
 	assert(directMissing.failure.toLowerCase().includes(executable.toLowerCase()), `executable path missing from: ${directMissing.failure}`);
-	const pidMissing = await warmService(ree, directory);
-	const servedMissing = JSON.parse(await servedRun(inDirectory(ree, directory), [...missingArgs, "--service"], pidMissing, { run: inDirectory(failed, directory), counted: "failed" }));
+	const pidMissing = await warmService(rEngine, directory);
+	const servedMissing = JSON.parse(await servedRun(inDirectory(rEngine, directory), [...missingArgs, "--service"], pidMissing, { run: inDirectory(failed, directory), counted: "failed" }));
 	assert.equal(servedMissing.failure, directMissing.failure);
-	await stopServices((args) => ree(root, args));
+	await stopServices((args) => rEngine(root, args));
 
 	// 2. Standalone release layout with R_ENGINE_ASSET_WORKER_ARGS passing a subcommand (works in both public and internal builds)
 	const subcommandWorker = path.join(directory, "helpers", "subcommand-worker.cjs");
@@ -1142,15 +1142,15 @@ require("node:readline").createInterface({ input: process.stdin }).on("line", (l
 	delete env.NODE_OPTIONS;
 	env.R_ENGINE_ASSET_WORKER = process.execPath;
 	env.R_ENGINE_ASSET_WORKER_ARGS = `${JSON.stringify(subcommandWorker)} viewport-worker`;
-	await fetchAnimation(ree, directory, 9202, false);
-	const pidArgs = await warmService(ree, directory);
-	await fetchAnimation(ree, directory, 9203, true, [], pidArgs);
+	await fetchAnimation(rEngine, directory, 9202, false);
+	const pidArgs = await warmService(rEngine, directory);
+	await fetchAnimation(rEngine, directory, 9203, true, [], pidArgs);
 
 	// Changing R_ENGINE_ASSET_WORKER_ARGS selects a distinct service and reaches the worker
 	env.R_ENGINE_ASSET_WORKER_ARGS = `${JSON.stringify(subcommandWorker)} viewport-worker --extra`;
-	const pidArgs2 = await warmService(ree, directory);
+	const pidArgs2 = await warmService(rEngine, directory);
 	assert.notEqual(pidArgs2, pidArgs, "changed R_ENGINE_ASSET_WORKER_ARGS must select a distinct service");
-	await fetchAnimation(ree, directory, 9204, true, [], pidArgs2);
+	await fetchAnimation(rEngine, directory, 9204, true, [], pidArgs2);
 
 	const rows = requests();
 	assert.equal(rows.length, 3);

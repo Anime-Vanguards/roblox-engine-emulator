@@ -181,16 +181,16 @@ export function startManualService(executable, cwd, env, args = []) {
 // Stops the services `ree` started. A stop request returns before a service exits, so this waits for each process to
 // release its state folder, which a test or the temporary folder's removal needs.
 // `ree(args)` runs ree with these arguments and returns its output.
-export async function stopServices(ree) {
-	const status = (await ree(["serve", "--status"])).trim();
+export async function stopServices(rEngine) {
+	const status = (await rEngine(["serve", "--status"])).trim();
 	const pids = status ? status.split("\n").map((line) => JSON.parse(line).pid) : [];
-	await ree(["serve", "--stop"]);
+	await rEngine(["serve", "--stop"]);
 	await waitForProcesses(pids);
 }
 
 // The running services, one `serve --status` line each; only the one with process id `pid` when it is given
-async function runningServices(ree, pid) {
-	const services = (await ree(["serve", "--status"])).trim().split("\n").filter(Boolean).map((line) => JSON.parse(line));
+async function runningServices(rEngine, pid) {
+	const services = (await rEngine(["serve", "--status"])).trim().split("\n").filter(Boolean).map((line) => JSON.parse(line));
 	return pid === undefined ? services : services.filter((service) => service.pid === pid);
 }
 
@@ -206,17 +206,17 @@ async function runningServices(ree, pid) {
 // the job must start a new process, as a changed environment or client folder does; services already running don't count.
 // A job whose run fails exits 1 and the service counts it under `failed`: `run` runs the job instead of `ree` (one that
 // accepts that exit) and `counted` names the count that must rise. `answered(pid)` is told which service did the job.
-export async function servedRun(ree, argv, expectedPid, { newService = false, run = ree, counted = "done", answered } = {}) {
+export async function servedRun(rEngine, argv, expectedPid, { newService = false, run = rEngine, counted = "done", answered } = {}) {
 	// (one `serve --status` gives both the services already running, which a new service is not, and the expected one among the
 	// rest: a second call right after it would list the same services)
-	const running = await runningServices(ree);
+	const running = await runningServices(rEngine);
 	const ignoredPids = newService ? new Set(running.map((service) => service.pid)) : new Set();
 	const expectedOf = (services) => services.filter((service) => (expectedPid === undefined || service.pid === expectedPid) && !ignoredPids.has(service.pid));
 	// (`services`: a status already read, asked again only while the expected service is missing from it and its process runs)
 	const expectedServices = async (services = null) => {
 		const deadline = Date.now() + SERVICE_WAIT_MS;
 		for (;;) {
-			const expected = expectedOf(services ?? (await runningServices(ree, expectedPid)));
+			const expected = expectedOf(services ?? (await runningServices(rEngine, expectedPid)));
 			if (expected.length || expectedPid === undefined || !isRunning(expectedPid) || Date.now() >= deadline) return expected;
 			services = null;
 			await sleep(10);
@@ -276,10 +276,10 @@ end`;
 
 // Runs the Unix worker-lookup tests (they need an asset worker) only when the tested binary has bundles: the
 // standalone test target also builds with the cli feature alone, and that binary has no worker to look up.
-export function checkAssetWorker(ree, env, temp, run = command) {
+export function checkAssetWorker(rEngine, env, temp, run = command) {
 	const harness = path.join(temp, "Bundles.luau");
 	fs.writeFileSync(harness, BUNDLES_PROBE);
-	const printed = ree(["run", "--harness", harness, "--seconds", "0.05"]);
+	const printed = rEngine(["run", "--harness", harness, "--seconds", "0.05"]);
 	assert.equal(JSON.parse(printed).errors, 0, printed);
 	assert.match(printed, /bundles capability: (available|unavailable)/);
 	const hasBundles = printed.includes("bundles capability: available");
@@ -321,9 +321,9 @@ async function smoke(options, root) {
 		// keeps its services for the whole check, and stops them at its end)
 		R_ENGINE_SERVE_IDLE: "300",
 	});
-	let state = path.join(xdgCache, "ree");
-	if (process.platform === "win32") state = path.join(localAppData, "ree");
-	if (process.platform === "darwin") state = path.join(home, "Library/Caches/ree");
+	let state = path.join(xdgCache, "r-engine");
+	if (process.platform === "win32") state = path.join(localAppData, "r-engine");
+	if (process.platform === "darwin") state = path.join(home, "Library/Caches/r-engine");
 
 	// the folders that may change; on Actions also the checkout the inputs came from
 	const allowedChanges = [output, state, temp];
@@ -331,13 +331,13 @@ async function smoke(options, root) {
 	const workspace = process.env.GITHUB_WORKSPACE;
 	const workspaceBefore = workspace ? fileHashes(workspace) : null;
 
-	const ree = (argv) => command(executable, argv, { cwd: project, env, timeout: 120_000 });
+	const rEngine = (argv) => command(executable, argv, { cwd: project, env, timeout: 120_000 });
 
 	// Runs the harness; it must print its line and report an ok status without errors. `run` prints the script's
 	// output, `record` writes it to events.json. `served` says the service must complete the job (see servedRun). It is
 	// given by the caller, not read from the arguments, so a client that stopped sending --service would still fail.
 	const expectHarnessRun = async (argv, served = false) => {
-		const printed = served ? await servedRun(ree, argv) : ree(argv);
+		const printed = served ? await servedRun(rEngine, argv) : rEngine(argv);
 		const result = JSON.parse(printed.trim());
 		const scriptOutput = argv[0] === "record" ? fs.readFileSync(path.join(output, "events.json"), "utf8") : printed;
 		assert.match(scriptOutput, /release smoke 1,2,3/);
@@ -347,8 +347,8 @@ async function smoke(options, root) {
 
 	let failure;
 	try {
-		assert.equal(ree(["--version"]).trim(), `ree ${options.version || version()}`);
-		assert.throws(() => ree(["profile", "view", output]), /release installs contain only ree/);
+		assert.equal(rEngine(["--version"]).trim(), `r-engine ${options.version || version()}`);
+		assert.throws(() => rEngine(["profile", "view", output]), /release installs contain only r-engine/);
 
 		const harness = ["--harness", "Smoke.luau", "--seconds", "0.05", "--offline"];
 		await expectHarnessRun(["run", ...harness]);
@@ -367,11 +367,11 @@ async function smoke(options, root) {
 			await expectHarnessRun(["run", ...harness, ...roots]);
 			await expectHarnessRun(["run", "--service", ...harness, ...roots], true);
 		}
-		assert.match(ree(["serve", "--status"]), /"port":/, "the copied service runs in the same standalone state");
+		assert.match(rEngine(["serve", "--status"]), /"port":/, "the copied service runs in the same standalone state");
 		if (process.platform !== "win32") {
 			// Linux and macOS only: the worker lookup must skip a PATH entry without execute permission, as the OS does.
 			// checkAssetWorker runs that test only for a binary built with bundles.
-			checkAssetWorker(ree, { ...env, R_ENGINE_TEST_BINARY: executable }, temp);
+			checkAssetWorker(rEngine, { ...env, R_ENGINE_TEST_BINARY: executable }, temp);
 		}
 		// A relative XDG_CACHE_HOME is ignored, so the cache falls back to HOME/.cache/ree. Check that on the release
 		// runner for direct jobs, automatically started services, a service started by hand, and warm-up.
@@ -383,7 +383,7 @@ async function smoke(options, root) {
 	} finally {
 		// stop the service even when a check failed, but report the first failure
 		try {
-			await stopServices(ree);
+			await stopServices(rEngine);
 		} catch (error) {
 			failure ||= error;
 		}
@@ -397,10 +397,10 @@ async function smoke(options, root) {
 if (isMain(import.meta.url)) main(async () => {
 	const options = args(process.argv.slice(2), ["archive", "binary", "version"]);
 	if (Boolean(options.archive) === Boolean(options.binary)) {
-		throw new Error("usage: smoke.mjs --archive <zip> | --binary <ree> [--version <version>]");
+		throw new Error("usage: smoke.mjs --archive <zip> | --binary <r-engine> [--version <version>]");
 	}
 	// the real path of the temp folder, so the paths the smoke builds match the ones the binary reports
-	const root = realPath(fs.mkdtempSync(path.join(os.tmpdir(), "ree-release-smoke-")));
+	const root = realPath(fs.mkdtempSync(path.join(os.tmpdir(), "r-engine-release-smoke-")));
 	// A passing run removes its folder; a failing one keeps it for inspection and says where it is
 	try {
 		await smoke(options, root);

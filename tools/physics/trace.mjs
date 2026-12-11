@@ -795,13 +795,13 @@ function endpointParts(traces, frames) {
 // two engines then simulate different time in that PH, which is a divergence even
 // where the remaining comparison has no shared time to sample.
 export function clockDivergence(actual, takes) {
-	const ree = actual.motionClock?.ticks, native = takes.map(t => t.motionClock?.ticks);
-	if (!ree || native.some(t => !t || t.length !== ree.length)) return null;
+	const rEngine = actual.motionClock?.ticks, native = takes.map(t => t.motionClock?.ticks);
+	if (!rEngine || native.some(t => !t || t.length !== rEngine.length)) return null;
 	// PH1 carries the birth ticks, which depend on the creation phase (scored by phase groups).
-	for (let i = 1; i < ree.length; i++) {
+	for (let i = 1; i < rEngine.length; i++) {
 		const n = native[0][i];
-		if (ree[i] == null || n == null || native.some(t => t[i] !== n) || ree[i] === n) continue;
-		return { frame: i + 1, label: "physics clock", field: "witness steps", ree: ree[i], roblox: native.map(t => t[i]) };
+		if (rEngine[i] == null || n == null || native.some(t => t[i] !== n) || rEngine[i] === n) continue;
+		return { frame: i + 1, label: "physics clock", field: "witness steps", rEngine: rEngine[i], roblox: native.map(t => t[i]) };
 	}
 	return null;
 }
@@ -844,7 +844,7 @@ function compareOnGrid(s, actual, takes, retry) {
 	const parts = s.strictTrajectory ? [] : retry?.parts ?? endpointParts(traces, s.frames);
 	let distribution = retry?.distribution ?? endpointDistribution(parts, traces);
 	const chaotic = !s.strictTrajectory && (s.tags.has("chaotic") || Boolean(distribution));
-	const chosen = distribution?.classes.find(c => c.label === distribution.reeClass)?.takes;
+	const chosen = distribution?.classes.find(c => c.label === distribution.rEngineClass)?.takes;
 	const references = values => chosen ? chosen.map(n => values[n-1]) : values;
 	const numTakes = takes.length;
 	const frames = s.frames;
@@ -852,12 +852,12 @@ function compareOnGrid(s, actual, takes, retry) {
 	function assess(level, frame, label, field, value, truth) {
 		if (level > grade) grade = level;
 		if (level === 2 && (!first || frame < first.frame)) {
-			first = { frame, label, field, ree: value ?? null, roblox: truth.map(v => v ?? null) };
+			first = { frame, label, field, rEngine: value ?? null, roblox: truth.map(v => v ?? null) };
 		}
 	}
 
 	if (distribution?.classes.length > 1) {
-		assess(chosen ? 1 : 2, frames, distribution.trigger.label, "observed outcome", distribution.reeClass ?? "unobserved",
+		assess(chosen ? 1 : 2, frames, distribution.trigger.label, "observed outcome", distribution.rEngineClass ?? "unobserved",
 			takes.map((_,i) => distribution.classes.find(c => c.takes.includes(i+1)).label));
 	}
 
@@ -902,7 +902,7 @@ function compareOnGrid(s, actual, takes, retry) {
 				if (chaotic) {
 					const value = outcomesFast(a, frames);
 					const truth = refs.map(r => outcomesFast(r, frames));
-					stat.outcome = { ree: value, roblox: truth };
+					stat.outcome = { rEngine: value, roblox: truth };
 					for (const name of new Set([value, ...truth].flatMap(Object.keys))) {
 						const values = truth.map(t => t[name]);
 						const level = quantity(value[name], references(values));
@@ -1096,7 +1096,7 @@ function compareOnGrid(s, actual, takes, retry) {
 						const truth = refs.map(r => rowToArray(r, f));
 						const outside = [];
 						rowFitGeneric("f", row, truth, outside);
-						first = { frame: f, label, field: "pose and velocities", ree: row ?? null, roblox: truth.map(v => v ?? null), outside };
+						first = { frame: f, label, field: "pose and velocities", rEngine: row ?? null, roblox: truth.map(v => v ?? null), outside };
 					}
 				}
 			}
@@ -1109,7 +1109,7 @@ function compareOnGrid(s, actual, takes, retry) {
 				const pb = pf * 13 + k;
 				const component = quantities.f[k];
 				const roblox = twoTakes ? [r0F64[pb], r1F64[pb]] : refs.map(r => r.f64[pb]);
-				stat.componentExcess[component] = { frame: pf, component, excess: peakVal[k], ree: aF64[pb], roblox };
+				stat.componentExcess[component] = { frame: pf, component, excess: peakVal[k], rEngine: aF64[pb], roblox };
 			}
 			widen(max, stat.max);
 			widen(spread, stat.spread);
@@ -1117,7 +1117,7 @@ function compareOnGrid(s, actual, takes, retry) {
 			if (chaotic) {
 				const value = outcomesFast(a, frames);
 				const truth = refs.map(r => outcomesFast(r, frames));
-				stat.outcome = { ree: value, roblox: truth };
+				stat.outcome = { rEngine: value, roblox: truth };
 				for (const name of new Set([value, ...truth].flatMap(Object.keys))) {
 					if (transitions.length && (!["present","x","y","z"].includes(name) || transitions.some(points => points.has(frames)))) {
 						(stat.outcome.unassessed ??= []).push(name);
@@ -1162,14 +1162,14 @@ function compareOnGrid(s, actual, takes, retry) {
 			const [here, ...refs] = maps.map(m => m.get(f) ?? []);
 			if (actual.unassessedNotes?.has(f)) {
 				if (quantity(here.length, refs.map(r => r.length)) === 2 || here.some((v,i) => noteFit(v, refs.map(r => r[i]).filter(v => v != null)) === 2))
-					observations.push({ frame: f, label, scope: "authored checkpoint outside shared time", ree: here, roblox: refs });
+					observations.push({ frame: f, label, scope: "authored checkpoint outside shared time", rEngine: here, roblox: refs });
 				continue;
 			}
 			assess(quantity(here.length, references(refs).map(r => r.length)), f, label, "note count", here.length, refs.map(r => r.length));
 			for (const [i, value] of here.entries()) {
 				const values = refs.map(r => r[i] ?? null);
 				const level = noteFit(value, references(values).filter(v => v !== null));
-				if (level === 2) observations.push({ frame: f, label, ree: value, roblox: values });
+				if (level === 2) observations.push({ frame: f, label, rEngine: value, roblox: values });
 				assess(level, f, label, "note", value, values);
 			}
 		}
@@ -1246,7 +1246,7 @@ function compareOnGrid(s, actual, takes, retry) {
 					const frame = Math.ceil(Math.min(f, Math.max(...observed)));
 					const earliest = level === 2 && (!first || frame < first.frame);
 					assess(level, frame, label, "event interval (seconds)", evts[i].bounds.map(t => t / 60), windows.map(w => w?.map(t => t / 60)));
-					if (earliest) first.sourceFrames = { ree: evts[i].nativeFrame,
+					if (earliest) first.sourceFrames = { rEngine: evts[i].nativeFrame,
 						roblox: referenceEvents.map((list, k) => list[byTake[k].get(i)]?.nativeFrame ?? null) };
 				} else if (!chaotic) assess(quantity(f, observed), Math.min(f, ...observed), label, "event frame", f, takeFrames);
 				const multiset = unordered.get(f);
@@ -1273,6 +1273,6 @@ function compareOnGrid(s, actual, takes, retry) {
 	}
 	return { status: ["exact", "within-spread", "diverged"][grade], first, max, final, spread, items, events: totals, eventDetails, notes: observations,
 		...(distribution ? { outcomeDistribution: { ...distribution,
-			reeClass: grade === 2 && distribution.reason !== "distinct endpoints" ? null : distribution.reeClass,
+			rEngineClass: grade === 2 && distribution.reason !== "distinct endpoints" ? null : distribution.rEngineClass,
 			matchesObservedOutcomes: grade < 2 } } : {}) };
 }

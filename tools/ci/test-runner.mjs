@@ -96,8 +96,8 @@ export function partition(names, index, count, weights = new Map()) {
 // The test binaries that run in jobs of their own, by the mode of those jobs: the package each belongs to and its test
 // target
 export const OWN_JOBS = {
-	planted: { packageName: "ree-test-planted", target: "planted" },
-	standalone: { packageName: "roblox-engine-emulator", target: "standalone" },
+	planted: { packageName: "r-engine-test-planted", target: "planted" },
+	standalone: { packageName: "r-engine", target: "standalone" },
 };
 
 // The mode of the jobs that run `binary`: planted or standalone for those two test binaries, core for every other.

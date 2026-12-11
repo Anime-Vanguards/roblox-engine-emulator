@@ -1,6 +1,6 @@
- ◆ ree profile   ✓ run ok · Fixture.luau · 120 frames · 2.00 s                                     Studio work 13.20 ms
+ ◆ r-engine profile   ✓ run ok · Fixture.luau · 120 frames · 2.00 s                                Studio work 13.20 ms
   1 Overview  2 Flame  3 Calls  4 Source  5 Alloc  6 Heap  7 Timeline  8 Caches  9 Issues  d Diff  c Compare
-╭ Main  <tmp>/run/Main.luau ─────────────────────────────────────────────────────────╮
+╭ Main  <tmp>/run/Main.luau ────────────────────────────────────────────────────╮
 │    line       work with calls            insns     alloc  misses   code                                              │
 │ ▌    22   5.520 ms            ████████  364.0K                         table.sort(records, function(a, b) return a.s │
 │      21   2.880 ms            ████▏      20.0K   2.56 MB               for _, item in items do records[#records + 1] │

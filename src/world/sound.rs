@@ -1354,7 +1354,7 @@ pub(crate) fn length_of(engine: &Engine, uri: &Str) -> Result<f64, String> {
         let trimmed = text.trim_start();
         if trimmed.len() >= 11 && trimmed.as_bytes()[..11].eq_ignore_ascii_case(b"rbxasset://") {
             // (a client's character sounds' content, whose lengths a client reads: world/character_sounds.rs)
-            return super::character_sounds::length(trimmed).ok_or_else(|| "ree has none of Studio's own content files".to_string());
+            return super::character_sounds::length(trimmed).ok_or_else(|| "r-engine has none of Studio's own content files".to_string());
         }
         let asset = crate::content_id::asset(&text).ok_or_else(|| "not an asset id".to_string())?;
         let cached = cache.join(asset.file_stem());

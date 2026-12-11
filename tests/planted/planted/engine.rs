@@ -3,7 +3,7 @@
 //! the run's totals, every allocated byte lands on one site, and the sort the harness does every frame is found.
 
 use super::common::Temp;
-use ree_profile_view::{app::View, cli, metric::Metric, sites::alloc_sites, theme::ThemeKind};
+use r_engine_profile_view::{app::View, cli, metric::Metric, sites::alloc_sites, theme::ThemeKind};
 
 const HARNESS: &str = r#"local RunService = game:GetService("RunService")
 
@@ -47,7 +47,7 @@ fn run_engine_with(harness: &std::path::Path, out: &std::path::Path, more: &[&st
     // (on a thread with a service worker's stack, as the ree binary runs its commands)
     std::thread::Builder::new()
         .stack_size(64 << 20)
-        .spawn(move || roblox_engine_emulator::record::run::cli_in_process(&args, &roblox_engine_emulator::launch::Host { repo, ..Default::default() }, false))
+        .spawn(move || r_engine::record::run::cli_in_process(&args, &r_engine::launch::Host { repo, ..Default::default() }, false))
         .unwrap()
         .join()
         .unwrap()
@@ -80,7 +80,7 @@ fn a_profile_the_engine_wrote_reads_whole() {
     let on_sites: f64 = sites.iter().map(|site| site.bytes).sum();
     assert!((on_sites - alloc.bytes).abs() < 1.0, "sites {on_sites}, allocated {}", alloc.bytes);
     let on_lines: f64 = p.line_alloc.values().map(|v| v.0).sum();
-    let unplaced: f64 = sites.iter().filter(|site| site.func == ree_profile_view::sites::ENGINE || site.line < 0).map(|site| site.bytes).sum();
+    let unplaced: f64 = sites.iter().filter(|site| site.func == r_engine_profile_view::sites::ENGINE || site.line < 0).map(|site| site.bytes).sum();
     assert!((on_lines + unplaced - alloc.bytes).abs() < 1.0);
 
     // the harness sorts every frame, in rank
@@ -100,7 +100,7 @@ fn a_profile_the_engine_wrote_reads_whole() {
     }
     app.select("rank");
     app.view = View::Source;
-    let text = ree_profile_view::export::text(&cli::screen(&mut app, 120, 40));
+    let text = r_engine_profile_view::export::text(&cli::screen(&mut app, 120, 40));
     assert!(text.contains("table.sort(copy, function(a, b)"), "{text}");
 }
 
@@ -196,15 +196,15 @@ fn a_handler_that_clones_a_larger_model_is_not_priced_differently() {
 
     // ree profile diff: the handler's own instructions are unchanged, and the C calls it makes carry the increased engine
     // work in version 2. That work is an ordinary change, not a change of price.
-    let (text, json) = roblox_engine_emulator::profiler::diff::compare(&before_json, &after_json, 20);
+    let (text, json) = r_engine::profiler::diff::compare(&before_json, &after_json, 20);
     let rows = json["functions"].as_array().unwrap();
     assert!(rows.iter().any(is_engine_work_that_grew), "the C calls' increased engine work remains a change: {text}");
     assert!(!text.contains("priced differently, same path"), "{text}");
 
     // the viewer's Diff: the same rows, not tagged
     let app = cli::open(&[small_model_dir, large_model_dir], ThemeKind::Dark).unwrap();
-    let pairs = ree_profile_view::diff::functions(&app, Metric::Work);
-    let engine_work_grew = |pair: &ree_profile_view::diff::Pair| pair.insns == Some((0.0, 0.0)) && pair.after > 2.0 * pair.before && !pair.price_only;
+    let pairs = r_engine_profile_view::diff::functions(&app, Metric::Work);
+    let engine_work_grew = |pair: &r_engine_profile_view::diff::Pair| pair.insns == Some((0.0, 0.0)) && pair.after > 2.0 * pair.before && !pair.price_only;
     assert!(pairs.iter().any(engine_work_grew), "{pairs:#?}");
     for pair in &pairs {
         let is_spawner_handler = pair.label.starts_with("anonymous") && pair.label.contains("Spawner");
@@ -265,6 +265,6 @@ fn a_run_that_reads_ahead_keeps_its_bytecode_in_the_tests_folder() {
         packs_under(store).iter().any(|pack| std::fs::read(pack).unwrap_or_default().windows(marker.len()).any(|window| window == marker.as_bytes()))
     };
     assert!(holds(&temp.path().join(".cache").join("module-store")), "the harness's bytecode is in the test's folder");
-    let default = roblox_engine_emulator::state_dir(&roblox_engine_emulator::default_repo()).join("module-store");
+    let default = r_engine::state_dir(&r_engine::default_repo()).join("module-store");
     assert!(!holds(&default), "the run that read ahead kept bytecode in {}", default.display());
 }

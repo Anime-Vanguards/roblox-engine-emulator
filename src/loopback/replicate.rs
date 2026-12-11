@@ -3,7 +3,7 @@
 //! tools/parity/probes/loopback; docs/engine.md, Log 2026-11-19):
 //!
 //! - What reaches the client: the children of [`CONTAINERS`] (ReplicatedFirst's only at the join), not ServerStorage's
-//!   or ServerScriptService's; the server's own Camera and the harness's RURFixtures stay the server's.
+//!   or ServerScriptService's; the server's own Camera and the harness's RInterfaceFixtures stay the server's.
 //! - Of an instance: its class, Name, every property but those rbx-dom marks NotReplicated (LocalTransparencyModifier among
 //!   them, measured), its attributes and tags; a property holding an instance the client lacks arrives as nil, an attribute
 //!   holding one as an InstanceHandle of none (Studio 0.748: [`attribute_ref`]); a server
@@ -401,13 +401,13 @@ fn mirror_waiting(server: &State, client: &mut State, ids: &super::bridge::Ids, 
     }
 }
 
-/// The server instances that never replicate: its Camera, the harness's RURFixtures
+/// The server instances that never replicate: its Camera, the harness's RInterfaceFixtures
 fn excluded(server: &Engine) -> Vec<InstanceId> {
     let world = server.world();
     let mut out = vec![world.camera];
     let state = server.state.borrow();
     if let Some(storage) = crate::services::find_service(server, world.game, "ReplicatedStorage")
-        && let Some(fixtures) = state.dom.find_child(storage, b"RURFixtures")
+        && let Some(fixtures) = state.dom.find_child(storage, b"RInterfaceFixtures")
     {
         out.push(fixtures);
     }

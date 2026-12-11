@@ -37,13 +37,13 @@ fn assert_golden(got: &[String], expected: &str, tolerance: f64) {
             continue;
         }
         let (ours, theirs): (Vec<&str>, Vec<&str>) = (got.split(' ').collect(), want.split(' ').collect());
-        assert_eq!(ours.len(), theirs.len(), "line {}:\n ree    {got}\n studio {want}", index + 1);
+        assert_eq!(ours.len(), theirs.len(), "line {}:\n r-engine    {got}\n studio {want}", index + 1);
         for (a, b) in ours.iter().zip(&theirs) {
             let close = match (a.strip_prefix('~').and_then(|a| a.parse::<f64>().ok()), b.strip_prefix('~').and_then(|b| b.parse::<f64>().ok())) {
                 (Some(a), Some(b)) => (a - b).abs() <= tolerance,
                 _ => a == b,
             };
-            assert!(close, "line {}: {a} against Studio's {b}\n ree    {got}\n studio {want}", index + 1);
+            assert!(close, "line {}: {a} against Studio's {b}\n r-engine    {got}\n studio {want}", index + 1);
         }
     }
     assert_eq!(got.len(), expected.len(), "the number of lines");
@@ -85,9 +85,9 @@ fn assert_golden_near(got: &[String], expected: &str, tolerance: f64) {
     let expected: Vec<&str> = expected.lines().collect();
     for (index, (got, want)) in got.iter().zip(&expected).enumerate() {
         let ((our_text, ours), (their_text, theirs)) = (numbers_of(got), numbers_of(want));
-        assert_eq!(our_text, their_text, "line {}:\n ree    {got}\n studio {want}", index + 1);
+        assert_eq!(our_text, their_text, "line {}:\n r-engine    {got}\n studio {want}", index + 1);
         for (a, b) in ours.iter().zip(&theirs) {
-            assert!((a - b).abs() <= tolerance, "line {}: {a} against Studio's {b}\n ree    {got}\n studio {want}", index + 1);
+            assert!((a - b).abs() <= tolerance, "line {}: {a} against Studio's {b}\n r-engine    {got}\n studio {want}", index + 1);
         }
     }
     assert_eq!(got.len(), expected.len(), "the number of lines");
@@ -649,7 +649,7 @@ fn the_providers_register_and_return_curve_animations() {
 #[test]
 fn a_curve_animation_loads_from_a_file() {
     use rbx_dom_weak::{InstanceBuilder, WeakDom, types::{BinaryString, Enum, Variant}};
-    let directory = std::env::temp_dir().join(format!("ree-curve-animations-{}", std::process::id()));
+    let directory = std::env::temp_dir().join(format!("r-engine-curve-animations-{}", std::process::id()));
     std::fs::create_dir_all(&directory).unwrap();
     let float = |name: &str, keys: &[(f32, f32)]| {
         let keys: Vec<FloatKey> = keys.iter().map(|&(time, value)| FloatKey { tick: curve::tick_of(time), value, mode: LINEAR, left: None, right: None }).collect();

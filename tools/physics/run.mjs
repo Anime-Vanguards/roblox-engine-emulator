@@ -11,7 +11,7 @@ import { zstdCompressSync } from "node:zlib";
 import { StringDecoder } from "node:string_decoder";
 import { runBatch } from "../parity/run.mjs";
 import { compareNativeBranches, nativeBranchEvidence, matchesWarm } from "./branch-scoring.mjs";
-import { here, scenarios, scenariosAsync, scenariosDirect, reeRun, studio, solver, digest, useSolver, oneClientCount } from "./scenario.mjs";
+import { here, scenarios, scenariosAsync, scenariosDirect, rEngineRun, studio, solver, digest, useSolver, oneClientCount } from "./scenario.mjs";
 import { attestedSession, solverTraceScene, throughQueue } from "./capture.mjs";
 import { HARNESS_ENV } from "./harness.mjs";
 import { useExpected, truthPath, atomic, budget, bytes, bytesAsync, cacheDirectory, cachedResidueSessions, publishCaptures, compactCorpus, decode, keepAcceptedTakes, prefetchTruths, protectFixture, readPrefetchedTimingTruth, readPrefetchedTruth, readTimingTruth, readTruth, recordedTimings, referenceLocation, restoreCapture, restoreStoredCapture, resumeTakes, storeMeasuredClocks, saveCaptures, timingTakes } from "./truth.mjs";
@@ -97,8 +97,8 @@ export const optionTable = [
 	{ name: "perf", arity: 0 },
 	{ name: "previous", arity: 1 },
 	{ name: "profile-stages", arity: 0 },
-	{ name: "ree", arity: 1 },
-	{ name: "ree-only", arity: 0 },
+	{ name: "r-engine", arity: 1, handler: (opts, exe) => { opts.rEngine = exe; } },
+	{ name: "r-engine-only", arity: 0 },
 	{ name: "resume", arity: 1 },
 	{ name: "scenes", arity: 1, handler: (opts, file) => opts.names.push(...sceneList(file)) },
 	{ name: "sessions", arity: 1, initial: 1, range: [1, 8] },
@@ -163,9 +163,9 @@ export function boardMovers(rows, priorRows, foundRegressions = []) {
 // Ranked perf rows (flagged first, then highest ree/Roblox ratio or ree ms/s) for compact --perf / --ree-only summaries.
 export function topPerfRows(rows, limit = 5) {
 	const score = r => {
-		if (r.perf) return { flag: timingFlag(r.perf) ? 1 : 0, ratio: Number.isFinite(r.perf.ratio) ? r.perf.ratio : -1, ms: Number.isFinite(r.perf.reeMs) ? r.perf.reeMs : -1 };
+		if (r.perf) return { flag: timingFlag(r.perf) ? 1 : 0, ratio: Number.isFinite(r.perf.ratio) ? r.perf.ratio : -1, ms: Number.isFinite(r.perf.rEngineMs) ? r.perf.rEngineMs : -1 };
 		const sides = Object.values(r.bySide ?? {});
-		return { flag: sides.some(d => timingFlag(d)) ? 1 : 0, ratio: -1, ms: Math.max(-1, ...sides.map(d => Number.isFinite(d.reeMs) ? d.reeMs : -1)) };
+		return { flag: sides.some(d => timingFlag(d)) ? 1 : 0, ratio: -1, ms: Math.max(-1, ...sides.map(d => Number.isFinite(d.rEngineMs) ? d.rEngineMs : -1)) };
 	};
 	return [...rows].sort((a, b) => {
 		const sa = score(a), sb = score(b);
@@ -175,7 +175,7 @@ export function topPerfRows(rows, limit = 5) {
 
 function defaultBoardFile(opts, prefix = "") {
 	if (opts?.out) return path.join(path.resolve(opts.out), prefix ? `${prefix}board.txt` : "board.txt");
-	return path.join(os.tmpdir(), "ree-physics-boards", `${prefix}${new Date().toISOString().replace(/[:.]/g, "-")}-${process.pid}.txt`);
+	return path.join(os.tmpdir(), "r-engine-physics-boards", `${prefix}${new Date().toISOString().replace(/[:.]/g, "-")}-${process.pid}.txt`);
 }
 
 export function compactReport(file, { full = false, max = 30, env = process.env } = {}) {
@@ -213,9 +213,9 @@ export function compactReport(file, { full = false, max = 30, env = process.env 
 			fs.mkdirSync(path.dirname(file), { recursive: true });
 			fs.writeFileSync(file, fileLines.map(x => x.l).join("\n") + "\n");
 			const dir = path.dirname(file), old = Date.now() - 86_400_000;
-			if (path.basename(dir) === "ree-physics-boards") for (const n of fs.readdirSync(dir)) if (n.endsWith(".txt") && fs.statSync(path.join(dir, n)).mtimeMs < old) fs.unlinkSync(path.join(dir, n));
+			if (path.basename(dir) === "r-engine-physics-boards") for (const n of fs.readdirSync(dir)) if (n.endsWith(".txt") && fs.statSync(path.join(dir, n)).mtimeMs < old) fs.unlinkSync(path.join(dir, n));
 		} catch {}
-		const must = x => x.stream === "error" || /^\d+ scenarios: |^\d+ timed (?:with|locally with) |(?:regressions?|improvements?) against the previous board|^Used \d+ full references|^band-scored: |^Next: |^Canary |^Profile: |^Stored measured step clocks |^Restored \d+ of |^Sweep over one ree build/.test(x.l);
+		const must = x => x.stream === "error" || /^\d+ scenarios: |^\d+ timed (?:with|locally with) |(?:regressions?|improvements?) against the previous board|^Used \d+ full references|^band-scored: |^Next: |^Canary |^Profile: |^Stored measured step clocks |^Restored \d+ of |^Sweep over one r-engine build/.test(x.l);
 		const keepWhole = x => x.stream === "error" || /^\d+ scenarios: |^\d+ timed (?:with|locally with) |^Next: /.test(x.l);
 		const cut = x => (keepWhole(x) || x.l.length <= 300 ? x.l : x.l.slice(0, 297) + "...");
 		const mustCount = termLines.filter(x => must(x) && x.l.trim()).length;
@@ -302,8 +302,8 @@ export function options(argv) {
 		if (!opts.capture || opts.perf || opts.resume || opts.pending || !opts.names.length || opts.solver !== "nextgen" || opts.creationResidues || opts["no-birth-witness"])
 			throw new Error("Use capture group/name --solver nextgen --solver-trace <directory> [--creation-residue 0..3] for Studio's solver trace.");
 	}
-	if (opts["ree-only"] && (!opts.perf || opts.capture || opts.clock || opts.restore || opts.compact || opts.ci || opts.explain || opts.out))
-		throw new Error("Use perf --ree-only [group/name] with --json file to save the local PH timings.");
+	if (opts["r-engine-only"] && (!opts.perf || opts.capture || opts.clock || opts.restore || opts.compact || opts.ci || opts.explain || opts.out))
+		throw new Error("Use perf --r-engine-only [group/name] with --json file to save the local PH timings.");
 	if (opts.restore && !opts.names.length) throw new Error("Choose the recordings to restore, e.g. node tools/physics/run.mjs restore seed/spinning-cube");
 	if (opts.decimal && (!opts.compact || !opts.names.length)) throw new Error("Use compact --decimal with the names of the fixtures to store as readable decimal JSON");
 	if (opts.resume && !opts.capture) throw new Error("Use capture --resume with the retained capture diagnostics directory");
@@ -321,7 +321,7 @@ export function options(argv) {
 			throw new Error(`Use ${command} run [names] --sweep-env R_ENGINE_A=1,R_ENGINE_B=1+R_ENGINE_C=2 [--solver nextgen] [--json file]; a sweep writes no scoreboard.`);
 		opts.sweep = sweepMatrix(opts.sweepEnv);
 	}
-	opts.solver ??= opts.ci && supportsNextgen(reePath(opts)) ? "both" : "legacy";
+	opts.solver ??= opts.ci && supportsNextgen(rEnginePath(opts)) ? "both" : "legacy";
 	if (opts.solver === "both" && (opts.capture || opts.clock || opts.perf || opts.restore || opts.bodies || opts.explain || opts.compact)) throw new Error("Use --solver both with run or --ci.");
 	if (opts.solver !== "legacy" && opts.solver !== "nextgen" && opts.restore) throw new Error("--solver " + opts.solver + " supports capture, clock, compact, run, explain and perf.");
 	return opts;
@@ -467,7 +467,7 @@ async function detachRun(argv, opts) {
 	const agentJob = agentJobPath();
 	if (!agentJob) return false;
 	const stamp = new Date().toISOString().replace(/[:.]/g, "-");
-	const log = path.join(os.tmpdir(), "ree-physics-runs", `${stamp}-${process.pid}.log`), exit = log + ".exit.json";
+	const log = path.join(os.tmpdir(), "r-engine-physics-runs", `${stamp}-${process.pid}.log`), exit = log + ".exit.json";
 	// agent-job's `run` starts the job outside this shell, prints its start line (stderr) and the agent's next task
 	// (stdout), then waits; this process relays those lines and leaves, and the job runs on.
 	const child = spawn(process.execPath, [agentJob, "run", "--log", log, "--", process.execPath, fileURLToPath(import.meta.url), ...argv, "--fg"],
@@ -510,7 +510,7 @@ async function sweep(argv, opts) {
 	const skip = new Set(["--sweep-env", "--json"]);
 	const base = argv.filter((arg, i) => !skip.has(arg) && !skip.has(argv[i - 1]) && arg !== "--fg");
 	const compact = compactMode(opts);
-	const dir = fs.mkdtempSync(path.join(os.tmpdir(), "ree-physics-sweep-"));
+	const dir = fs.mkdtempSync(path.join(os.tmpdir(), "r-engine-physics-sweep-"));
 	const arms = [];
 	const fullArmLog = [];
 	let exitCode = 0;
@@ -542,7 +542,7 @@ async function sweep(argv, opts) {
 	} finally {
 		fs.rmSync(dir, { recursive: true, force: true });
 	}
-	if (new Set(arms.map(a => a.build)).size > 1) throw new Error("The sweep's arms ran different ree builds.");
+	if (new Set(arms.map(a => a.build)).size > 1) throw new Error("The sweep's arms ran different r-engine builds.");
 	const fullResult = sweepTable(arms);
 	const result = compact ? sweepTable(arms, { maxMovers: 5 }) : fullResult;
 	if (compact) {
@@ -562,7 +562,7 @@ async function sweep(argv, opts) {
 export function sweepTable(arms, { maxMovers = 12 } = {}) {
 	const baseRows = new Map(arms[0].rows.map(r => [r.name, r.status]));
 	const width = Math.max(4, ...arms.map(a => a.label.length));
-	const lines = [`Sweep over one ree build (${String(arms[0].build).slice(0, 12)}), ${arms[0].rows.length} scenes, ${arms.length} arms:`,
+	const lines = [`Sweep over one r-engine build (${String(arms[0].build).slice(0, 12)}), ${arms[0].rows.length} scenes, ${arms.length} arms:`,
 		`${"arm".padEnd(width)}  exact  within  diverged  error  better  worse    time`];
 	const out = [];
 	for (const arm of arms) {
@@ -630,7 +630,7 @@ function capture(items, opts, scratch) {
 	if (accepted) console.log(`Reused ${accepted} individually attested takes from earlier sessions.`);
 	if (!items.length) { console.log("All selected truth is current."); return; }
 	const manifest = path.join(scratch, "capture.json");
-	atomic(manifest, JSON.stringify({ solver: opts.solver, startup: solver.startup, studio, names: items.map(s => s.name), takes: opts.takes, resumed, workers: opts.workers, scratch, timing: Boolean(opts.perf), birthWitness: opts["birth-witness"] || false, creationResidue:opts.creationResidue, ree: opts.ree && path.resolve(opts.ree) }));
+	atomic(manifest, JSON.stringify({ solver: opts.solver, startup: solver.startup, studio, names: items.map(s => s.name), takes: opts.takes, resumed, workers: opts.workers, scratch, timing: Boolean(opts.perf), birthWitness: opts["birth-witness"] || false, creationResidue:opts.creationResidue, rEngine: opts.rEngine && path.resolve(opts.rEngine) }));
 	throughQueue(manifest, Boolean(opts.perf));
 	const problems = read(path.join(scratch, "capture-errors.json"));
 	for (const s of items) {
@@ -713,7 +713,7 @@ function traceCapture(items, opts, scratch) {
 	fs.mkdirSync(out, { recursive: true });
 	const manifest = path.join(scratch, "capture.json");
 	atomic(manifest, JSON.stringify({ solver: opts.solver, startup: solver.startup, studio, names: items.map(s => s.name), takes: opts.takes, resumed: {}, workers: 1, scratch,
-		timing: false, birthWitness: opts["birth-witness"] || true, creationResidue: opts.creationResidue, trace: true, ree: opts.ree && path.resolve(opts.ree) }));
+		timing: false, birthWitness: opts["birth-witness"] || true, creationResidue: opts.creationResidue, trace: true, rEngine: opts.rEngine && path.resolve(opts.rEngine) }));
 	let failure = null;
 	try { throughQueue(manifest, false); } catch (error) { failure = error; }
 	const written = [], empty = [];
@@ -816,7 +816,7 @@ export function traceProbeTakes(items, opts, scratch, cache) {
 	fs.mkdirSync(folder, { recursive: true });
 	const manifest = path.join(folder, "capture.json");
 	atomic(manifest, JSON.stringify({ solver: opts.solver, startup: solver.startup, studio, names: items.map(s => s.name), takes: 1, resumed: {}, workers: 1, scratch: folder,
-		timing: false, birthWitness: opts["birth-witness"] || true, creationResidue: opts.creationResidue, trace: true, ree: opts.ree && path.resolve(opts.ree) }));
+		timing: false, birthWitness: opts["birth-witness"] || true, creationResidue: opts.creationResidue, trace: true, rEngine: opts.rEngine && path.resolve(opts.rEngine) }));
 	let failure = null;
 	try { throughQueue(manifest, false); } catch (error) { failure = error; }
 	const notes = keepSolverTraces(items, folder, 1, cache);
@@ -1008,15 +1008,15 @@ function readPhysicsSummary(summary) {
 // Run all physics scenarios asynchronously through `ree run --batch -` in LPT order so
 // heavy scenarios start immediately and Node can prefetch truth/archive files in parallel.
 // Any job that does not complete cleanly in the batch falls back to `runBatch` (one-shot).
-export async function runPhysicsBatchAsync(ree, items, scratch, extra, birthTicks, observeSteps = false, worldPhase = null) {
+export async function runPhysicsBatchAsync(rEngine, items, scratch, extra, birthTicks, observeSteps = false, worldPhase = null) {
 	if (!items.length) return [];
 	const runSpecs = items.map(s => {
-		if (!s.replayDt) return reeRun(s, scratch, extra, 1, false, observeSteps);
+		if (!s.replayDt) return rEngineRun(s, scratch, extra, 1, false, observeSteps);
 		const moments=[1/60];
 		for (const delta of [...(s.setupDt ?? []), ...s.replayDt]) moments.push(moments.at(-1)+delta);
 		const file=path.join(scratch,"physical-times-"+digest(JSON.stringify(moments))+".json");
 		if (!fs.existsSync(file)) fs.writeFileSync(file,JSON.stringify(moments));
-		return reeRun(s,scratch,[...extra,"--frame-times",file],1,false,observeSteps);
+		return rEngineRun(s,scratch,[...extra,"--frame-times",file],1,false,observeSteps);
 	});
 	const controlledEnv={...process.env};
 	if (items.every(s => s.replayFrameClock)) controlledEnv.R_ENGINE_FROZEN_CLOCK = "1";
@@ -1027,7 +1027,7 @@ export async function runPhysicsBatchAsync(ree, items, scratch, extra, birthTick
 		delete controlledEnv.R_ENGINE_PHYSICS_WORLD_PHASE;
 		controlledEnv.R_ENGINE_PHYSICS_BIRTH_TICKS=String(birthTicks);
 	}
-	const label = observeSteps || birthTicks != null || worldPhase != null ? "reeProcess.replay" : "reeProcess.pass1";
+	const label = observeSteps || birthTicks != null || worldPhase != null ? "rEngineProcess.replay" : "rEngineProcess.pass1";
 	const pass1 = birthTicks == null && worldPhase == null && !observeSteps;
 	if (boardJobs) {
 		// (jobs share a process only with jobs that need exactly this environment)
@@ -1042,10 +1042,10 @@ export async function runPhysicsBatchAsync(ree, items, scratch, extra, birthTick
 				run: async (packet, threads) => {
 					const env = { ...packet[0].env };
 					if (!env.RAYON_NUM_THREADS) env.RAYON_NUM_THREADS = String(threads);
-					const results = await spawnBatch(ree, packet.map(j => j.spec), 1, env, label);
+					const results = await spawnBatch(rEngine, packet.map(j => j.spec), 1, env, label);
 					for (const [k, job] of packet.entries()) {
 						if (Number.isFinite(results.walls[k])) jobSeconds.seen.set(job.key, Math.max(results.walls[k], jobSeconds.seen.get(job.key) ?? 0));
-						if (!results[k]) results[k] = runMissing(ree, [job.spec], [null], job.env, job.pass1)[0];
+						if (!results[k]) results[k] = runMissing(rEngine, [job.spec], [null], job.env, job.pass1)[0];
 					}
 					return results;
 				} });
@@ -1065,10 +1065,10 @@ export async function runPhysicsBatchAsync(ree, items, scratch, extra, birthTick
 		const batchEnv = { ...controlledEnv };
 		if (workers > 1 && !batchEnv.RAYON_NUM_THREADS) batchEnv.RAYON_NUM_THREADS = "1";
 		await boardYield?.wait();
-		const results = await spawnBatch(ree, slice.map(idx => runSpecs[idx]), workers, batchEnv, label);
+		const results = await spawnBatch(rEngine, slice.map(idx => runSpecs[idx]), workers, batchEnv, label);
 		slice.forEach((idx, k) => { resultsByIdx[idx] = results[k]; });
 	}
-	return runMissing(ree, runSpecs, resultsByIdx, controlledEnv, pass1);
+	return runMissing(rEngine, runSpecs, resultsByIdx, controlledEnv, pass1);
 }
 
 // A scene's truth file as the score cache's key reads it (sceneKey: its hash, whether its archived object is present),
@@ -1140,7 +1140,7 @@ function saveJobSeconds(pack, name) {
 }
 
 // One `ree run --batch -` process over specs: each spec's result, null where the batch gave none.
-async function spawnBatch(ree, specs, workers, env, label) {
+async function spawnBatch(rEngine, specs, workers, env, label) {
 	const results = new Array(specs.length).fill(null);
 	results.walls = new Array(specs.length).fill(null);
 	const fromEnvironment = Number(process.env.R_ENGINE_MAX_WALL_SECONDS?.trim() || NaN);
@@ -1168,7 +1168,7 @@ async function spawnBatch(ree, specs, workers, env, label) {
 	const payload = JSON.stringify({ workers, jobs });
 	const spawnedAt = performance.now();
 	const batchOut = await new Promise(resolve => {
-		const child = spawn(ree, ["run", "--batch", "-"], {
+		const child = spawn(rEngine, ["run", "--batch", "-"], {
 			env,
 			windowsHide: true,
 			stdio: ["pipe", "pipe", "ignore"],
@@ -1210,7 +1210,7 @@ async function spawnBatch(ree, specs, workers, env, label) {
 					const idx = Number(entry.id);
 					if (Number.isSafeInteger(idx) && idx >= 0 && idx < specs.length) {
 						results[idx] = readPhysicsSummary(entry.summary);
-						if (Number.isFinite(entry.wallSeconds)) { addStage("reeJobSeconds", entry.wallSeconds * 1000, 1); results.walls[idx] = entry.wallSeconds; }
+						if (Number.isFinite(entry.wallSeconds)) { addStage("rEngineJobSeconds", entry.wallSeconds * 1000, 1); results.walls[idx] = entry.wallSeconds; }
 					}
 				}
 			}
@@ -1220,23 +1220,23 @@ async function spawnBatch(ree, specs, workers, env, label) {
 }
 
 // Specs a batch gave no result for run again on their own, as the board always did.
-function runMissing(ree, specs, results, env, pass1) {
+function runMissing(rEngine, specs, results, env, pass1) {
 	const missingIndices = [];
 	for (let i = 0; i < specs.length; i++) if (!results[i]) missingIndices.push(i);
 	if (missingIndices.length) {
 		if (pass1) {
-			const fallback = runBatch(ree, missingIndices.map(i => specs[i]));
+			const fallback = runBatch(rEngine, missingIndices.map(i => specs[i]));
 			for (let k = 0; k < missingIndices.length; k++) results[missingIndices[k]] = fallback[k];
 		} else {
 			for (const i of missingIndices) {
 				const run = specs[i];
 				fs.writeFileSync(run.harness, run.text);
-				const one = spawnSync(ree, ["run", "--harness", run.harness, ...run.args], {
+				const one = spawnSync(rEngine, ["run", "--harness", run.harness, ...run.args], {
 					env, encoding: "utf8", windowsHide: true,
 					timeout: 300_000, maxBuffer: 256 * 1024 * 1024,
 				});
 				try {
-					if (one.error || !SUMMARY_EXITS.includes(one.status)) throw one.error || new Error("ree exited " + one.status);
+					if (one.error || !SUMMARY_EXITS.includes(one.status)) throw one.error || new Error("r-engine exited " + one.status);
 					results[i] = readPhysicsSummary(JSON.parse(one.stdout.trim().split("\n").at(-1)));
 				} catch (error) { results[i] = { chunks: [], messages: [], errors: [error.message] }; }
 			}
@@ -1409,7 +1409,7 @@ function score(s, ran, preparedEntry, prefetched, replays, requestedPhase) {
 		const [side, label, check] = Object.entries(band.sides).flatMap(([side, r]) => Object.entries(r.bodies).filter(([, c]) => c.status === "outside").map(([label, c]) => [side, label, c]))
 			.sort((a, b) => (a[2].worst?.frame ?? Infinity) - (b[2].worst?.frame ?? Infinity))[0];
 		status = "diverged";
-		first ??= { side, frame: check.worst?.frame ?? null, label, field: "remote band", ree: check.worst?.distance ?? null, roblox: [check.allowed] };
+		first ??= { side, frame: check.worst?.frame ?? null, label, field: "remote band", rEngine: check.worst?.distance ?? null, roblox: [check.allowed] };
 	}
 	const aggregate = field => Object.fromEntries(Object.keys(results[0][field]).map(k => {
 		const values = results.map(r => r[field][k]).filter(Number.isFinite);
@@ -1435,25 +1435,25 @@ function score(s, ran, preparedEntry, prefetched, replays, requestedPhase) {
 
 // Stat-keyed cache for ree executable SHA-256 and --physics switch detection so repeated
 // `run`/`explain` calls skip re-hashing the ~50 MB binary and spawning a probe process.
-function inspectReeBinary(ree, needDigest) {
-	const cacheFile = path.join(os.tmpdir(), "ree-physics-bin-cache.json");
+function inspectREngineBinary(rEngine, needDigest) {
+	const cacheFile = path.join(os.tmpdir(), "r-engine-physics-bin-cache.json");
 	let st;
-	try { st = fs.statSync(ree); } catch (error) {
-		throw new Error(`Build ree with cargo build --release, or pass --ree <executable> (${error.code})`);
+	try { st = fs.statSync(rEngine); } catch (error) {
+		throw new Error(`Build r-engine with cargo build --release, or pass --r-engine <executable> (${error.code})`);
 	}
-	const key = `${ree}|${st.size}|${Math.trunc(st.mtimeMs)}`;
+	const key = `${rEngine}|${st.size}|${Math.trunc(st.mtimeMs)}`;
 	let cache = {};
 	try { cache = read(cacheFile) || {}; } catch {}
 	const hit = cache[key];
 	if (hit && typeof hit.active === "boolean" && (!needDigest || typeof hit.build === "string")) {
 		return { active: hit.active, build: needDigest ? hit.build : null };
 	}
-	const probe = spawnSync(ree, ["run", "--physics", "detect"], { encoding: "utf8", windowsHide: true });
-	if (probe.error) throw new Error(`Build ree with cargo build --release, or pass --ree <executable> (${probe.error.code})`);
+	const probe = spawnSync(rEngine, ["run", "--physics", "detect"], { encoding: "utf8", windowsHide: true });
+	if (probe.error) throw new Error(`Build r-engine with cargo build --release, or pass --r-engine <executable> (${probe.error.code})`);
 	const diagnostic = probe.stdout + probe.stderr;
 	const active = /--physics[^\n]*\bon\b[^\n]*\boff\b/i.test(diagnostic);
-	if (!active && !/(--harness.*required|unknown.*--physics)/i.test(diagnostic)) throw new Error("Cannot identify the ree physics switch: " + diagnostic.trim());
-	const build = needDigest ? (hit?.build ?? digest(fs.readFileSync(ree))) : (hit?.build ?? null);
+	if (!active && !/(--harness.*required|unknown.*--physics)/i.test(diagnostic)) throw new Error("Cannot identify the r-engine physics switch: " + diagnostic.trim());
+	const build = needDigest ? (hit?.build ?? digest(fs.readFileSync(rEngine))) : (hit?.build ?? null);
 	try {
 		const entries = Object.entries(cache).slice(-16);
 		const next = Object.fromEntries(entries);
@@ -1463,8 +1463,8 @@ function inspectReeBinary(ree, needDigest) {
 	return { active, build: needDigest ? build : null };
 }
 
-function reePath(opts) {
-	return path.resolve(opts.ree || process.env.R_ENGINE_BIN || path.join(here, "../../target/release", process.platform === "win32" ? "ree.exe" : "ree"));
+function rEnginePath(opts) {
+	return path.resolve(opts.rEngine || process.env.R_ENGINE_BIN || path.join(here, "../../target/release", process.platform === "win32" ? "r-engine.exe" : "r-engine"));
 }
 
 // Main's board, published once per landing by the team's merge train: a plain full board (`run [--solver …] --ree <exe>
@@ -1472,7 +1472,7 @@ function reePath(opts) {
 // The executable is matched by its SHA-256, the tree by its git id. Any other option scores as usual, and so does a
 // R_ENGINE_* switch or a truth cache other than the default one the board was scored against, saying why on stderr.
 // AV_REUSE_MAIN_BOARD=0 always scores; R_ENGINE_PHYSICS_MAIN_BOARDS names the published boards' folder.
-const PLAIN_RUN = new Set(["--ree", "--out", "--solver", "--workers"]);
+const PLAIN_RUN = new Set(["--r-engine", "--out", "--solver", "--workers"]);
 const NEUTRAL_ENV = new Set(["R_ENGINE_BIN", "R_ENGINE_PHYSICS_TRUTH_CACHE", "R_ENGINE_PHYSICS_MAIN_BOARDS"]);
 
 function publishedBoardsRoot(env) {
@@ -1493,7 +1493,7 @@ function sameTruthCache(env) {
 }
 
 export function reusePublishedBoard(argv, opts, env = process.env) {
-	if (env.AV_REUSE_MAIN_BOARD === "0" || !opts.ree || !opts.out) return null;
+	if (env.AV_REUSE_MAIN_BOARD === "0" || !opts.rEngine || !opts.out) return null;
 	for (let i = 0; i < argv.length; i += 1) {
 		if (argv[i] === "run") continue;
 		if (!PLAIN_RUN.has(argv[i])) return null;
@@ -1508,8 +1508,8 @@ export function reusePublishedBoard(argv, opts, env = process.env) {
 	if (!/^[0-9a-f]{12}$/.test(tree)) return null;
 	const boards = fs.readdirSync(root).filter(name => name.endsWith(`-${tree}`)).map(name => path.join(root, name));
 	const metas = boards.map(dir => { try { return { dir, ...JSON.parse(fs.readFileSync(path.join(dir, "board.json"), "utf8")) }; } catch { return null; } }).filter(meta => meta?.exeSha256);
-	if (!metas.length || !fs.existsSync(opts.ree)) return null;
-	const exe = createHash("sha256").update(fs.readFileSync(opts.ree)).digest("hex");
+	if (!metas.length || !fs.existsSync(opts.rEngine)) return null;
+	const exe = createHash("sha256").update(fs.readFileSync(opts.rEngine)).digest("hex");
 	const hit = metas.find(meta => meta.exeSha256 === exe);
 	const source = hit && (opts.solver === "both" ? hit.dir : path.join(hit.dir, opts.solver));
 	if (!source || !fs.existsSync(path.join(source, "scoreboard.json"))) return null;
@@ -1522,21 +1522,21 @@ export function reusePublishedBoard(argv, opts, env = process.env) {
 	}
 	fs.mkdirSync(out, { recursive: true });
 	fs.cpSync(source, out, { recursive: true, filter: file => path.basename(file) !== "board.json" });
-	console.error(`[run.mjs] reused published main board ${source} (main ${hit.sha12}, ree ${exe.slice(0, 12)}, tools/physics ${tree}; AV_REUSE_MAIN_BOARD=0 scores it again)`);
+	console.error(`[run.mjs] reused published main board ${source} (main ${hit.sha12}, r-engine ${exe.slice(0, 12)}, tools/physics ${tree}; AV_REUSE_MAIN_BOARD=0 scores it again)`);
 	return source;
 }
 
-function supportsNextgen(ree) {
+function supportsNextgen(rEngine) {
 	// (remembered per executable path, size and modification time, like inspectReeBinary's probe; AV_BOARD_FAST=0: probed
 	// every run)
 	const fast = process.env.AV_BOARD_FAST !== "0";
-	const cacheFile = path.join(os.tmpdir(), "ree-physics-solver-cache.json");
+	const cacheFile = path.join(os.tmpdir(), "r-engine-physics-solver-cache.json");
 	let key = null, cache = {};
 	if (fast) {
-		try { const st = fs.statSync(ree); key = `${ree}|${st.size}|${Math.trunc(st.mtimeMs)}`; cache = read(cacheFile) || {}; } catch {}
+		try { const st = fs.statSync(rEngine); key = `${rEngine}|${st.size}|${Math.trunc(st.mtimeMs)}`; cache = read(cacheFile) || {}; } catch {}
 		if (key && typeof cache[key] === "boolean") return cache[key];
 	}
-	const probe = spawnSync(ree, ["run", "--physics-solver", "detect"], { encoding: "utf8", windowsHide: true });
+	const probe = spawnSync(rEngine, ["run", "--physics-solver", "detect"], { encoding: "utf8", windowsHide: true });
 	if (probe.error) throw probe.error;
 	const nextgen = /--physics-solver[^\n]*\blegacy\b[^\n]*\bnextgen\b/.test(probe.stdout + probe.stderr);
 	if (key) try { atomic(cacheFile, JSON.stringify({ ...Object.fromEntries(Object.entries(cache).slice(-15)), [key]: nextgen })); } catch {}
@@ -1596,7 +1596,7 @@ function referenceSummary(rows) {
 
 // The measured time comes first; a core's clock moves with the host's load, and only CPU-bound scenes follow it.
 function atClock(perf) {
-	return Number.isFinite(perf?.reeAtClockMs) ? `, ree ${fmt(perf.reeAtClockMs)} at a ${referenceClockGhz} GHz core clock` : "";
+	return Number.isFinite(perf?.rEngineAtClockMs) ? `, r-engine ${fmt(perf.rEngineAtClockMs)} at a ${referenceClockGhz} GHz core clock` : "";
 }
 
 // Loopback rows whose remote views were checked against the receive-buffer band (remote-band.mjs), how many fell
@@ -1631,7 +1631,7 @@ function scoreSummary(totals, rows) {
 	const other = totals.error - missing - partial - phase - unavailable - unconfirmed - unwitnessed;
 	return `${totals.exact} exact, ${totals["within-spread"]} within spread, ${totals.diverged} diverged${divergedPartial ? ` (${divergedPartial} with incomplete time coverage)` : ""}, ${missing} missing capture${missing === 1 ? "" : "s"}, ${partial} unresolved time comparison${partial === 1 ? "" : "s"}` +
 		(unconfirmed ? `, ${unconfirmed} branch unconfirmed` : "") + (unwitnessed ? `, ${unwitnessed} without a birth witness (recapture)` : "") +
-		(phaseZero ? `, ${phaseZero} scored with ree at world phase 0 for lack of a birth witness` : "") + (phase ? `, ${phase} incomplete birth-phase comparisons` : "") + (unavailable ? `, ${unavailable} unavailable references` : "") + `, ${other} other errors`;
+		(phaseZero ? `, ${phaseZero} scored with r-engine at world phase 0 for lack of a birth witness` : "") + (phase ? `, ${phase} incomplete birth-phase comparisons` : "") + (unavailable ? `, ${unavailable} unavailable references` : "") + `, ${other} other errors`;
 }
 
 export function markdown(report) {
@@ -1647,7 +1647,7 @@ export function markdown(report) {
 		heavy && `High host load affected ${heavy} of the timed scenarios.`,
 		unknown && `Host conditions were unavailable for ${unknown} of the timed scenarios.`,
 	].filter(Boolean).join(" ");
-	const out = ["# Physics scoreboard · " + (report.solver ?? "legacy"), "", `${report.rows.length} scenarios on Studio ${report.studio ?? studio} and ree (${engine}, binary SHA-256 \`${report.build?.slice(0, 12) ?? "unavailable"}\`). ${scoreSummary(totals, report.rows)}.`, "",
+	const out = ["# Physics scoreboard · " + (report.solver ?? "legacy"), "", `${report.rows.length} scenarios on Studio ${report.studio ?? studio} and r-engine (${engine}, binary SHA-256 \`${report.build?.slice(0, 12) ?? "unavailable"}\`). ${scoreSummary(totals, report.rows)}.`, "",
 		...(summary ? [summary, ""] : []),
 		referenceSummary(report.rows), "",
 		bandSummary(report.rows), "",
@@ -1657,8 +1657,8 @@ export function markdown(report) {
 			: ["No regressions against the previous board.", ""] : []),
 		report.solver === "nextgen" ? "Branch board v3 compares native takes within each role and creation phase. Identical repeats are exact targets. When independent cold takes disagree, the matched schedule supplies the spread. When cold repeats agree and a warm take differs, cold is the exact target. Other disagreements remain unconfirmed." : `${report.rows.filter(r=>r.bitExact).length} scenarios were bit-exact across all aligned physical observations and events. Since 2026-12-02, exact allows eight binary32 ULPs at the larger magnitude, with absolute floors of 1e-6 stud, 1e-6 stud/s, 1e-6 rad/s and 1e-5°. JSON retains maximum ULP differences for every quantity and component. For rotations the ULP scale is the larger rotation angle from identity. Chaotic scenes compare outcomes.`, "",
 		"When a free body measures physical time, each take advances by its observed 1/240-second ticks. Older normal-clock takes use their recorded PostSimulation intervals. Verified 60 Hz clocks provide direct samples. Position and velocity use linear interpolation and rotation follows the shortest quaternion arc between samples. Final error and spread end at the last shared point in simulated time. Notes compare at their authored PH checkpoints. Event offsets include the possible firing interval in seconds. JSON gives native durations, interpolation brackets and coverage.", "",
-		`${report.solver === "nextgen" ? "Errors are relative to native A when its branch is known." : "Errors are relative to Roblox take 1."} Spread is the largest distance between Roblox takes. The Takes column marks recordings read from the local archive. A dash means no measurement. The time ratio divides single-worker ree milliseconds per simulated second by Roblox’s. A ree run timed on a reserved core counts when that core stayed quiet. Otherwise, at ${heavyCpuPercent}% host CPU use or above in any measured run, the time column flags the load. A diverged scene can do different work on the two engines.`, "",
-		"| Scenario | Status | Matches branch B | Takes | Time alignment | First divergent frame | Aligned max / final position error (studs) | Max rotation error (°) | Max velocity error (studs/s / rad/s) | Roblox position spread (studs) | Events matched / missing / extra | ree / Roblox time | Observed Roblox outcomes and recapture |",
+		`${report.solver === "nextgen" ? "Errors are relative to native A when its branch is known." : "Errors are relative to Roblox take 1."} Spread is the largest distance between Roblox takes. The Takes column marks recordings read from the local archive. A dash means no measurement. The time ratio divides single-worker r-engine milliseconds per simulated second by Roblox’s. A r-engine run timed on a reserved core counts when that core stayed quiet. Otherwise, at ${heavyCpuPercent}% host CPU use or above in any measured run, the time column flags the load. A diverged scene can do different work on the two engines.`, "",
+		"| Scenario | Status | Matches branch B | Takes | Time alignment | First divergent frame | Aligned max / final position error (studs) | Max rotation error (°) | Max velocity error (studs/s / rad/s) | Roblox position spread (studs) | Events matched / missing / extra | r-engine / Roblox time | Observed Roblox outcomes and recapture |",
 		"| --- | --- | --- | ---: | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | --- |"];
 	for (const r of report.rows) out.push(r[rowMeta]?.md ?? markdownRow(r));
 	return out.join("\n") + "\n";
@@ -1690,7 +1690,7 @@ function perfAfter(row) {
 }
 
 function explain(r) {
-	if (r.birthWitness?.missing) console.log(`WARNING: a take has no birth witness, so ree ran at world phase 0 whatever phase Roblox created the scene in${r.error ? " (no verdict)" : " (verdict unreliable)"}. Recapture: ${r.birthWitness.recapture}`);
+	if (r.birthWitness?.missing) console.log(`WARNING: a take has no birth witness, so r-engine ran at world phase 0 whatever phase Roblox created the scene in${r.error ? " (no verdict)" : " (verdict unreliable)"}. Recapture: ${r.birthWitness.recapture}`);
 	if (r.sides) console.log("Alignment: " + timeLabel(r));
 	if (r.timeCoverage === "partial") console.log(partialMotionSummary(r));
 	for (const [side, data] of Object.entries(r.sides ?? {})) {
@@ -1698,11 +1698,11 @@ function explain(r) {
 		if (!phase) continue;
 		for (const group of phase.groups) {
 			const e = group.effective, clock = (group.result ?? (phase.groups.length === 1 ? data : null))?.clockDivergence;
-			const ree = group.worldPhase != null && e?.phaseSource === "override"
-				? `ree world phase ${e.measuredWorldPhase ?? e.worldPhase}, birth ${e.measuredBirthTicks ?? "unmeasured"}, schedule ${e.scheduleConfirmed ? "confirmed" : "unconfirmed"}`
-				: `ree ${e?.birthTicks ?? "unknown"} (${e?.source ?? "unreported"})`;
-			console.log(`${side} birth ${group.ticks}${group.worldPhase != null ? ` (world phase ${group.worldPhase})` : ""}: Studio takes ${group.takes.join(", ")}, ${ree}, ${group.result?.status ?? group.status ?? group.reason}.` +
-				(clock ? ` ree's clock leaves Roblox's at PH${clock.frame}: ${clock.ree} ticks, Roblox ${clock.roblox.join("/")}; later frames compare at equal simulated time.` : ""));
+			const rEngine = group.worldPhase != null && e?.phaseSource === "override"
+				? `r-engine world phase ${e.measuredWorldPhase ?? e.worldPhase}, birth ${e.measuredBirthTicks ?? "unmeasured"}, schedule ${e.scheduleConfirmed ? "confirmed" : "unconfirmed"}`
+				: `r-engine ${e?.birthTicks ?? "unknown"} (${e?.source ?? "unreported"})`;
+			console.log(`${side} birth ${group.ticks}${group.worldPhase != null ? ` (world phase ${group.worldPhase})` : ""}: Studio takes ${group.takes.join(", ")}, ${rEngine}, ${group.result?.status ?? group.status ?? group.reason}.` +
+				(clock ? ` r-engine's clock leaves Roblox's at PH${clock.frame}: ${clock.rEngine} ticks, Roblox ${clock.roblox.join("/")}; later frames compare at equal simulated time.` : ""));
 		}
 		if (phase.unknown.length) console.log(`${side} unclassified takes: ${phase.unknown.map(t => t.take + " (" + t.reason + ")").join(", ")}.`);
 	}
@@ -1710,26 +1710,26 @@ function explain(r) {
 	if (!r.first) {
 		console.log(r.name, r.status, r.error ?? "");
 		if (r.error === "incomplete simulated-time coverage") console.log("The shared observations fit. A full motion comparison needs a capture that covers the complete interval.");
-		if (r.error === "incomplete birth-phase coverage") console.log("Use a ree release that reports physicsClock and select a measured count, or capture a qualified birth witness.");
+		if (r.error === "incomplete birth-phase coverage") console.log("Use a r-engine release that reports physicsClock and select a measured count, or capture a qualified birth witness.");
 		return;
 	}
 	const d = r.first;
 	const takeNumber = i => d.nativeTakes?.[i] ?? i + 1;
 	console.log(`\n${r.name}, frame ${d.frame} (${d.side}), ${d.label}, ${d.field}`);
 	if (d.time) {
-		console.log(`${d.time.basis}, ${fmt(d.time.seconds)} s on ree`);
+		console.log(`${d.time.basis}, ${fmt(d.time.seconds)} s on r-engine`);
 		for (const [i, source] of (d.time.robloxSources ?? []).entries()) {
 			if (source?.sourceFrames) console.log(`  Roblox ${takeNumber(i)}: PH ${source.sourceFrames.join("–")}, ${source.seconds.map(fmt).join("–")} s, weight ${fmt(source.weight)}`);
 			else if (source) console.log(`  Roblox ${takeNumber(i)}: authored PH ${source.ph}, ${source.intervalSeconds?.map(fmt).join("–") ?? "unknown"} s`);
 		}
 	}
 	if (d.outside?.length) console.log("Outside tolerance: " + d.outside.join(", "));
-	const headers = ["quantity", "ree", ...d.roblox.map((_, i) => "Roblox " + takeNumber(i))];
+	const headers = ["quantity", "r-engine", ...d.roblox.map((_, i) => "Roblox " + takeNumber(i))];
 	console.log(headers.join("\t"));
 	if (d.field === "pose and velocities" || d.field === "humanoid") {
 		const fields = quantities[d.field === "humanoid" ? "h" : "f"];
-		fields.forEach((f,i) => console.log([f, ...[d.ree, ...d.roblox].map(v => v?.[i] ?? "absent")].join("\t")));
-	} else console.log([d.field, d.ree, ...d.roblox].map(v => JSON.stringify(v)).join("\t"));
+		fields.forEach((f,i) => console.log([f, ...[d.rEngine, ...d.roblox].map(v => v?.[i] ?? "absent")].join("\t")));
+	} else console.log([d.field, d.rEngine, ...d.roblox].map(v => JSON.stringify(v)).join("\t"));
 }
 
 export async function main(argv) {
@@ -1763,7 +1763,7 @@ export async function main(argv) {
 	};
 	if (key !== solver.name && opts.perf && !opts.names.length) throw new Error("Select the workload for startup-profile timing.");
 	if (opts.help) {
-		console.log(guide + "\n\nOptions: --takes N, --workers 1..4, --ree executable, --out directory, --json file, --ci, --full. Use perf --ree-only for local timing, or --capture to retake the full selection.");
+		console.log(guide + "\n\nOptions: --takes N, --workers 1..4, --r-engine executable, --out directory, --json file, --ci, --full. Use perf --r-engine-only for local timing, or --capture to retake the full selection.");
 		return;
 	}
 	if (opts.bodies) {
@@ -1774,7 +1774,7 @@ export async function main(argv) {
 		return;
 	}
 	if (opts.perf) console.log(timingLaneNotice());
-	const roundTwo = opts.perf && !opts.capture && !opts["ree-only"] && opts.solver === "nextgen" && !opts.names.length
+	const roundTwo = opts.perf && !opts.capture && !opts["r-engine-only"] && opts.solver === "nextgen" && !opts.names.length
 		? read(path.join(profileRoot, "timed.json")) : null;
 	const requested = roundTwo ? Object.keys(roundTwo) : opts.explain ? [opts.explain] : opts.names;
 	let all = null, items;
@@ -1811,7 +1811,7 @@ export async function main(argv) {
 		const guarded = new Set([...known.matched, ...Object.keys(known.gaps ?? {}), ...matched]);
 		items = items.filter(s => guarded.has(s.name));
 	}
-	const scratch = fs.mkdtempSync(path.join(os.tmpdir(), "ree-physics-"));
+	const scratch = fs.mkdtempSync(path.join(os.tmpdir(), "r-engine-physics-"));
 	let keep = false, rowStore = null, boardPool = null;
 	try {
 		if (opts.restore) {
@@ -1835,7 +1835,7 @@ export async function main(argv) {
 		}
 		if (opts.clock) {
 			const manifest = path.join(scratch, "capture.json");
-			atomic(manifest, JSON.stringify({ solver: opts.solver, startup: solver.startup, studio, names: [], takes: 0, workers: 1, scratch, timing: false, calibration: true, ree: opts.ree && path.resolve(opts.ree) }));
+			atomic(manifest, JSON.stringify({ solver: opts.solver, startup: solver.startup, studio, names: [], takes: 0, workers: 1, scratch, timing: false, calibration: true, rEngine: opts.rEngine && path.resolve(opts.rEngine) }));
 			throughQueue(manifest, true);
 			const evidence = read(path.join(scratch, "clock.json"));
 			if (opts.json) atomic(path.resolve(opts.json), JSON.stringify(evidence) + "\n");
@@ -1874,28 +1874,28 @@ export async function main(argv) {
 		// (no ree work while an exclusive timing session runs or is next: one line says so)
 		boardYield = sessionYield(opts);
 		await boardYield?.refresh();
-		const ree = reePath(opts);
+		const rEngine = rEnginePath(opts);
 		if (key === solver.name) process.env.R_ENGINE_PHYSICS_SOLVER = solver.name;
 		else delete process.env.R_ENGINE_PHYSICS_SOLVER; // Replay the saved Workspace rollout setting.
-		if (opts.solver === "nextgen" && !supportsNextgen(ree))
-			throw new Error("NextGen requires a ree executable with --physics-solver nextgen. Check --ree.");
-		if (opts["ree-only"]) {
-			const { active, build } = inspectReeBinary(ree, true);
-			if (!active) throw new Error("Use --ree with a release that supports --physics on and per-frame timing.");
+		if (opts.solver === "nextgen" && !supportsNextgen(rEngine))
+			throw new Error("NextGen requires a r-engine executable with --physics-solver nextgen. Check --r-engine.");
+		if (opts["r-engine-only"]) {
+			const { active, build } = inspectREngineBinary(rEngine, true);
+			if (!active) throw new Error("Use --r-engine with a release that supports --physics on and per-frame timing.");
 			fs.mkdirSync(path.join(scratch, "empty"));
 			const rows = [];
 			for (const s of timed) {
 				await boardYield?.wait();
-				try { rows.push(localPerformance(s, ree, scratch, ["--physics", "on"])); }
+				try { rows.push(localPerformance(s, rEngine, scratch, ["--physics", "on"])); }
 				catch (error) { rows.push({ name: s.name, sourceHash: s.hash, error: error.message }); }
 			}
 			const errors = rows.filter(r => r.error);
 			const reportDone = compactReport(defaultBoardFile(opts, "perf-"), { full: opts.full });
 			try {
-				console.log(`${rows.length - errors.length} timed locally with one ree worker, ${errors.length} timing errors.`);
+				console.log(`${rows.length - errors.length} timed locally with one r-engine worker, ${errors.length} timing errors.`);
 				for (const row of errors) console.error(row.name + ": " + row.error);
 				const okRows = rows.filter(r => !r.error);
-				const formatRow = row => Object.entries(row.bySide).map(([side, data]) => `${row.name} ${side}: ${fmt(data.reeMs)} ms per simulated second${atClock(data)} (PH ${row.firstPH}–${row.lastPH}, ${timingFlag(data) ?? "comparable"}).`);
+				const formatRow = row => Object.entries(row.bySide).map(([side, data]) => `${row.name} ${side}: ${fmt(data.rEngineMs)} ms per simulated second${atClock(data)} (PH ${row.firstPH}–${row.lastPH}, ${timingFlag(data) ?? "comparable"}).`);
 				const fullLines = okRows.flatMap(formatRow);
 				const compactLines = topPerfRows(okRows, 5).flatMap(formatRow);
 				reportDone.section(fullLines, compactLines);
@@ -1929,7 +1929,7 @@ export async function main(argv) {
 		}
 		const writeScoreboard = Boolean(opts.out || ((!opts.perf || opts.solver === "legacy") && opts.birthTicks == null && !opts.ci && !opts.explain && !opts.names.length && !opts.json));
 		const needPrevious = Boolean(opts.ci || writeScoreboard || opts.json);
-		const { active, build } = inspectReeBinary(ree, needPrevious);
+		const { active, build } = inspectREngineBinary(rEngine, needPrevious);
 		process.env.R_ENGINE_PHYSICS = "1";
 		const extra = active ? ["--physics", "on"] : [];
 		fs.mkdirSync(path.join(scratch, "empty"));
@@ -1946,7 +1946,7 @@ export async function main(argv) {
 			const gone = migrateScoreCache(cacheDir);
 			if (gone.files) console.log(`Removed ${gone.files} per-row score files (${(gone.bytes / 1e9).toFixed(2)} GB) from ${cacheDir}: rows now go to ${packDirectory()}.`);
 		}
-		const shared = cacheDir ? runKey({ build: inspectReeBinary(ree, true).build, scoreVersion, birthTicks: opts.birthTicks, scorer: scorerDigest() }) : null;
+		const shared = cacheDir ? runKey({ build: inspectREngineBinary(rEngine, true).build, scoreVersion, birthTicks: opts.birthTicks, scorer: scorerDigest() }) : null;
 		const previousRead = needPrevious
 			? fsp.readFile(previousFile, "utf8").then(JSON.parse).catch(err => (err.code === "ENOENT" ? null : Promise.reject(err)))
 			: Promise.resolve(null);
@@ -2035,7 +2035,7 @@ export async function main(argv) {
 				const evidence = supplemental.get(s) ?? (previousTiming?.coverage === "declared PH windows" ? cohortEvidence(s) : null);
 				if (evidence && evidence.roles[s.context].length >= opts.takes) {
 					const evidenceKey = digest(JSON.stringify(evidence));
-					if (timed.has(s)) row.perf = { ...performanceFromCohorts(s, evidence, ree, scratch, extra), key: evidenceKey };
+					if (timed.has(s)) row.perf = { ...performanceFromCohorts(s, evidence, rEngine, scratch, extra), key: evidenceKey };
 					else if (previousTiming?.key === evidenceKey) row.perf = previousTiming;
 				} else if (timed.has(s) || previousTiming) {
 					let timingKey = !timed.has(s) && prepEntry?.ok ? prepEntry.timingKey : null;
@@ -2044,7 +2044,7 @@ export async function main(argv) {
 						timingKey = timingSamplesKey(s, truth);
 					}
 					if (timed.has(s)) {
-						try { row.perf = { ...timePhysics(s, truth, ree, scratch, extra), key: timingKey }; }
+						try { row.perf = { ...timePhysics(s, truth, rEngine, scratch, extra), key: timingKey }; }
 						catch (error) { row.perf = { error: error.message, key: timingKey }; }
 					}
 					else if (previousTiming?.key === timingKey) row.perf = previousTiming;
@@ -2078,7 +2078,7 @@ export async function main(argv) {
 			if (Array.isArray(row.clocks) && row.clocks.some(t => Object.values(t).some(v => !v?.birth))) {
 				const recapture = `node tools/physics/run.mjs${solver.name === "legacy" ? "" : " --solver " + solver.name} capture ${s.name}` +
 					(s.context === "loopback" ? "" : " --creation-residue 0,1,2,3");
-				const birthWitness = { missing: true, reeWorldPhase: 0, recapture };
+				const birthWitness = { missing: true, rEngineWorldPhase: 0, recapture };
 				// Under the NextGen solver the first steps depend on the creation phase: no verdict without the witness.
 				row = solver.name === "nextgen" && row.status !== "error"
 					? { ...row, status: "error", error: "missing birth witness", scoredAs: row.status, birthWitness }
@@ -2126,7 +2126,7 @@ export async function main(argv) {
 				return Math.max(256 * 1024, Math.min(48 * 1024 * 1024, s.frames * Math.max(4, bodies) * 256));
 			};
 			const replayOne = (s, run, entry) => stage("birthReplays", () => replayBirthPhases([s], [run], new Map([[s.name, entry]]), opts.birthTicks,
-				(members, count, observeSteps, worldPhase) => runPhysicsBatchAsync(ree, members, scratch, extra, count, observeSteps, worldPhase), Infinity));
+				(members, count, observeSteps, worldPhase) => runPhysicsBatchAsync(rEngine, members, scratch, extra, count, observeSteps, worldPhase), Infinity));
 
 			const finishScene = async ({ s, charged, key, entry, scenePrefetch, skipped, runPromise, replaysPromise }) => {
 				try {
@@ -2145,7 +2145,7 @@ export async function main(argv) {
 							else tried = result;
 						}
 						if (needLate) {
-							run = (await stage("pass1Ree", () => runPhysicsBatchAsync(ree, [s], scratch, extra, opts.birthTicks)))[0];
+							run = (await stage("pass1REngine", () => runPhysicsBatchAsync(rEngine, [s], scratch, extra, opts.birthTicks)))[0];
 							addStage("pass1Late", 0, 1);
 						} else addStage("pass1Skipped", 0, 1);
 					}
@@ -2201,7 +2201,7 @@ export async function main(argv) {
 					if (skipOff) {
 						// Submit every pass1 job of the wave synchronously before awaiting decode so they pack together.
 						const pass1Promises = active.map(item => {
-							const p = stage("pass1Ree", () => runPhysicsBatchAsync(ree, [item.s], scratch, extra, opts.birthTicks));
+							const p = stage("pass1REngine", () => runPhysicsBatchAsync(rEngine, [item.s], scratch, extra, opts.birthTicks));
 							p.catch(() => {});
 							return p;
 						});
@@ -2227,7 +2227,7 @@ export async function main(argv) {
 							slimRef(item.s, prefetched);
 							const scenePrefetch = new Map([[item.s.name, prefetched.get(item.s.name)]]);
 							const skipped = replaysAlone(item.s, entry, opts.birthTicks);
-							const runPromise = skipped ? null : stage("pass1Ree", () => runPhysicsBatchAsync(ree, [item.s], scratch, extra, opts.birthTicks));
+							const runPromise = skipped ? null : stage("pass1REngine", () => runPhysicsBatchAsync(rEngine, [item.s], scratch, extra, opts.birthTicks));
 							const replaysPromise = skipped ? replayOne(item.s, skippedRun(), entry) : null;
 							runPromise?.catch(() => {});
 							replaysPromise?.catch(() => {});
@@ -2287,7 +2287,7 @@ export async function main(argv) {
 				const reuse = new Set(scenes.filter(s => known?.get(s.name) && !known.get(s.name).failed && Array.isArray(known.get(s.name).missing)));
 				const rest = scenes.filter(s => !reuse.has(s));
 				if (rest.length) boardPool?.rejoin();
-				const ran = rest.length ? await stage("pass1Ree", () => runPhysicsBatchAsync(ree, rest, scratch, extra, opts.birthTicks)) : [];
+				const ran = rest.length ? await stage("pass1REngine", () => runPhysicsBatchAsync(rEngine, rest, scratch, extra, opts.birthTicks)) : [];
 				const byScene = new Map(rest.map((s, k) => [s, ran[k]]));
 				addStage("pass1Reused", 0, reuse.size);
 				for (const s of scenes) {
@@ -2307,7 +2307,7 @@ export async function main(argv) {
 				const known = await pairedRunsFrom(pairedRead);
 				const reuse = new Set(scenes.filter(s => known?.get(s.name) && !known.get(s.name).failed && Array.isArray(known.get(s.name).missing)));
 				const rest = scenes.filter(s => !reuse.has(s));
-				const ran = rest.length ? await stage("pass1Ree", () => runPhysicsBatchAsync(ree, rest, scratch, extra, opts.birthTicks)) : [];
+				const ran = rest.length ? await stage("pass1REngine", () => runPhysicsBatchAsync(rEngine, rest, scratch, extra, opts.birthTicks)) : [];
 				const byScene = new Map(rest.map((s, k) => [s, ran[k]]));
 				addStage("pass1Reused", 0, reuse.size);
 				const runs = scenes.map(s => byScene.get(s) ?? { errors: [], messages: known.get(s.name).missing, chunks: [] });
@@ -2352,13 +2352,13 @@ export async function main(argv) {
 					for (const s of later) { deferred.push(s); deferredKeys.set(s.name, keys?.get(s.name) ?? null); }
 				}
 				if (skipOff) {
-					const [runs, { prepared }] = await Promise.all([stage("pass1Ree", () => runPhysicsBatchAsync(ree, work, scratch, extra, opts.birthTicks)), stage("truthDecode", () => prepareTruthsAsync(work, timed, prefetched))]);
+					const [runs, { prepared }] = await Promise.all([stage("pass1REngine", () => runPhysicsBatchAsync(rEngine, work, scratch, extra, opts.birthTicks)), stage("truthDecode", () => prepareTruthsAsync(work, timed, prefetched))]);
 					return { chunk, work, keys, hits, prefetched, runs, prepared, skipped: null, deferred: later };
 				}
 				const { prepared } = await stage("truthDecode", () => prepareTruthsAsync(work, timed, prefetched));
 				const skipped = new Set(work.filter(s => replaysAlone(s, prepared.get(s.name), opts.birthTicks)));
 				const pass1 = work.filter(s => !skipped.has(s));
-				const ran = pass1.length ? await stage("pass1Ree", () => runPhysicsBatchAsync(ree, pass1, scratch, extra, opts.birthTicks)) : [];
+				const ran = pass1.length ? await stage("pass1REngine", () => runPhysicsBatchAsync(rEngine, pass1, scratch, extra, opts.birthTicks)) : [];
 				const byScene = new Map(pass1.map((s, k) => [s, ran[k]]));
 				const runs = work.map(s => byScene.get(s) ?? skippedRun());
 				return { chunk, work, keys, hits, prefetched, runs, prepared, skipped, replays: null, deferred: later };
@@ -2382,7 +2382,7 @@ export async function main(argv) {
 				const { work, keys, hits, prefetched, runs, prepared, skipped } = ready;
 				reused += hits?.size ?? 0;
 				const replays = ready.replays ?? await stage("birthReplays", () => replayBirthPhases(work, runs, prepared, opts.birthTicks,
-					(members, count, observeSteps, worldPhase) => runPhysicsBatchAsync(ree, members, scratch, extra, count, observeSteps, worldPhase)));
+					(members, count, observeSteps, worldPhase) => runPhysicsBatchAsync(rEngine, members, scratch, extra, count, observeSteps, worldPhase)));
 				const workIndex = new Map(work.map((s, j) => [s, j]));
 				const trial = new Map();
 				if (skipped?.size) {
@@ -2397,7 +2397,7 @@ export async function main(argv) {
 						else trial.set(s, result);
 					}
 					if (late.length) {
-						const lateRuns = await stage("pass1Ree", () => runPhysicsBatchAsync(ree, late, scratch, extra, opts.birthTicks));
+						const lateRuns = await stage("pass1REngine", () => runPhysicsBatchAsync(rEngine, late, scratch, extra, opts.birthTicks));
 						for (const [k, s] of late.entries()) runs[workIndex.get(s)] = lateRuns[k];
 					}
 					addStage("pass1Skipped", 0, skipped.size - late.length);
@@ -2415,7 +2415,7 @@ export async function main(argv) {
 		if (pool) saveJobSeconds(timesPack, solver.key ?? solver.name);
 		if (pool) addStage("poolPeakWorkers", 0, boardJobs.stats().peak);
 		if (pairedWrite) atomic(pairedWrite, JSON.stringify({ done: true, rows: Object.fromEntries(pairedEntries) }));
-		if (reused) console.log(`${reused} of ${items.length} scenes reused their scores from ${usePack ? packDirectory() : cacheDir} (same ree, scorer, environment and truth; AV_SCORE_CACHE=0 rescores them).`);
+		if (reused) console.log(`${reused} of ${items.length} scenes reused their scores from ${usePack ? packDirectory() : cacheDir} (same r-engine, scorer, environment and truth; AV_SCORE_CACHE=0 rescores them).`);
 		rows.sort(order);
 		const totals = Object.fromEntries(statuses.map(st => [st, rows.filter(r => r.status === st).length]));
 		report = { scoreVersion, solver: opts.solver, startup: solver.startup, studio, flagFile: solver.flagFile ?? null, engine: active ? "physics on" : "legacy free flight", build,
@@ -2473,10 +2473,10 @@ export async function main(argv) {
 		if (opts.perf && requested.length && timedRows.length) {
 			const slowest = timedRows.filter(r => Number.isFinite(r.perf.ratio)).sort((a,b) => b.perf.ratio - a.perf.ratio)[0];
 			const flagged = timedRows.filter(r => timingFlag(r.perf)).length;
-			console.log(`${timedRows.length} timed with one ree worker, ${flagged} flagged, ${rows.length - timedRows.length} timing errors.${slowest ? " Highest comparable ree/Roblox ratio " + fmt(slowest.perf.ratio) + "× in " + slowest.name + "." : ""}`);
+			console.log(`${timedRows.length} timed with one r-engine worker, ${flagged} flagged, ${rows.length - timedRows.length} timing errors.${slowest ? " Highest comparable rEngine/Roblox ratio " + fmt(slowest.perf.ratio) + "× in " + slowest.name + "." : ""}`);
 		} else {
 			const unwitnessed = rows.filter(r => r.birthWitness?.missing);
-			if (unwitnessed.length) console.error(`WARNING: ${unwitnessed.length} scenario${unwitnessed.length === 1 ? " has" : "s have"} takes without a birth witness; ree ran them at world phase 0. Recapture, e.g. ${unwitnessed.slice(0, 3).map(r => r.birthWitness.recapture).join(" ; ")}`);
+			if (unwitnessed.length) console.error(`WARNING: ${unwitnessed.length} scenario${unwitnessed.length === 1 ? " has" : "s have"} takes without a birth witness; r-engine ran them at world phase 0. Recapture, e.g. ${unwitnessed.slice(0, 3).map(r => r.birthWitness.recapture).join(" ; ")}`);
 			console.log(`${rows.length} scenarios: ${scoreSummary(totals, rows)}. Worst: ${worst?.name ?? "none"}${worst?.error ? " — " + worst.error : worst?.first ? " at frame " + worst.first.frame + ", max " + fmt(worst.max.position) + " studs" + (worst.timeCoverage === "partial" ? " over the aligned window only" : "") : ""}.`);
 		}
 		if (worst?.timeCoverage === "partial" && !opts.explain) console.log(partialMotionSummary(worst));
@@ -2504,9 +2504,9 @@ export async function main(argv) {
 			for (const r of perfRows) if (r.perf.error) console.error(`${r.name} timing failed: ${r.perf.error}`);
 			const okPerf = perfRows.filter(r => !r.perf.error);
 			const formatPerf = (r, withCohorts) => [
-				`${r.name}: ${timingFlag(r.perf) ?? fmt(r.perf.ratio) + "× Roblox"} (${fmt(r.perf.reeMs)} / ${fmt(r.perf.robloxMs)} ms per simulated second${atClock(r.perf)})${r.perf.coverage ? " across " + r.perf.coverage : ""}${r.perf.reason ? " — " + r.perf.reason : ""}`,
+				`${r.name}: ${timingFlag(r.perf) ?? fmt(r.perf.ratio) + "× Roblox"} (${fmt(r.perf.rEngineMs)} / ${fmt(r.perf.robloxMs)} ms per simulated second${atClock(r.perf)})${r.perf.coverage ? " across " + r.perf.coverage : ""}${r.perf.reason ? " — " + r.perf.reason : ""}`,
 				...(withCohorts ? Object.entries(r.perf.bySide).flatMap(([side, data]) => (data.cohorts ?? []).map(c =>
-					`  ${side} ${r.perf.unit ? r.perf.unit + "=" : ""}${c.label}, PH ${c.first}–${c.last}: ${timingFlag(c) ?? fmt(c.ratio) + "×"} (${fmt(c.reeMs)} / ${fmt(c.robloxMs)} ms/s)`)) : []),
+					`  ${side} ${r.perf.unit ? r.perf.unit + "=" : ""}${c.label}, PH ${c.first}–${c.last}: ${timingFlag(c) ?? fmt(c.ratio) + "×"} (${fmt(c.rEngineMs)} / ${fmt(c.robloxMs)} ms/s)`)) : []),
 			];
 			const fullPerf = okPerf.flatMap(r => formatPerf(r, true));
 			const compactPerf = topPerfRows(okPerf, 5).flatMap(r => formatPerf(r, false));
@@ -2553,17 +2553,17 @@ export async function main(argv) {
 // useExpected first. -> { s, entry (decodedBySide, clocks), cohorts: [{ side, cohort, run }], pass1 }; a cohort that
 // needs no replay of its own is scored from Pass 1, so its run is Pass 1's. A scene without birth cohorts gives one
 // entry per side with cohort null.
-export async function sceneReplays(ree, name, scratch) {
+export async function sceneReplays(rEngine, name, scratch) {
 	const [s] = scenariosDirect([name]);
 	if (!s) throw new Error(`no scenario ${name}`);
 	fs.mkdirSync(path.join(scratch, "empty"), { recursive: true });
 	process.env.R_ENGINE_PHYSICS = "1";
 	const extra = ["--physics", "on"];
-	const [runs, { prepared }] = await Promise.all([runPhysicsBatchAsync(ree, [s], scratch, extra, null), prepareTruthsAsync([s], new Set())]);
+	const [runs, { prepared }] = await Promise.all([runPhysicsBatchAsync(rEngine, [s], scratch, extra, null), prepareTruthsAsync([s], new Set())]);
 	const entry = prepared.get(s.name);
 	if (!entry?.ok) throw entry?.error ?? new Error("missing truth");
 	const replays = (await replayBirthPhases([s], runs, prepared, null,
-		(members, count, observeSteps, worldPhase) => runPhysicsBatchAsync(ree, members, scratch, extra, count, observeSteps, worldPhase))).get(s) ?? new Map();
+		(members, count, observeSteps, worldPhase) => runPhysicsBatchAsync(rEngine, members, scratch, extra, count, observeSteps, worldPhase))).get(s) ?? new Map();
 	const cohorts = [];
 	for (const side of s.context === "loopback" ? ["server", "client"] : [s.context]) {
 		const clocks = entry.clocks.map(t => t[side]);

@@ -7,7 +7,7 @@ use crate::{launch::Host, record::run};
 /// does, its events by name in the order they fire.
 fn lines_of(name: &str, server: bool, source: &str) -> Vec<String> {
     let nanos = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_nanos();
-    let dir = std::env::temp_dir().join(format!("ree-humanoid-{name}-{server}-{}-{nanos}", std::process::id()));
+    let dir = std::env::temp_dir().join(format!("r-engine-humanoid-{name}-{server}-{}-{nanos}", std::process::id()));
     std::fs::create_dir_all(dir.join("empty")).unwrap();
     let harness = dir.join("Humanoid.luau");
     std::fs::write(&harness, format!("return function(Context)

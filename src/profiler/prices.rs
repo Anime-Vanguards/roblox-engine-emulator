@@ -48,7 +48,7 @@ pub const PROVENANCE: [(&str, &str); 6] = [
     ("rounds", "21 in each process, each the fastest of 3 runs of about 2 ms"),
     (
         "method",
-        "ree's interpreter (no native code), a module's environment (safe), the engine's compiler settings, values passed as arguments; in each process every round times each outcome against its hit and the base it divides by, in a rotated order, each the fastest of 3 runs, and keeps the rounds' median; the price is the median of every session's processes' medians, its spread the least and greatest of them",
+        "r-engine's interpreter (no native code), a module's environment (safe), the engine's compiler settings, values passed as arguments; in each process every round times each outcome against its hit and the base it divides by, in a rotated order, each the fastest of 3 runs, and keeps the rounds' median; the price is the median of every session's processes' medians, its spread the least and greatest of them",
     ),
     ("bases", "global read 2.174 ns (2.059-3.008); key read 2.645 ns (2.565-3.514); key store 2.813 ns (2.680-3.329)"),
 ];
@@ -286,7 +286,7 @@ pub fn json(scale: f64) -> Json {
         "clock": "work",
         "units": "work clock ns",
         "scale": scale,
-        "about": "each outcome over a hit: charged ones are the work clock's own charge at the site (charged_work_us, part of its function's work); uncharged ones are a ratio measured on ree's interpreter times the work clock's price for the base opcode (extra_work_us, beyond the clock's work); a price within the noise is left out of every sum",
+        "about": "each outcome over a hit: charged ones are the work clock's own charge at the site (charged_work_us, part of its function's work); uncharged ones are a ratio measured on r-engine's interpreter times the work clock's price for the base opcode (extra_work_us, beyond the clock's work); a price within the noise is left out of every sum",
         "provenance": PROVENANCE.iter().map(|(key, value)| (key.to_string(), json!(value))).collect::<serde_json::Map<_, _>>(),
         "kinds": kinds,
     })

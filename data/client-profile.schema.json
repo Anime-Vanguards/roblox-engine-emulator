@@ -1,6 +1,6 @@
 {
 	"$schema": "https://json-schema.org/draft/2020-12/schema",
-	"title": "ree client profile",
+	"title": "r-engine client profile",
 	"description": "Everything about the emulated client and its player (docs/engine.md, \"Client profile\"). Every field is optional: a field left out keeps the engine's own answer. Layers merge as a JSON Merge Patch (RFC 7396): objects key by key, lists and other values replaced whole, null removes a field.",
 	"type": "object",
 	"additionalProperties": false,

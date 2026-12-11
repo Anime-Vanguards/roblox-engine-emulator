@@ -19,7 +19,7 @@ fn temp_dir(name: &str) -> std::path::PathBuf {
     static NEXT: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
     let stamp = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_nanos();
     let seq = NEXT.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
-    std::env::temp_dir().join(format!("ree-vm-profile-{name}-{}-{stamp}-{seq}", std::process::id()))
+    std::env::temp_dir().join(format!("r-engine-vm-profile-{name}-{}-{stamp}-{seq}", std::process::id()))
 }
 
 /// Runs `source` as a script (chunk `=name`) on a scheduler thread
@@ -1095,8 +1095,8 @@ fn host_time_between_frames_is_the_engines() {
     });
     // (wall time: a tick is a millisecond of the wall clock; the CPU weight is the thread's cycles, which the test's clock does not move)
     let time_of = |row: Option<&Json>| row.map_or(0.0, |row| row["total"]["wall_ms"].as_f64().unwrap());
-    let recorder = time_of(named(&json, "(ree engine step: recorder)"));
-    let outside = time_of(named(&json, "(ree engine: outside scripts)"));
+    let recorder = time_of(named(&json, "(r-engine engine step: recorder)"));
+    let outside = time_of(named(&json, "(r-engine engine: outside scripts)"));
     let handler = time_of(function_if(&json, "between", "handler"));
     assert_eq!(recorder, 60.0, "the recorder's 6 ms a frame\n{summary}");
     assert_eq!(outside, 40.0, "the engine's other 4 ms a frame outside scripts\n{summary}");
@@ -1109,7 +1109,7 @@ fn host_time_between_frames_is_the_engines() {
 #[test]
 fn host_time_is_weighted_by_the_threads_cpu_time() {
     let (summary, json) = time_profile("cpu-weight", 3, "local x = 0\n", || crate::luau_profile::engine_step("waiting", || std::thread::sleep(std::time::Duration::from_millis(25))));
-    let waiting = named(&json, "(ree engine step: waiting)").unwrap_or_else(|| panic!("{summary}"));
+    let waiting = named(&json, "(r-engine engine step: waiting)").unwrap_or_else(|| panic!("{summary}"));
     let (cpu, wall) = (waiting["total"]["time_ms"].as_f64().unwrap(), waiting["total"]["wall_ms"].as_f64().unwrap());
     if cfg!(windows) {
         assert_eq!(json["time"]["weight"], "thread CPU", "{}", json["time"]);
@@ -1281,11 +1281,11 @@ fn timeline_instances_and_threads_follow_the_program() {
 /// user's file both called WhatIf read apart
 #[test]
 fn short_names_are_qualified_where_two_modules_share_one() {
-    let shorts = profiler::report::short_names(["ReplicatedStorage.RURFixtures.WhatIf", "ReplicatedStorage.WhatIf", "ReplicatedStorage.Scene.Mount", "rur.record"].into_iter());
-    assert_eq!(shorts["ReplicatedStorage.RURFixtures.WhatIf"], "RURFixtures.WhatIf");
+    let shorts = profiler::report::short_names(["ReplicatedStorage.RInterfaceFixtures.WhatIf", "ReplicatedStorage.WhatIf", "ReplicatedStorage.Scene.Mount", "r-interface.record"].into_iter());
+    assert_eq!(shorts["ReplicatedStorage.RInterfaceFixtures.WhatIf"], "RInterfaceFixtures.WhatIf");
     assert_eq!(shorts["ReplicatedStorage.WhatIf"], "ReplicatedStorage.WhatIf");
     assert_eq!(shorts["ReplicatedStorage.Scene.Mount"], "Mount");
-    assert_eq!(shorts["rur.record"], "record");
+    assert_eq!(shorts["r-interface.record"], "record");
 }
 
 /// The harness of a run a tool of ree's made (the what-if runner sets R_ENGINE_PROFILE_TOOL_HARNESS) is ree's own code (`tool`), as the
@@ -1301,9 +1301,9 @@ fn a_tools_harness_is_rees_own_code() {
     crate::luau_profile::install(&lua);
     // (a builtin call with its string an argument, which the compiler cannot fold; `game` an import read each turn)
     let spin = "local M = {}\nfunction M.spin(n, s)\n\tlocal x = 0\n\tfor i = 1, n do\n\t\tlocal a, b = string.byte(s, 1, 2)\n\t\tlocal g = game\n\t\tx += i + a + (if g then 1 else 0)\n\tend\n\treturn x\nend\nresult = M.spin(1000, \"xy\")\n";
-    run(&lua, &engine, "ReplicatedStorage.RURFixtures.WhatIf", spin);
+    run(&lua, &engine, "ReplicatedStorage.RInterfaceFixtures.WhatIf", spin);
     run(&lua, &engine, "ReplicatedStorage.WhatIf", spin);
-    run(&lua, &engine, "rur.record", spin);
+    run(&lua, &engine, "r-interface.record", spin);
     profiler::collect(&lua);
     // (the variable the what-if runner sets on its runs, read when the profile is written)
     let written = profiler::report::with_tool_harness_env(|| {
@@ -1313,16 +1313,16 @@ fn a_tools_harness_is_rees_own_code() {
     let json: Json = serde_json::from_str(&std::fs::read_to_string(config.out.join("profile.json")).unwrap()).unwrap();
     let _ = std::fs::remove_dir_all(&config.out);
     let spin_of = |module: &str| function(&json, module, "spin");
-    assert_eq!((spin_of("ReplicatedStorage.RURFixtures.WhatIf")["tool"].as_bool(), spin_of("ReplicatedStorage.RURFixtures.WhatIf")["short"].as_str()), (Some(true), Some("RURFixtures.WhatIf")), "{summary}");
+    assert_eq!((spin_of("ReplicatedStorage.RInterfaceFixtures.WhatIf")["tool"].as_bool(), spin_of("ReplicatedStorage.RInterfaceFixtures.WhatIf")["short"].as_str()), (Some(true), Some("RInterfaceFixtures.WhatIf")), "{summary}");
     assert_eq!((spin_of("ReplicatedStorage.WhatIf")["tool"].as_bool(), spin_of("ReplicatedStorage.WhatIf")["short"].as_str()), (Some(false), Some("ReplicatedStorage.WhatIf")));
-    assert_eq!(spin_of("rur.record")["tool"].as_bool(), Some(true));
+    assert_eq!(spin_of("r-interface.record")["tool"].as_bool(), Some(true));
     // ree's own code's builtin calls and lookups are apart from the user's: the user's table and its advice hold the user's
     // module's 1,000 calls, not the tools' 2,000
     let byte = |rows: &Json| rows.as_array().unwrap().iter().find(|row| row["name"] == "string.byte").map_or(0, |row| row["calls"].as_u64().unwrap());
     assert_eq!((byte(&json["builtins"]), byte(&json["builtins_tool"])), (1000, 2000), "{summary}");
     let imports = |rows: &Json| rows.as_array().unwrap().iter().find(|row| row["kind"] == "import").map_or(0, |row| row["lookups"].as_u64().unwrap());
     assert_eq!((imports(&json["luau_caches"]["by_kind"]), imports(&json["luau_caches"]["tool"]["by_kind"])), (1000, 2000), "{:#}", json["luau_caches"]["by_kind"]);
-    assert!(summary.contains("ree's own code's builtin calls: 2,000 calls"), "{summary}");
+    assert!(summary.contains("r-engine's own code's builtin calls: 2,000 calls"), "{summary}");
 }
 
 /// What follows a wait in a test script runs and is checked: the helper steps frames until the script ends (an assert after a

@@ -2,7 +2,7 @@ import { compareNativeBranches, nativeBranchEvidence, matchesWarm } from "./bran
 import assert from "node:assert/strict";
 import test from "node:test";
 import { spawnSync } from "node:child_process";
-import { digest, here, studio, preludeHash, cohortRanges, reeRun, scenarios, scenariosAsync, scenariosDirect, scenariosDirectAsync, setupYieldReplay, useSolver, parseScenario, oneClientCount, secondClient } from "./scenario.mjs";
+import { digest, here, studio, preludeHash, cohortRanges, rEngineRun, scenarios, scenariosAsync, scenariosDirect, scenariosDirectAsync, setupYieldReplay, useSolver, parseScenario, oneClientCount, secondClient } from "./scenario.mjs";
 import { windowRate } from "./cohorts.mjs";
 import { parseTrace, compare, frameCadence, clockDivergence } from "./trace.mjs";
 import { birthMeasurement, creationInventory, heartbeatWait, isFrameDelta, stepMeasurement, timeResidue, setupDeltas, setupYields, useRateIncreaseRule } from "./birth.mjs";
@@ -15,7 +15,7 @@ import { compareBoards, scenarioLine } from "./solver-boards.mjs";
 import { explainedRegressions, notComparableLines, regressions, regressionLines } from "./regressions.mjs";
 import { scoreDistributions } from "./score-distribution.mjs";
 import { timingWindow } from "./performance.mjs";
-import { atReferenceClock, measureRee, qualifyTiming, storedTiming, timingFlag, timingHost } from "./timing-host.mjs";
+import { atReferenceClock, measureREngine, qualifyTiming, storedTiming, timingFlag, timingHost } from "./timing-host.mjs";
 import { session, attestStudio, selectClock, settleFrames, settleScript, witnessSteps, sameGravitySteps, seedClockComparison, joinBirthPages, solverTraceScene } from "./capture.mjs";
 import { readPeFileVersion } from "./pe-version.mjs";
 import { ArchiveUnavailable, descriptor, readArchived, storeArchived } from "./archive.mjs";
@@ -26,7 +26,7 @@ import path from "node:path";
 import { atomic, coldFirst, keepAcceptedTakes, residueKey, resumeTakes } from "./truth.mjs";
 import { rowFile, rowMemory, rowMeta } from "./row-file.mjs";
 import { clusterMove, distanceToStudio, killSwitchDiff, landCheckText, missingGoodRows, verdictOf } from "./land-check.mjs";
-import { close, compareSolve, diffText, pairFrame, parseArgs, parseReeTrace, parseStudioTrace, recordStage, reeCounts, solveDiff, stageEntry, studioTake, takeReplay } from "./solve-diff.mjs";
+import { close, compareSolve, diffText, pairFrame, parseArgs, parseREngineTrace, parseStudioTrace, recordStage, rEngineCounts, solveDiff, stageEntry, studioTake, takeReplay } from "./solve-diff.mjs";
 import { boardMetrics, clusterBoard, clustersMarkdown, firstDeparture, sizeClass, stageCell, ulp32, valueKey } from "./clusters.mjs";
 import { comparableRows, fixtureKey, indexEntry, indexPath, readIndex, writeIndex } from "./board-index.mjs";
 import { getRow, openPack, putRow } from "./score-pack.mjs";
@@ -74,7 +74,7 @@ test("paired boards require the same binary and source and keep solver-specific 
 	const [paired] = compareBoards(legacy,nextgen).rows;
 	assert.equal(paired.legacy.status,"exact");
 	assert.equal(paired.nextgen.reason,"missing truth");
-	assert.throws(() => compareBoards(legacy,{...nextgen,build:"other"}), /same ree binary/);
+	assert.throws(() => compareBoards(legacy,{...nextgen,build:"other"}), /same r-engine binary/);
 	assert.throws(() => compareBoards(legacy,{...nextgen,rows:[]}), /different scenario lists/);
 	// (--ci scores only the regression gate's NextGen scenes; the corpus workflow scores the rest)
 	const gated = compareBoards(legacy,{...nextgen,scope:"regression gate",rows:[]});
@@ -88,11 +88,11 @@ test("ordinary, phase-observed and timed NextGen replays request the engine solv
 	try {
 		useSolver("nextgen");
 		for (const [profile,observe] of [[false,false],[false,true],["timing",false]]) {
-			const {args} = reeRun(scene,os.tmpdir(),["--physics","on"],1,profile,observe);
+			const {args} = rEngineRun(scene,os.tmpdir(),["--physics","on"],1,profile,observe);
 			assert.deepEqual(args.slice(-2),["--physics-solver","nextgen"]);
 		}
 	} finally { useSolver("legacy"); }
-	assert.ok(!reeRun(scene,os.tmpdir()).args.includes("nextgen"));
+	assert.ok(!rEngineRun(scene,os.tmpdir()).args.includes("nextgen"));
 });
 
 test("studio-version=0.749 marks a NextGen-only scene; another version names the two it accepts", () => {
@@ -115,11 +115,11 @@ test("a clients=2 loopback scene runs a second player that does nothing and keep
 	assert.ok(!("clients" in one));
 	for (const header of ["context=client clients=2", "context=server clients=2", "context=loopback clients=3", "context=loopback clients=x"])
 		assert.throws(() => parse(header), /clients=2 needs context=loopback/);
-	const run = reeRun(two, os.tmpdir());
+	const run = rEngineRun(two, os.tmpdir());
 	const at = run.args.indexOf("--client-profile");
 	assert.deepEqual(JSON.parse(run.args[at + 1]), [{}, { identity: { name: secondClient } }]);
 	assert.match(run.text, new RegExp(`Client = function\\(Context\\)\\nif game:GetService\\("Players"\\)\\.LocalPlayer\\.Name == "${secondClient}" then return end\\n`));
-	assert.ok(!reeRun(one, os.tmpdir()).args.includes("--client-profile"));
+	assert.ok(!rEngineRun(one, os.tmpdir()).args.includes("--client-profile"));
 	assert.doesNotThrow(() => oneClientCount([two, { ...two }]));
 	assert.throws(() => oneClientCount([one, two]), /session of their own/);
 	const truth = clients => ({ takes: [0, 1].map(() => ({ server: { ...(clients ? { clients } : {}) }, client: { ...(clients ? { clients } : {}) } })) });
@@ -148,14 +148,14 @@ test("the 16 round-2 denominators retain their source, pin and two timing window
 
 test("a partial trajectory shows off-grid checkpoint differences without counting a full-run peak", () => {
 	const note = gap => ({frame:240, label:"max-hinge-gap", scope:"authored checkpoint outside shared time",
-		ree:[gap], roblox:[["0.00037"]]});
+		rEngine:[gap], roblox:[["0.00037"]]});
 	const row = {name:"chaos/test-chain", context:"server", status:"diverged", timeCoverage:"partial",
 		first:{frame:1}, max:{position:.975}, sides:{server:{alignment:{coverage:"partial",lastGridFrame:11,requestedFrames:240},
 			birthPhase:{groups:[{result:{notes:[note("208")]}},{result:{notes:[note("241")]}}]}}}};
 	const out = markdown({rows:[row],totals:{exact:0,diverged:1,"within-spread":0,error:0}});
 	assert.match(out, /1 diverged \(1 with incomplete time coverage\)/);
 	assert.match(out, /diverged — incomplete time coverage; server shared through PH11\/240/);
-	assert.match(out, /PH240 max-hinge-gap outside shared time \(ree 208 to 241, Studio 0\.00037\)/);
+	assert.match(out, /PH240 max-hinge-gap outside shared time \(r-engine 208 to 241, Studio 0\.00037\)/);
 	const total = scoreDistributions([row],{rows:[]}).groups[0];
 	assert.equal(total.firstDivergences,1);
 	assert.equal(total.measuredPeaks,0);
@@ -236,7 +236,7 @@ test("the birth witness assigns only a measured, nominal first gravity interval"
 	assert.throws(() => birthMeasurement(null), /Incomplete physics birth witness/);
 });
 
-test("each ree birth phase uses only the native takes measured in that phase", () => {
+test("each r-engine birth phase uses only the native takes measured in that phase", () => {
 	const at = (x, vy) => ({ p: [x, 1024, 16384], v: [15, vy, 0], g: 96 });
 	function native(ticks, sessionId) {
 		const witness = {version:1, signal:"Heartbeat", born:at(0,0), setupPosts:0, ph0:at(0,0),
@@ -333,7 +333,7 @@ test("physical holds must match and unknown or missing witnesses cannot inherit 
 	assert.equal(compare(scene,b,[a,clocked(base,Array(4).fill(1/60))]).alignment.lastGridFrame,0);
 });
 
-test("normal motion and between-take spread share the ree clock; exact samples keep their values", () => {
+test("normal motion and between-take spread share the r-engine clock; exact samples keep their values", () => {
 	const scene = { ...s, frames: 4 };
 	const sample = xs => trace(xs.map((x, i) => row(i, x)), 4);
 	const actual = sample([0,1,2,3,4]);
@@ -407,10 +407,10 @@ test("partial support excludes later movement, roots and discrete events and can
 	const ref = clocked(trace([0,1,2,3,4].map(f => row(f)),4), Array(4).fill(1/120));
 	const result = compare(scene, actual, [ref,ref]);
 	assert.equal(result.alignment.lastGridFrame, 2);
-	assert.equal(result.alignment.ree.tailEvents, 1);
-	assert.equal(result.items.cube.outcome.ree.moved, false);
+	assert.equal(result.alignment.rEngine.tailEvents, 1);
+	assert.equal(result.items.cube.outcome.rEngine.moved, false);
 	assert.equal(result.items.late, undefined);
-	assert.deepEqual(result.alignment.ree.unassessedItems, ["late"]);
+	assert.deepEqual(result.alignment.rEngine.unassessedItems, ["late"]);
 	assert.equal(result.status, "error");
 	assert.equal(result.assessedStatus, "exact");
 	const unavailable = { ...ref, motionClock: { source: "unavailable" } };
@@ -448,7 +448,7 @@ test("event intervals preserve multiplicity and offsets while notes retain their
 	assert.equal(disjoint.status,"diverged");
 	const late = compare(scene,trace(["e4 touch floor"],4),[clocked(trace(["e1 touch floor"],4),Array(4).fill(1/60))]);
 	assert.equal(late.first.frame,1);
-	assert.deepEqual(late.first.sourceFrames,{ree:4,roblox:[1]});
+	assert.deepEqual(late.first.sourceFrames,{rEngine:4,roblox:[1]});
 	const repeated = clocked(trace(["e1 touch floor","e3 touch floor"],4),[0.75,0.75,2,1.5].map(t=>t/60));
 	const best = compare(scene,trace(["e2 touch floor"],4),[repeated,repeated]);
 	assert.deepEqual(best.eventDetails[0].missing,[0.75]);
@@ -478,7 +478,7 @@ test("legacy motion uses only a complete series tied to its own role, clock and 
 	assert.throws(() => decode(s,{...truth,columns:[1/30],takes:[{server:{...record,clock:"frame",cadence:{dtColumn:0}}}]},"server"),/conflicts/);
 });
 
-test("short-lived bodies between two ree samples cannot certify a match", () => {
+test("short-lived bodies between two r-engine samples cannot certify a match", () => {
 	const scene={...s,frames:4}, actual=trace([1,2,3,4].map(f=>"f"+f+" cube gone"),4);
 	const native=clocked(trace([row(1),"f2 cube gone","f3 cube gone","f4 cube gone"],4),[0.25,0.25,0.5,3].map(f=>f/60));
 	const result=compare(scene,actual,[native,native]);
@@ -486,16 +486,16 @@ test("short-lived bodies between two ree samples cannot certify a match", () => 
 	assert.deepEqual(result.alignment.takes[0].unsampledRuns,[["cube",1,1,"present"]]);
 });
 
-test("ree timings use one worker and retain observed ratios when host load prevents comparison", () => {
+test("r-engine timings use one worker and retain observed ratios when host load prevents comparison", () => {
 	const previous = process.env.RAYON_NUM_THREADS;
 	try {
 		process.env.RAYON_NUM_THREADS = "4";
-		const { value, host } = measureRee(() => process.env.RAYON_NUM_THREADS);
+		const { value, host } = measureREngine(() => process.env.RAYON_NUM_THREADS);
 		assert.equal(value, "1");
 		assert.equal(host.workers, 1);
 		assert.ok(host.schedulerStart.mode && host.schedulerEnd.mode);
 		assert.equal(process.env.RAYON_NUM_THREADS, "4");
-		assert.throws(() => measureRee(() => { throw new Error("failed timing"); }), /failed timing/);
+		assert.throws(() => measureREngine(() => { throw new Error("failed timing"); }), /failed timing/);
 		assert.equal(process.env.RAYON_NUM_THREADS, "4");
 	} finally {
 		if (previous === undefined) delete process.env.RAYON_NUM_THREADS;
@@ -567,7 +567,7 @@ test("cluster and paired-board cells holding a backslash and a pipe stay one Mar
 	const split = (line) => line.slice(1, -1).match(/(?:\\.|[^|\\])+/g).map((c) => c.trim().replace(/\\(.)/g, "$1"));
 
 	const { clusters } = clusterBoard([{ name: "drop/a", context: "server", status: "diverged", max: { position: 1 },
-		first: { side: "server", frame: 1, label: value, field: "vy", ree: 1, roblox: [2] } }]);
+		first: { side: "server", frame: 1, label: value, field: "vy", rEngine: 1, roblox: [2] } }]);
 	const md = clustersMarkdown({ file: "board/scoreboard.json", board: { solver: "nextgen" }, clusters, metrics: boardMetrics([]) });
 	const clustered = split(md.split("\n").find((l) => l.startsWith("| S1 ")));
 	assert.equal(clustered.length, 8);
@@ -587,12 +587,12 @@ test("a configured scheduler reports both ends of a run and rejects a stale stat
 	const previous = process.env.R_ENGINE_PHYSICS_HOST_STATUS;
 	process.env.R_ENGINE_PHYSICS_HOST_STATUS = file;
 	try {
-		const { host } = measureRee(() => { state = { mode: "idle", interacting: false }; });
+		const { host } = measureREngine(() => { state = { mode: "idle", interacting: false }; });
 		assert.deepEqual(host.schedulerStart, { mode: "active", interacting: true });
 		assert.deepEqual(host.schedulerEnd, { mode: "idle", interacting: false });
 		assert.deepEqual(timingHost([{ host }]).schedulerModes, ["active", "idle"]);
 		updated -= 60_000;
-		assert.equal(measureRee(() => {}).host.schedulerStart.mode, "unknown");
+		assert.equal(measureREngine(() => {}).host.schedulerStart.mode, "unknown");
 	} finally {
 		if (previous === undefined) delete process.env.R_ENGINE_PHYSICS_HOST_STATUS;
 		else process.env.R_ENGINE_PHYSICS_HOST_STATUS = previous;
@@ -605,7 +605,7 @@ test("positive and negative zero retain their signs in constant and changing tra
 		const samples = values.flatMap((x, i) => [
 			row(i, x), row(i, "-0").replace("cube", "constant-negative"), row(i).replace("cube", "constant-positive"),
 		]);
-		return { studio, hash: s.hash, preludeHash, sides: { server: lines([...samples, "n1 label __ree_negative_zero__"]) } };
+		return { studio, hash: s.hash, preludeHash, sides: { server: lines([...samples, "n1 label __r_engine_negative_zero__"]) } };
 	});
 	const original = fixture(scene, captures);
 	const stored = expandFixture(JSON.parse(serializeFixture(original)));
@@ -691,7 +691,7 @@ test("component peaks keep the signed excess and the ordered Studio values at th
 	const b = trace([row(0), row(1, -100), row(2, 2)]);
 	const actual = trace([row(0), row(1, 101), row(2, -2)]);
 	const item = compare(s, actual, [a,b]).items.cube;
-	assert.deepEqual(item.componentExcess, { px: { frame: 2, component: "px", excess: -3, ree: -2, roblox: [1, 2] } });
+	assert.deepEqual(item.componentExcess, { px: { frame: 2, component: "px", excess: -3, rEngine: -2, roblox: [1, 2] } });
 	assert.deepEqual(compare(s, a, [a,b]).items.cube.componentExcess, {});
 });
 
@@ -709,7 +709,7 @@ test("untagged towers compare the observed classes and count toppled and standin
 	const r = compare(scene, tower(18.5, 90), refs);
 	assert.equal(r.status, "within-spread");
 	assert.equal(r.items.crown.trajectoryFirstFrame, 1);
-	assert.equal(r.outcomeDistribution.reeClass, "standing");
+	assert.equal(r.outcomeDistribution.rEngineClass, "standing");
 	assert.deepEqual(r.outcomeDistribution.classes.map(c => [c.label,c.takes]), [["toppled",[1]],["standing",[2,3]]]);
 	assert.equal(r.outcomeDistribution.targetTakes, 21);
 	assert.equal(r.outcomeDistribution.needsMoreTakes, true);
@@ -723,7 +723,7 @@ test("outcome scoring rejects an unobserved combination and handles different pa
 	}
 	const split = compare(s, bodies(10,10), [bodies(0,10), bodies(10,0)]);
 	assert.equal(split.status, "diverged");
-	assert.equal(split.outcomeDistribution.reeClass, null);
+	assert.equal(split.outcomeDistribution.rEngineClass, null);
 	const path = x => trace([row(0), row(1,x), row(2,0)]);
 	const end = compare(s, path(6), [path(-8),path(8)]);
 	assert.equal(end.status, "exact");
@@ -935,10 +935,10 @@ local function check(events)
 end
 check({{0, 0}, {1/60, .0166667}, {1/60, 0}, {1/60, .0166667}, {2/60, .0166666}, {3/60, .0166667}})
 check({{1/60, .0166667}, {2/60, .0166666}, {2/60, 0}, {3/60, .0166667}})`;
-	const exe = process.env.R_ENGINE_BIN || path.join(here, "../../target/release", process.platform === "win32" ? "ree.exe" : "ree");
+	const exe = process.env.R_ENGINE_BIN || path.join(here, "../../target/release", process.platform === "win32" ? "r-engine.exe" : "r-engine");
 	let run;
 	if (fs.existsSync(exe)) {
-		const dir = fs.mkdtempSync(path.join(os.tmpdir(), "ree-heartbeat-"));
+		const dir = fs.mkdtempSync(path.join(os.tmpdir(), "r-engine-heartbeat-"));
 		const file = path.join(dir, "clock.luau");
 		try {
 			fs.writeFileSync(file, script);
@@ -949,7 +949,7 @@ check({{1/60, .0166667}, {2/60, .0166666}, {2/60, 0}, {3/60, .0166667}})`;
 		}
 	} else {
 		run = spawnSync("lune", ["run", "-"], { input: script, encoding: "utf8" });
-		if (run.error?.code === "ENOENT") return t.skip("set R_ENGINE_BIN to a built ree or install Lune");
+		if (run.error?.code === "ENOENT") return t.skip("set R_ENGINE_BIN to a built r-engine or install Lune");
 	}
 	assert.ifError(run.error);
 	assert.equal(run.status, 0, run.stderr || run.stdout);
@@ -993,7 +993,7 @@ test("the frame clock checks Heartbeat, cumulative physics time and gravity subs
 });
 
 test("a missed native tick stops the active job and a split leader-log record is detected", async () => {
-	const root = fs.mkdtempSync(path.join(os.tmpdir(),"ree-physics-live-clock-"));
+	const root = fs.mkdtempSync(path.join(os.tmpdir(),"r-engine-physics-live-clock-"));
 	const file = path.join(root,"frames.csv"), stopped = path.join(root,"stop.json");
 	try {
 		const scan = followFrameClock(file);
@@ -1028,7 +1028,7 @@ test("a missed native tick stops the active job and a split leader-log record is
 });
 
 test("accepted takes resume across healthy sessions and native 623 without duplicating a take or admitting partial output", async () => {
-	const root = fs.mkdtempSync(path.join(os.tmpdir(), "ree-physics-pair-"));
+	const root = fs.mkdtempSync(path.join(os.tmpdir(), "r-engine-physics-pair-"));
 	try {
 		const cache = path.join(root, "cache"), job = path.join(root, "job"), next = path.join(root, "next");
 		const raw = { hash: s.hash, preludeHash, studio, mode: "trace", sides: { server: lines(cube(0)) },
@@ -1175,10 +1175,10 @@ test("chunked parseTrace, direct scenario lookup, and async byte sizing match sy
 	assert.equal(await bytesAsync(), bytes());
 });
 
-test("a witness step count every take agrees on and ree misses is a divergence", () => {
+test("a witness step count every take agrees on and r-engine misses is a divergence", () => {
 	const clock = ticks => ({ motionClock: { source: "measured fine steps", ticks } });
 	const takes = [clock([6,4,4,4]), clock([6,4,4,4])];
-	assert.deepEqual(clockDivergence(clock([6,0,0,0]), takes), { frame: 2, label: "physics clock", field: "witness steps", ree: 0, roblox: [4,4] });
+	assert.deepEqual(clockDivergence(clock([6,0,0,0]), takes), { frame: 2, label: "physics clock", field: "witness steps", rEngine: 0, roblox: [4,4] });
 	// PH1 holds the creation phase's birth ticks; unknown or disputed frames prove nothing.
 	assert.equal(clockDivergence(clock([7,4,4,4]), takes), null);
 	assert.equal(clockDivergence(clock([6,null,4,4]), takes), null);
@@ -1307,11 +1307,11 @@ test("repeatable traces use binary32 spacing and physical absolute floors", () =
 
 test("a measured DGT selects a replay even when the solver's observed impulse differs", () => {
 	const native = {worldPhase: 1};
-	const ree = {phaseVersion: 2, worldPhase: 1, phaseSource: "override", measuredWorldPhase: 1,
+	const rEngine = {phaseVersion: 2, worldPhase: 1, phaseSource: "override", measuredWorldPhase: 1,
 		measuredBirthTicks: 5, scheduleConfirmed: true};
-	assert.ok(effectivePhase(ree, 7, native));
-	assert.ok(!effectivePhase({...ree, measuredWorldPhase: 3}, 7, native));
-	assert.ok(!effectivePhase({...ree, scheduleConfirmed: false}, 7, native));
+	assert.ok(effectivePhase(rEngine, 7, native));
+	assert.ok(!effectivePhase({...rEngine, measuredWorldPhase: 3}, 7, native));
+	assert.ok(!effectivePhase({...rEngine, scheduleConfirmed: false}, 7, native));
 });
 
 test("setup yields replay the measured durations and require every intervening callback", () => {
@@ -1440,7 +1440,7 @@ test("the solver flag hashes are provenance with the pinned overrides applied", 
 test("a capture reads only the pinned flag file and every role must have applied it", async () => {
 	const { pinnedFlagFile, checkFlagCacheReads, flagCacheReads } = await import("./solver.mjs");
 	const { createHash } = await import("node:crypto");
-	const dir = fs.mkdtempSync(path.join(os.tmpdir(), "ree-flag-file-"));
+	const dir = fs.mkdtempSync(path.join(os.tmpdir(), "r-engine-flag-file-"));
 	const { HARNESS_ENV } = await import("./harness.mjs");
 	const keys = ["R_ENGINE_PHYSICS_FLAG_FILE", `${HARNESS_ENV}_FLAG_FILE`, `${HARNESS_ENV}_FLAG_OVERRIDES`];
 	const saved = Object.fromEntries(keys.map(k => [k, process.env[k]]));
@@ -1502,7 +1502,7 @@ test("the nextgen place carries the solver property and the witness rejects the 
 	assert.throws(() => checkWitness("server", { property: "unreadable", springY: "-3.51399158e+10", streaming: false }, solvers.nextgen), /solver witness/);
 });
 
-test("a scene's security-gated members come from ree's reflection data on the classes physics scenes reach", async () => {
+test("a scene's security-gated members come from r-engine's reflection data on the classes physics scenes reach", async () => {
 	const { gatedMembers } = await import("./security.mjs");
 	assert.deepEqual(gatedMembers("local ok = pcall(function() workspace.FallenPartsDestroyHeight = -40 end)"), ["Workspace.FallenPartsDestroyHeight Write"]);
 	// Reading it is open to game scripts; File.Size and SurfaceGui.Shape share names with part members.
@@ -1879,10 +1879,10 @@ test("a loopback remote view is inferred from its lag, kept out of the exact com
 	// No measured band in a direction fails that direction's views.
 	assert.equal(scoreRemoteViews(scene, views, decoded, { server, client: late(7) }, { server: band.server, client: null }).row.status, "fail");
 	// Masking: ree's and every take's remote samples become the first take's; the rest and the original stay.
-	const ree = late(0), masked = withSamplesFrom(ree, decoded.client[0], views.remote.client, frames);
+	const rEngine = late(0), masked = withSamplesFrom(rEngine, decoded.client[0], views.remote.client, frames);
 	assert.equal(masked.items.get("Body").rows.get(20)[0], x(13));
-	assert.equal(masked.items.get("Body").rows.get(4)[0], ree.items.get("Body").rows.get(4)[0]);
-	assert.equal(ree.items.get("Body").rows.get(20)[0], x(20));
+	assert.equal(masked.items.get("Body").rows.get(4)[0], rEngine.items.get("Body").rows.get(4)[0]);
+	assert.equal(rEngine.items.get("Body").rows.get(20)[0], x(20));
 });
 
 test("a loopback row whose remote views leave their band regresses", () => {
@@ -1971,7 +1971,7 @@ test("nothing is measured on the frame clock until it has run 24 frames after th
 });
 
 test("a take is checked against the leader's frame log as soon as it finishes", async () => {
-	const root = fs.mkdtempSync(path.join(os.tmpdir(), "ree-physics-take-clock-"));
+	const root = fs.mkdtempSync(path.join(os.tmpdir(), "r-engine-physics-take-clock-"));
 	const file = path.join(root, "frames.csv");
 	try {
 		fs.writeFileSync(file, "scale,arm,-1\n");
@@ -2036,11 +2036,11 @@ test("each not-comparable change says what the groups aligned alike did", () => 
 });
 
 test("the score cache stays off where a run must score from scratch, and keys a row on everything that can change it", async () => {
-	const { reeEnvironment, sceneKey, scoreCacheOff, scorerDigest } = await import("./score-cache.mjs");
+	const { rEngineEnvironment, sceneKey, scoreCacheOff, scorerDigest } = await import("./score-cache.mjs");
 	assert.equal(scoreCacheOff({}, {}), null);
 	for (const [opts, env] of [[{}, { AV_SCORE_CACHE: "0" }], [{ ci: true }, {}], [{ capture: true }, {}], [{ perf: true }, {}],
 		[{}, { GATE_EXPLAINED: "why.txt" }], [{}, { AV_MERGE_TRAIN_CARGO_FREE: "1" }], [{}, { AV_MERGETRAIN: "1" }]]) assert.ok(scoreCacheOff(opts, env), JSON.stringify([opts, env]));
-	assert.deepEqual(reeEnvironment({ R_ENGINE_B: "2", PATH: "x", R_ENGINE_A: "1" }), [["R_ENGINE_A", "1"], ["R_ENGINE_B", "2"]]);
+	assert.deepEqual(rEngineEnvironment({ R_ENGINE_B: "2", PATH: "x", R_ENGINE_A: "1" }), [["R_ENGINE_A", "1"], ["R_ENGINE_B", "2"]]);
 
 	const scene = (name, text) => ({ name, context: "server", frames: 60, hash: "h-" + name, text });
 	const ref = (hash, archived) => ({ hash, ...(archived === undefined ? {} : { archivedFile: "object", archivedBuf: archived }) });
@@ -2070,15 +2070,15 @@ test("the score cache stays off where a run must score from scratch, and keys a 
 });
 
 test("a board scored from the score cache is byte-identical to one scored from scratch", (t) => {
-	const ree = process.env.R_ENGINE_BIN || path.join(here, "../../target/release", process.platform === "win32" ? "ree.exe" : "ree");
-	if (!fs.existsSync(ree)) return t.skip("set R_ENGINE_BIN to a built ree");
+	const rEngine = process.env.R_ENGINE_BIN || path.join(here, "../../target/release", process.platform === "win32" ? "r-engine.exe" : "r-engine");
+	if (!fs.existsSync(rEngine)) return t.skip("set R_ENGINE_BIN to a built r-engine");
 	const names = ["core-review/world-roots-client", "events/explosion-extent", "events/touch-mute", "filters/anchored-touch-tangency",
 		"nextgen-edge/density-minimum", "nextgen-edge2/recover-pose-nan", "measure-constraints/spring-rate-sweep", "shapes/cylinder-on-cylinder"];
 	const dir = fs.mkdtempSync(path.join(os.tmpdir(), "score-cache-board-"));
 	try {
 		const env = Object.fromEntries(Object.entries(process.env).filter(([k]) => !/^GATE_|^AV_MERGE_?TRAIN|^AV_SCORE_CACHE/i.test(k)));
 		const board = (arm, extra) => {
-			const run = spawnSync(process.execPath, [path.join(here, "run.mjs"), "run", "--solver", "nextgen", ...names, "--ree", ree, "--out", path.join(dir, arm)],
+			const run = spawnSync(process.execPath, [path.join(here, "run.mjs"), "run", "--solver", "nextgen", ...names, "--r-engine", rEngine, "--out", path.join(dir, arm)],
 				{ encoding: "utf8", env: { ...env, AV_SCORE_CACHE_DIR: path.join(dir, "cache"), AV_SCORE_PACK_DIR: path.join(dir, "pack"), AV_BOARD_POOL_DIR: path.join(dir, "pool"), ...extra } });
 			assert.equal(run.status, 0, run.stdout + run.stderr);
 			return { out: run.stdout, json: fs.readFileSync(path.join(dir, arm, "scoreboard.json")), md: fs.readFileSync(path.join(dir, arm, "scoreboard.md")) };
@@ -2115,21 +2115,21 @@ test("the landing canary's scene lists select existing scenes that have truth fo
 
 test("clusters group diverged rows by their first departure and count the plan's metrics", () => {
 	const row = (name, status, first, peak = 1, extra = {}) => ({ name, context: "server", status, tags: [], first, max: { position: peak }, ...extra });
-	const creep = frame => ({ side: "server", frame, label: "Box", field: "vy", ree: -0.00327082, roblox: [0, 0] });
+	const creep = frame => ({ side: "server", frame, label: "Box", field: "vy", rEngine: -0.00327082, roblox: [0, 0] });
 	const rows = [
 		row("drop/a", "diverged", creep(1)),
 		row("friction/b", "diverged", creep(1)),
 		row("fuzz/c", "diverged", creep(1)),
-		row("drop/d", "diverged", { side: "server", frame: 1, label: "Box", field: "py", ree: 0.5, roblox: [0.50000006] }, 5e-4),
+		row("drop/d", "diverged", { side: "server", frame: 1, label: "Box", field: "py", rEngine: 0.5, roblox: [0.50000006] }, 5e-4),
 		row("measure-constraints/e", "diverged", { side: "server", frame: 30, label: "Arm2", field: "pose and velocities",
-			ree: [0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0.25, 0], roblox: [[0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0.5, 0]], outside: ["wy"] }),
-		row("events/f", "diverged", { side: "server", frame: 4, label: "touch", field: "events", ree: "missing", roblox: ["began"] }),
+			rEngine: [0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0.25, 0], roblox: [[0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0.5, 0]], outside: ["wy"] }),
+		row("events/f", "diverged", { side: "server", frame: 4, label: "touch", field: "events", rEngine: "missing", roblox: ["began"] }),
 		row("gravity/g", "exact", null),
 		row("friction/h", "within-spread", null),
 	];
 	assert.equal(ulp32(1), 2 ** -23);
 	const pose = firstDeparture(rows[4]);
-	assert.deepEqual([pose.component, pose.ree, pose.studio, pose.delta], ["wy", 0.25, 0.5, -0.25]);
+	assert.deepEqual([pose.component, pose.rEngine, pose.studio, pose.delta], ["wy", 0.25, 0.5, -0.25]);
 	assert.equal(sizeClass(pose), "d >= 0.1");
 	assert.equal(sizeClass(firstDeparture(rows[3])), "1 ulp");
 	assert.equal(firstDeparture(rows[5]).delta, null);
@@ -2170,7 +2170,7 @@ test("clusters group diverged rows by their first departure and count the plan's
 });
 
 test("solve-diff --record keeps each scene's first differing stage, newest run winning, and marks a take its trace moved", () => {
-	const result = { first: { stage: "row set", what: "constraints", frame: 3, studio: 1, ree: 2 }, byStage: { "row set": 1 }, solves: [4, 4], matched: 4, differing: [{}] };
+	const result = { first: { stage: "row set", what: "constraints", frame: 3, studio: 1, rEngine: 2 }, byStage: { "row set": 1 }, solves: [4, 4], matched: 4, differing: [{}] };
 	const plain = stageEntry(result, { agreement: { compared: 2, residue: 0 }, at: "t" });
 	assert.equal(plain.stage, "row set");
 	assert.equal(plain.moved, false);
@@ -2189,7 +2189,7 @@ test("solve-diff --record keeps each scene's first differing stage, newest run w
 	fs.rmSync(dir, { recursive: true, force: true });
 });
 
-test("solve-diff aligns Studio's and ree's solver traces and names the first stage where a solve differs", () => {
+test("solve-diff aligns Studio's and r-engine's solver traces and names the first stage where a solve differs", () => {
 	const flog = (solve, dt, its, end, extra = {}) => [
 		`1 4 x,6,Info [FLog::PrimalConvergenceTrace] primal_trace ${JSON.stringify({ ev: "step", solve, island: 0, dt, bodies: 1, constraints: 4, rows: { linear: 12, angular: 0, unilateral: 4 }, ...extra })}`,
 		`1 4 x,6,Info [FLog::PrimalConvergenceTrace] primal_trace ${JSON.stringify({ ev: "stage", solve, island: 0, stage: "velocity", budgets: { al: its.length, newton: 1, linear: 30 } })}`,
@@ -2199,36 +2199,36 @@ test("solve-diff aligns Studio's and ree's solver traces and names the first sta
 		]),
 		`1 4 x,6,Info [FLog::PrimalConvergenceTrace] primal_trace ${JSON.stringify({ ev: "step_end", solve, island: 0, max_speed: [end, 0], max_position_correction: [0, 0], max_displacement: [end * dt, 0] })}`,
 	];
-	const ree = (f, solve, dt, its, end, extra = {}) => JSON.stringify({ solver: "nextgen", f, phase: 0, solve, island: 0, dt, bodies: 1, constraints: 4,
+	const rEngine = (f, solve, dt, its, end, extra = {}) => JSON.stringify({ solver: "nextgen", f, phase: 0, solve, island: 0, dt, bodies: 1, constraints: 4,
 		rows: { linear: 12, angular: 0, unilateral: 4 }, stages: { velocity: { budgets: { al: its.length || 2, newton: 1, linear: 30 },
 			its: its.map(([ib, ia, ab, aa], d) => ({ al: d, newton: { linear_solver: "Direct_BlockDiagonal", iterations: 0 }, obj: { inertial_term_before: ib, inertial_term_after: ia, constraint_al_before: ab, constraint_al_after: aa } })) } },
 		end: { maxSpeed: end, maxCorr: 0, maxDisp: end * dt }, ...extra });
 	const its = [[1, 2, 3, 4], [2, 2.5, 4, 1]];
 	const studio = ["PHX s take 0 attempt 1 PRE 1 0.5", ...flog(2, 1 / 240, its, 1), ...flog(3, 1 / 240, its, 1.5), "PHX s take 0 attempt 1 POST 1 0.5 0.008",
 		"PHX s take 0 attempt 1 PRE 2 0.508", ...flog(4, 1 / 240, its, 2)].join("\n");
-	const same = [ree(1, 0, 1 / 240, its, 1), ree(1, 1, 1 / 240, its, 1.5), ree(2, 2, 1 / 240, its, 2)].join("\n");
+	const same = [rEngine(1, 0, 1 / 240, its, 1), rEngine(1, 1, 1 / 240, its, 1.5), rEngine(2, 2, 1 / 240, its, 2)].join("\n");
 	const S = parseStudioTrace(studio);
 	assert.deepEqual(S.map(s => [s.frame, s.solve, s.its.length, s.end.maxSpeed]), [[1, 2, 2, 1], [1, 3, 2, 1.5], [2, 4, 2, 2]]);
-	const agree = solveDiff(S, parseReeTrace(same));
+	const agree = solveDiff(S, parseREngineTrace(same));
 	assert.equal(agree.first, null);
 	assert.equal(agree.matched, 3);
 	assert.match(diffText(agree), /No difference/);
-	const stageOf = reeText => solveDiff(S, parseReeTrace(reeText)).first;
-	assert.equal(stageOf([ree(1, 0, 1 / 240, [[1.1, 2, 3, 4], its[1]], 1), ree(1, 1, 1 / 240, its, 1.5), ree(2, 2, 1 / 240, its, 2)].join("\n")).stage, "start state");
-	assert.equal(stageOf([ree(1, 0, 1 / 240, [[1, 2, 3.5, 4], its[1]], 1), ree(1, 1, 1 / 240, its, 1.5), ree(2, 2, 1 / 240, its, 2)].join("\n")).stage, "constraint start");
+	const stageOf = rEngineText => solveDiff(S, parseREngineTrace(rEngineText)).first;
+	assert.equal(stageOf([rEngine(1, 0, 1 / 240, [[1.1, 2, 3, 4], its[1]], 1), rEngine(1, 1, 1 / 240, its, 1.5), rEngine(2, 2, 1 / 240, its, 2)].join("\n")).stage, "start state");
+	assert.equal(stageOf([rEngine(1, 0, 1 / 240, [[1, 2, 3.5, 4], its[1]], 1), rEngine(1, 1, 1 / 240, its, 1.5), rEngine(2, 2, 1 / 240, its, 2)].join("\n")).stage, "constraint start");
 	// The AL term after the Newton step, then the dual update as the next iteration's before; the last iteration counts too.
-	const later = stageOf([ree(1, 0, 1 / 240, its, 1), ree(1, 1, 1 / 240, [[1, 2, 3, 4.01], its[1]], 1.5), ree(2, 2, 1 / 240, its, 2)].join("\n"));
-	assert.deepEqual([later.stage, later.what, later.reeSolve], ["iteration 0", "AL term after the Newton step", "1:0"]);
-	const update = stageOf([ree(1, 0, 1 / 240, its, 1), ree(1, 1, 1 / 240, [its[0], [2, 2.5, 4.01, 1]], 1.5), ree(2, 2, 1 / 240, its, 2)].join("\n"));
+	const later = stageOf([rEngine(1, 0, 1 / 240, its, 1), rEngine(1, 1, 1 / 240, [[1, 2, 3, 4.01], its[1]], 1.5), rEngine(2, 2, 1 / 240, its, 2)].join("\n"));
+	assert.deepEqual([later.stage, later.what, later.rEngineSolve], ["iteration 0", "AL term after the Newton step", "1:0"]);
+	const update = stageOf([rEngine(1, 0, 1 / 240, its, 1), rEngine(1, 1, 1 / 240, [its[0], [2, 2.5, 4.01, 1]], 1.5), rEngine(2, 2, 1 / 240, its, 2)].join("\n"));
 	assert.deepEqual([update.stage, update.what], ["iteration 0", "AL term after the dual update"]);
-	assert.equal(stageOf([ree(1, 0, 1 / 240, its, 1), ree(1, 1, 1 / 240, [its[0], [2, 2.5, 4, 1.01]], 1.5), ree(2, 2, 1 / 240, its, 2)].join("\n")).stage, "iteration 1");
-	assert.equal(stageOf([ree(1, 0, 1 / 240, its, 1), ree(1, 1, 1 / 120, its, 1.5), ree(2, 2, 1 / 240, its, 2)].join("\n")).stage, "rate");
-	assert.equal(stageOf([ree(1, 0, 1 / 240, its, 1), ree(1, 1, 1 / 240, its, 1.5, { bodies: 2 }), ree(2, 2, 1 / 240, its, 2)].join("\n")).stage, "row set");
-	const dropped = solveDiff(S, parseReeTrace([ree(1, 0, 1 / 240, its, 1), ree(2, 2, 1 / 240, its, 2)].join("\n")));
-	assert.deepEqual([dropped.first.stage, dropped.first.studioSolve, dropped.matched], ["missing in ree", "3:0", 2]);
-	const extra = solveDiff(S, [...parseReeTrace(same), { ...parseReeTrace(same)[0], solve: 9, constraints: 0, prescribedRows: 2, bodies: 3 }]);
+	assert.equal(stageOf([rEngine(1, 0, 1 / 240, its, 1), rEngine(1, 1, 1 / 240, [its[0], [2, 2.5, 4, 1.01]], 1.5), rEngine(2, 2, 1 / 240, its, 2)].join("\n")).stage, "iteration 1");
+	assert.equal(stageOf([rEngine(1, 0, 1 / 240, its, 1), rEngine(1, 1, 1 / 120, its, 1.5), rEngine(2, 2, 1 / 240, its, 2)].join("\n")).stage, "rate");
+	assert.equal(stageOf([rEngine(1, 0, 1 / 240, its, 1), rEngine(1, 1, 1 / 240, its, 1.5, { bodies: 2 }), rEngine(2, 2, 1 / 240, its, 2)].join("\n")).stage, "row set");
+	const dropped = solveDiff(S, parseREngineTrace([rEngine(1, 0, 1 / 240, its, 1), rEngine(2, 2, 1 / 240, its, 2)].join("\n")));
+	assert.deepEqual([dropped.first.stage, dropped.first.studioSolve, dropped.matched], ["missing in r-engine", "3:0", 2]);
+	const extra = solveDiff(S, [...parseREngineTrace(same), { ...parseREngineTrace(same)[0], solve: 9, constraints: 0, prescribedRows: 2, bodies: 3 }]);
 	assert.match(extra.differing.find(d => d.stage === "missing in Studio").what, /3 bodies, 0 constraints and 2 Prescribed rows Studio applies as forces/);
-	const float32 = stageOf([ree(1, 0, 1 / 240, [], 1), ree(1, 1, 1 / 240, [], 1.25), ree(2, 2, 1 / 240, its, 2)].join("\n"));
+	const float32 = stageOf([rEngine(1, 0, 1 / 240, [], 1), rEngine(1, 1, 1 / 240, [], 1.25), rEngine(2, 2, 1 / 240, its, 2)].join("\n"));
 	assert.deepEqual([float32.stage, float32.what, float32.float32], ["step end (float32 solve)", "maxDisp", true]);
 	assert.ok(close(0.00416666688, 1 / 240) && !close(1, 1.00001));
 });
@@ -2284,34 +2284,34 @@ test("solve-diff pairs a solve one side lacks as a gap, and its CLI reads frame 
 	const solve = (solve, constraints, frame = 1, bodies = 2) => ({ frame, solve, island: 0, dt: 1 / 240, bodies, constraints, rows: { linear: 3 * constraints, angular: 0, unilateral: constraints }, its: [], end: null });
 	// Studio has an extra solve in the middle: the others pair with their own kind, the extra one is the gap.
 	const studio = [solve(1, 18), solve(2, 17), solve(3, 16), solve(4, 15), solve(5, 14)];
-	const ree = [solve(0, 18), solve(1, 16), solve(2, 15), solve(3, 14)];
-	const result = solveDiff(studio, ree);
-	assert.deepEqual([result.matched, result.first.stage, result.first.studioSolve], [4, "missing in ree", "2:0"]);
+	const rEngine = [solve(0, 18), solve(1, 16), solve(2, 15), solve(3, 14)];
+	const result = solveDiff(studio, rEngine);
+	assert.deepEqual([result.matched, result.first.stage, result.first.studioSolve], [4, "missing in r-engine", "2:0"]);
 	// Strangers at the end: the gap goes last, so the first difference is the first real one.
 	const tail = solveDiff([solve(1, 18), solve(2, 9)], [solve(0, 18)]);
-	assert.deepEqual([tail.matched, tail.first.stage, tail.first.studioSolve], [1, "missing in ree", "2:0"]);
+	assert.deepEqual([tail.matched, tail.first.stage, tail.first.studioSolve], [1, "missing in r-engine", "2:0"]);
 	// Frames anchor the alignment when the traces share them.
 	const anchored = solveDiff([solve(1, 18, 1), solve(2, 18, 2)], [solve(0, 18, 2), solve(1, 18, 3)]);
 	assert.equal(anchored.anchored, true);
-	assert.deepEqual(anchored.differing.map(d => d.stage), ["missing in ree", "missing in Studio"]);
-	assert.match(diffText(anchored, { all: true }), /Studio frame 1 \(Studio solve 1:0, ree solve -\): missing in ree/);
+	assert.deepEqual(anchored.differing.map(d => d.stage), ["missing in r-engine", "missing in Studio"]);
+	assert.match(diffText(anchored, { all: true }), /Studio frame 1 \(Studio solve 1:0, r-engine solve -\): missing in r-engine/);
 	// A solve on one side only is named by its cause: ree wakes the island a frame late, Studio puts it to sleep first.
 	assert.deepEqual(anchored.differing.map(d => d.cause), ["wake", "sleep"]);
-	assert.match(anchored.differing[0].what, /wake: ree first solves an island of 2 bodies at frame 2$/);
+	assert.match(anchored.differing[0].what, /wake: r-engine first solves an island of 2 bodies at frame 2$/);
 	assert.match(anchored.differing[1].what, /sleep: Studio last solves an island of 2 bodies at frame 2$/);
 	const gap = solveDiff([1, 2, 3, 4].map(f => solve(f, 6, f)), [solve(1, 6, 1), solve(2, 6, 4)]);
 	assert.deepEqual(gap.differing.map(d => [d.studioFrame, d.cause]), [[2, "sleep"], [3, "sleep"]]);
-	assert.match(gap.first.what, /ree solves no island of 2 bodies from frame 2 to 3$/);
+	assert.match(gap.first.what, /r-engine solves no island of 2 bodies from frame 2 to 3$/);
 	// ree splits Studio's 3-body island into 2 + 1; ree steps an island once where Studio steps it twice.
 	const split = solveDiff([solve(1, 6, 1, 3), solve(2, 6, 2, 3)], [solve(1, 6, 1, 3), solve(2, 3, 2, 2), solve(3, 1, 2, 1)]);
 	assert.deepEqual(split.differing.map(d => [d.stage, d.cause ?? null]), [["row set", null], ["missing in Studio", "island split"]]);
 	assert.match(split.differing[1].what, /island split: Studio solves those 3 bodies as 3 that frame, not 2 \+ 1$/);
 	// Not a split when the two sides' islands that frame hold different bodies (2 + 4 against 5).
 	const unrelated = solveDiff([{ ...solve(1, 6, 1), bodies: 2 }, { ...solve(1, 6, 1, 4), island: 1 }], [solve(1, 6, 1, 5)]);
-	assert.deepEqual(unrelated.differing.filter(d => d.stage === "missing in ree").map(d => d.cause ?? null), [null]);
+	assert.deepEqual(unrelated.differing.filter(d => d.stage === "missing in r-engine").map(d => d.cause ?? null), [null]);
 	const substeps = solveDiff([solve(1, 6, 1), solve(2, 6, 1), solve(3, 6, 2)], [solve(1, 6, 1), solve(2, 6, 2)]);
 	assert.deepEqual(substeps.differing.map(d => d.cause), ["substeps"]);
-	assert.match(substeps.first.what, /substeps: ree solves an island of 2 bodies in 1 steps that frame, not 2$/);
+	assert.match(substeps.first.what, /substeps: r-engine solves an island of 2 bodies in 1 steps that frame, not 2$/);
 	// Two islands of as many bodies in one step, one of them missing: a sleeping island, not a substep.
 	const twin = f => [solve(f, 6, f), { ...solve(f, 6, f), island: 1 }];
 	const asleep = solveDiff([1, 2, 3].flatMap(twin), [...twin(1), ...twin(2), solve(3, 6, 3)]);
@@ -2320,21 +2320,21 @@ test("solve-diff pairs a solve one side lacks as a gap, and its CLI reads frame 
 	const frames = list => list.map(f => solve(f, 6, f));
 	const late = solveDiff(frames([1, 2, 3, 7, 8, 9]), frames([1, 2, 3, 9]));
 	assert.deepEqual(late.differing.map(d => [d.studioFrame, d.cause]), [[7, "wake"], [8, "wake"]]);
-	assert.match(late.first.what, /wake: ree wakes an island of 2 bodies only at frame 9$/);
+	assert.match(late.first.what, /wake: r-engine wakes an island of 2 bodies only at frame 9$/);
 	// The cause reads the whole traces, so --frames does not change it.
 	const gapped = [frames([...Array(20).keys()].map(i => i + 1)), frames([1, 2, 3, 4, 5, 6, 7, 8, 9, 15, 16, 17, 18, 19, 20])];
 	const whole = solveDiff(...gapped).differing, windowed = solveDiff(...gapped, { from: 10, to: 12 }).differing;
 	assert.deepEqual(windowed.map(d => d.what), whole.filter(d => d.studioFrame >= 10 && d.studioFrame <= 12).map(d => d.what));
-	assert.match(windowed[0].what, /sleep: ree solves no island of 2 bodies from frame 10 to 14$/);
+	assert.match(windowed[0].what, /sleep: r-engine solves no island of 2 bodies from frame 10 to 14$/);
 	// Without shared frames the cause is left out: frames on the two sides mean different moments.
 	const unanchored = solveDiff([solve(1, 18, 1), solve(2, 9, 2)], [solve(0, 18, 5)]);
-	assert.deepEqual([unanchored.anchored, unanchored.first.stage, unanchored.first.cause], [false, "missing in ree", undefined]);
+	assert.deepEqual([unanchored.anchored, unanchored.first.stage, unanchored.first.cause], [false, "missing in r-engine", undefined]);
 	assert.deepEqual([parseArgs(["a", "--frames", "10-"]).from, parseArgs(["a", "--frames", "10-"]).to], [10, Infinity]);
 	assert.deepEqual([parseArgs(["a", "--frames", "7"]).from, parseArgs(["a", "--frames", "7"]).to], [7, 7]);
 	assert.deepEqual([parseArgs(["a", "--frames", "-4"]).from, parseArgs(["a", "--frames", "-4"]).to], [-Infinity, 4]);
 	assert.throws(() => parseArgs(["a", "--tol", "abc"]), /--tol/);
 	assert.throws(() => parseArgs(["a", "--frames", "x"]), /--frames/);
-	assert.throws(() => parseArgs(["a", "--ree"]), /needs a value/);
+	assert.throws(() => parseArgs(["a", "--r-engine"]), /needs a value/);
 	// The replay of a traced take runs on the take's own cadence, at its world phase, with the witness.
 	const replay = takeReplay({ name: "g/s", context: "server", frames: 3 }, { clock: "normal", cadence: { server: { dt: [0.0083333, 0.0666667, 0.0166667] } },
 		birth: { server: { setupPosts: 0, born: { p: [0, 32, 0] } } }, traceBirth: { worldPhase: 1 } });
@@ -2342,16 +2342,16 @@ test("solve-diff pairs a solve one side lacks as a gap, and its CLI reads frame 
 	assert.throws(() => takeReplay({ context: "server" }, { cadence: { server: { dt: [0.01] } }, birth: { server: { setupPosts: 2 } } }), /setup frame/);
 });
 
-test("solve-diff pairs a frame's islands by mass before shape, and leaves ree's Prescribed rows out of its counts", () => {
+test("solve-diff pairs a frame's islands by mass before shape, and leaves r-engine's Prescribed rows out of its counts", () => {
 	const isl = (solve, mass, constraints, bodies = 2) => ({ frame: 1, solve, island: 0, dt: 1 / 240, bodies, constraints, mass: { total: mass, min: mass / bodies, max: mass / bodies },
 		rows: { linear: 3 * constraints, angular: 0, unilateral: 0 }, its: [], end: null });
 	// Studio solves the heavy island first, ree last; by order the shapes would pair the wrong islands.
 	const studio = [isl(10, 22.881, 5, 3), isl(11, 1.4, 1), isl(12, 2.8, 2)];
-	const ree = [isl(0, 1.4, 1), isl(1, 2.8, 2), isl(2, 22.881000001, 6, 3)];
-	const pairs = pairFrame(studio, ree);
+	const rEngine = [isl(0, 1.4, 1), isl(1, 2.8, 2), isl(2, 22.881000001, 6, 3)];
+	const pairs = pairFrame(studio, rEngine);
 	assert.deepEqual(pairs.map(([s, r]) => [s.solve, r.solve]), [[10, 2], [11, 0], [12, 1]], "in Studio's order, each with its own mass");
-	const result = solveDiff(studio, ree);
-	assert.deepEqual([result.first.studioSolve, result.first.what, result.first.studio, result.first.ree], ["10:0", "constraints", 5, 6]);
+	const result = solveDiff(studio, rEngine);
+	assert.deepEqual([result.first.studioSolve, result.first.what, result.first.studio, result.first.rEngine], ["10:0", "constraints", 5, 6]);
 	// Substeps of one island pair in order; a mass only one side has goes through the shape alignment.
 	const sub = pairFrame([isl(1, 4, 1), isl(2, 4, 2)], [isl(0, 4, 1), isl(1, 4, 2), isl(2, 9, 1)]);
 	assert.deepEqual(sub.map(([s, r]) => [s?.solve ?? null, r?.solve ?? null]), [[1, 0], [2, 1], [null, 2]]);
@@ -2376,21 +2376,21 @@ test("solve-diff pairs a frame's islands by mass before shape, and leaves ree's 
 	const rowList = [row("Normal", null, 0, false), row("Tangent", null, 0, false), row("TangentSecond", null, 0, false),
 		row("Bounded", "4:0", 0, true), row("Bounded", "4:0", 0, true), row("Bounded", "4:0", 1, true, true),
 		row("Prescribed", "7:0", 0, true, true), row("Force", "8:0", 0, true)];
-	assert.deepEqual(reeCounts(rowList), { constraints: 4, rows: { linear: 6, angular: 1, unilateral: 1 }, prescribedRows: 1 });
+	assert.deepEqual(rEngineCounts(rowList), { constraints: 4, rows: { linear: 6, angular: 1, unilateral: 1 }, prescribedRows: 1 });
 	// A joint's one-sided row is unilateral only with a finite bound: a winch's row counts (loaded-winch: 3 for 3 winches),
 	// a taut rope's does not (cradle-tangent-start).
 	const oneSided = (owner, hi) => ({ ...row("Normal", owner, 0, true), hi });
-	assert.deepEqual(reeCounts([oneSided("5:0", 416.7), oneSided("6:0", null)]).rows, { linear: 2, angular: 0, unilateral: 1 });
+	assert.deepEqual(rEngineCounts([oneSided("5:0", 416.7), oneSided("6:0", null)]).rows, { linear: 2, angular: 0, unilateral: 1 });
 	const step = (extra) => JSON.stringify({ solver: "nextgen", f: 1, phase: 0, solve: 0, island: 0, dt: 1 / 240, bodies: 2, constraints: 5,
 		rows: { linear: 6, angular: 2, unilateral: 1 }, mass: { total: 1, min: 0.5, max: 0.5 }, stages: {}, ...extra });
-	const [listed] = parseReeTrace(step({ rowList }));
+	const [listed] = parseREngineTrace(step({ rowList }));
 	assert.deepEqual([listed.constraints, listed.rows, listed.prescribedRows], [4, { linear: 6, angular: 1, unilateral: 1 }, 1]);
-	assert.equal(parseReeTrace(step({ rowList: [oneSided("5:0", 416.7), oneSided("6:0", null), row("Normal", "7:0", 0, false)] }))[0].limitRows, 2,
+	assert.equal(parseREngineTrace(step({ rowList: [oneSided("5:0", 416.7), oneSided("6:0", null), row("Normal", "7:0", 0, false)] }))[0].limitRows, 2,
 		"--skip-limit-al counts a joint's one-sided rows, not a contact's");
 	const rocket = { ...isl(0, 1, 1), its: [{ inertialBefore: 1e-9 }], prescribedRows: 2 };
-	assert.match(solveDiff([{ ...isl(1, 1, 1), its: [{ inertialBefore: 27.2 }] }], [rocket]).first.what, /ree solves 2 Prescribed rows Studio applies as forces/);
-	const [unlisted] = parseReeTrace(step({}));
-	assert.deepEqual([unlisted.constraints, unlisted.prescribedRows], [5, null], "a step without its rows keeps ree's counts");
+	assert.match(solveDiff([{ ...isl(1, 1, 1), its: [{ inertialBefore: 27.2 }] }], [rocket]).first.what, /r-engine solves 2 Prescribed rows Studio applies as forces/);
+	const [unlisted] = parseREngineTrace(step({}));
+	assert.deepEqual([unlisted.constraints, unlisted.prescribedRows], [5, null], "a step without its rows keeps r-engine's counts");
 	assert.equal(unlisted.limitRows, null, "a step without its rows never skips its AL terms");
 });
 
@@ -2786,7 +2786,7 @@ test("a board waits for an exclusive timing session running or next in the queue
 		"an exclusive session goes before a shared one waiting for RAM");
 	assert.deepEqual(exclusiveSession(status({ queue: [ticket("playx-1", "PLAY-X timing")] })), { kind: "sim", who: "playx-1", reason: "PLAY-X timing", state: "next in the queue" });
 	assert.deepEqual(exclusiveSession(status({}, { holder: ticket("studio-1", "fps") })), { kind: "studio", who: "studio-1", reason: "fps", state: "running" });
-	assert.equal(exclusiveSession(status({}, { holder: { who: "rur", pid: 1 } })), null, "a Studio holder without a timing reason");
+	assert.equal(exclusiveSession(status({}, { holder: { who: "r-interface", pid: 1 } })), null, "a Studio holder without a timing reason");
 	assert.equal(exclusiveSession(null), null);
 
 	assert.equal(yieldOff({}, {}), null);
@@ -2797,7 +2797,7 @@ test("a board waits for an exclusive timing session running or next in the queue
 	assert.equal(yieldOff({}, { AV_MERGETRAIN: "1" }), "merge train or gate", "exclusive sessions wait for train work");
 	assert.equal(yieldOff({}, { CI: "true" }), "CI");
 	assert.equal(yieldOff({ ci: true }, {}), "--ci");
-	assert.equal(yieldOff({}, { CARGO_MANIFEST_DIR: "ree" }), "started by cargo", "the train's land runs a board from cargo test");
+	assert.equal(yieldOff({}, { CARGO_MANIFEST_DIR: "r-engine" }), "started by cargo", "the train's land runs a board from cargo test");
 	assert.equal(sessionYield({ "ignore-exclusive": true }, { env: {}, read: () => status() }), null);
 
 	// Held while the session runs; one line when the wait starts and one when it ends; a status it cannot read holds nothing.

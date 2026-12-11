@@ -41,7 +41,7 @@ const exists = fs.existsSync;
 const realRoot = fs.realpathSync(root);
 function localPath(file) {
 	const relative = path.relative(root, file);
-	if (relative === ".." || relative.startsWith(".." + path.sep) || path.isAbsolute(relative)) throw new Error("Outside the ree checkout: " + file);
+	if (relative === ".." || relative.startsWith(".." + path.sep) || path.isAbsolute(relative)) throw new Error("Outside the r-engine checkout: " + file);
 	let parent = file;
 	while (!exists(parent)) parent = path.dirname(parent);
 	const expected = path.join(realRoot, path.relative(root, parent));
@@ -56,7 +56,7 @@ export const runnerVersion = hash([...runnerModules, "prelude.luau", "scene-clea
 
 async function withLock(key, operation) {
 	const id = hash(key).slice(0, 16);
-	const socket = process.platform === "win32" ? "\\\\.\\pipe\\ree-physics-fuzz-" + id : path.join(os.tmpdir(), `ree-physics-fuzz-${id}.sock`);
+	const socket = process.platform === "win32" ? "\\\\.\\pipe\\r-engine-physics-fuzz-" + id : path.join(os.tmpdir(), `r-engine-physics-fuzz-${id}.sock`);
 	const lock = net.createServer(connection => connection.destroy());
 	await new Promise((resolve, reject) => {
 		lock.once("error", err => reject(err.code === "EADDRINUSE" ? new Error("Another physics fuzz runner is active") : err));
@@ -81,7 +81,7 @@ function call(args, options, allowRows = false) {
 		TEMP: options.tmp, TMP: options.tmp, TMPDIR: options.tmp };
 	for (const key of clockKeys) delete env[key];
 	Object.assign(env, options.clockInputs);
-	const proc = spawnSync(process.execPath, ["tools/physics/run.mjs", ...args, "--ree", options.ree], {
+	const proc = spawnSync(process.execPath, ["tools/physics/run.mjs", ...args, "--r-engine", options.rEngine], {
 		cwd: root, windowsHide: true, stdio: "inherit", env,
 	});
 	if (proc.error || proc.signal || (proc.status !== 0 && !(allowRows && proc.status === 1)))
@@ -118,9 +118,9 @@ function staged(work) {
 }
 
 export class Harness {
-	constructor(out, ree, allowLegacy, raw, batch = 24) {
+	constructor(out, rEngine, allowLegacy, raw, batch = 24) {
 		this.out = path.resolve(out);
-		this.ree = path.resolve(ree);
+		this.rEngine = path.resolve(rEngine);
 		this.raw = path.resolve(raw || path.join(this.out, "raw"));
 		this.tmp = path.join(this.out, "tmp");
 		this.batch = batch;
@@ -128,7 +128,7 @@ export class Harness {
 		this.clockInputs = Object.fromEntries(clockKeys.filter(key => process.env[key]?.trim()).map(key => [key, process.env[key].trim()]));
 		const phase = Object.keys(this.clockInputs).length ? hash(JSON.stringify(this.clockInputs)) : "";
 		this.campaign = phase ? path.join(this.out, "clock", phase) : this.out;
-		this.cacheKey = hash(fs.readFileSync(this.ree)) + "-" + runnerVersion + (phase ? "-" + phase : "");
+		this.cacheKey = hash(fs.readFileSync(this.rEngine)) + "-" + runnerVersion + (phase ? "-" + phase : "");
 		this.dir = path.join(this.out, "scores", this.cacheKey);
 		for (const p of [this.raw, this.tmp, this.dir, this.campaign, path.join(this.out, "inputs"), path.join(this.out, "fixtures")]) fs.mkdirSync(p, { recursive: true });
 	}

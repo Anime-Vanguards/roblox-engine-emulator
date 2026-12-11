@@ -30,7 +30,7 @@ function latestRelease(commit, run) {
 
 // The canary's asset names, ree-canary-<os>-<arch>.zip, the same from one build to the next
 export function canaryAssets() {
-	return Object.entries(PLATFORMS).map(([os, { arch }]) => `ree-canary-${os}-${arch}.zip`);
+	return Object.entries(PLATFORMS).map(([os, { arch }]) => `r-engine-canary-${os}-${arch}.zip`);
 }
 
 // The canary's notes: the commit, when the run that built its zips started (`built`, an ISO time), the commits since
@@ -84,16 +84,16 @@ export function notes(releaseVersion, run = command, corrected = corrections()) 
 	const commit = run("git", ["rev-parse", `${tag}^{commit}`]).trim();
 	const changes = changeList(tag, previousRelease(tag, run), run, corrected);
 	return [
-		`# ree ${tag}`,
+		`# r-engine ${tag}`,
 		"",
 		changes,
 		"",
 		"## Installing",
 		"",
-		"Download the zip for your platform and put ree on PATH, or add this to rokit.toml:",
+		"Download the zip for your platform and put r-engine on PATH, or add this to rokit.toml:",
 		"",
 		`${FENCE}toml`,
-		`ree = "${REPOSITORY}@${releaseVersion}"`,
+		`r-engine = "${REPOSITORY}@${releaseVersion}"`,
 		FENCE,
 		"",
 		"Use rokit 1.0 or later on Linux and macOS; rokit 0.2.x cannot select the differently named executable there.",

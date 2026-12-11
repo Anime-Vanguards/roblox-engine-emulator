@@ -33,7 +33,7 @@ function timingLaneLauncher() {
 
 export function timingLaneNotice() {
 	return timingLaneLauncher()
-		? `Timing each ree run on the timing lane (one core, kept clear of other work). Times are as measured, with the time at a ${referenceClockGhz} GHz core clock beside them when the lane read the clock. A ratio needs that core reserved and quiet, whatever the host load.`
+		? `Timing each r-engine run on the timing lane (one core, kept clear of other work). Times are as measured, with the time at a ${referenceClockGhz} GHz core clock beside them when the lane read the clock. A ratio needs that core reserved and quiet, whatever the host load.`
 		: `Timing without a reserved core; a ratio needs host CPU under ${heavyCpuPercent}%.`;
 }
 
@@ -62,13 +62,13 @@ function cpuSnapshot() {
 
 // Scope the worker setting to this synchronous timing launch. Parity and Studio inherit their original environment.
 // `run` gets a function that puts a command on the timing lane: spawnSync(...lane(ree, args), options).
-export function measureRee(run) {
+export function measureREngine(run) {
 	const previous = process.env.RAYON_NUM_THREADS;
 	const launcher = timingLaneLauncher();
 	process.env.RAYON_NUM_THREADS = "1";
 	try {
 		for (let retries = 0; ; retries++) {
-			const report = path.join(os.tmpdir(), `ree-timing-lane-${process.pid}-${laneSequence++}.json`);
+			const report = path.join(os.tmpdir(), `r-engine-timing-lane-${process.pid}-${laneSequence++}.json`);
 			let onLane = false;
 			const lane = (command, args) => {
 				if (!launcher) return [command, args];

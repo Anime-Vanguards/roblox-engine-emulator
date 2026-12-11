@@ -62,8 +62,8 @@ jobs:
           shared-key: test
           save-if: false
           env-vars: INCLUDE
-      - name: Build ree
-        run: cargo build --release --locked --bin ree
+      - name: Build r-engine
+        run: cargo build --release --locked --bin r-engine
       - name: Compile cache statistics
         if: ${{ !cancelled() }}
         run: node tools/ci/compile-cache.mjs stop
@@ -74,7 +74,7 @@ jobs:
           TEMP: ${{ runner.temp }}
           TMP: ${{ runner.temp }}
         run: |
-          node tools/physics/run.mjs run --solver nextgen --ree target/release/ree.exe --out "${{ runner.temp }}/physics-corpus"
+          node tools/physics/run.mjs run --solver nextgen --r-engine target/release/r-engine.exe --out "${{ runner.temp }}/physics-corpus"
           if (-not (Test-Path "${{ runner.temp }}/physics-corpus/scoreboard.json")) { Write-Error "the scorer wrote no scoreboard"; exit 1 }
           exit 0
       # The fluid board: the scenes with truth captured under FluidForces = Experimental, scored under that profile.
@@ -83,7 +83,7 @@ jobs:
           TEMP: ${{ runner.temp }}
           TMP: ${{ runner.temp }}
         run: |
-          node tools/physics/run.mjs run --solver nextgen --fluid-forces Experimental --ree target/release/ree.exe --out "${{ runner.temp }}/physics-corpus/fluid"
+          node tools/physics/run.mjs run --solver nextgen --fluid-forces Experimental --r-engine target/release/r-engine.exe --out "${{ runner.temp }}/physics-corpus/fluid"
           if (-not (Test-Path "${{ runner.temp }}/physics-corpus/fluid/scoreboard.json")) { Write-Error "the scorer wrote no fluid scoreboard"; exit 1 }
           exit 0
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2

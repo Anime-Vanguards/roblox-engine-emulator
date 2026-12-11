@@ -1,4 +1,4 @@
-//! The recording handed over as it is made, for a renderer that draws the world while it runs (roblox-ui-renderer's play
+//! The recording handed over as it is made, for a renderer that draws the world while it runs (r-interface's play
 //! window): [`Recorder::stream`] or [`Recorder::stream_with`] before the first sample, then [`Recorder::take`] or
 //! [`Recorder::take_typed`] after a sample hands over what the samples since the last take added, in the recording's own forms.
 //!
@@ -1287,7 +1287,7 @@ fn fragment(inner: &Inner, stream: &mut Stream, from: usize, to: usize) -> (Opti
     match rbx_binary::to_writer(&mut bytes, &dom, &roots) {
         Ok(()) => (Some(bytes), parents, completed),
         Err(error) => {
-            eprintln!("ree: the streamed scene could not be written: {error}");
+            eprintln!("r-engine: the streamed scene could not be written: {error}");
             (None, Vec::new(), completed)
         }
     }

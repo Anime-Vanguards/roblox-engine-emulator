@@ -1,14 +1,14 @@
-"""Prices from the parity bench: what each engine call and each kind of Luau work should cost on ree's work clock.
+"""Prices from the parity bench: what each engine call and each kind of Luau work should cost on r-engine's work clock.
 
-    python -I tools/cost-parity/fit.py residuals ree.json engine.json [engine2.json ...] [--family write]
-    python -I tools/cost-parity/fit.py luau ree.json engine.json [...] [--native] [--free key,key]
-    python -I tools/cost-parity/fit.py library ree.json engine.json [...]
-    python -I tools/cost-parity/fit.py sizes ree.json engine.json [...] [--free key,key]
+    python -I tools/cost-parity/fit.py residuals r-engine.json engine.json [engine2.json ...] [--family write]
+    python -I tools/cost-parity/fit.py luau r-engine.json engine.json [...] [--native] [--free key,key]
+    python -I tools/cost-parity/fit.py library r-engine.json engine.json [...]
+    python -I tools/cost-parity/fit.py sizes r-engine.json engine.json [...] [--free key,key]
 
-`ree.json` is `parity.py ree` output: every row carries the VM's counts of one round (R_ENGINE_WORK_COUNTERS=1). The Luau part of
+`r-engine.json` is `parity.py r-engine` output: every row carries the VM's counts of one round (R_ENGINE_WORK_COUNTERS=1). The Luau part of
 a row is those counts at src/cost.rs's Luau prices (mirrored below; keep them equal); the rest of the engine's time is what the
 engine calls of the row cost, so `residuals` prints, per row, the engine call's price that would make the row exact beside what
-ree charges now. `luau` fits the price of each kind of instruction (CLASSES) on the `lang` rows, interpreted, or the `native`
+r-engine charges now. `luau` fits the price of each kind of instruction (CLASSES) on the `lang` rows, interpreted, or the `native`
 rows with --native (and with --free, those prices too), `library` the library's prices (LIBRARY) on the `lib` rows, and `sizes` the
 prices of work that grows with a call's input (SIZES: elements scanned and moved, string bytes, pattern steps, buffer bytes,
 allocated bytes and large blocks, JSON text and values; the collector's price an object is held, from its measured share) on the
@@ -171,27 +171,27 @@ def luau_part(work, n, interpreted=INTERPRETED, native=NATIVE, prices=LUAU, f=No
 FASTEST = False
 
 
-def rows_of(path_ree, paths_engine, family=None):
-    ree = parity.load(path_ree)[0]
+def rows_of(path_r_engine, paths_engine, family=None):
+    r_engine = parity.load(path_r_engine)[0]
     engines = [run for path in paths_engine for run in parity.load(path)]
-    rows = parity.compare(ree, engines, family, fastest=FASTEST)
-    n_of = {row["name"]: row["n"] for row in ree["rows"]}
+    rows = parity.compare(r_engine, engines, family, fastest=FASTEST)
+    n_of = {row["name"]: row["n"] for row in r_engine["rows"]}
     for row in rows:
         row["n"] = n_of[row["name"]]
     return rows
 
 
 def residuals(args):
-    rows = rows_of(args.ree, args.engine, args.family)
-    print(f"{'workload':50s} {'engine':>9s} {'ree':>9s} {'luau':>8s} {'charge':>9s} {'target':>9s} {'x':>6s}")
+    rows = rows_of(args.r_engine, args.engine, args.family)
+    print(f"{'workload':50s} {'engine':>9s} {'r-engine':>9s} {'luau':>8s} {'charge':>9s} {'target':>9s} {'x':>6s}")
     for row in sorted(rows, key=lambda r: r["name"]):
         if not row.get("work") or row["unit"] != "ns":
             continue
         part = luau_part(row["work"], row["n"])
-        charge = row["ree"] - part
+        charge = row["r_engine"] - part
         target = row["engine"] - part
         ratio = charge / target if target > 0 else float("nan")
-        print(f"{row['name'][:50]:50s} {row['engine']:9.1f} {row['ree']:9.1f} {part:8.1f} {charge:9.1f} {target:9.1f} {ratio:6.2f}{' H' if row['heldOut'] else ''}")
+        print(f"{row['name'][:50]:50s} {row['engine']:9.1f} {row['r_engine']:9.1f} {part:8.1f} {charge:9.1f} {target:9.1f} {ratio:6.2f}{' H' if row['heldOut'] else ''}")
 
 
 # Rows the library's own loops dominate: their prices come from `library`, not from an instruction fit
@@ -224,7 +224,7 @@ def report(label, rows, fitted, models):
     for row in sorted(rows, key=lambda r: r["name"]):
         error = models[row["name"]] / row["engine"]
         errors["held out" if row["heldOut"] else "fit"].append((abs(error - 1) * 100, row["name"]))
-        print(f"  {row['name']:40s} engine {row['engine']:10.2f} model {models[row['name']]:10.2f} x{error:5.2f} (ree now x{row['ratio']:5.2f}){' H' if row['heldOut'] else ''}")
+        print(f"  {row['name']:40s} engine {row['engine']:10.2f} model {models[row['name']]:10.2f} x{error:5.2f} (r-engine now x{row['ratio']:5.2f}){' H' if row['heldOut'] else ''}")
     for side, values in errors.items():
         if values:
             print(f"{side}: n={len(values)} median |error| {statistics.median(v for v, _ in values):.1f} %, worst {max(values)[0]:.1f} % ({max(values)[1]})")
@@ -232,7 +232,7 @@ def report(label, rows, fitted, models):
 
 def luau(args):
     family = "native" if args.native else "lang"
-    rows = [row for row in rows_of(args.ree, args.engine, family) if row.get("work") and row["unit"] == "ns"
+    rows = [row for row in rows_of(args.r_engine, args.engine, family) if row.get("work") and row["unit"] == "ns"
             and row["name"].split(".", 1)[1] not in LIBRARY_BOUND]
     key = "nativeops" if args.native else "ops"
     extra = args.free.split(",") if args.free else ([] if args.native else ["slowimport"])
@@ -252,7 +252,7 @@ def luau(args):
 
 
 def library(args):
-    rows = [row for row in rows_of(args.ree, args.engine, None) if row.get("work") and row["unit"] == "ns"
+    rows = [row for row in rows_of(args.r_engine, args.engine, None) if row.get("work") and row["unit"] == "ns"
             and any(features(row["work"], row["n"])[k] for k in LIBRARY)]
     free = list(LIBRARY)
 
@@ -266,7 +266,7 @@ def library(args):
 
 def sizes(args):
     families = {"libsize", "json", "gc"}
-    rows = [row for row in rows_of(args.ree, args.engine, None) if row.get("work") and row["unit"] == "ns" and row["family"] in families]
+    rows = [row for row in rows_of(args.r_engine, args.engine, None) if row.get("work") and row["unit"] == "ns" and row["family"] in families]
     free = args.free.split(",") if args.free else list(SIZES)
 
     def design(row):
@@ -281,19 +281,19 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     sub = parser.add_subparsers(dest="command", required=True)
     r = sub.add_parser("residuals")
-    r.add_argument("ree")
+    r.add_argument("r_engine", metavar="r-engine")
     r.add_argument("engine", nargs="+")
     r.add_argument("--family")
     f = sub.add_parser("luau")
-    f.add_argument("ree")
+    f.add_argument("r_engine", metavar="r-engine")
     f.add_argument("engine", nargs="+")
     f.add_argument("--native", action="store_true")
     f.add_argument("--free", help="other prices to fit with the instruction classes (default: slowimport, interpreted; none, native)")
     b = sub.add_parser("library")
-    b.add_argument("ree")
+    b.add_argument("r_engine", metavar="r-engine")
     b.add_argument("engine", nargs="+")
     s = sub.add_parser("sizes")
-    s.add_argument("ree")
+    s.add_argument("r_engine", metavar="r-engine")
     s.add_argument("engine", nargs="+")
     s.add_argument("--free", help="the prices to fit (default: every one of SIZES)")
     for command in (r, f, b, s):

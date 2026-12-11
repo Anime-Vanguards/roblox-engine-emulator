@@ -7613,7 +7613,7 @@ fn a_tree_deeper_than_a_stack_holds_frames_for_runs() {
             plan.instantiate_lazy(&mut engine.state.borrow_mut(), &reflection, storage);
             // a place's Studio hierarchy (the game and its ReplicatedStorage), and an ObjectValue that hands the script the bottom part
             // before anything above it was looked at
-            let place = std::env::temp_dir().join(format!("ree-deep-tree-{}", std::process::id()));
+            let place = std::env::temp_dir().join(format!("r-engine-deep-tree-{}", std::process::id()));
             std::fs::create_dir_all(place.join("place")).unwrap();
             std::fs::create_dir_all(place.join(crate::project::SNAPSHOTS_DIR)).unwrap();
             std::fs::write(place.join(crate::project::PLACES_FILE), r#"{"environments":[{"name":"Deep","projectFile":"place/default.project.json"}]}"#).unwrap();
@@ -10956,7 +10956,7 @@ fn player_mouse_sees_a_new_part_once_the_spatial_index_has_it() {
 
 #[test]
 fn the_hosts_mouse_record_moves_and_fires_the_player_mouse() {
-    // roblox-ui-renderer's input layer writes X / Y / ViewSizeX / ViewSizeY into shared.__rurMouse and fires the signals it
+    // r-interface's input layer writes X / Y / ViewSizeX / ViewSizeY into shared.__rurMouse and fires the signals it
     // holds: they reach the PlayerMouse
     let (lua, engine) = start();
     run(
@@ -10968,7 +10968,7 @@ fn the_hosts_mouse_record_moves_and_fires_the_player_mouse() {
         M.KeyDown:Connect(function(Key) M:SetAttribute("Key", Key) end)
         "##,
     );
-    let record: LuaTable = engine.lua.borrow().shared.as_ref().expect("shared").raw_get("__rurMouse").expect("the host's record");
+    let record: LuaTable = engine.lua.borrow().shared.as_ref().expect("shared").raw_get("__rInterfaceMouse").expect("the host's record");
     let signal = |name: &str| match record.raw_get::<LuaValue>(name).expect(name) {
         LuaValue::UserData(ud) => ud.borrow::<crate::lua::types::LSignal>().expect("a signal").0,
         other => panic!("{name}: {other:?}"),
@@ -11310,7 +11310,7 @@ fn camera_diagonal_and_max_axis_fields_of_view() {
         assert(All() == "70 88.876533508300781 70", All())
         Cam.FieldOfView = 33.3
         assert(N(Cam.DiagonalFieldOfView, Cam.MaxAxisFieldOfView) == "20.283367156982422 33.299999237060547")
-        -- (a client reads FieldOfView 119 back as 119.00000762939453 too; ree keeps the degrees written)
+        -- (a client reads FieldOfView 119 back as 119.00000762939453 too; r-engine keeps the degrees written)
         Cam.FieldOfView = 119
         assert(N(Cam.DiagonalFieldOfView, Cam.MaxAxisFieldOfView) == "160.31578063964844 119.00000762939453")
         local function Write(Member, Value)
@@ -14495,7 +14495,7 @@ fn writes_that_change_nothing_kept_parents_and_datatype_misses_cost_what_a_clien
         local function Is(Name, Got, Want, Within)
             assert(math.abs(Got - Want) < Within, `{{Name}}: {{Got}} s, not {{Want}}`)
         end
-        -- (the number's text made at each write: a client's 0.011 us more, ree's the new string's)
+        -- (the number's text made at each write: a client's 0.011 us more, r-engine's the new string's)
         Is("Name written the number it holds", Each(function() F.Name = 5 end) - Empty, Each(function() F.Name = "5" end) - Empty + 0.015e-6, 0.015e-6)
         Is("FieldOfView written what it holds", Each(function() C.FieldOfView = 70 end) - Empty, Quiet, 0.02e-6)
         Is("CornerRadius written what it holds", Each(function() U.CornerRadius = R8 end) - Empty, Quiet, 0.02e-6)

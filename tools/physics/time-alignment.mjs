@@ -151,7 +151,7 @@ function support(points, ends, frame, checkpoint) {
 export function prepareTimeComparison(frames, actual, takes) {
 	const all = [actual, ...takes];
 	const physical = takes.some(t => t.motionClock?.ticks);
-	const clocks = [actual.motionClock ?? { source: "ree 60 Hz" }, ...takes.map(t => t.motionClock ?? { source: "unavailable" })]
+	const clocks = [actual.motionClock ?? { source: "r-engine 60 Hz" }, ...takes.map(t => t.motionClock ?? { source: "unavailable" })]
 		.map(c => physical && !c.ticks ? { source:"unavailable" } : c);
 	const identicalSteps = Boolean(physical && clocks[0].ticks && clocks.every(c => c.ticks?.length === frames &&
 		c.ticks.every((n,i) => n !== null && n === clocks[0].ticks[i])));
@@ -198,13 +198,13 @@ export function prepareTimeComparison(frames, actual, takes) {
 	const method = checkpointsOnly ? "PH0 checkpoint" : missing ? (physical ? "PH0 only (physical clock unavailable)" : "PH0 only (cadence unavailable)") :
 		identicalSteps ? "matching measured physics steps" : physical ? "measured physics time" : fixed ? "verified 60 Hz" : "simulated time";
 	const summary = { method, coverage: complete ? "full" : "partial", lastGridFrame: last,
-		requestedFrames: frames, commonSeconds: horizon / 60, unassessedNoteFrames: [...unassessedNotes].sort((a,b) => a-b), ree: stats[0], takes: stats.slice(1) };
+		requestedFrames: frames, commonSeconds: horizon / 60, unassessedNoteFrames: [...unassessedNotes].sort((a,b) => a-b), rEngine: stats[0], takes: stats.slice(1) };
 	return { frames: last, actual: aligned[0], takes: aligned.slice(1), summary,
 		describe(first) {
 			const checkpoint = first.field === "note" || first.field === "note count";
 			const event = first.field.startsWith("event");
 			return { basis: checkpoint ? "authored PH checkpoint" : event ? "event interval" : "common simulation grid",
-				seconds: (identicalSteps ? times[0][first.frame] : first.frame) / 60, ...(checkpoint ? { reeIntervalSeconds: interval(times[0], first.frame)?.map(v => v/60) ?? null } : {}),
+				seconds: (identicalSteps ? times[0][first.frame] : first.frame) / 60, ...(checkpoint ? { rEngineIntervalSeconds: interval(times[0], first.frame)?.map(v => v/60) ?? null } : {}),
 				...(event ? {} : { robloxSources: times.slice(1).map((t, i) => support(points[i+1], t, first.frame, checkpoint)) }) };
 		} };
 }

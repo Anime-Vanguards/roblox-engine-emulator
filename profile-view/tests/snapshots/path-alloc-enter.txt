@@ -1,6 +1,6 @@
- ◆ ree profile   ✓ run ok · Fixture.luau · 120 frames · 2.00 s                                     Studio work 13.20 ms
+ ◆ r-engine profile   ✓ run ok · Fixture.luau · 120 frames · 2.00 s                                Studio work 13.20 ms
   1 Overview  2 Flame  3 Calls  4 Source  5 Alloc  6 Heap  7 Timeline  8 Caches  9 Issues  d Diff  c Compare
-╭ Main  <tmp>/run/Main.luau ───────────────────────────────────────────── 1-29 of 40 ╮
+╭ Main  <tmp>/run/Main.luau ──────────────────────────────────────── 1-29 of 40 ╮
 │    line       work with calls            insns     alloc  misses   code                                              │
 │       1                                                            local Items = {}                                  │
 │       2                                                            -- line 2                                         │

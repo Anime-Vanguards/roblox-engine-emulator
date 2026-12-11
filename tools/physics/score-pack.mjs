@@ -29,7 +29,7 @@ export function packOff(env = process.env) {
 
 export function packDirectory(env = process.env) {
 	if (env.AV_SCORE_PACK_DIR) return env.AV_SCORE_PACK_DIR;
-	return path.join(os.homedir(), ".cache", "ree-physics-pack");
+	return path.join(os.homedir(), ".cache", "r-engine-physics-pack");
 }
 
 const compress = buf => zstdCompressSync(buf, { params: { [constants.ZSTD_c_compressionLevel]: 3, [constants.ZSTD_c_checksumFlag]: 1 } });

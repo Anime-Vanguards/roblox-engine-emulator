@@ -36,64 +36,64 @@ pub const KNOWN: [Known; 15] = [
     Known { name: "cycles", source: "TotalCycles", about: "core clock cycles while the thread ran (not halted)", amd: "", custom: None },
     Known {
         name: "load-stall-cycles",
-        source: "ReeLoadStallCycles",
+        source: "REngineLoadStallCycles",
         about: "cycles nothing retired because the oldest op waited for load data (measured on a Ryzen 9 9950X: a chain of L1 hits counted 1.2 of each load's 4 cycles, a chase to memory 99 % of its wait)",
         amd: "ex_no_retire.load_not_complete",
         custom: Some(Custom { event: 0xD6, unit: 0xA2 }),
     },
     Known {
         name: "op-stall-cycles",
-        source: "ReeOpStallCycles",
+        source: "REngineOpStallCycles",
         about: "cycles nothing retired while the oldest op had not completed, as AMD counts it: every long wait, load stalls included, but short waits only in part (measured on a Ryzen 9 9950X: a chain of dependent multiplies counted 0.9 of each multiply's 3 cycles here and 1.5 under ex_no_retire.other; a chain of L1 hits 1.2 of each load's 4 cycles here and 1.9 under other; a chase to memory 99 % of its wait here)",
         amd: "ex_no_retire.not_complete",
         custom: Some(Custom { event: 0xD6, unit: 0x02 }),
     },
-    Known { name: "no-retire-cycles", source: "ReeNoRetireCycles", about: "cycles nothing retired, for any reason", amd: "ex_no_retire.all", custom: Some(Custom { event: 0xD6, unit: 0x1B }) },
+    Known { name: "no-retire-cycles", source: "REngineNoRetireCycles", about: "cycles nothing retired, for any reason", amd: "ex_no_retire.all", custom: Some(Custom { event: 0xD6, unit: 0x1B }) },
     Known {
         name: "miss-buffer-occupancy",
-        source: "ReeMabOccupancy",
+        source: "REngineMabOccupancy",
         about: "L1 data cache misses outstanding, summed every cycle: the miss buffer's entries in use (load and store misses, the hardware prefetcher's, page walks')",
         amd: "ls_alloc_mab_count",
         custom: Some(Custom { event: 0x5F, unit: 0x00 }),
     },
     Known {
         name: "miss-buffer-allocs",
-        source: "ReeMabAllocs",
+        source: "REngineMabAllocs",
         about: "miss buffer entries allocated: one a line the L1 data cache had to fetch (loads and stores that miss a line already outstanding take none), the hardware prefetcher's and page walks' included",
         amd: "ls_mab_alloc.all_allocations",
         custom: Some(Custom { event: 0x41, unit: 0x0F }),
     },
     Known {
         name: "miss-buffer-allocs-ls",
-        source: "ReeMabAllocsLs",
+        source: "REngineMabAllocsLs",
         about: "of those, the entries the load-store pipes allocated for loads and stores (page walks' requests are among them)",
         amd: "ls_mab_alloc.load_store_allocations",
         custom: Some(Custom { event: 0x41, unit: 0x07 }),
     },
     Known {
         name: "demand-fills",
-        source: "ReeL1dMisses",
+        source: "REngineL1dMisses",
         about: "lines filled into the L1 data cache for demand loads and stores, from any source: one a line, so loads that miss a line already outstanding are not counted again, and a line a prefetch brought is not counted",
         amd: "ls_dmnd_fills_from_sys.all",
         custom: Some(Custom { event: 0x43, unit: 0xFF }),
     },
     Known {
         name: "demand-fills-beyond-l2",
-        source: "ReeL2Misses",
+        source: "REngineL2Misses",
         about: "of those, lines from beyond the core's L2 (the L3, another core's cache, memory)",
         amd: "ls_dmnd_fills_from_sys, every source but local_l2",
         custom: Some(Custom { event: 0x43, unit: 0xFE }),
     },
     Known {
         name: "demand-fills-beyond-l3",
-        source: "ReeLlcMisses",
+        source: "REngineLlcMisses",
         about: "of those, lines from beyond the core complex's L3 (another complex's cache, memory)",
         amd: "ls_dmnd_fills_from_sys near_cache, dram_io_near, far_cache, dram_io_far, alternate_memories",
         custom: Some(Custom { event: 0x43, unit: 0xDC }),
     },
     Known {
         name: "ls-dispatched",
-        source: "ReeL1dAccesses",
+        source: "REngineL1dAccesses",
         about: "load and store ops dispatched to the load-store unit (some of them later discarded)",
         amd: "ls_dispatch.all",
         custom: Some(Custom { event: 0x29, unit: 0x07 }),
@@ -102,7 +102,7 @@ pub const KNOWN: [Known; 15] = [
     Known { name: "branch-misses", source: "BranchMispredictions", about: "branches retired that were mispredicted", amd: "", custom: None },
     Known {
         name: "miss-buffer-allocs-prefetch",
-        source: "ReeMabAllocsPrefetch",
+        source: "REngineMabAllocsPrefetch",
         about: "miss buffer entries the hardware prefetcher allocated (lines fetched ahead of the loads that use them)",
         amd: "ls_mab_alloc.hardware_prefetcher_allocations",
         custom: Some(Custom { event: 0x41, unit: 0x08 }),
@@ -234,9 +234,9 @@ mod tests {
         assert_eq!(canonical("l1d-misses"), "demand-fills");
         assert_eq!(canonical("llc-misses"), "demand-fills-beyond-l3");
         assert_eq!(canonical("cycles"), "cycles");
-        assert_eq!(source_of("l2-misses"), "ReeL2Misses", "an old name reads the source the service registered");
-        assert_eq!(source_of("demand-fills-beyond-l2"), "ReeL2Misses");
-        assert_eq!(name_of("ReeL1dMisses"), "demand-fills");
+        assert_eq!(source_of("l2-misses"), "REngineL2Misses", "an old name reads the source the service registered");
+        assert_eq!(source_of("demand-fills-beyond-l2"), "REngineL2Misses");
+        assert_eq!(name_of("REngineL1dMisses"), "demand-fills");
         assert_eq!(source_of("IcacheMisses"), "IcacheMisses", "any other name is a profile source of its own");
         assert!(DEFAULT_COUNTERS.iter().all(|name| known(name).is_some()));
         assert!(DEFAULT_COUNTERS.contains(&"load-stall-cycles"));

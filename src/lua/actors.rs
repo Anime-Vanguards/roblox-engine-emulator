@@ -186,7 +186,7 @@ pub fn parallel_point(lua: &Lua, engine: &Rc<Engine>) -> LuaResult<()> {
         }
         rounds += 1;
         if rounds > MAX_ROUNDS {
-            engine.output("error", format!("ree: parallel work went on for {MAX_ROUNDS} rounds of one parallel phase (an Actor's message sending itself?); the rest waits for the next phase"), None);
+            engine.output("error", format!("r-engine: parallel work went on for {MAX_ROUNDS} rounds of one parallel phase (an Actor's message sending itself?); the rest waits for the next phase"), None);
             engine.modules.borrow_mut().parallel.pending.splice(0..0, work);
             engine.has_parallel_pending.set(true);
             break;
@@ -271,7 +271,7 @@ pub(super) fn caller_vm(lua: &Lua) -> Option<Vm> {
                 let script = !debug.source.is_null() && {
                     let source = std::ffi::CStr::from_ptr(debug.source).to_string_lossy();
                     let chunk = source.strip_prefix('=').or_else(|| source.strip_prefix('@')).unwrap_or(&source);
-                    chunk != "[C]" && !chunk.starts_with("rur.") && !chunk.starts_with("ree.")
+                    chunk != "[C]" && !chunk.starts_with("r-interface.") && !chunk.starts_with("r-engine.")
                 };
                 if !script {
                     ffi::lua_pop(state, 1);

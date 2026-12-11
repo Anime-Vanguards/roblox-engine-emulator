@@ -493,7 +493,7 @@ pub struct Layout {
     pub topbar_start: Option<f64>,
     /// A host keeps `topbar_start` itself (a top bar of its own): ree's bar's moves are not followed (`topbar_moved`)
     pub topbar_host: bool,
-    /// A host keeps GUI it draws held by nothing (roblox-ui-renderer's Roblox GUI, kept out of game scripts' sight): a tree
+    /// A host keeps GUI it draws held by nothing (r-interface's Roblox GUI, kept out of game scripts' sight): a tree
     /// held by nothing is laid out as one on the screen, not as a client lays out an object never parented (pass.rs `unheld`)
     pub unheld_on_screen: bool,
     pub clips_descendants_supports_rotation: bool,

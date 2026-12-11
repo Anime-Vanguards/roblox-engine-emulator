@@ -11,14 +11,14 @@ import { buildCacheKey, isReleaseCommit, lockWithoutOwnVersions, manifestWithout
 const SCRIPT = fileURLToPath(new URL("./build-cache.mjs", import.meta.url));
 const FILES = ["Cargo.toml", "Cargo.lock", ".cargo/config.toml"];
 
-const manifest = (version, extra = "") => `[package]\nname = "roblox-engine-emulator"\nversion = "${version}"\nedition = "2024"\n\n[dependencies]\nserde = { version = "1.0.228" }\nror-mesh = { git = "https://example.invalid/ror", rev = "abc" }\n${extra}\n[profile.release]\nopt-level = 3\nlto = false\n`;
-const lock = (version, rorRev = "abc", serde = "1.0.228") => [
+const manifest = (version, extra = "") => `[package]\nname = "r-engine"\nversion = "${version}"\nedition = "2024"\n\n[dependencies]\nserde = { version = "1.0.228" }\nr-object-mesh = { package = "ror-mesh", git = "https://example.invalid/r-object", rev = "abc" }\n${extra}\n[profile.release]\nopt-level = 3\nlto = false\n`;
+const lock = (version, rObjectRev = "abc", serde = "1.0.228") => [
 	"version = 4",
 	"",
 	"[[package]]",
-	'name = "ror-mesh"',
+	'name = "r-object-mesh"',
 	'version = "0.5.0"',
-	`source = "git+https://example.invalid/ror?rev=${rorRev}#${rorRev}"`,
+	`source = "git+https://example.invalid/r-object?rev=${rObjectRev}#${rObjectRev}"`,
 	"",
 	"[[package]]",
 	'name = "serde"',
@@ -27,10 +27,10 @@ const lock = (version, rorRev = "abc", serde = "1.0.228") => [
 	'checksum = "00"',
 	"",
 	"[[package]]",
-	'name = "roblox-engine-emulator"',
+	'name = "r-engine"',
 	`version = "${version}"`,
 	"dependencies = [",
-	' "ror-mesh",',
+	' "r-object-mesh",',
 	' "serde",',
 	"]",
 	"",
@@ -66,26 +66,26 @@ test("only the workspace's own versions are left out", () => {
 	assert.equal(manifestWithoutVersion(workspace), workspace.replace('version = "1.2.3"', 'version = "0.0.0"'));
 	assert.equal(manifestWithoutVersion('[package]\nversion.workspace = true\n'), '[package]\nversion.workspace = true\n');
 	const stripped = lockWithoutOwnVersions(lock("0.11.0"));
-	assert.match(stripped, /name = "roblox-engine-emulator"\nversion = "0\.0\.0"/);
+	assert.match(stripped, /name = "r-engine"\nversion = "0\.0\.0"/);
 	assert.match(stripped, /name = "serde"\nversion = "1\.0\.228"/);
-	assert.match(stripped, /name = "ror-mesh"\nversion = "0\.5\.0"/);
+	assert.match(stripped, /name = "r-object-mesh"\nversion = "0\.5\.0"/);
 });
 
 test("pruning leaves only the dependencies' outputs", () => {
-	const dir = fs.mkdtempSync(path.join(os.tmpdir(), "ree-build-cache-test-"));
+	const dir = fs.mkdtempSync(path.join(os.tmpdir(), "r-engine-build-cache-test-"));
 	try {
 		const host = path.join(dir, "target/release");
 		const target = path.join(dir, "target/x86_64-pc-windows-msvc/release");
 		const own = [
-			"target/release/build/roblox-engine-emulator-0a1b/build-script-build.exe",
-			"target/release/.fingerprint/roblox-engine-emulator-0a1b/build-script",
-			"target/x86_64-pc-windows-msvc/release/ree.exe",
-			"target/x86_64-pc-windows-msvc/release/ree.d",
+			"target/release/build/r-engine-0a1b/build-script-build.exe",
+			"target/release/.fingerprint/r-engine-0a1b/build-script",
+			"target/x86_64-pc-windows-msvc/release/r-engine.exe",
+			"target/x86_64-pc-windows-msvc/release/r-engine.d",
 			"target/x86_64-pc-windows-msvc/release/incremental/x/y",
-			"target/x86_64-pc-windows-msvc/release/deps/ree-1111.exe",
-			"target/x86_64-pc-windows-msvc/release/deps/libroblox_engine_emulator-2222.rlib",
-			"target/x86_64-pc-windows-msvc/release/build/roblox-engine-emulator-4444/out/gen.rs",
-			"target/x86_64-pc-windows-msvc/release/.fingerprint/roblox-engine-emulator-5555/lib-roblox_engine_emulator",
+			"target/x86_64-pc-windows-msvc/release/deps/r-engine-1111.exe",
+			"target/x86_64-pc-windows-msvc/release/deps/libr_engine-2222.rlib",
+			"target/x86_64-pc-windows-msvc/release/build/r-engine-4444/out/gen.rs",
+			"target/x86_64-pc-windows-msvc/release/.fingerprint/r-engine-5555/lib-r_engine",
 		];
 		const kept = [
 			"target/release/deps/serde_derive-aaaa.dll",
@@ -99,7 +99,7 @@ test("pruning leaves only the dependencies' outputs", () => {
 			fs.mkdirSync(path.dirname(path.join(dir, file)), { recursive: true });
 			fs.writeFileSync(path.join(dir, file), "x");
 		}
-		const result = spawnSync(process.execPath, [SCRIPT, "--prune", host, target, path.join(dir, "missing"), "--names", "roblox-engine-emulator,ree"], { encoding: "utf8" });
+		const result = spawnSync(process.execPath, [SCRIPT, "--prune", host, target, path.join(dir, "missing"), "--names", "r-engine,r-engine"], { encoding: "utf8" });
 		assert.equal(result.status, 0, result.stderr);
 		for (const file of own) assert.ok(!fs.existsSync(path.join(dir, file)), `${file} was left`);
 		for (const file of kept) assert.ok(fs.existsSync(path.join(dir, file)), `${file} was deleted`);
@@ -111,7 +111,7 @@ test("pruning leaves only the dependencies' outputs", () => {
 });
 
 test("the script prints the key of the files it is given", () => {
-	const dir = fs.mkdtempSync(path.join(os.tmpdir(), "ree-build-cache-test-"));
+	const dir = fs.mkdtempSync(path.join(os.tmpdir(), "r-engine-build-cache-test-"));
 	try {
 		for (const [file, text] of Object.entries(base)) {
 			fs.mkdirSync(path.dirname(path.join(dir, file)), { recursive: true });
@@ -127,7 +127,7 @@ test("the script prints the key of the files it is given", () => {
 });
 
 test("release-commit detection flags version bumps and fails closed without a parent commit", () => {
-	const dir = fs.mkdtempSync(path.join(os.tmpdir(), "ree-release-commit-test-"));
+	const dir = fs.mkdtempSync(path.join(os.tmpdir(), "r-engine-release-commit-test-"));
 	try {
 		const git = (...argv) => {
 			const r = spawnSync("git", argv, { cwd: dir, encoding: "utf8" });

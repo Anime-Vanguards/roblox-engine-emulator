@@ -23,8 +23,8 @@ fn physics_traces_and_parity() {
     // (with R_ENGINE_PARITY_RECORDS set, the scoreboards also go to physics/ there, one per solver scored, for the parity
     // page: tools/parity-page)
     let records = std::env::var_os("R_ENGINE_PARITY_RECORDS").map(|dir| std::path::PathBuf::from(dir).join("physics").to_string_lossy().into_owned());
-    let exe = env!("CARGO_BIN_EXE_ree");
-    let mut scores = vec!["tools/physics/run.mjs", "--ci", "--ree", exe];
+    let exe = env!("CARGO_BIN_EXE_r-engine");
+    let mut scores = vec!["tools/physics/run.mjs", "--ci", "--r-engine", exe];
     if let Some(dir) = &records {
         scores.extend(["--out", dir.as_str()]);
     }
@@ -81,7 +81,7 @@ impl Receipt {
             println!("R_ENGINE_PHYSICS_TOOLS_SHA is {given}, but this tools/physics is {tools}: no receipt is read or written");
             return None;
         }
-        let exe_sha = hex(&sha2::Sha256::digest(std::fs::read(exe).expect("read the ree to score")));
+        let exe_sha = hex(&sha2::Sha256::digest(std::fs::read(exe).expect("read the r-engine to score")));
         Some(Receipt { file: file.into(), exe_sha, tools })
     }
 
@@ -90,7 +90,7 @@ impl Receipt {
         let mut named = Vec::new();
         let mut rest = scores[1..].iter();
         while let Some(&arg) = rest.next() {
-            if arg == "--ree" {
+            if arg == "--r-engine" {
                 rest.next();
             } else {
                 named.push(arg);
@@ -111,7 +111,7 @@ impl Receipt {
             && args.len() == named.len()
             && args.iter().zip(&named).all(|(arg, name)| arg.as_str() == Some(*name));
         let by = found["by"].as_str().unwrap_or("an unnamed writer");
-        same.then(|| format!("run.mjs {}: the receipt in {} (by {by}) of a passing run of this ree and tools/physics stands for it", named.join(" "), self.file.display()))
+        same.then(|| format!("run.mjs {}: the receipt in {} (by {by}) of a passing run of this r-engine and tools/physics stands for it", named.join(" "), self.file.display()))
     }
 
     /// Writes the receipt of this test's passing scoring, whole (`<file>.<pid>.tmp` renamed over the file), so a reader
@@ -272,7 +272,7 @@ fn the_receipts_tree_ids_are_gits() {
     let mut sha = Sha1::new();
     sha.update(b"abc");
     assert_eq!(hex(&sha.finish()), "a9993e364706816aba3e25717850c26c9cd0d89d");
-    let dir = std::env::temp_dir().join(format!("ree-git-tree-{}", std::process::id()));
+    let dir = std::env::temp_dir().join(format!("r-engine-git-tree-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&dir);
     std::fs::create_dir_all(dir.join("b")).unwrap();
     std::fs::write(dir.join("a.txt"), "one\r\ntwo\r\n").unwrap();
@@ -288,11 +288,11 @@ fn the_receipts_tree_ids_are_gits() {
 /// test writes, it reads back, and the temporary file is gone.
 #[test]
 fn a_receipt_stands_for_the_scoring_only_when_it_matches() {
-    let dir = std::env::temp_dir().join(format!("ree-physics-receipt-{}", std::process::id()));
+    let dir = std::env::temp_dir().join(format!("r-engine-physics-receipt-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&dir);
     std::fs::create_dir_all(&dir).unwrap();
     let receipt = Receipt { file: dir.join("receipt.json"), exe_sha: "e".repeat(64), tools: "7".repeat(40) };
-    let scores = ["tools/physics/run.mjs", "--ci", "--ree", "some/ree.exe"];
+    let scores = ["tools/physics/run.mjs", "--ci", "--r-engine", "some/r-engine.exe"];
     assert_eq!(Receipt::named(&scores), ["--ci"]);
     let gates = serde_json::json!({ "exeSha256": "e".repeat(64), "code": 0, "toolsPhysicsSha": "7".repeat(40), "args": ["--ci"], "stdoutTail": "", "at": "2026-12-06T05:00:00.000Z", "by": "merge-train-gates" });
     let reused = |changes: serde_json::Value| {
@@ -328,7 +328,7 @@ const TREE_OF_A_AND_B: &str = "14e2553c6672ff1d243673b53831dea4ff7b5103";
 #[test]
 fn historical_contact_position_peaks() {
     let status = Command::new("node")
-        .args(["tests/contact_peaks.mjs", env!("CARGO_BIN_EXE_ree")])
+        .args(["tests/contact_peaks.mjs", env!("CARGO_BIN_EXE_r-engine")])
         .current_dir(env!("CARGO_MANIFEST_DIR"))
         .status()
         .expect("run the historical contact scenarios");

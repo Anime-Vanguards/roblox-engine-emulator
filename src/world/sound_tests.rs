@@ -68,7 +68,7 @@ fn lines_of(name: &str, context: &str, source: &str) -> Vec<String> {
 /// word is that folder): a `--mount` of a model file, say.
 fn lines_with(name: &str, context: &str, source: &str, files: &[(&str, &str)], extra: &[&str]) -> Vec<String> {
     let nanos = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_nanos();
-    let dir = std::env::temp_dir().join(format!("ree-sound-{name}-{}-{nanos}", std::process::id()));
+    let dir = std::env::temp_dir().join(format!("r-engine-sound-{name}-{}-{nanos}", std::process::id()));
     std::fs::create_dir_all(dir.join("empty")).unwrap();
     let cache = crate::state_dir(&dir).join("sounds");
     std::fs::create_dir_all(&cache).unwrap();

@@ -134,12 +134,12 @@ pub fn admit(engine: &Engine, hold: Hold, call: &str) -> Result<(), Flow> {
     let held = gauge.held.get();
     drop(refs);
     // (a task-library-style error: at the calling script line)
-    raise_at_caller(format!("{call}: too many threads and values held for scripts ({held}; ree holds at most {SLOTS})"))
+    raise_at_caller(format!("{call}: too many threads and values held for scripts ({held}; r-engine holds at most {SLOTS})"))
 }
 
 /// The error of a script whose resumption ran mlua's reference stack full.
 pub fn message() -> String {
-    format!("too many threads and values held for scripts (ree holds at most {SLOTS})")
+    format!("too many threads and values held for scripts (r-engine holds at most {SLOTS})")
 }
 
 /// Whether a panic or error message is mlua's for a full reference stack.

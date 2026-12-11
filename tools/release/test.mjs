@@ -58,12 +58,12 @@ test("process-alive checks treat EPERM as not our process, retry while ours runs
 		let jobRan = false;
 		let statusPollsAfterJob = 0;
 		const base = fakeServiceClient("replaced");
-		const ree = (argv) => {
+		const rEngine = (argv) => {
 			if (argv[0] !== "serve") jobRan = true;
 			else if (jobRan) statusPollsAfterJob += 1;
 			return base(argv);
 		};
-		await assert.rejects(servedRun(ree, ["run", "--service"], 41), /expected service must stay running/);
+		await assert.rejects(servedRun(rEngine, ["run", "--service"], 41), /expected service must stay running/);
 		assert.equal(statusPollsAfterJob, 1, `should stop polling after ${code}`);
 		assert.equal(kill.mock.callCount(), 1);
 
@@ -81,7 +81,7 @@ test("process-alive checks treat EPERM as not our process, retry while ours runs
 	};
 	let jobRan = false;
 	let statusPollsAfterJob = 0;
-	const busyRee = (argv) => {
+	const busyREngine = (argv) => {
 		if (argv[0] !== "serve") {
 			jobRan = true;
 			return "job output";
@@ -90,7 +90,7 @@ test("process-alive checks treat EPERM as not our process, retry while ours runs
 		statusPollsAfterJob += 1;
 		return statusPollsAfterJob < 3 ? "" : JSON.stringify({ pid: 41, health: { jobs: { done: 2 } } });
 	};
-	assert.equal(await servedRun(busyRee, ["run", "--service"], 41), "job output");
+	assert.equal(await servedRun(busyREngine, ["run", "--service"], 41), "job output");
 	assert.equal(statusPollsAfterJob, 3);
 	assert.equal(kill.mock.callCount(), 2);
 
@@ -106,7 +106,7 @@ test("a served-run check of a failing job runs it with its own runner and counts
 	t.mock.method(Date, "now", () => now += SERVICE_WAIT_MS + 1);
 	for (const [counted, served] of [["failed", true], ["done", false]]) {
 		let jobRan = false;
-		const ree = (argv) => {
+		const rEngine = (argv) => {
 			assert.equal(argv[0], "serve", "the job goes to the runner that accepts its exit");
 			return JSON.stringify({ pid: 41, health: { jobs: { done: 1, failed: jobRan ? 1 : 0 } } });
 		};
@@ -114,7 +114,7 @@ test("a served-run check of a failing job runs it with its own runner and counts
 			jobRan = true;
 			return "failed job output";
 		};
-		const job = servedRun(ree, ["run", "--service"], 41, { run, counted });
+		const job = servedRun(rEngine, ["run", "--service"], 41, { run, counted });
 		if (served) assert.equal(await job, "failed job output");
 		else await assert.rejects(job, /expected service must/);
 	}
@@ -128,7 +128,7 @@ test("served-run checks wait for previous work and delayed completion after the 
 	let jobRan = false;
 	let priorPolls = 0;
 	let completionPolls = 0;
-	const ree = (argv) => {
+	const rEngine = (argv) => {
 		if (argv[0] === "run") {
 			assert.equal(priorPolls, beforeTheJob.length, "the previous job must settle before this one starts");
 			jobRan = true;
@@ -137,7 +137,7 @@ test("served-run checks wait for previous work and delayed completion after the 
 		const jobs = jobRan ? afterTheReply[completionPolls++] : beforeTheJob[priorPolls++];
 		return JSON.stringify({ pid: 41, health: { jobs } });
 	};
-	assert.equal(await servedRun(ree, ["run", "--service"], 41), "job output");
+	assert.equal(await servedRun(rEngine, ["run", "--service"], 41), "job output");
 	assert.equal(completionPolls, afterTheReply.length, "a reply can precede the completed-job counter");
 });
 
@@ -149,7 +149,7 @@ test("a new-service check cannot be satisfied by an existing process or client f
 	// "fallback": a new process exists but completed nothing, so the client ran the job itself.
 	for (const outcome of ["served", "old-only", "fallback"]) {
 		let jobRan = false;
-		const ree = (argv) => {
+		const rEngine = (argv) => {
 			if (!argv.includes("--status")) {
 				jobRan = true;
 				return "warm output";
@@ -161,25 +161,25 @@ test("a new-service check cannot be satisfied by an existing process or client f
 			}
 			return services.map((service) => JSON.stringify(service)).join("\n");
 		};
-		const job = servedRun(ree, ["serve", "--warm"], undefined, { newService: true });
+		const job = servedRun(rEngine, ["serve", "--warm"], undefined, { newService: true });
 		if (outcome === "served") assert.equal(await job, "warm output");
 		else await assert.rejects(job, /expected service must/);
 	}
 });
 
 test("the Unix asset-worker smoke runs only when the tested binary supports bundles", (t) => {
-	const temp = fs.mkdtempSync(path.join(os.tmpdir(), "ree-release-bundles-"));
+	const temp = fs.mkdtempSync(path.join(os.tmpdir(), "r-engine-release-bundles-"));
 	t.after(() => fs.rmSync(temp, { recursive: true, force: true }));
-	const env = { R_ENGINE_TEST_BINARY: "installed-ree" };
+	const env = { R_ENGINE_TEST_BINARY: "installed-r-engine" };
 	for (const capability of ["unavailable", "available"]) {
 		// a fake ree that prints what the capability probe would print, and a recorder in place of the node test run
 		const calls = [];
-		const ree = (argv) => {
+		const rEngine = (argv) => {
 			assert.equal(argv[0], "run");
 			assert(fs.readFileSync(argv[2], "utf8").includes("this build downloads no assets"));
 			return JSON.stringify({ errors: 0, output: [`bundles capability: ${capability}`] });
 		};
-		checkAssetWorker(ree, env, temp, (...args) => calls.push(args));
+		checkAssetWorker(rEngine, env, temp, (...args) => calls.push(args));
 		const workerTestRuns = capability === "available" ? 1 : 0;
 		assert.equal(calls.length, workerTestRuns);
 		if (workerTestRuns) {
@@ -193,7 +193,7 @@ test("the Unix asset-worker smoke runs only when the tested binary supports bund
 });
 
 test("temporary-folder removal retries an initial busy handle and later Windows removal races", async (t) => {
-	const root = fs.mkdtempSync(path.join(os.tmpdir(), "ree-release-cleanup-"));
+	const root = fs.mkdtempSync(path.join(os.tmpdir(), "r-engine-release-cleanup-"));
 	t.after(() => fs.rmSync(root, { recursive: true, force: true }));
 	const remove = fs.promises.rm;
 	const failures = ["EBUSY", "EPERM", "ENOTEMPTY"];
@@ -209,7 +209,7 @@ test("temporary-folder removal retries an initial busy handle and later Windows 
 });
 
 test("a held temporary folder reports its path without replacing the check result", async (t) => {
-	const root = path.join(os.tmpdir(), "ree-release-held");
+	const root = path.join(os.tmpdir(), "r-engine-release-held");
 	const held = path.join(root, "state");
 	t.mock.method(fs.promises, "rm", async () => { throw Object.assign(new Error("busy"), { code: "EBUSY", path: held }); });
 	// Advance past the retry deadline without making the test wait ten seconds.
@@ -222,7 +222,7 @@ test("a held temporary folder reports its path without replacing the check resul
 });
 
 test("real paths accept Windows drive-relative, drive-root and verbatim paths", { skip: process.platform !== "win32" }, (t) => {
-	const root = fs.mkdtempSync(path.join(os.tmpdir(), "ree-release-path-"));
+	const root = fs.mkdtempSync(path.join(os.tmpdir(), "r-engine-release-path-"));
 	t.after(() => fs.rmSync(root, { recursive: true, force: true }));
 	const driveRoot = path.parse(root).root;
 	const drive = driveRoot.slice(0, -1);
@@ -233,7 +233,7 @@ test("real paths accept Windows drive-relative, drive-root and verbatim paths", 
 });
 
 test("release scripts run their main step through a linked folder", (t) => {
-	const root = fs.mkdtempSync(path.join(os.tmpdir(), "ree-release-main-"));
+	const root = fs.mkdtempSync(path.join(os.tmpdir(), "r-engine-release-main-"));
 	t.after(() => fs.rmSync(root, { recursive: true, force: true }));
 	// the space in the name is on purpose: a linked checkout can sit in any folder
 	const linked = path.join(root, "linked checkout");
@@ -248,7 +248,7 @@ test("release scripts run their main step through a linked folder", (t) => {
 });
 
 test("main detection compares file URLs when a path cannot be resolved", (t) => {
-	const root = fs.mkdtempSync(path.join(os.tmpdir(), "ree-release-main-"));
+	const root = fs.mkdtempSync(path.join(os.tmpdir(), "r-engine-release-main-"));
 	t.after(() => fs.rmSync(root, { recursive: true, force: true }));
 	const original = process.argv[1];
 	t.after(() => { process.argv[1] = original; });
@@ -275,7 +275,7 @@ test("release manifests, lockfile and exact tag must agree", (t) => {
 	assert.throws(() => command("node", ["tools/release/version.mjs", "--tag", `v${current}-rc.1`]), /does not match/);
 
 	// a copy of the manifests and lockfile to break
-	const copy = fs.mkdtempSync(path.join(os.tmpdir(), "ree-release-version-"));
+	const copy = fs.mkdtempSync(path.join(os.tmpdir(), "r-engine-release-version-"));
 	t.after(() => fs.rmSync(copy, { recursive: true, force: true }));
 	for (const file of [...MANIFESTS, "Cargo.lock"]) {
 		fs.mkdirSync(path.dirname(path.join(copy, file)), { recursive: true });
@@ -294,7 +294,7 @@ test("release manifests, lockfile and exact tag must agree", (t) => {
 
 test("normal dependencies alone are visited, including shared and cyclic edges", () => {
 	const ids = ["engine", "normal", "shared", "build", "dev", "viewer"];
-	const packages = ids.map((id) => ({ id, name: id === "engine" ? "roblox-engine-emulator" : id, version: "1.0.0" }));
+	const packages = ids.map((id) => ({ id, name: id === "engine" ? "r-engine" : id, version: "1.0.0" }));
 	const dependency = (pkg, kind) => ({ pkg, name: pkg, dep_kinds: [{ kind, target: null }] });
 	for (const pkg of packages) pkg.dependencies = ids.map((name) => ({ name, kind: null, target: null, optional: false }));
 	const metadata = {
@@ -319,7 +319,7 @@ test("optional normal dependencies need an enabled feature, including aliases an
 	const declaration = (name) => declarations.find((declared) => declared.name === name);
 	declaration("renamed").rename = "alias-name";
 	declaration("targeted").target = "cfg(windows)";
-	const packages = names.map((name) => ({ id: name, name: name === "engine" ? "roblox-engine-emulator" : name, version: "1.0.0", dependencies: [] }));
+	const packages = names.map((name) => ({ id: name, name: name === "engine" ? "r-engine" : name, version: "1.0.0", dependencies: [] }));
 	const [engine] = packages;
 	engine.dependencies = declarations;
 	engine.features = {
@@ -353,9 +353,9 @@ test("optional normal dependencies need an enabled feature, including aliases an
 });
 
 test("license output sorts packages and files by code units without locale collation", (t) => {
-	const root = fs.mkdtempSync(path.join(os.tmpdir(), "ree-license-order-"));
+	const root = fs.mkdtempSync(path.join(os.tmpdir(), "r-engine-license-order-"));
 	t.after(() => fs.rmSync(root, { recursive: true, force: true }));
-	const names = ["roblox-engine-emulator", "a-crate", "Z-crate", "libmimalloc-sys", "zstd-sys"];
+	const names = ["r-engine", "a-crate", "Z-crate", "libmimalloc-sys", "zstd-sys"];
 	const packages = names.map((name) => ({ id: name, name, version: "1.0.0", license: "MIT", manifest_path: path.join(root, name, "Cargo.toml"), dependencies: [] }));
 	// every package has two license files whose names sort differently by code unit than by locale
 	for (const pkg of packages) {
@@ -487,14 +487,14 @@ test("canary notes link the commit and list the commits since the latest release
 		for (const name of canaryAssets()) assert(output.includes(`${site}/releases/download/canary/${name}\n`), name);
 		for (const text of ["SHA256SUMS", "GPL-3.0-or-later", `${site}/tree/${sha}`, `${site}/archive/${sha}.tar.gz`]) assert(output.includes(text), text);
 	}
-	assert.deepEqual(canaryAssets(), ["ree-canary-windows-x86_64.zip", "ree-canary-linux-x86_64.zip", "ree-canary-macos-aarch64.zip"]);
+	assert.deepEqual(canaryAssets(), ["r-engine-canary-windows-x86_64.zip", "r-engine-canary-linux-x86_64.zip", "r-engine-canary-macos-aarch64.zip"]);
 	assert.throws(() => canaryNotes("short", "2026-11-16T01:42:09Z", () => ""), /full SHA/);
 	assert.throws(() => canaryNotes(sha, "", () => ""), /build time/);
 	assert.throws(() => canaryNotes(sha, "yesterday", () => ""), /build time/);
 });
 
 test("release and canary notes print a commit's corrected subject by its full SHA and leave the others as they are", (t) => {
-	const root = fs.mkdtempSync(path.join(os.tmpdir(), "ree-release-corrections-"));
+	const root = fs.mkdtempSync(path.join(os.tmpdir(), "r-engine-release-corrections-"));
 	t.after(() => fs.rmSync(root, { recursive: true, force: true }));
 	const run = (program, argv) => command(program, argv, { cwd: root });
 	const git = (...argv) => run("git", argv).trim();
@@ -532,7 +532,7 @@ test("release and canary notes print a commit's corrected subject by its full SH
 });
 
 test("the corrections file is JSON data of full SHAs to one-line subjects, and the committed one corrects e6be7da", (t) => {
-	const root = fs.mkdtempSync(path.join(os.tmpdir(), "ree-release-corrections-"));
+	const root = fs.mkdtempSync(path.join(os.tmpdir(), "r-engine-release-corrections-"));
 	t.after(() => fs.rmSync(root, { recursive: true, force: true }));
 	fs.mkdirSync(path.join(root, "tools/release"), { recursive: true });
 	const file = path.join(root, CORRECTIONS);
@@ -615,7 +615,7 @@ test("release workflow retains its publication boundary and pins", () => {
 	assert(sourceText("0.1.0", "a".repeat(40)).includes('CXXFLAGS_x86_64_pc_windows_msvc="-DMI_WIN_INIT_USE_FLS=1"'));
 
 	// the built Windows executable is started between the build and the packaging
-	const buildStep = workflow.indexOf("run: cargo build --release --locked --bin ree");
+	const buildStep = workflow.indexOf("run: cargo build --release --locked --bin r-engine");
 	const startupStep = workflow.indexOf('run: \'"target/$TARGET/release/$BINARY" --version\'');
 	const packageStep = workflow.indexOf("- name: Licenses and package");
 	assert(startupStep > buildStep);
@@ -670,7 +670,7 @@ test("the canary publishes a passing run's zips as a prerelease under fixed name
 	// the zips are the passing run's, under the fixed names the notes link
 	assert.match(canary, /run-id: \$\{\{ needs\.version\.outputs\.dry-run \}\}/);
 	const platforms = /for platform in (.*); do/.exec(canary)[1].split(" ");
-	assert.deepEqual(platforms.map((platform) => `ree-canary-${platform}.zip`), canaryAssets());
+	assert.deepEqual(platforms.map((platform) => `r-engine-canary-${platform}.zip`), canaryAssets());
 	// the release of the existing tag, a prerelease and never latest; no tag is created or moved
 	assert(!/--target|target_commitish|git push|git tag/.test(canary));
 	assert.match(canary, /gh release create canary --verify-tag .*--prerelease --latest=false /);

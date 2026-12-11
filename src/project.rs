@@ -34,7 +34,7 @@ pub mod received;
 
 pub use plan::{LazyImport, ModelPlan, PlanProps, PlanPropsIter, Unmodeled, before_method, convert_instances, find_unmade, materialize_lazy, materialize_lazy_subtree, materialize_region};
 
-/// A run's own choice of asset manifest bundles to mount, over rur.json `modelAssets` (`rur-native
+/// A run's own choice of asset manifest bundles to mount, over rur.json `modelAssets` (`r-interface
 /// record --assets-at <Service.Path>` / `--assets <prefix>,...`): where they mount (a playing client
 /// finds its delivered bundles elsewhere than an edit-mode story) and which (`*`: every bundle).
 #[derive(Clone, Debug, Default, PartialEq)]
@@ -1295,14 +1295,14 @@ fn stamp_is_recent_at(stamp: crate::files::Stamp, now: std::time::SystemTime) ->
 
 /// Per-user cache root (`%LOCALAPPDATA%/ree`, `~/Library/Caches/ree`, `$XDG_CACHE_HOME/ree`, or
 /// `~/.cache/ree`), matching `lib.rs::per_user_cache_dir`. Returns `None` if unavailable.
-pub(crate) fn per_user_ree_cache_dir() -> Option<PathBuf> {
+pub(crate) fn per_user_r_engine_cache_dir() -> Option<PathBuf> {
     let env_path = |name: &str| std::env::var_os(name).filter(|v| !v.is_empty()).map(PathBuf::from);
     let cache = match std::env::consts::OS {
         "windows" => env_path("LOCALAPPDATA"),
         "macos" => env_path("HOME").map(|home| home.join("Library/Caches")),
         _ => env_path("XDG_CACHE_HOME").filter(|dir| dir.is_absolute()).or_else(|| env_path("HOME").map(|home| home.join(".cache"))),
     };
-    cache.filter(|dir| dir.is_absolute()).map(|dir| dir.join("ree"))
+    cache.filter(|dir| dir.is_absolute()).map(|dir| dir.join("r-engine"))
 }
 
 /// Read directories (searched in order, read-only) and optional write directory for an immutable
@@ -1318,7 +1318,7 @@ pub(crate) fn shared_store_dirs(repo: &Path, kind: &str) -> (Vec<PathBuf>, Optio
     let has_override = std::env::var_os("R_INTERFACE_STATE_DIR").is_some_and(|v| !v.is_empty())
         || std::env::var_os("R_INTERFACE_CACHE_DIR").is_some_and(|v| !v.is_empty());
     let allow_shared = std::env::var_os("R_ENGINE_SHARED_CACHE").as_deref() != Some(std::ffi::OsStr::new("0"));
-    let shared = allow_shared.then(|| per_user_ree_cache_dir().map(|d| d.join("shared").join(kind))).flatten();
+    let shared = allow_shared.then(|| per_user_r_engine_cache_dir().map(|d| d.join("shared").join(kind))).flatten();
 
     if has_override {
         let own = crate::try_state_dir(repo).ok().map(|d| d.join(kind));
@@ -1519,7 +1519,7 @@ pub fn project_setting(roots: &[String], key: &str) -> Option<serde_json::Value>
         let normalized = normalize(root);
         let trimmed = normalized.trim_end_matches('/');
         let (project_root, folder) = trimmed.rsplit_once('/')?;
-        let Some(config) = read_json(&format!("{project_root}/rur.json")) else { continue };
+        let Some(config) = read_json(&format!("{project_root}/r-interface.json")) else { continue };
         if let Some(value) = config.get(key).and_then(|values| values.get(folder)) {
             if !value.is_null() {
                 return Some(value.clone());
@@ -1760,7 +1760,7 @@ fn scan_below(path: String, up: Option<&Above>) -> ScanNode {
 
 #[test]
 fn a_scan_lists_dot_directories_but_not_what_a_git_directory_below_holds() {
-    let root = std::env::temp_dir().join(format!("ree-dot-scan-{}", std::process::id()));
+    let root = std::env::temp_dir().join(format!("r-engine-dot-scan-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&root);
     for file in [".hidden/value.luau", ".git/x.luau", ".git/objects/ab/cdef"] {
         std::fs::create_dir_all(root.join(file).parent().unwrap()).unwrap();
@@ -2301,7 +2301,7 @@ mod kept_listing {
 
     #[test]
     fn a_kept_listing_follows_every_change_below_it() {
-        let root = std::env::temp_dir().join(format!("ree-kept-listing-{}", std::process::id()));
+        let root = std::env::temp_dir().join(format!("r-engine-kept-listing-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&root);
         let _ = std::fs::remove_dir_all(root.with_extension("old"));
         let path = root.to_string_lossy().replace('\\', "/");
@@ -2337,7 +2337,7 @@ mod kept_listing {
     #[cfg(test)]
     fn folder(tag: &str) -> (std::path::PathBuf, String) {
         let nanos = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_nanos();
-        let root = std::env::temp_dir().join(format!("ree-kept-{tag}-{}-{nanos}", std::process::id()));
+        let root = std::env::temp_dir().join(format!("r-engine-kept-{tag}-{}-{nanos}", std::process::id()));
         std::fs::create_dir_all(root.join("Folder")).unwrap();
         std::fs::write(root.join("Folder/a.luau"), "return 1").unwrap();
         let path = root.to_string_lossy().replace('\\', "/");
@@ -2821,7 +2821,7 @@ fn nested_project(engine: &Engine, node: &ScanNode) -> Option<std::sync::Arc<ser
     let file = node.entries.iter().find(|entry| opens_as(entry, "default.project.json"))?;
     let path = format!("{}/{file}", node.path);
     let Some(project) = read_json(&path).filter(|project| project.get("tree").is_some_and(serde_json::Value::is_object)) else {
-        engine.warn(format!("{path}: not a project ree can read (JSON with a \"tree\" object); the directory mounts as it is"));
+        engine.warn(format!("{path}: not a project r-engine can read (JSON with a \"tree\" object); the directory mounts as it is"));
         return None;
     };
     if let Err(problem) = project_problem(&project, &path) {
@@ -2851,7 +2851,7 @@ fn with_project_ignored<T>(engine: &Engine, project: &serde_json::Value, folder:
     with_ignored(engine, Some(ignored), f)
 }
 
-/// How many projects a project can sit inside, the depth where roblox-ui-renderer's cli/rojo.mjs stops
+/// How many projects a project can sit inside, the depth where r-interface's cli/rojo.mjs stops
 const MAX_PROJECT_NESTING: u32 = 32;
 /// How many projects one mount follows, far more than a game's packages: a tree's child nodes can each `$path` to the same
 /// project, which doubles the mounts at every level within [`MAX_PROJECT_NESTING`]
@@ -2973,7 +2973,7 @@ fn mount_project_node(
             }
             let found = mount_listed_path(engine, base, path, &segments, parent, name, mount, relative, parent_index.as_deref_mut());
             if found.is_none() && optional.is_none() {
-                engine.warn(format!("{project_file}: $path {path} names nothing ree can mount; not mounted"));
+                engine.warn(format!("{project_file}: $path {path} names nothing r-engine can mount; not mounted"));
             }
             match (found, class_name) {
                 (Some(found), class_name) => {
@@ -3085,7 +3085,7 @@ fn mount_plain_directory_as(
     let meta_class = meta.as_ref().and_then(|m| m.class_name.as_deref()).and_then(|class_name| {
         let id = resolve_mount_class(reflection, class_name);
         if id.is_none() {
-            engine.warn(format!("{}: className {class_name} is no class ree knows (Rojo builds an instance of that class name); mounted as a Folder", meta_file.as_deref().unwrap_or_default()));
+            engine.warn(format!("{}: className {class_name} is no class r-engine knows (Rojo builds an instance of that class name); mounted as a Folder", meta_file.as_deref().unwrap_or_default()));
         }
         id.map(|id| (class_name, id))
     });
@@ -4745,21 +4745,21 @@ pub fn mount_place_content(engine: &Engine, hierarchy: &str) -> usize {
 /// A model or place file's instances, and what reading it noted. A Roblox archive (.rbx) is read as the standalone
 /// .rbxl / .rbxm it holds, with the values it keeps in objects of their own written back first: rbx_binary reads the
 /// stored scene without them and without an error, so a script's Source would come back empty (the format and the
-/// reader: roblox-object-renderer's docs/archives.md). The notes are the archive reader's: content kept as objects
+/// reader: r-object's docs/archives.md). The notes are the archive reader's: content kept as objects
 /// with no documented layout, which reads as empty, and what it read past. An archive it refuses is an error.
 pub fn decode_model(bytes: &[u8]) -> Result<(WeakDom, Vec<String>), String> {
-    let scene = match ror_archive::unwrap(bytes) {
+    let scene = match r_object_archive::unwrap(bytes) {
         Ok(scene) => scene,
         // neither a Roblox file nor a ZIP: decoded as before, so the error is the parser's
-        Err(ror_archive::Error::NotArchive) => return decode_scene(bytes).map(|dom| (dom, Vec::new())),
+        Err(r_object_archive::Error::NotArchive) => return decode_scene(bytes).map(|dom| (dom, Vec::new())),
         Err(error) => return Err(format!("Roblox archive: {error}")),
     };
     let notes = archive_notes(&scene.report);
     decode_scene(&scene.bytes).map(|dom| (dom, notes))
 }
 
-/// What an archive's reader reported, as load warnings (the wording roblox-object-renderer gives them).
-pub(crate) fn archive_notes(report: &ror_archive::Report) -> Vec<String> {
+/// What an archive's reader reported, as load warnings (the wording r-object gives them).
+pub(crate) fn archive_notes(report: &r_object_archive::Report) -> Vec<String> {
     let mut notes: Vec<String> = report
         .embedded_content
         .iter()
@@ -5393,7 +5393,7 @@ mod root_listing_tests {
     /// starts with new ones.
     #[test]
     fn a_threads_mounts_reuse_their_listing_tables_emptied() {
-        let dir = std::env::temp_dir().join(format!("ree-root-listings-{}-{}", std::process::id(), std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_nanos()));
+        let dir = std::env::temp_dir().join(format!("r-engine-root-listings-{}-{}", std::process::id(), std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_nanos()));
         for (root, names) in [("a", ["Alpha", "Epsilon", "Gamma"]), ("b", ["Beta", "Delta", "Zeta"])] {
             let shared = dir.join(root).join("ReplicatedStorage/Shared");
             std::fs::create_dir_all(&shared).unwrap();
@@ -5446,7 +5446,7 @@ mod studio_index_tests {
     fn unique_dir(tag: &str) -> PathBuf {
         static SEQ: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
         let n = SEQ.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
-        let dir = std::env::temp_dir().join(format!("ree-studio-{tag}-{}-{n}", std::process::id()));
+        let dir = std::env::temp_dir().join(format!("r-engine-studio-{tag}-{}-{n}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(&dir).unwrap();
         dir

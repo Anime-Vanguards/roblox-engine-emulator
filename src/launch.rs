@@ -14,7 +14,7 @@
 //! The project's Rojo roots are `--roots`; without them there is no project (a run of the
 //! harness and its mounts alone), and `--project` only names the project's folder.
 //! `--mount` / `--instance` (in order, after the roots) place a directory, file or instance at an
-//! instance path (roblox-ui-renderer's cli/rojo.mjs translates Rojo project files into them); with
+//! instance path (r-interface's cli/rojo.mjs translates Rojo project files into them); with
 //! mounts and no `--roots` there is no implicit project. `--rojo <file.project.json>` mounts a Rojo
 //! project file's tree where the roots would mount ([`crate::rojo`]; a tree that is not a DataModel at
 //! ReplicatedStorage/<project name>, or at `--rojo-at Service/Name`), before the `--mount`s; it takes the
@@ -603,7 +603,7 @@ pub struct Host {
 
 impl Default for Host {
     fn default() -> Self {
-        Self { name: "ree", repo: crate::default_repo(), new_engine: Rc::new(Engine::new) }
+        Self { name: "r-engine", repo: crate::default_repo(), new_engine: Rc::new(Engine::new) }
     }
 }
 
@@ -705,8 +705,8 @@ mod tests {
     #[test]
     fn content_paths_are_read_from_the_project() {
         let args = |words: &[String]| parse(words).unwrap();
-        let base = std::env::temp_dir().join("ree-launch-project");
-        let (game, repo) = (base.join("game"), base.join("tools").join("ree"));
+        let base = std::env::temp_dir().join("r-engine-launch-project");
+        let (game, repo) = (base.join("game"), base.join("tools").join("r-engine"));
         let text = |path: &Path| path.to_string_lossy().into_owned();
         let project = |words: &[String]| prepare(&args(words), &repo).unwrap().options.project;
         let named = [String::from("--project"), text(&game), "--mount".into(), "ReplicatedStorage/Lib=lib".into()];
@@ -722,11 +722,11 @@ mod tests {
     /// place's root (rur.json's place id for it). Refused: with `--roots`, `--rojo-at` alone, a file that isn't there.
     #[test]
     fn a_rojo_project_file_is_the_runs_project() {
-        let base = std::env::temp_dir().join(format!("ree-launch-rojo-{}", std::process::id()));
+        let base = std::env::temp_dir().join(format!("r-engine-launch-rojo-{}", std::process::id()));
         let game = base.join("game");
         std::fs::create_dir_all(game.join("src").join("shared")).unwrap();
         std::fs::write(game.join("default.project.json"), r#"{"name":"g","tree":{"$className":"DataModel","ReplicatedStorage":{"Shared":{"$path":"src/shared"},"Gone":{"$path":"gone"}}}}"#).unwrap();
-        std::fs::write(base.join("rur.json"), r#"{"placeIds":{"game":42}}"#).unwrap();
+        std::fs::write(base.join("r-interface.json"), r#"{"placeIds":{"game":42}}"#).unwrap();
         let words = |list: &[&str]| list.iter().map(|s| s.to_string()).collect::<Vec<_>>();
         let file = game.join("default.project.json").to_string_lossy().into_owned();
         let prepare_words = |list: &[&str]| prepare(&parse(&split_equals(&words(list))).unwrap(), Path::new("C:/somewhere"));

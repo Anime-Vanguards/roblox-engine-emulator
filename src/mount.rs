@@ -3,7 +3,7 @@
 //! stand-ins, the local player joining, the place's Studio hierarchy and the manifest bundles.
 //!
 //! [`mount_project`] does all of it. A host that adds its own setup between the player joining and
-//! the Studio hierarchy (roblox-ui-renderer loads its story host there and sets
+//! the Studio hierarchy (r-interface loads its story host there and sets
 //! [`crate::project::ProjectState::client_gui_mount`]) calls [`begin_project`], does its part, then
 //! [`Mounting::finish`]. R_INTERFACE_ENGINE_TIMINGS=1 prints phase timings; R_INTERFACE_ENGINE_DUMP=<file> writes
 //! every instance after the mount.
@@ -276,7 +276,7 @@ pub(crate) fn mount_project_with_prescan(
 /// read the files themselves.
 ///
 /// ```no_run
-/// use roblox_engine_emulator::{Emulator, Engine, Options, mount::{DomTemplate, ProjectSpec}};
+/// use r_engine::{Emulator, Engine, Options, mount::{DomTemplate, ProjectSpec}};
 /// let template = DomTemplate::new(ProjectSpec { roots: vec!["game/src".into()], ..Default::default() });
 /// for _ in 0..8 {
 ///     let emulator = Emulator::from_template(Engine::new(Options::default())?, &template)?;
@@ -367,7 +367,7 @@ mod template_tests {
     /// ReplicatedStorage/Shared, with a meta file, a text file and a server script)
     fn project(tag: &str, dirs: usize, files: usize) -> PathBuf {
         let nanos = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_nanos();
-        let folder = std::env::temp_dir().join(format!("ree-template-{tag}-{}-{nanos}", std::process::id()));
+        let folder = std::env::temp_dir().join(format!("r-engine-template-{tag}-{}-{nanos}", std::process::id()));
         let shared = folder.join("src/ReplicatedStorage/Shared");
         for dir in 0..dirs {
             let directory = shared.join(format!("Deep{dir}"));

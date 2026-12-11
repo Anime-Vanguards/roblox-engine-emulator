@@ -74,7 +74,7 @@ fn mark(delta: f64, theme: &Theme) -> (&'static str, Color) {
 pub fn draw(buf: &mut Buffer, area: Rect, app: &mut App, theme: &Theme) {
     if app.profiles.len() < 2 {
         let inner = kit::draw_panel(buf, area, kit::panel(theme, "Diff", "", false));
-        kit::empty(buf, inner, theme, "Diff needs two profiles: ree profile view <before> <after>");
+        kit::empty(buf, inner, theme, "Diff needs two profiles: r-engine profile view <before> <after>");
         return;
     }
     let (figures, mut notes) = diff::headline(&app.profiles[0], &app.profiles[1]);

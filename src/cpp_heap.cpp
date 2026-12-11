@@ -18,13 +18,13 @@ void mi_free(void* p);
 void mi_option_set_enabled_default(int option, bool enable);
 
 // Windows InitOnceExecuteOnce (avoids pulling in all of <windows.h>)
-struct ReeInitOnce {
+struct REngineInitOnce {
     void* ptr;
 };
-using ReeInitOnceFn = int(__stdcall*)(ReeInitOnce*, void*, void**);
+using REngineInitOnceFn = int(__stdcall*)(REngineInitOnce*, void*, void**);
 __declspec(dllimport) int __stdcall InitOnceExecuteOnce(
-    ReeInitOnce* init_once,
-    ReeInitOnceFn init_fn,
+    REngineInitOnce* init_once,
+    REngineInitOnceFn init_fn,
     void* parameter,
     void** context
 );
@@ -33,10 +33,10 @@ __declspec(dllimport) int __stdcall InitOnceExecuteOnce(
 namespace {
 
 constexpr int kMiOptionEagerCommit = 3;
-ReeInitOnce g_eager_commit_once = { nullptr };
+REngineInitOnce g_eager_commit_once = { nullptr };
 std::atomic<std::uint64_t> g_cpp_allocations{ 0 };
 
-int __stdcall init_eager_commit_callback(ReeInitOnce*, void*, void**) {
+int __stdcall init_eager_commit_callback(REngineInitOnce*, void*, void**) {
     mi_option_set_enabled_default(kMiOptionEagerCommit, false);
     return 1;
 }
@@ -80,11 +80,11 @@ inline void* alloc_aligned_or_throw(std::size_t size, std::align_val_t align) {
 
 } // namespace
 
-extern "C" void ree_mi_commit_as_filled() {
+extern "C" void r_engine_mi_commit_as_filled() {
     ensure_commit_as_filled();
 }
 
-extern "C" std::uint64_t ree_cpp_heap_allocations() {
+extern "C" std::uint64_t r_engine_cpp_heap_allocations() {
     return g_cpp_allocations.load(std::memory_order_relaxed);
 }
 
@@ -194,23 +194,23 @@ void operator delete[](void* ptr, std::align_val_t, const std::nothrow_t&) noexc
 
 // --- Test helpers (verified by Rust unit tests in src/main.rs) ---
 
-extern "C" void* ree_cpp_test_new(std::size_t size) {
+extern "C" void* r_engine_cpp_test_new(std::size_t size) {
     return ::operator new(size);
 }
 
-extern "C" void ree_cpp_test_delete(void* ptr) {
+extern "C" void r_engine_cpp_test_delete(void* ptr) {
     ::operator delete(ptr);
 }
 
-extern "C" void* ree_cpp_test_new_aligned(std::size_t size, std::size_t align) {
+extern "C" void* r_engine_cpp_test_new_aligned(std::size_t size, std::size_t align) {
     return ::operator new(size, static_cast<std::align_val_t>(align));
 }
 
-extern "C" void ree_cpp_test_delete_aligned(void* ptr, std::size_t align) {
+extern "C" void r_engine_cpp_test_delete_aligned(void* ptr, std::size_t align) {
     ::operator delete(ptr, static_cast<std::align_val_t>(align));
 }
 
-extern "C" int ree_cpp_test_nothrow_oom() {
+extern "C" int r_engine_cpp_test_nothrow_oom() {
     void* p = ::operator new(static_cast<std::size_t>(1) << 60, std::nothrow);
     if (p != nullptr) {
         ::operator delete(p);
@@ -233,7 +233,7 @@ namespace {
 
 // A new handler that throws something other than std::bad_alloc: each of the four nothrow forms answers nullptr
 // (caught only as std::bad_alloc, the exception left a noexcept function and the process was terminated).
-extern "C" int ree_cpp_test_nothrow_handler_throws() {
+extern "C" int r_engine_cpp_test_nothrow_handler_throws() {
     const std::size_t huge = static_cast<std::size_t>(1) << 60;
     std::new_handler before = std::set_new_handler(&throwing_handler);
     void* plain = ::operator new(huge, std::nothrow);
@@ -244,7 +244,7 @@ extern "C" int ree_cpp_test_nothrow_handler_throws() {
     return plain == nullptr && array == nullptr && aligned == nullptr && aligned_array == nullptr ? 1 : 0;
 }
 
-extern "C" int ree_cpp_test_throwing_oom() {
+extern "C" int r_engine_cpp_test_throwing_oom() {
     try {
         void* p = ::operator new(static_cast<std::size_t>(1) << 60);
         ::operator delete(p);

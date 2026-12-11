@@ -18,7 +18,7 @@ const VERSION = 1;
 
 export function scoreCacheDirectory() {
 	if (process.env.AV_SCORE_CACHE_DIR) return process.env.AV_SCORE_CACHE_DIR;
-	return path.join(os.homedir(), ".cache", "ree-physics-scores");
+	return path.join(os.homedir(), ".cache", "r-engine-physics-scores");
 }
 
 // Why the cache is off for this run, or null when it may be used.
@@ -38,7 +38,7 @@ export function scorerDigest(root = here) {
 	return digest(JSON.stringify(files.map(f => [path.relative(root, f).replace(/\\/g, "/"), fs.existsSync(f) ? digest(fs.readFileSync(f)) : null])));
 }
 
-export function reeEnvironment(env = process.env) {
+export function rEngineEnvironment(env = process.env) {
 	return Object.keys(env).filter(k => /^R_ENGINE_/i.test(k)).sort().map(k => [k.toUpperCase(), env[k]]);
 }
 
@@ -73,7 +73,7 @@ export function sceneKey(s, run, ref) {
 
 // What every scene in this run shares.
 export function runKey({ build, scoreVersion, birthTicks, scorer }) {
-	return [build, scoreVersion, scorer, reeEnvironment(), solver.name, solver.key ?? solver.name, solver.startup ?? null, solver.flagFile ?? null,
+	return [build, scoreVersion, scorer, rEngineEnvironment(), solver.name, solver.key ?? solver.name, solver.startup ?? null, solver.flagFile ?? null,
 		studio, birthTicks ?? null];
 }
 

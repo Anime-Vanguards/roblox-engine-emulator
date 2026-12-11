@@ -1,4 +1,4 @@
-//! Single-file read-only memory-mapped boot pack (`.rurboot`) for a mounted project tree.
+//! Single-file read-only memory-mapped boot pack (`.r-interface-boot`) for a mounted project tree.
 //!
 //! Packs a project's directory listings (`ScanNode` trees), compiled Luau bytecode, pre-encoded
 //! compact binary JSON (`BJSON`) payloads, small mounted files (project manifests, `.meta.json`,
@@ -39,9 +39,10 @@ use crate::{
     project::{self, CachedDataRoot, ScanNode, plan::Mapping},
 };
 
-const MAGIC: &[u8; 8] = b"RURBOOT1";
+const MAGIC: &[u8; 8] = b"RINTBOOT";
 const TRAILER: &[u8; 8] = b"ENDBOOT1";
-const VERSION: u32 = 1;
+// 2: the magic took the product's new name; a pack cooked before it is refused (loose files load) and cooked again
+const VERSION: u32 = 2;
 const HEADER_LEN: usize = 128;
 
 /// Whether `R_INTERFACE_BOOT_PACK=0` disabled boot-pack loading.
@@ -58,7 +59,7 @@ pub struct CookOptions {
     pub roots: Vec<String>,
     /// Optional repo directory whose warm `module-store` can supply already-compiled bytecode and BJSON.
     pub repo: Option<PathBuf>,
-    /// Destination `.rurboot` path (written atomically via a temporary sibling file and rename).
+    /// Destination `.r-interface-boot` path (written atomically via a temporary sibling file and rename).
     pub out_path: PathBuf,
 }
 
@@ -480,7 +481,7 @@ impl<'a> Reader<'a> {
 fn anchor_paths() -> [&'static str; 7] {
     [
         ".game-commit",
-        "rur.json",
+        "r-interface.json",
         "default.project.json",
         project::DATA_ROOTS_FILE,
         project::PLACES_FILE,
@@ -597,7 +598,7 @@ enum CookedFile {
     Skip,
 }
 
-/// Cooks a single-file `.rurboot` pack for `options.project_root` and its layout + data roots.
+/// Cooks a single-file `.r-interface-boot` pack for `options.project_root` and its layout + data roots.
 pub fn cook(options: &CookOptions) -> Result<CookStats, String> {
     let started = Instant::now();
     let project_root = &options.project_root;
@@ -1007,7 +1008,7 @@ pub fn cook(options: &CookOptions) -> Result<CookStats, String> {
     }
     let tmp_name = format!(
         "{}.tmp.{}",
-        options.out_path.file_name().and_then(|n| n.to_str()).unwrap_or("boot.rurboot"),
+        options.out_path.file_name().and_then(|n| n.to_str()).unwrap_or("boot.r-interface-boot"),
         std::process::id()
     );
     let tmp_path = options.out_path.with_file_name(tmp_name);
@@ -1276,7 +1277,7 @@ mod tests {
     fn temp_dir(name: &str) -> PathBuf {
         static SEQ: AtomicU64 = AtomicU64::new(0);
         let id = SEQ.fetch_add(1, Ordering::Relaxed);
-        let dir = std::env::temp_dir().join(format!("ree-boot-pack-{name}-{}-{id}", std::process::id()));
+        let dir = std::env::temp_dir().join(format!("r-engine-boot-pack-{name}-{}-{id}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(&dir).unwrap();
         dir
@@ -1290,11 +1291,11 @@ mod tests {
         let rs = project.join("source/ReplicatedStorage");
         std::fs::create_dir_all(&rs).unwrap();
         std::fs::write(project.join(".game-commit"), "abc1234\n").unwrap();
-        std::fs::write(project.join("rur.json"), r#"{"use2022Materials":{"source":true}}"#).unwrap();
+        std::fs::write(project.join("r-interface.json"), r#"{"use2022Materials":{"source":true}}"#).unwrap();
         std::fs::write(rs.join("Math.luau"), "return { add = function(a, b) return a + b end }\n").unwrap();
         std::fs::write(rs.join("Config.json"), r#"{"speed": 42, "tag": "ok"}"#).unwrap();
 
-        let pack_path = root.join("boot.rurboot");
+        let pack_path = root.join("boot.r-interface-boot");
         let cooked = cook(&CookOptions {
             project_root: project.clone(),
             roots: vec![project.join("source").to_string_lossy().into_owned()],
@@ -1316,8 +1317,8 @@ mod tests {
             assert!(len > 10 && !bc.is_empty());
             let cfg_path = rs.join("Config.json").to_string_lossy().into_owned();
             assert!(matches!(lookup_bjson(&cfg_path), Some(PackedBjsonResult::Payload(_))));
-            let rur_path = project.join("rur.json").to_string_lossy().into_owned();
-            assert!(lookup_raw(&rur_path).is_some());
+            let r_interface_path = project.join("r-interface.json").to_string_lossy().into_owned();
+            assert!(lookup_raw(&r_interface_path).is_some());
             assert!(lookup_dir(&rs.to_string_lossy()).is_some());
         }
         assert!(!is_active());
@@ -1326,7 +1327,7 @@ mod tests {
         let mut corrupt = std::fs::read(&pack_path).unwrap();
         let last_toc = corrupt.len() - TRAILER.len() - 1;
         corrupt[last_toc] ^= 0xff;
-        let corrupt_path = root.join("corrupt.rurboot");
+        let corrupt_path = root.join("corrupt.r-interface-boot");
         std::fs::write(&corrupt_path, &corrupt).unwrap();
         assert!(activate(&corrupt_path, &project).is_err());
 
@@ -1338,7 +1339,7 @@ mod tests {
         let project2 = root.join("game2");
         std::fs::create_dir_all(project2.join("source/ReplicatedStorage")).unwrap();
         std::fs::write(project2.join(".game-commit"), "abc1234\n").unwrap();
-        std::fs::write(project2.join("rur.json"), r#"{"use2022Materials":{"source":true}}"#).unwrap();
+        std::fs::write(project2.join("r-interface.json"), r#"{"use2022Materials":{"source":true}}"#).unwrap();
         assert!(activate(&pack_path, &project2).is_err());
 
         let _ = std::fs::remove_dir_all(&root);
@@ -1355,7 +1356,7 @@ mod tests {
         std::fs::write(rs.join("Helper.luau"), "return { double = function(x) return x * 2 end }\n").unwrap();
         std::fs::write(rs.join("Data.json"), r#"{"count": 21, "label": "packed"}"#).unwrap();
 
-        let pack_path = root.join("boot.rurboot");
+        let pack_path = root.join("boot.r-interface-boot");
         cook(&CookOptions {
             project_root: project.clone(),
             roots: vec![project.join("source").to_string_lossy().into_owned()],

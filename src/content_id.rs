@@ -247,7 +247,7 @@ mod tests {
 
     /// Each spelling as an image or mesh loads in Studio 0.747's client (meshes through
     /// AssetService:CreateMeshPartAsync, 2026-11-24, an asset whose only version is 1; images and the
-    /// rest of the pinned forms as roblox-object-renderer measured them).
+    /// rest of the pinned forms as r-object measured them).
     #[test]
     fn image_and_mesh_ids_read_as_a_client_reads_them() {
         const K: &str = "1699715537";

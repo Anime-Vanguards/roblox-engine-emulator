@@ -2,63 +2,63 @@
 	"animation_clips": [
 		{
 			"line": "uneven at 0.25 ",
-			"why": "a running engine's rotations between two keys of a sequence that is not packed: the client's float32 slerp differs from ree's (glam) in the last digit or two of the angle (2e-7 to 4e-7 rad), also at a key itself where the slerp starts; open as ANIM-SLERP-DIGITS"
+			"why": "a running engine's rotations between two keys of a sequence that is not packed: the client's float32 slerp differs from r-engine's (glam) in the last digit or two of the angle (2e-7 to 4e-7 rad), also at a key itself where the slerp starts; open as ANIM-SLERP-DIGITS"
 		},
 		{
 			"line": "uneven at 0.5 ",
-			"why": "a running engine's rotations between two keys of a sequence that is not packed: the client's float32 slerp differs from ree's (glam) in the last digit or two of the angle (2e-7 to 4e-7 rad), also at a key itself where the slerp starts; open as ANIM-SLERP-DIGITS"
+			"why": "a running engine's rotations between two keys of a sequence that is not packed: the client's float32 slerp differs from r-engine's (glam) in the last digit or two of the angle (2e-7 to 4e-7 rad), also at a key itself where the slerp starts; open as ANIM-SLERP-DIGITS"
 		},
 		{
 			"line": "uneven at 1 ",
-			"why": "a running engine's rotations between two keys of a sequence that is not packed: the client's float32 slerp differs from ree's (glam) in the last digit or two of the angle (2e-7 to 4e-7 rad), also at a key itself where the slerp starts; open as ANIM-SLERP-DIGITS"
+			"why": "a running engine's rotations between two keys of a sequence that is not packed: the client's float32 slerp differs from r-engine's (glam) in the last digit or two of the angle (2e-7 to 4e-7 rad), also at a key itself where the slerp starts; open as ANIM-SLERP-DIGITS"
 		},
 		{
 			"line": "uneven at 1.5 ",
-			"why": "a running engine's rotations between two keys of a sequence that is not packed: the client's float32 slerp differs from ree's (glam) in the last digit or two of the angle (2e-7 to 4e-7 rad), also at a key itself where the slerp starts; open as ANIM-SLERP-DIGITS"
+			"why": "a running engine's rotations between two keys of a sequence that is not packed: the client's float32 slerp differs from r-engine's (glam) in the last digit or two of the angle (2e-7 to 4e-7 rad), also at a key itself where the slerp starts; open as ANIM-SLERP-DIGITS"
 		},
 		{
 			"line": "uneven at 2 ",
-			"why": "a running engine's rotations between two keys of a sequence that is not packed: the client's float32 slerp differs from ree's (glam) in the last digit or two of the angle (2e-7 to 4e-7 rad), also at a key itself where the slerp starts; open as ANIM-SLERP-DIGITS"
+			"why": "a running engine's rotations between two keys of a sequence that is not packed: the client's float32 slerp differs from r-engine's (glam) in the last digit or two of the angle (2e-7 to 4e-7 rad), also at a key itself where the slerp starts; open as ANIM-SLERP-DIGITS"
 		},
 		{
 			"line": "even, cubic number poses at 0.25 ",
-			"why": "a running engine's rotations between two keys of a sequence that is not packed: the client's float32 slerp differs from ree's (glam) in the last digit or two of the angle (2e-7 to 4e-7 rad), also at a key itself where the slerp starts; open as ANIM-SLERP-DIGITS"
+			"why": "a running engine's rotations between two keys of a sequence that is not packed: the client's float32 slerp differs from r-engine's (glam) in the last digit or two of the angle (2e-7 to 4e-7 rad), also at a key itself where the slerp starts; open as ANIM-SLERP-DIGITS"
 		},
 		{
 			"line": "even, cubic number poses at 0.5 ",
-			"why": "a running engine's rotations between two keys of a sequence that is not packed: the client's float32 slerp differs from ree's (glam) in the last digit or two of the angle (2e-7 to 4e-7 rad), also at a key itself where the slerp starts; open as ANIM-SLERP-DIGITS"
+			"why": "a running engine's rotations between two keys of a sequence that is not packed: the client's float32 slerp differs from r-engine's (glam) in the last digit or two of the angle (2e-7 to 4e-7 rad), also at a key itself where the slerp starts; open as ANIM-SLERP-DIGITS"
 		},
 		{
 			"line": "even, cubic number poses at 1 ",
-			"why": "a running engine's rotations between two keys of a sequence that is not packed: the client's float32 slerp differs from ree's (glam) in the last digit or two of the angle (2e-7 to 4e-7 rad), also at a key itself where the slerp starts; open as ANIM-SLERP-DIGITS"
+			"why": "a running engine's rotations between two keys of a sequence that is not packed: the client's float32 slerp differs from r-engine's (glam) in the last digit or two of the angle (2e-7 to 4e-7 rad), also at a key itself where the slerp starts; open as ANIM-SLERP-DIGITS"
 		},
 		{
 			"line": "even, cubic number poses at 1.5 ",
-			"why": "a running engine's rotations between two keys of a sequence that is not packed: the client's float32 slerp differs from ree's (glam) in the last digit or two of the angle (2e-7 to 4e-7 rad), also at a key itself where the slerp starts; open as ANIM-SLERP-DIGITS"
+			"why": "a running engine's rotations between two keys of a sequence that is not packed: the client's float32 slerp differs from r-engine's (glam) in the last digit or two of the angle (2e-7 to 4e-7 rad), also at a key itself where the slerp starts; open as ANIM-SLERP-DIGITS"
 		},
 		{
 			"line": "rotations uneven at 1.5 ",
-			"why": "a running engine's rotations between two keys of a sequence that is not packed: the client's float32 slerp differs from ree's (glam) in the last digit or two of the angle (2e-7 to 4e-7 rad), also at a key itself where the slerp starts; open as ANIM-SLERP-DIGITS"
+			"why": "a running engine's rotations between two keys of a sequence that is not packed: the client's float32 slerp differs from r-engine's (glam) in the last digit or two of the angle (2e-7 to 4e-7 rad), also at a key itself where the slerp starts; open as ANIM-SLERP-DIGITS"
 		},
 		{
 			"line": "rotations uneven at 2.2 ",
-			"why": "a running engine's rotations between two keys of a sequence that is not packed: the client's float32 slerp differs from ree's (glam) in the last digit or two of the angle (2e-7 to 4e-7 rad), also at a key itself where the slerp starts; open as ANIM-SLERP-DIGITS"
+			"why": "a running engine's rotations between two keys of a sequence that is not packed: the client's float32 slerp differs from r-engine's (glam) in the last digit or two of the angle (2e-7 to 4e-7 rad), also at a key itself where the slerp starts; open as ANIM-SLERP-DIGITS"
 		},
 		{
 			"line": "rotations of a curve at 0.5 ",
-			"why": "a RotationCurve's value between two keys: the client's float32 slerp differs from ree's (curve::rotation_at) in the last digit; open as ANIM-SLERP-DIGITS"
+			"why": "a RotationCurve's value between two keys: the client's float32 slerp differs from r-engine's (curve::rotation_at) in the last digit; open as ANIM-SLERP-DIGITS"
 		},
 		{
 			"line": "rotations packed at 0 ",
-			"why": "a packed sequence's rotation: the client's float32 forms of its quantized quaternion and of the mix between two keys differ from ree's in the last digit (1.2e-7 to 1.8e-7 rad); open as ANIM-SLERP-DIGITS"
+			"why": "a packed sequence's rotation: the client's float32 forms of its quantized quaternion and of the mix between two keys differ from r-engine's in the last digit (1.2e-7 to 1.8e-7 rad); open as ANIM-SLERP-DIGITS"
 		},
 		{
 			"line": "rotations packed at 1.5 ",
-			"why": "a packed sequence's rotation: the client's float32 forms of its quantized quaternion and of the mix between two keys differ from ree's in the last digit (1.2e-7 to 1.8e-7 rad); open as ANIM-SLERP-DIGITS"
+			"why": "a packed sequence's rotation: the client's float32 forms of its quantized quaternion and of the mix between two keys differ from r-engine's in the last digit (1.2e-7 to 1.8e-7 rad); open as ANIM-SLERP-DIGITS"
 		},
 		{
 			"line": "copies of 8 yields ",
-			"why": "AnimationClipProvider:GetAnimationClipAsync of a CurveAnimation asset that a track loaded before returns at once on a client and a server (a KeyframeSequence asset's first call still yields); ree yields once; open as ANIM-CURVE-CLIP-NO-YIELD"
+			"why": "AnimationClipProvider:GetAnimationClipAsync of a CurveAnimation asset that a track loaded before returns at once on a client and a server (a KeyframeSequence asset's first call still yields); r-engine yields once; open as ANIM-CURVE-CLIP-NO-YIELD"
 		},
 		{
 			"line": "ease ElasticInOut ",
@@ -72,11 +72,11 @@
 	"arg_checks": [
 		{
 			"line": "refused CreateEditableMeshAsync-content",
-			"why": "the capture's place is not published, and a client in such a place answers an asset id's CreateEditableMeshAsync UnpublishedPlaceNotInStudio before it refuses to wait; ree, a published game's engine, refuses to wait (a thread that cannot yield) and then loads the asset"
+			"why": "the capture's place is not published, and a client in such a place answers an asset id's CreateEditableMeshAsync UnpublishedPlaceNotInStudio before it refuses to wait; r-engine, a published game's engine, refuses to wait (a thread that cannot yield) and then loads the asset"
 		},
 		{
 			"line": "loaders-logged ",
-			"why": "a client logs `ContentId: rbxassetid://1 failed due to: Request asset was not found` for a refused loader's load that still goes on; ree logs nothing"
+			"why": "a client logs `ContentId: rbxassetid://1 failed due to: Request asset was not found` for a refused loader's load that still goes on; r-engine logs nothing"
 		},
 		{
 			"line": "renderstepped-connectparallel",
@@ -90,61 +90,61 @@
 	"argument_checks_emulated": [
 		{
 			"line": "AssetService.CreateEditableImage |",
-			"why": "ree's EditableImage and EditableMesh are Instances (typeof \"Instance\"), a client's Objects (typeof \"Object\"): the calls that run answer ok(Object) there; the arguments' casts match (EDITABLE-OBJECT-TYPEOF)"
+			"why": "r-engine's EditableImage and EditableMesh are Instances (typeof \"Instance\"), a client's Objects (typeof \"Object\"): the calls that run answer ok(Object) there; the arguments' casts match (EDITABLE-OBJECT-TYPEOF)"
 		},
 		{
 			"line": "AssetService.CreateEditableMesh |",
-			"why": "ree's EditableImage and EditableMesh are Instances (typeof \"Instance\"), a client's Objects (typeof \"Object\"): the calls that run answer ok(Object) there; the arguments' casts match (EDITABLE-OBJECT-TYPEOF)"
+			"why": "r-engine's EditableImage and EditableMesh are Instances (typeof \"Instance\"), a client's Objects (typeof \"Object\"): the calls that run answer ok(Object) there; the arguments' casts match (EDITABLE-OBJECT-TYPEOF)"
 		},
 		{
 			"line": "CollectionService.AddTag |",
-			"why": "CollectionService's AddTag, HasTag and RemoveTag check their arguments their own way: given a value that is no Instance and a nil tag a client does nothing (HasTag answers false), where ree raises the tag's \"Argument 3 missing or nil\", measured for an Instance in collection_tags.luau (ARGS-TAGS-NO-INSTANCE)"
+			"why": "CollectionService's AddTag, HasTag and RemoveTag check their arguments their own way: given a value that is no Instance and a nil tag a client does nothing (HasTag answers false), where r-engine raises the tag's \"Argument 3 missing or nil\", measured for an Instance in collection_tags.luau (ARGS-TAGS-NO-INSTANCE)"
 		},
 		{
 			"line": "CollectionService.HasTag |",
-			"why": "CollectionService's AddTag, HasTag and RemoveTag check their arguments their own way: given a value that is no Instance and a nil tag a client does nothing (HasTag answers false), where ree raises the tag's \"Argument 3 missing or nil\", measured for an Instance in collection_tags.luau (ARGS-TAGS-NO-INSTANCE)"
+			"why": "CollectionService's AddTag, HasTag and RemoveTag check their arguments their own way: given a value that is no Instance and a nil tag a client does nothing (HasTag answers false), where r-engine raises the tag's \"Argument 3 missing or nil\", measured for an Instance in collection_tags.luau (ARGS-TAGS-NO-INSTANCE)"
 		},
 		{
 			"line": "CollectionService.RemoveTag |",
-			"why": "CollectionService's AddTag, HasTag and RemoveTag check their arguments their own way: given a value that is no Instance and a nil tag a client does nothing (HasTag answers false), where ree raises the tag's \"Argument 3 missing or nil\", measured for an Instance in collection_tags.luau (ARGS-TAGS-NO-INSTANCE)"
+			"why": "CollectionService's AddTag, HasTag and RemoveTag check their arguments their own way: given a value that is no Instance and a nil tag a client does nothing (HasTag answers false), where r-engine raises the tag's \"Argument 3 missing or nil\", measured for an Instance in collection_tags.luau (ARGS-TAGS-NO-INSTANCE)"
 		},
 		{
 			"line": "EditableImage.ReadPixelsBuffer |",
-			"why": "a client binds ReadPixelsBuffer and WritePixelsBuffer the Luau way: \"EditableImage:ReadPixelsBuffer expects 2 arguments\" (3 for WritePixelsBuffer), then each argument in turn (\"invalid argument #2 to 'ReadPixelsBuffer' (Vector2 expected, got number)\"); ree's Luau behaviour indexes what it is given (ARGS-PIXEL-BUFFERS)"
+			"why": "a client binds ReadPixelsBuffer and WritePixelsBuffer the Luau way: \"EditableImage:ReadPixelsBuffer expects 2 arguments\" (3 for WritePixelsBuffer), then each argument in turn (\"invalid argument #2 to 'ReadPixelsBuffer' (Vector2 expected, got number)\"); r-engine's Luau behaviour indexes what it is given (ARGS-PIXEL-BUFFERS)"
 		},
 		{
 			"line": "EditableImage.WritePixelsBuffer |",
-			"why": "a client binds ReadPixelsBuffer and WritePixelsBuffer the Luau way: \"EditableImage:ReadPixelsBuffer expects 2 arguments\" (3 for WritePixelsBuffer), then each argument in turn (\"invalid argument #2 to 'ReadPixelsBuffer' (Vector2 expected, got number)\"); ree's Luau behaviour indexes what it is given (ARGS-PIXEL-BUFFERS)"
+			"why": "a client binds ReadPixelsBuffer and WritePixelsBuffer the Luau way: \"EditableImage:ReadPixelsBuffer expects 2 arguments\" (3 for WritePixelsBuffer), then each argument in turn (\"invalid argument #2 to 'ReadPixelsBuffer' (Vector2 expected, got number)\"); r-engine's Luau behaviour indexes what it is given (ARGS-PIXEL-BUFFERS)"
 		},
 		{
 			"line": "Instance.FindFirstChild |",
-			"why": "a client casts FindFirstChild's and FindFirstChildWhichIsA's recursive argument as a bool (\"Unable to cast Array to bool\"); ree's inline call (lua/raw.rs) and its behaviour read the value's truth (ARGS-FIND-RECURSIVE)"
+			"why": "a client casts FindFirstChild's and FindFirstChildWhichIsA's recursive argument as a bool (\"Unable to cast Array to bool\"); r-engine's inline call (lua/raw.rs) and its behaviour read the value's truth (ARGS-FIND-RECURSIVE)"
 		},
 		{
 			"line": "Instance.FindFirstChildWhichIsA |",
-			"why": "a client casts FindFirstChild's and FindFirstChildWhichIsA's recursive argument as a bool (\"Unable to cast Array to bool\"); ree's inline call (lua/raw.rs) and its behaviour read the value's truth (ARGS-FIND-RECURSIVE)"
+			"why": "a client casts FindFirstChild's and FindFirstChildWhichIsA's recursive argument as a bool (\"Unable to cast Array to bool\"); r-engine's inline call (lua/raw.rs) and its behaviour read the value's truth (ARGS-FIND-RECURSIVE)"
 		},
 		{
 			"line": "Instance.findFirstChild |",
-			"why": "a client casts FindFirstChild's and FindFirstChildWhichIsA's recursive argument as a bool (\"Unable to cast Array to bool\"); ree's inline call (lua/raw.rs) and its behaviour read the value's truth (ARGS-FIND-RECURSIVE)"
+			"why": "a client casts FindFirstChild's and FindFirstChildWhichIsA's recursive argument as a bool (\"Unable to cast Array to bool\"); r-engine's inline call (lua/raw.rs) and its behaviour read the value's truth (ARGS-FIND-RECURSIVE)"
 		}
 	],
 	"assembly_motion": [
 		{
 			"line": "pairs joined X1 root=X2 linear=0 -2.24999976 -2 angular=0 0 0.75 velocity=0 -4.5 -2 rotvelocity=0 0 0.75",
-			"why": "a weld joining two assemblies of two parts each: a client sums the joined centre of mass in an order of its own (the two small parts first, then the large ones), a float step off ree, which sums them in its walk from the root, so the centre velocity reads a float step apart (the centre-precision measure entry, ASM-WELD-PRECISION)"
+			"why": "a weld joining two assemblies of two parts each: a client sums the joined centre of mass in an order of its own (the two small parts first, then the large ones), a float step off r-engine, which sums them in its walk from the root, so the centre velocity reads a float step apart (the centre-precision measure entry, ASM-WELD-PRECISION)"
 		},
 		{
 			"line": "pairs joined Y1 root=X2 linear=0 -2.24999976 -2 angular=0 0 0.75 velocity=0 -3 -2 rotvelocity=0 0 0.75",
-			"why": "a weld joining two assemblies of two parts each: a client sums the joined centre of mass in an order of its own (the two small parts first, then the large ones), a float step off ree, which sums them in its walk from the root, so the centre velocity reads a float step apart (the centre-precision measure entry, ASM-WELD-PRECISION)"
+			"why": "a weld joining two assemblies of two parts each: a client sums the joined centre of mass in an order of its own (the two small parts first, then the large ones), a float step off r-engine, which sums them in its walk from the root, so the centre velocity reads a float step apart (the centre-precision measure entry, ASM-WELD-PRECISION)"
 		},
 		{
 			"line": "pairs joined X2 root=X2 linear=0 -2.24999976 -2 angular=0 0 0.75 velocity=0 0 -2 rotvelocity=0 0 0.75",
-			"why": "a weld joining two assemblies of two parts each: a client sums the joined centre of mass in an order of its own (the two small parts first, then the large ones), a float step off ree, which sums them in its walk from the root, so the centre velocity reads a float step apart (the centre-precision measure entry, ASM-WELD-PRECISION)"
+			"why": "a weld joining two assemblies of two parts each: a client sums the joined centre of mass in an order of its own (the two small parts first, then the large ones), a float step off r-engine, which sums them in its walk from the root, so the centre velocity reads a float step apart (the centre-precision measure entry, ASM-WELD-PRECISION)"
 		},
 		{
 			"line": "pairs joined Y2 root=X2 linear=0 -2.24999976 -2 angular=0 0 0.75 velocity=0 -1.5 -2 rotvelocity=0 0 0.75",
-			"why": "a weld joining two assemblies of two parts each: a client sums the joined centre of mass in an order of its own (the two small parts first, then the large ones), a float step off ree, which sums them in its walk from the root, so the centre velocity reads a float step apart (the centre-precision measure entry, ASM-WELD-PRECISION)"
+			"why": "a weld joining two assemblies of two parts each: a client sums the joined centre of mass in an order of its own (the two small parts first, then the large ones), a float step off r-engine, which sums them in its walk from the root, so the centre velocity reads a float step apart (the centre-precision measure entry, ASM-WELD-PRECISION)"
 		}
 	],
 	"camera_float_steps": [
@@ -258,75 +258,75 @@
 		},
 		{
 			"line": "wall start 41 7.2999999999999998 0.29999999999999999 33.599998474121094",
-			"why": "a turned wall: ree's box ray meets it a float step or more from where a client's does (world/query.rs inverts the box's frame where a client turns the ray by the frame's transpose, RAY-BOX-FLOAT), and the cutoff is measured from that hit"
+			"why": "a turned wall: r-engine's box ray meets it a float step or more from where a client's does (world/query.rs inverts the box's frame where a client turns the ray by the frame's transpose, RAY-BOX-FLOAT), and the cutoff is measured from that hit"
 		},
 		{
 			"line": "wall start 40.5 7.2999999999999998 0.29999999999999999 33.100002288818359",
-			"why": "a turned wall: ree's box ray meets it a float step or more from where a client's does (world/query.rs inverts the box's frame where a client turns the ray by the frame's transpose, RAY-BOX-FLOAT), and the cutoff is measured from that hit"
+			"why": "a turned wall: r-engine's box ray meets it a float step or more from where a client's does (world/query.rs inverts the box's frame where a client turns the ray by the frame's transpose, RAY-BOX-FLOAT), and the cutoff is measured from that hit"
 		},
 		{
 			"line": "wall start 30 0.5 0.29999999999999999 29.400005340576172",
-			"why": "a turned wall: ree's box ray meets it a float step or more from where a client's does (world/query.rs inverts the box's frame where a client turns the ray by the frame's transpose, RAY-BOX-FLOAT), and the cutoff is measured from that hit"
+			"why": "a turned wall: r-engine's box ray meets it a float step or more from where a client's does (world/query.rs inverts the box's frame where a client turns the ray by the frame's transpose, RAY-BOX-FLOAT), and the cutoff is measured from that hit"
 		},
 		{
 			"line": "wall start 12.25 0.5 0.29999999999999999 11.649998664855957",
-			"why": "a turned wall: ree's box ray meets it a float step or more from where a client's does (world/query.rs inverts the box's frame where a client turns the ray by the frame's transpose, RAY-BOX-FLOAT), and the cutoff is measured from that hit"
+			"why": "a turned wall: r-engine's box ray meets it a float step or more from where a client's does (world/query.rs inverts the box's frame where a client turns the ray by the frame's transpose, RAY-BOX-FLOAT), and the cutoff is measured from that hit"
 		},
 		{
 			"line": "wall start 50 7.2999999999999998 0.29999999999999999 42.600006103515625",
-			"why": "a turned wall: ree's box ray meets it a float step or more from where a client's does (world/query.rs inverts the box's frame where a client turns the ray by the frame's transpose, RAY-BOX-FLOAT), and the cutoff is measured from that hit"
+			"why": "a turned wall: r-engine's box ray meets it a float step or more from where a client's does (world/query.rs inverts the box's frame where a client turns the ray by the frame's transpose, RAY-BOX-FLOAT), and the cutoff is measured from that hit"
 		},
 		{
 			"line": "wall start 17.300000000000001 7.2999999999999998 0.29999999999999999 9.8999919891357422",
-			"why": "a turned wall: ree's box ray meets it a float step or more from where a client's does (world/query.rs inverts the box's frame where a client turns the ray by the frame's transpose, RAY-BOX-FLOAT), and the cutoff is measured from that hit"
+			"why": "a turned wall: r-engine's box ray meets it a float step or more from where a client's does (world/query.rs inverts the box's frame where a client turns the ray by the frame's transpose, RAY-BOX-FLOAT), and the cutoff is measured from that hit"
 		},
 		{
 			"line": "wall new 41 0.5 0.29999999999999999 40.000007629394531",
-			"why": "a turned wall: ree's box ray meets it a float step or more from where a client's does (world/query.rs inverts the box's frame where a client turns the ray by the frame's transpose, RAY-BOX-FLOAT), and the cutoff is measured from that hit"
+			"why": "a turned wall: r-engine's box ray meets it a float step or more from where a client's does (world/query.rs inverts the box's frame where a client turns the ray by the frame's transpose, RAY-BOX-FLOAT), and the cutoff is measured from that hit"
 		},
 		{
 			"line": "wall new 41 0.25 0.29999999999999999 40.250007629394531",
-			"why": "a turned wall: ree's box ray meets it a float step or more from where a client's does (world/query.rs inverts the box's frame where a client turns the ray by the frame's transpose, RAY-BOX-FLOAT), and the cutoff is measured from that hit"
+			"why": "a turned wall: r-engine's box ray meets it a float step or more from where a client's does (world/query.rs inverts the box's frame where a client turns the ray by the frame's transpose, RAY-BOX-FLOAT), and the cutoff is measured from that hit"
 		},
 		{
 			"line": "wall new 40.5 0.5 0.29999999999999999 39.500015258789062",
-			"why": "a turned wall: ree's box ray meets it a float step or more from where a client's does (world/query.rs inverts the box's frame where a client turns the ray by the frame's transpose, RAY-BOX-FLOAT), and the cutoff is measured from that hit"
+			"why": "a turned wall: r-engine's box ray meets it a float step or more from where a client's does (world/query.rs inverts the box's frame where a client turns the ray by the frame's transpose, RAY-BOX-FLOAT), and the cutoff is measured from that hit"
 		},
 		{
 			"line": "wall new 40.5 0.25 0.29999999999999999 39.750011444091797",
-			"why": "a turned wall: ree's box ray meets it a float step or more from where a client's does (world/query.rs inverts the box's frame where a client turns the ray by the frame's transpose, RAY-BOX-FLOAT), and the cutoff is measured from that hit"
+			"why": "a turned wall: r-engine's box ray meets it a float step or more from where a client's does (world/query.rs inverts the box's frame where a client turns the ray by the frame's transpose, RAY-BOX-FLOAT), and the cutoff is measured from that hit"
 		},
 		{
 			"line": "wall new 30 0.5 0.29999999999999999 29.000007629394531",
-			"why": "a turned wall: ree's box ray meets it a float step or more from where a client's does (world/query.rs inverts the box's frame where a client turns the ray by the frame's transpose, RAY-BOX-FLOAT), and the cutoff is measured from that hit"
+			"why": "a turned wall: r-engine's box ray meets it a float step or more from where a client's does (world/query.rs inverts the box's frame where a client turns the ray by the frame's transpose, RAY-BOX-FLOAT), and the cutoff is measured from that hit"
 		},
 		{
 			"line": "wall new 30 0.25 0.29999999999999999 29.250005722045898",
-			"why": "a turned wall: ree's box ray meets it a float step or more from where a client's does (world/query.rs inverts the box's frame where a client turns the ray by the frame's transpose, RAY-BOX-FLOAT), and the cutoff is measured from that hit"
+			"why": "a turned wall: r-engine's box ray meets it a float step or more from where a client's does (world/query.rs inverts the box's frame where a client turns the ray by the frame's transpose, RAY-BOX-FLOAT), and the cutoff is measured from that hit"
 		},
 		{
 			"line": "wall new 12.25 0.5 0.29999999999999999 11.250001907348633",
-			"why": "a turned wall: ree's box ray meets it a float step or more from where a client's does (world/query.rs inverts the box's frame where a client turns the ray by the frame's transpose, RAY-BOX-FLOAT), and the cutoff is measured from that hit"
+			"why": "a turned wall: r-engine's box ray meets it a float step or more from where a client's does (world/query.rs inverts the box's frame where a client turns the ray by the frame's transpose, RAY-BOX-FLOAT), and the cutoff is measured from that hit"
 		},
 		{
 			"line": "wall new 12.25 0.25 0.29999999999999999 11.5",
-			"why": "a turned wall: ree's box ray meets it a float step or more from where a client's does (world/query.rs inverts the box's frame where a client turns the ray by the frame's transpose, RAY-BOX-FLOAT), and the cutoff is measured from that hit"
+			"why": "a turned wall: r-engine's box ray meets it a float step or more from where a client's does (world/query.rs inverts the box's frame where a client turns the ray by the frame's transpose, RAY-BOX-FLOAT), and the cutoff is measured from that hit"
 		},
 		{
 			"line": "wall new 50 0.5 0.29999999999999999 49.000019073486328",
-			"why": "a turned wall: ree's box ray meets it a float step or more from where a client's does (world/query.rs inverts the box's frame where a client turns the ray by the frame's transpose, RAY-BOX-FLOAT), and the cutoff is measured from that hit"
+			"why": "a turned wall: r-engine's box ray meets it a float step or more from where a client's does (world/query.rs inverts the box's frame where a client turns the ray by the frame's transpose, RAY-BOX-FLOAT), and the cutoff is measured from that hit"
 		},
 		{
 			"line": "wall new 50 0.25 0.29999999999999999 49.250015258789062",
-			"why": "a turned wall: ree's box ray meets it a float step or more from where a client's does (world/query.rs inverts the box's frame where a client turns the ray by the frame's transpose, RAY-BOX-FLOAT), and the cutoff is measured from that hit"
+			"why": "a turned wall: r-engine's box ray meets it a float step or more from where a client's does (world/query.rs inverts the box's frame where a client turns the ray by the frame's transpose, RAY-BOX-FLOAT), and the cutoff is measured from that hit"
 		},
 		{
 			"line": "wall new 17.300000000000001 0.5 0.29999999999999999 16.300003051757812",
-			"why": "a turned wall: ree's box ray meets it a float step or more from where a client's does (world/query.rs inverts the box's frame where a client turns the ray by the frame's transpose, RAY-BOX-FLOAT), and the cutoff is measured from that hit"
+			"why": "a turned wall: r-engine's box ray meets it a float step or more from where a client's does (world/query.rs inverts the box's frame where a client turns the ray by the frame's transpose, RAY-BOX-FLOAT), and the cutoff is measured from that hit"
 		},
 		{
 			"line": "wall new 17.300000000000001 0.25 0.29999999999999999 16.55000114440918",
-			"why": "a turned wall: ree's box ray meets it a float step or more from where a client's does (world/query.rs inverts the box's frame where a client turns the ray by the frame's transpose, RAY-BOX-FLOAT), and the cutoff is measured from that hit"
+			"why": "a turned wall: r-engine's box ray meets it a float step or more from where a client's does (world/query.rs inverts the box's frame where a client turns the ray by the frame's transpose, RAY-BOX-FLOAT), and the cutoff is measured from that hit"
 		}
 	],
 	"camera_units": [
@@ -338,21 +338,21 @@
 	"cframe_stores": [
 		{
 			"line": "edge y-lean 0.0001 ",
-			"why": "a WorldCFrame write whose Y column leans exactly 1e-4 off X: through the turned parent the local columns' cross reads 9.99896e-5 in float32, so ree refuses the SecondaryAxis where a client takes it (the client checks it some way that does not lose that float step; not found)"
+			"why": "a WorldCFrame write whose Y column leans exactly 1e-4 off X: through the turned parent the local columns' cross reads 9.99896e-5 in float32, so r-engine refuses the SecondaryAxis where a client takes it (the client checks it some way that does not lose that float step; not found)"
 		},
 		{
 			"line": "events y-zero ",
-			"why": "an Attachment CFrame write whose SecondaryAxis is refused (a zero or parallel Y column) fires no SecondaryAxis or WorldSecondaryAxis Changed on a client although its Axis step turned the second column; ree fires them whenever the rotation changed (instance.rs notify_changed_events goes by the columns, not by which axis the write took)"
+			"why": "an Attachment CFrame write whose SecondaryAxis is refused (a zero or parallel Y column) fires no SecondaryAxis or WorldSecondaryAxis Changed on a client although its Axis step turned the second column; r-engine fires them whenever the rotation changed (instance.rs notify_changed_events goes by the columns, not by which axis the write took)"
 		},
 		{
 			"line": "events y-is-x ",
-			"why": "an Attachment CFrame write whose SecondaryAxis is refused (a zero or parallel Y column) fires no SecondaryAxis or WorldSecondaryAxis Changed on a client although its Axis step turned the second column; ree fires them whenever the rotation changed (instance.rs notify_changed_events goes by the columns, not by which axis the write took)"
+			"why": "an Attachment CFrame write whose SecondaryAxis is refused (a zero or parallel Y column) fires no SecondaryAxis or WorldSecondaryAxis Changed on a client although its Axis step turned the second column; r-engine fires them whenever the rotation changed (instance.rs notify_changed_events goes by the columns, not by which axis the write took)"
 		}
 	],
 	"collection_tags": [
 		{
 			"line": "all-tags ",
-			"why": "CollectionService:GetAllTags lists a client's tags in an order of its own (neither added nor sorted: q-m,q-c,q-a,q-B,q-x for q-m,q-c,q-x,q-a,q-B added); ree lists them in the order they were added"
+			"why": "CollectionService:GetAllTags lists a client's tags in an order of its own (neither added nor sorted: q-m,q-c,q-a,q-B,q-x for q-m,q-c,q-x,q-a,q-B added); r-engine lists them in the order they were added"
 		}
 	],
 	"editable_image_draw": [
@@ -366,53 +366,53 @@
 		},
 		{
 			"line": "line-point 3",
-			"why": "a smoothed DrawLine of one point plots its pixel twice at half: the client's colour comes out a level lower (254), ree's 255"
+			"why": "a smoothed DrawLine of one point plots its pixel twice at half: the client's colour comes out a level lower (254), r-engine's 255"
 		}
 	],
 	"errors": [
 		{
 			"line": "xpcall-traceback @119: deep error / @123 / @119 function Deep / @121 / @117 / @0 / @-192 function __run / @253 / @253",
-			"why": "the frames below the probe are each harness's own (the sim job's runner, ree's harness)"
+			"why": "the frames below the probe are each harness's own (the sim job's runner, r-engine's harness)"
 		},
 		{
 			"line": "traceback-plain msg / @126 / @0 / @-192 function __run / @253 / @253",
-			"why": "the frames below the probe are each harness's own (the sim job's runner, ree's harness)"
+			"why": "the frames below the probe are each harness's own (the sim job's runner, r-engine's harness)"
 		},
 		{
 			"line": "traceback-level msg / @0 / @-192 function __run / @253 / @253",
-			"why": "the frames below the probe are each harness's own (the sim job's runner, ree's harness)"
+			"why": "the frames below the probe are each harness's own (the sim job's runner, r-engine's harness)"
 		},
 		{
 			"line": "getfenv ok table table script false",
-			"why": "the capture's job environment has no script global (a LocalScript's has one); ree's harness has one"
+			"why": "the capture's job environment has no script global (a LocalScript's has one); r-engine's harness has one"
 		},
 		{
 			"line": "globals shared=table _G=table _VERSION=string workspace=userdata Workspace=userdata game=userdata Game=userdata script=nil plugin=nil settings=function UserSettings=function tick=function time=function elapsedTime=function wait=function delay=function spawn=function ypcall=function printidentity=function stats=function version=function PluginManager=function LoadLibrary=nil collectgarbage=function gcinfo=function require=function unpack=function Stats=function warn=function DebuggerManager=nil utf8=table buffer=table vector=table task=table bit32=table",
-			"why": "the capture's job environment has no script global (a LocalScript's has one); ree's harness has one; the harness's session, the engine without Studio's editor, has no DebuggerManager; a playtest in Studio 0.748 has it, client and server, and refuses a game script as ree does (docs/engine.md, PluginManager)"
+			"why": "the capture's job environment has no script global (a LocalScript's has one); r-engine's harness has one; the harness's session, the engine without Studio's editor, has no DebuggerManager; a playtest in Studio 0.748 has it, client and server, and refuses a game script as r-engine does (docs/engine.md, PluginManager)"
 		}
 	],
 	"events_fired": [
 		{
 			"line": "step item-changed",
-			"why": "game.ItemChanged fires for each property change in the DataModel (instance, property name; Parent too); ree never fires it"
+			"why": "game.ItemChanged fires for each property change in the DataModel (instance, property name; Parent too); r-engine never fires it"
 		},
 		{
 			"line": "step lighting-",
-			"why": "Lighting.LightingChanged fires for a Lighting property change (false) and a Sky added (true, twice); ree never fires it"
+			"why": "Lighting.LightingChanged fires for a Lighting property change (false) and a Sky added (true, twice); r-engine never fires it"
 		},
 		{
 			"line": "step sound-",
-			"why": "a Sound's Play / Pause / Resume / Stop fire Played / Paused / Resumed / Stopped (ree too) and game.ItemChanged for its Playing, which ree never fires"
+			"why": "a Sound's Play / Pause / Resume / Stop fire Played / Paused / Resumed / Stopped (r-engine too) and game.ItemChanged for its Playing, which r-engine never fires"
 		}
 	],
 	"global_settings_tree": [
 		{
 			"line": "method GetFFlag ",
-			"why": "GlobalSettings:GetFFlag and GetFVariable are not emulated (ree knows no flag values): a call reports itself (Output missing) and answers nil, where a client raises for a flag no C++ code defines and for a missing argument"
+			"why": "GlobalSettings:GetFFlag and GetFVariable are not emulated (r-engine knows no flag values): a call reports itself (Output missing) and answers nil, where a client raises for a flag no C++ code defines and for a missing argument"
 		},
 		{
 			"line": "method GetFVariable ",
-			"why": "GlobalSettings:GetFFlag and GetFVariable are not emulated (ree knows no flag values): a call reports itself (Output missing) and answers nil, where a client raises for a flag no C++ code defines and for a missing argument"
+			"why": "GlobalSettings:GetFFlag and GetFVariable are not emulated (r-engine knows no flag values): a call reports itself (Output missing) and answers nil, where a client raises for a flag no C++ code defines and for a missing argument"
 		},
 		{
 			"line": "studio ",
@@ -422,97 +422,97 @@
 	"grid_limits": [
 		{
 			"line": "far bound x+, 2^26 -256 -64 -16 -8 -4 0 +8 +16 +64: FFFF-F---",
-			"why": "a client loses the 2-stud part 4 studs below 2^26 (from 2^24 studs out some float32 positions are found by no query, not explained); ree's grid keeps the far bound and finds it"
+			"why": "a client loses the 2-stud part 4 studs below 2^26 (from 2^24 studs out some float32 positions are found by no query, not explained); r-engine's grid keeps the far bound and finds it"
 		},
 		{
 			"line": "far bound x-, 2^26 -256 -64 -16 -8 -4 0 +8 +16 +64: FFFF-F---",
-			"why": "a client loses the 2-stud part 4 studs below 2^26 (from 2^24 studs out some float32 positions are found by no query, not explained); ree's grid keeps the far bound and finds it"
+			"why": "a client loses the 2-stud part 4 studs below 2^26 (from 2^24 studs out some float32 positions are found by no query, not explained); r-engine's grid keeps the far bound and finds it"
 		},
 		{
 			"line": "far bound y+, 2^26 -256 -64 -16 -8 -4 0 +8 +16 +64: FFFF-F---",
-			"why": "a client loses the 2-stud part 4 studs below 2^26 (from 2^24 studs out some float32 positions are found by no query, not explained); ree's grid keeps the far bound and finds it"
+			"why": "a client loses the 2-stud part 4 studs below 2^26 (from 2^24 studs out some float32 positions are found by no query, not explained); r-engine's grid keeps the far bound and finds it"
 		},
 		{
 			"line": "far bound y-, 2^26 -256 -64 -16 -8 -4 0 +8 +16 +64: FFFF-F---",
-			"why": "a client loses the 2-stud part 4 studs below 2^26 (from 2^24 studs out some float32 positions are found by no query, not explained); ree's grid keeps the far bound and finds it"
+			"why": "a client loses the 2-stud part 4 studs below 2^26 (from 2^24 studs out some float32 positions are found by no query, not explained); r-engine's grid keeps the far bound and finds it"
 		},
 		{
 			"line": "far bound z+, 2^26 -256 -64 -16 -8 -4 0 +8 +16 +64: FFFF-F---",
-			"why": "a client loses the 2-stud part 4 studs below 2^26 (from 2^24 studs out some float32 positions are found by no query, not explained); ree's grid keeps the far bound and finds it"
+			"why": "a client loses the 2-stud part 4 studs below 2^26 (from 2^24 studs out some float32 positions are found by no query, not explained); r-engine's grid keeps the far bound and finds it"
 		},
 		{
 			"line": "far bound z-, 2^26 -256 -64 -16 -8 -4 0 +8 +16 +64: FFFF-F---",
-			"why": "a client loses the 2-stud part 4 studs below 2^26 (from 2^24 studs out some float32 positions are found by no query, not explained); ree's grid keeps the far bound and finds it"
+			"why": "a client loses the 2-stud part 4 studs below 2^26 (from 2^24 studs out some float32 positions are found by no query, not explained); r-engine's grid keeps the far bound and finds it"
 		},
 		{
 			"line": "far by size 600, 2^26 1.5x 2^27 ... 2^34 1.5x: FFFFFFFFF---FF----",
-			"why": "a client finds 600-, 1,200- and 2,048-stud cubes again far past their level's bound (2^32 studs and on), not explained; ree's grid bound is 2^(26 + level) studs, the level read from the float32 box"
+			"why": "a client finds 600-, 1,200- and 2,048-stud cubes again far past their level's bound (2^32 studs and on), not explained; r-engine's grid bound is 2^(26 + level) studs, the level read from the float32 box"
 		},
 		{
 			"line": "far by size 1200, 2^26 1.5x 2^27 ... 2^34 1.5x: FFFFFFFFFFFFFFFFF-",
-			"why": "a client finds 600-, 1,200- and 2,048-stud cubes again far past their level's bound (2^32 studs and on), not explained; ree's grid bound is 2^(26 + level) studs, the level read from the float32 box"
+			"why": "a client finds 600-, 1,200- and 2,048-stud cubes again far past their level's bound (2^32 studs and on), not explained; r-engine's grid bound is 2^(26 + level) studs, the level read from the float32 box"
 		},
 		{
 			"line": "far by size 2048, 2^26 1.5x 2^27 ... 2^34 1.5x: FFFFFFFFFFFFFFFFFF",
-			"why": "a client finds 600-, 1,200- and 2,048-stud cubes again far past their level's bound (2^32 studs and on), not explained; ree's grid bound is 2^(26 + level) studs, the level read from the float32 box"
+			"why": "a client finds 600-, 1,200- and 2,048-stud cubes again far past their level's bound (2^32 studs and on), not explained; r-engine's grid bound is 2^(26 + level) studs, the level read from the float32 box"
 		},
 		{
 			"line": "below the bound, 2^24 + 0..31: FF-FFFFFFF-FFFFFFF-FFFFFFF-FFFFF",
-			"why": "a client loses 2-stud parts at some float32 positions from 2^24 studs out (2^24 + 2 + 8k, 2^25 + 3 to 5 + 8k, 2^26 - 4 - 8k: not explained); ree's grid finds them"
+			"why": "a client loses 2-stud parts at some float32 positions from 2^24 studs out (2^24 + 2 + 8k, 2^25 + 3 to 5 + 8k, 2^26 - 4 - 8k: not explained); r-engine's grid finds them"
 		},
 		{
 			"line": "below the bound, 2^25 + 0..31: FFF---FFFFF---FFFFF---FFFFF---FF",
-			"why": "a client loses 2-stud parts at some float32 positions from 2^24 studs out (2^24 + 2 + 8k, 2^25 + 3 to 5 + 8k, 2^26 - 4 - 8k: not explained); ree's grid finds them"
+			"why": "a client loses 2-stud parts at some float32 positions from 2^24 studs out (2^24 + 2 + 8k, 2^25 + 3 to 5 + 8k, 2^26 - 4 - 8k: not explained); r-engine's grid finds them"
 		},
 		{
 			"line": "below the bound, 2^26 - 128 .. -4 by 4: F-F-F-F-F-F-F-F-F-F-F-F-F-F-F-F-",
-			"why": "a client loses 2-stud parts at some float32 positions from 2^24 studs out (2^24 + 2 + 8k, 2^25 + 3 to 5 + 8k, 2^26 - 4 - 8k: not explained); ree's grid finds them"
+			"why": "a client loses 2-stud parts at some float32 positions from 2^24 studs out (2^24 + 2 + 8k, 2^25 + 3 to 5 + 8k, 2^26 - 4 - 8k: not explained); r-engine's grid finds them"
 		},
 		{
 			"line": "ray down/box at: 16000000:-/F 17000000:hit/F 20000000:hit/F 20000002:hit/- 30000000:hit/F 50000000:hit/F 70000000:-/-",
-			"why": "a client's ray straight down misses a 2-stud part at x = 1.6e7, and its box one at 2e7 + 2 (float32, not explained); ree's finds both"
+			"why": "a client's ray straight down misses a 2-stud part at x = 1.6e7, and its box one at 2e7 + 2 (float32, not explained); r-engine's finds both"
 		},
 		{
 			"line": "physics at x 1000000: on the floor, Touched fired",
-			"why": "ree's physics differs: a client's block resting on a floor fires Touched, up to the grid's bound, and falls through the floor past it; ree's fires no Touched for it and has no bound"
+			"why": "r-engine's physics differs: a client's block resting on a floor fires Touched, up to the grid's bound, and falls through the floor past it; r-engine's fires no Touched for it and has no bound"
 		},
 		{
 			"line": "physics at x 50000000: on the floor, Touched fired",
-			"why": "ree's physics differs: a client's block resting on a floor fires Touched, up to the grid's bound, and falls through the floor past it; ree's fires no Touched for it and has no bound"
+			"why": "r-engine's physics differs: a client's block resting on a floor fires Touched, up to the grid's bound, and falls through the floor past it; r-engine's fires no Touched for it and has no bound"
 		},
 		{
 			"line": "physics at x 100000000: fell through, Touched never",
-			"why": "ree's physics differs: a client's block resting on a floor fires Touched, up to the grid's bound, and falls through the floor past it; ree's fires no Touched for it and has no bound"
+			"why": "r-engine's physics differs: a client's block resting on a floor fires Touched, up to the grid's bound, and falls through the floor past it; r-engine's fires no Touched for it and has no bound"
 		}
 	],
 	"grid_welds": [
 		{
 			"line": "welds2 ray-tie block ",
-			"why": "a client's Blockcast and Spherecast pick among exact ties (two coincident tops) by their time of impact's iteration error, which depends on where the cast starts (measured, Studio 0.747, a client and a server: three lone coincident cubes cast from 0.5 to 35 studs above them take the first, but a Spherecast from 6 studs up the second, a Blockcast from 35 the second, Distance 34.7499962); ree takes the first in its walk (backlog Q-EDGES-GJK)"
+			"why": "a client's Blockcast and Spherecast pick among exact ties (two coincident tops) by their time of impact's iteration error, which depends on where the cast starts (measured, Studio 0.747, a client and a server: three lone coincident cubes cast from 0.5 to 35 studs above them take the first, but a Spherecast from 6 studs up the second, a Blockcast from 35 the second, Distance 34.7499962); r-engine takes the first in its walk (backlog Q-EDGES-GJK)"
 		}
 	],
 	"lifetime": [
 		{
 			"line": "weak-values-left Closure,DelayedThread,EnumItem,HeldByHandler,HeldByOther,InWorld,String,Vector3",
-			"why": "garbage collection: ree keeps a table and a signal a script dropped one collection longer than a client"
+			"why": "garbage collection: r-engine keeps a table and a signal a script dropped one collection longer than a client"
 		}
 	],
 	"logservice": [
 		{
 			"line": "spawned-error after-spawn,error(parity-log spawned error;nil),|Hear,out(MessageError:parity-log spawned error +2 lines)",
-			"why": "the client capture's job environment has no script global (ScriptContext.Error passes nil); ree runs the probe as a LocalScript and passes that Instance (server passes all 12 lines)"
+			"why": "the client capture's job environment has no script global (ScriptContext.Error passes nil); r-engine runs the probe as a LocalScript and passes that Instance (server passes all 12 lines)"
 		},
 		{
 			"line": "index-error error(@103: attempt to index nil with 'parity-log field';nil),|Hear,out(MessageError:@103: attempt to index nil with 'parity-log field' +3 lines)",
-			"why": "the client capture's job environment has no script global (ScriptContext.Error passes nil); ree runs the probe as a LocalScript and passes that Instance (server passes all 12 lines)"
+			"why": "the client capture's job environment has no script global (ScriptContext.Error passes nil); r-engine runs the probe as a LocalScript and passes that Instance (server passes all 12 lines)"
 		},
 		{
 			"line": "handler-error after-fire,|Hear,error(@115: parity-log handler error;nil),out(MessageError:@115: parity-log handler error +3 lines)",
-			"why": "the client capture's job environment has no script global (ScriptContext.Error passes nil); ree runs the probe as a LocalScript and passes that Instance (server passes all 12 lines)"
+			"why": "the client capture's job environment has no script global (ScriptContext.Error passes nil); r-engine runs the probe as a LocalScript and passes that Instance (server passes all 12 lines)"
 		},
 		{
 			"line": "deferred-error |Hear,error(parity-log deferred error;nil),out(MessageError:parity-log deferred error +2 lines)",
-			"why": "the client capture's job environment has no script global (ScriptContext.Error passes nil); ree runs the probe as a LocalScript and passes that Instance (server passes all 12 lines)"
+			"why": "the client capture's job environment has no script global (ScriptContext.Error passes nil); r-engine runs the probe as a LocalScript and passes that Instance (server passes all 12 lines)"
 		}
 	],
 	"logservice_text": [
@@ -544,37 +544,37 @@
 	"memory_category": [
 		{
 			"line": "get-",
-			"why": "a thread's memory category starts as its script's Name: the capture's server Script is named ParityProbe and its client job has no script (`=` and its chunk name), where ree runs the probe as a script named after it (lines after a reset or a start read show it)"
+			"why": "a thread's memory category starts as its script's Name: the capture's server Script is named ParityProbe and its client job has no script (`=` and its chunk name), where r-engine runs the probe as a script named after it (lines after a reset or a start read show it)"
 		},
 		{
 			"line": "set",
-			"why": "a thread's memory category starts as its script's Name: the capture's server Script is named ParityProbe and its client job has no script (`=` and its chunk name), where ree runs the probe as a script named after it (lines after a reset or a start read show it)"
+			"why": "a thread's memory category starts as its script's Name: the capture's server Script is named ParityProbe and its client job has no script (`=` and its chunk name), where r-engine runs the probe as a script named after it (lines after a reset or a start read show it)"
 		}
 	],
 	"parallel_yield_refused": [
 		{
 			"line": "parallel sort-CreateEditableMeshAsync-none ",
-			"why": "in a parallel phase a client refuses a method that is not safe to call there (\"Function AssetService.CreateEditableMeshAsync is not safe to call in parallel\") before its arguments are cast; ree has no thread-safety data and casts them (PARALLEL-UNSAFE-CALLS)"
+			"why": "in a parallel phase a client refuses a method that is not safe to call there (\"Function AssetService.CreateEditableMeshAsync is not safe to call in parallel\") before its arguments are cast; r-engine has no thread-safety data and casts them (PARALLEL-UNSAFE-CALLS)"
 		},
 		{
 			"line": "parallel sort-CreateEditableMeshAsync-table ",
-			"why": "in a parallel phase a client refuses a method that is not safe to call there (\"Function AssetService.CreateEditableMeshAsync is not safe to call in parallel\") before its arguments are cast; ree has no thread-safety data and casts them (PARALLEL-UNSAFE-CALLS)"
+			"why": "in a parallel phase a client refuses a method that is not safe to call there (\"Function AssetService.CreateEditableMeshAsync is not safe to call in parallel\") before its arguments are cast; r-engine has no thread-safety data and casts them (PARALLEL-UNSAFE-CALLS)"
 		},
 		{
 			"line": "parallel gsub-CreateEditableMeshAsync-none ",
-			"why": "in a parallel phase a client refuses a method that is not safe to call there (\"Function AssetService.CreateEditableMeshAsync is not safe to call in parallel\") before its arguments are cast; ree has no thread-safety data and casts them (PARALLEL-UNSAFE-CALLS)"
+			"why": "in a parallel phase a client refuses a method that is not safe to call there (\"Function AssetService.CreateEditableMeshAsync is not safe to call in parallel\") before its arguments are cast; r-engine has no thread-safety data and casts them (PARALLEL-UNSAFE-CALLS)"
 		},
 		{
 			"line": "parallel gsub-CreateEditableMeshAsync-table ",
-			"why": "in a parallel phase a client refuses a method that is not safe to call there (\"Function AssetService.CreateEditableMeshAsync is not safe to call in parallel\") before its arguments are cast; ree has no thread-safety data and casts them (PARALLEL-UNSAFE-CALLS)"
+			"why": "in a parallel phase a client refuses a method that is not safe to call there (\"Function AssetService.CreateEditableMeshAsync is not safe to call in parallel\") before its arguments are cast; r-engine has no thread-safety data and casts them (PARALLEL-UNSAFE-CALLS)"
 		},
 		{
 			"line": "parallel index-CreateEditableMeshAsync-none ",
-			"why": "in a parallel phase a client refuses a method that is not safe to call there (\"Function AssetService.CreateEditableMeshAsync is not safe to call in parallel\") before its arguments are cast; ree has no thread-safety data and casts them (PARALLEL-UNSAFE-CALLS)"
+			"why": "in a parallel phase a client refuses a method that is not safe to call there (\"Function AssetService.CreateEditableMeshAsync is not safe to call in parallel\") before its arguments are cast; r-engine has no thread-safety data and casts them (PARALLEL-UNSAFE-CALLS)"
 		},
 		{
 			"line": "parallel index-CreateEditableMeshAsync-table ",
-			"why": "in a parallel phase a client refuses a method that is not safe to call there (\"Function AssetService.CreateEditableMeshAsync is not safe to call in parallel\") before its arguments are cast; ree has no thread-safety data and casts them (PARALLEL-UNSAFE-CALLS)"
+			"why": "in a parallel phase a client refuses a method that is not safe to call there (\"Function AssetService.CreateEditableMeshAsync is not safe to call in parallel\") before its arguments are cast; r-engine has no thread-safety data and casts them (PARALLEL-UNSAFE-CALLS)"
 		}
 	],
 	"part_rules": [
@@ -592,55 +592,55 @@
 		},
 		{
 			"line": "m6d angle+transform ",
-			"why": "a Motor6D's C0 * Transform composed in float: the client's turn reads a step lower (0.87758255 where ree's is 0.87758261); the Transform's arithmetic, not CurrentAngle"
+			"why": "a Motor6D's C0 * Transform composed in float: the client's turn reads a step lower (0.87758255 where r-engine's is 0.87758261); the Transform's arithmetic, not CurrentAngle"
 		},
 		{
 			"line": "m6d transform ",
-			"why": "a Motor6D's C0 * Transform composed in float: the client's turn reads a step lower (0.87758255 where ree's is 0.87758261); the Transform's arithmetic, not CurrentAngle"
+			"why": "a Motor6D's C0 * Transform composed in float: the client's turn reads a step lower (0.87758255 where r-engine's is 0.87758261); the Transform's arithmetic, not CurrentAngle"
 		},
 		{
 			"line": "m6d c1-write ",
-			"why": "a Motor6D's C0 * Transform composed in float: the client's turn reads a step lower (0.87758255 where ree's is 0.87758261); the Transform's arithmetic, not CurrentAngle"
+			"why": "a Motor6D's C0 * Transform composed in float: the client's turn reads a step lower (0.87758255 where r-engine's is 0.87758261); the Transform's arithmetic, not CurrentAngle"
 		}
 	],
 	"part_tree_kinds": [
 		{
 			"line": "m6d transform ",
-			"why": "a Motor6D's C0 * Transform composed in float: the client's turn reads a step lower (0.87758255 where ree's is 0.87758261); the Transform's arithmetic, not CurrentAngle"
+			"why": "a Motor6D's C0 * Transform composed in float: the client's turn reads a step lower (0.87758255 where r-engine's is 0.87758261); the Transform's arithmetic, not CurrentAngle"
 		},
 		{
 			"line": "m6d transform-with-desired ",
-			"why": "a Motor6D's C0 * Transform composed in float: the client's turn reads a step lower (0.87758255 where ree's is 0.87758261); the Transform's arithmetic, not CurrentAngle"
+			"why": "a Motor6D's C0 * Transform composed in float: the client's turn reads a step lower (0.87758255 where r-engine's is 0.87758261); the Transform's arithmetic, not CurrentAngle"
 		}
 	],
 	"part_walks": [
 		{
 			"line": "sq3 model H ",
-			"why": "a model taken into the Workspace whole: a client adds its joints to their parts' lists in an order of its own (a weld under a part made later before one under an earlier part); ree follows the order measured through UnjoinFromOutsiders, so a cycle's tree keeps another joint"
+			"why": "a model taken into the Workspace whole: a client adds its joints to their parts' lists in an order of its own (a weld under a part made later before one under an earlier part); r-engine follows the order measured through UnjoinFromOutsiders, so a cycle's tree keeps another joint"
 		},
 		{
 			"line": "chord-a model H ",
-			"why": "a model taken into the Workspace whole: a client adds its joints to their parts' lists in an order of its own (a weld under a part made later before one under an earlier part); ree follows the order measured through UnjoinFromOutsiders, so a cycle's tree keeps another joint"
+			"why": "a model taken into the Workspace whole: a client adds its joints to their parts' lists in an order of its own (a weld under a part made later before one under an earlier part); r-engine follows the order measured through UnjoinFromOutsiders, so a cycle's tree keeps another joint"
 		},
 		{
 			"line": "chord-b model H ",
-			"why": "a model taken into the Workspace whole: a client adds its joints to their parts' lists in an order of its own (a weld under a part made later before one under an earlier part); ree follows the order measured through UnjoinFromOutsiders, so a cycle's tree keeps another joint"
+			"why": "a model taken into the Workspace whole: a client adds its joints to their parts' lists in an order of its own (a weld under a part made later before one under an earlier part); r-engine follows the order measured through UnjoinFromOutsiders, so a cycle's tree keeps another joint"
 		},
 		{
 			"line": "chord-c model H ",
-			"why": "a model taken into the Workspace whole: a client adds its joints to their parts' lists in an order of its own (a weld under a part made later before one under an earlier part); ree follows the order measured through UnjoinFromOutsiders, so a cycle's tree keeps another joint"
+			"why": "a model taken into the Workspace whole: a client adds its joints to their parts' lists in an order of its own (a weld under a part made later before one under an earlier part); r-engine follows the order measured through UnjoinFromOutsiders, so a cycle's tree keeps another joint"
 		},
 		{
 			"line": "chord-d model H ",
-			"why": "a model taken into the Workspace whole: a client adds its joints to their parts' lists in an order of its own (a weld under a part made later before one under an earlier part); ree follows the order measured through UnjoinFromOutsiders, so a cycle's tree keeps another joint"
+			"why": "a model taken into the Workspace whole: a client adds its joints to their parts' lists in an order of its own (a weld under a part made later before one under an earlier part); r-engine follows the order measured through UnjoinFromOutsiders, so a cycle's tree keeps another joint"
 		},
 		{
 			"line": "chord-e model H ",
-			"why": "a model taken into the Workspace whole: a client adds its joints to their parts' lists in an order of its own (a weld under a part made later before one under an earlier part); ree follows the order measured through UnjoinFromOutsiders, so a cycle's tree keeps another joint"
+			"why": "a model taken into the Workspace whole: a client adds its joints to their parts' lists in an order of its own (a weld under a part made later before one under an earlier part); r-engine follows the order measured through UnjoinFromOutsiders, so a cycle's tree keeps another joint"
 		},
 		{
 			"line": "ring-b model H ",
-			"why": "a model taken into the Workspace whole: a client adds its joints to their parts' lists in an order of its own (a weld under a part made later before one under an earlier part); ree follows the order measured through UnjoinFromOutsiders, so a cycle's tree keeps another joint"
+			"why": "a model taken into the Workspace whole: a client adds its joints to their parts' lists in an order of its own (a weld under a part made later before one under an earlier part); r-engine follows the order measured through UnjoinFromOutsiders, so a cycle's tree keeps another joint"
 		}
 	],
 	"part_world": [
@@ -670,35 +670,35 @@
 		},
 		{
 			"line": "velocity-at B ",
-			"why": "the velocity at a point through a welded pair's centre: a client's centre of mass carries float steps ree's does not (the centre-precision measure entry, ASM-WELD-PRECISION)"
+			"why": "the velocity at a point through a welded pair's centre: a client's centre of mass carries float steps r-engine's does not (the centre-precision measure entry, ASM-WELD-PRECISION)"
 		},
 		{
 			"line": "velocity-at C ",
-			"why": "the velocity at a point through a welded pair's centre: a client's centre of mass carries float steps ree's does not (the centre-precision measure entry, ASM-WELD-PRECISION)"
+			"why": "the velocity at a point through a welded pair's centre: a client's centre of mass carries float steps r-engine's does not (the centre-precision measure entry, ASM-WELD-PRECISION)"
 		},
 		{
 			"line": "grounded A ",
-			"why": "GetTouchingParts lists a client's contacts (collision detection: PHYS-SIMULATION); ree reports it not emulated (IsGrounded and GetRenderCFrame on the line match)"
+			"why": "GetTouchingParts lists a client's contacts (collision detection: PHYS-SIMULATION); r-engine reports it not emulated (IsGrounded and GetRenderCFrame on the line match)"
 		},
 		{
 			"line": "grounded B ",
-			"why": "GetTouchingParts lists a client's contacts (collision detection: PHYS-SIMULATION); ree reports it not emulated (IsGrounded and GetRenderCFrame on the line match)"
+			"why": "GetTouchingParts lists a client's contacts (collision detection: PHYS-SIMULATION); r-engine reports it not emulated (IsGrounded and GetRenderCFrame on the line match)"
 		},
 		{
 			"line": "grounded E ",
-			"why": "GetTouchingParts lists a client's contacts (collision detection: PHYS-SIMULATION); ree reports it not emulated (IsGrounded and GetRenderCFrame on the line match)"
+			"why": "GetTouchingParts lists a client's contacts (collision detection: PHYS-SIMULATION); r-engine reports it not emulated (IsGrounded and GetRenderCFrame on the line match)"
 		},
 		{
 			"line": "grounded-later A ",
-			"why": "GetTouchingParts lists a client's contacts (collision detection: PHYS-SIMULATION); ree reports it not emulated (IsGrounded and GetRenderCFrame on the line match)"
+			"why": "GetTouchingParts lists a client's contacts (collision detection: PHYS-SIMULATION); r-engine reports it not emulated (IsGrounded and GetRenderCFrame on the line match)"
 		},
 		{
 			"line": "grounded-later B ",
-			"why": "GetTouchingParts lists a client's contacts (collision detection: PHYS-SIMULATION); ree reports it not emulated (IsGrounded and GetRenderCFrame on the line match)"
+			"why": "GetTouchingParts lists a client's contacts (collision detection: PHYS-SIMULATION); r-engine reports it not emulated (IsGrounded and GetRenderCFrame on the line match)"
 		},
 		{
 			"line": "grounded-later E ",
-			"why": "GetTouchingParts lists a client's contacts (collision detection: PHYS-SIMULATION); ree reports it not emulated (IsGrounded and GetRenderCFrame on the line match)"
+			"why": "GetTouchingParts lists a client's contacts (collision detection: PHYS-SIMULATION); r-engine reports it not emulated (IsGrounded and GetRenderCFrame on the line match)"
 		},
 		{
 			"line": "model-obstructed ",
@@ -708,411 +708,411 @@
 	"query_edges": [
 		{
 			"line": "sphere graze Wall pos 295.0000 90.5000 300.0000 n -0.0003 1.0000 0.0000 d 5.0000",
-			"why": "a Spherecast touching a box's edge: a client's Normal is 3e-4 off the exact one (its iterated contact), ree's is exact; the Distance and Position match"
+			"why": "a Spherecast touching a box's edge: a client's Normal is 3e-4 off the exact one (its iterated contact), r-engine's is exact; the Distance and Position match"
 		},
 		{
 			"line": "sphere r1 290, 91, 300 20, 0, 0 Wall pos 295.0000 90.5000 300.0000 n -0.8663 0.4996 0.0000 d 4.1340",
-			"why": "a Spherecast touching a box's edge: a client's Normal is 3e-4 off the exact one (its iterated contact), ree's is exact; the Distance and Position match"
+			"why": "a Spherecast touching a box's edge: a client's Normal is 3e-4 off the exact one (its iterated contact), r-engine's is exact; the Distance and Position match"
 		},
 		{
 			"line": "sphere r0.5 290, 91, 300 20, 0, 0 Wall pos 295.0000 90.5000 300.0000 n -0.0003 1.0000 0.0000 d 5.0000",
-			"why": "a Spherecast touching a box's edge: a client's Normal is 3e-4 off the exact one (its iterated contact), ree's is exact; the Distance and Position match"
+			"why": "a Spherecast touching a box's edge: a client's Normal is 3e-4 off the exact one (its iterated contact), r-engine's is exact; the Distance and Position match"
 		}
 	],
 	"query_wedges": [
 		{
 			"line": "block W down -0.75 W pos ",
-			"why": "a client's Blockcast or Shapecast Position against a wedge, a corner wedge or a wedge cast lies elsewhere along the contact edge or face than ree's centre-ratio point (300.23 where ree has 300.08); the Distance and Normal match. Not the GJK cast a box against a box follows (world/box_cast.rs): with any order of tied hull corners it matches at most 70 of the 80 wedge cast positions"
+			"why": "a client's Blockcast or Shapecast Position against a wedge, a corner wedge or a wedge cast lies elsewhere along the contact edge or face than r-engine's centre-ratio point (300.23 where r-engine has 300.08); the Distance and Normal match. Not the GJK cast a box against a box follows (world/box_cast.rs): with any order of tied hull corners it matches at most 70 of the 80 wedge cast positions"
 		},
 		{
 			"line": "block W front 0 W pos ",
-			"why": "a client's Blockcast or Shapecast Position against a wedge, a corner wedge or a wedge cast lies elsewhere along the contact edge or face than ree's centre-ratio point (300.23 where ree has 300.08); the Distance and Normal match. Not the GJK cast a box against a box follows (world/box_cast.rs): with any order of tied hull corners it matches at most 70 of the 80 wedge cast positions"
+			"why": "a client's Blockcast or Shapecast Position against a wedge, a corner wedge or a wedge cast lies elsewhere along the contact edge or face than r-engine's centre-ratio point (300.23 where r-engine has 300.08); the Distance and Normal match. Not the GJK cast a box against a box follows (world/box_cast.rs): with any order of tied hull corners it matches at most 70 of the 80 wedge cast positions"
 		},
 		{
 			"line": "shapewedge W down -0.75 W pos ",
-			"why": "a client's Blockcast or Shapecast Position against a wedge, a corner wedge or a wedge cast lies elsewhere along the contact edge or face than ree's centre-ratio point (300.23 where ree has 300.08); the Distance and Normal match. Not the GJK cast a box against a box follows (world/box_cast.rs): with any order of tied hull corners it matches at most 70 of the 80 wedge cast positions"
+			"why": "a client's Blockcast or Shapecast Position against a wedge, a corner wedge or a wedge cast lies elsewhere along the contact edge or face than r-engine's centre-ratio point (300.23 where r-engine has 300.08); the Distance and Normal match. Not the GJK cast a box against a box follows (world/box_cast.rs): with any order of tied hull corners it matches at most 70 of the 80 wedge cast positions"
 		},
 		{
 			"line": "shapewedge W down 0.75 W pos ",
-			"why": "a client's Blockcast or Shapecast Position against a wedge, a corner wedge or a wedge cast lies elsewhere along the contact edge or face than ree's centre-ratio point (300.23 where ree has 300.08); the Distance and Normal match. Not the GJK cast a box against a box follows (world/box_cast.rs): with any order of tied hull corners it matches at most 70 of the 80 wedge cast positions"
+			"why": "a client's Blockcast or Shapecast Position against a wedge, a corner wedge or a wedge cast lies elsewhere along the contact edge or face than r-engine's centre-ratio point (300.23 where r-engine has 300.08); the Distance and Normal match. Not the GJK cast a box against a box follows (world/box_cast.rs): with any order of tied hull corners it matches at most 70 of the 80 wedge cast positions"
 		},
 		{
 			"line": "shapewedge W side -0.5 W pos ",
-			"why": "a client's Blockcast or Shapecast Position against a wedge, a corner wedge or a wedge cast lies elsewhere along the contact edge or face than ree's centre-ratio point (300.23 where ree has 300.08); the Distance and Normal match. Not the GJK cast a box against a box follows (world/box_cast.rs): with any order of tied hull corners it matches at most 70 of the 80 wedge cast positions"
+			"why": "a client's Blockcast or Shapecast Position against a wedge, a corner wedge or a wedge cast lies elsewhere along the contact edge or face than r-engine's centre-ratio point (300.23 where r-engine has 300.08); the Distance and Normal match. Not the GJK cast a box against a box follows (world/box_cast.rs): with any order of tied hull corners it matches at most 70 of the 80 wedge cast positions"
 		},
 		{
 			"line": "shapewedge W front 0 W pos ",
-			"why": "a client's Blockcast or Shapecast Position against a wedge, a corner wedge or a wedge cast lies elsewhere along the contact edge or face than ree's centre-ratio point (300.23 where ree has 300.08); the Distance and Normal match. Not the GJK cast a box against a box follows (world/box_cast.rs): with any order of tied hull corners it matches at most 70 of the 80 wedge cast positions"
+			"why": "a client's Blockcast or Shapecast Position against a wedge, a corner wedge or a wedge cast lies elsewhere along the contact edge or face than r-engine's centre-ratio point (300.23 where r-engine has 300.08); the Distance and Normal match. Not the GJK cast a box against a box follows (world/box_cast.rs): with any order of tied hull corners it matches at most 70 of the 80 wedge cast positions"
 		},
 		{
 			"line": "shapewedge W side 0 W pos ",
-			"why": "a client's Blockcast or Shapecast Position against a wedge, a corner wedge or a wedge cast lies elsewhere along the contact edge or face than ree's centre-ratio point (300.23 where ree has 300.08); the Distance and Normal match. Not the GJK cast a box against a box follows (world/box_cast.rs): with any order of tied hull corners it matches at most 70 of the 80 wedge cast positions"
+			"why": "a client's Blockcast or Shapecast Position against a wedge, a corner wedge or a wedge cast lies elsewhere along the contact edge or face than r-engine's centre-ratio point (300.23 where r-engine has 300.08); the Distance and Normal match. Not the GJK cast a box against a box follows (world/box_cast.rs): with any order of tied hull corners it matches at most 70 of the 80 wedge cast positions"
 		},
 		{
 			"line": "shapewedge W front 0.5 W pos ",
-			"why": "a client's Blockcast or Shapecast Position against a wedge, a corner wedge or a wedge cast lies elsewhere along the contact edge or face than ree's centre-ratio point (300.23 where ree has 300.08); the Distance and Normal match. Not the GJK cast a box against a box follows (world/box_cast.rs): with any order of tied hull corners it matches at most 70 of the 80 wedge cast positions"
+			"why": "a client's Blockcast or Shapecast Position against a wedge, a corner wedge or a wedge cast lies elsewhere along the contact edge or face than r-engine's centre-ratio point (300.23 where r-engine has 300.08); the Distance and Normal match. Not the GJK cast a box against a box follows (world/box_cast.rs): with any order of tied hull corners it matches at most 70 of the 80 wedge cast positions"
 		},
 		{
 			"line": "block C down -0.75 C pos ",
-			"why": "a client's Blockcast or Shapecast Position against a wedge, a corner wedge or a wedge cast lies elsewhere along the contact edge or face than ree's centre-ratio point (300.23 where ree has 300.08); the Distance and Normal match. Not the GJK cast a box against a box follows (world/box_cast.rs): with any order of tied hull corners it matches at most 70 of the 80 wedge cast positions"
+			"why": "a client's Blockcast or Shapecast Position against a wedge, a corner wedge or a wedge cast lies elsewhere along the contact edge or face than r-engine's centre-ratio point (300.23 where r-engine has 300.08); the Distance and Normal match. Not the GJK cast a box against a box follows (world/box_cast.rs): with any order of tied hull corners it matches at most 70 of the 80 wedge cast positions"
 		},
 		{
 			"line": "block C down 0.25 C pos ",
-			"why": "a client's Blockcast or Shapecast Position against a wedge, a corner wedge or a wedge cast lies elsewhere along the contact edge or face than ree's centre-ratio point (300.23 where ree has 300.08); the Distance and Normal match. Not the GJK cast a box against a box follows (world/box_cast.rs): with any order of tied hull corners it matches at most 70 of the 80 wedge cast positions"
+			"why": "a client's Blockcast or Shapecast Position against a wedge, a corner wedge or a wedge cast lies elsewhere along the contact edge or face than r-engine's centre-ratio point (300.23 where r-engine has 300.08); the Distance and Normal match. Not the GJK cast a box against a box follows (world/box_cast.rs): with any order of tied hull corners it matches at most 70 of the 80 wedge cast positions"
 		},
 		{
 			"line": "block C down 0.75 C pos ",
-			"why": "a client's Blockcast or Shapecast Position against a wedge, a corner wedge or a wedge cast lies elsewhere along the contact edge or face than ree's centre-ratio point (300.23 where ree has 300.08); the Distance and Normal match. Not the GJK cast a box against a box follows (world/box_cast.rs): with any order of tied hull corners it matches at most 70 of the 80 wedge cast positions"
+			"why": "a client's Blockcast or Shapecast Position against a wedge, a corner wedge or a wedge cast lies elsewhere along the contact edge or face than r-engine's centre-ratio point (300.23 where r-engine has 300.08); the Distance and Normal match. Not the GJK cast a box against a box follows (world/box_cast.rs): with any order of tied hull corners it matches at most 70 of the 80 wedge cast positions"
 		},
 		{
 			"line": "block C front -0.5 C pos ",
-			"why": "a client's Blockcast or Shapecast Position against a wedge, a corner wedge or a wedge cast lies elsewhere along the contact edge or face than ree's centre-ratio point (300.23 where ree has 300.08); the Distance and Normal match. Not the GJK cast a box against a box follows (world/box_cast.rs): with any order of tied hull corners it matches at most 70 of the 80 wedge cast positions"
+			"why": "a client's Blockcast or Shapecast Position against a wedge, a corner wedge or a wedge cast lies elsewhere along the contact edge or face than r-engine's centre-ratio point (300.23 where r-engine has 300.08); the Distance and Normal match. Not the GJK cast a box against a box follows (world/box_cast.rs): with any order of tied hull corners it matches at most 70 of the 80 wedge cast positions"
 		},
 		{
 			"line": "block C front 0 C pos ",
-			"why": "a client's Blockcast or Shapecast Position against a wedge, a corner wedge or a wedge cast lies elsewhere along the contact edge or face than ree's centre-ratio point (300.23 where ree has 300.08); the Distance and Normal match. Not the GJK cast a box against a box follows (world/box_cast.rs): with any order of tied hull corners it matches at most 70 of the 80 wedge cast positions"
+			"why": "a client's Blockcast or Shapecast Position against a wedge, a corner wedge or a wedge cast lies elsewhere along the contact edge or face than r-engine's centre-ratio point (300.23 where r-engine has 300.08); the Distance and Normal match. Not the GJK cast a box against a box follows (world/box_cast.rs): with any order of tied hull corners it matches at most 70 of the 80 wedge cast positions"
 		},
 		{
 			"line": "block C side 0.5 C pos ",
-			"why": "a client's Blockcast or Shapecast Position against a wedge, a corner wedge or a wedge cast lies elsewhere along the contact edge or face than ree's centre-ratio point (300.23 where ree has 300.08); the Distance and Normal match. Not the GJK cast a box against a box follows (world/box_cast.rs): with any order of tied hull corners it matches at most 70 of the 80 wedge cast positions"
+			"why": "a client's Blockcast or Shapecast Position against a wedge, a corner wedge or a wedge cast lies elsewhere along the contact edge or face than r-engine's centre-ratio point (300.23 where r-engine has 300.08); the Distance and Normal match. Not the GJK cast a box against a box follows (world/box_cast.rs): with any order of tied hull corners it matches at most 70 of the 80 wedge cast positions"
 		},
 		{
 			"line": "block C diag C pos ",
-			"why": "a client's Blockcast or Shapecast Position against a wedge, a corner wedge or a wedge cast lies elsewhere along the contact edge or face than ree's centre-ratio point (300.23 where ree has 300.08); the Distance and Normal match. Not the GJK cast a box against a box follows (world/box_cast.rs): with any order of tied hull corners it matches at most 70 of the 80 wedge cast positions"
+			"why": "a client's Blockcast or Shapecast Position against a wedge, a corner wedge or a wedge cast lies elsewhere along the contact edge or face than r-engine's centre-ratio point (300.23 where r-engine has 300.08); the Distance and Normal match. Not the GJK cast a box against a box follows (world/box_cast.rs): with any order of tied hull corners it matches at most 70 of the 80 wedge cast positions"
 		},
 		{
 			"line": "shapeball C diag C pos ",
-			"why": "a client's contact carries its iteration's error (about 1e-4 at a turned wedge or a corner wedge's slope edge), ree's is exact"
+			"why": "a client's contact carries its iteration's error (about 1e-4 at a turned wedge or a corner wedge's slope edge), r-engine's is exact"
 		},
 		{
 			"line": "shapewedge C down -0.75 C pos ",
-			"why": "a client's Blockcast or Shapecast Position against a wedge, a corner wedge or a wedge cast lies elsewhere along the contact edge or face than ree's centre-ratio point (300.23 where ree has 300.08); the Distance and Normal match. Not the GJK cast a box against a box follows (world/box_cast.rs): with any order of tied hull corners it matches at most 70 of the 80 wedge cast positions"
+			"why": "a client's Blockcast or Shapecast Position against a wedge, a corner wedge or a wedge cast lies elsewhere along the contact edge or face than r-engine's centre-ratio point (300.23 where r-engine has 300.08); the Distance and Normal match. Not the GJK cast a box against a box follows (world/box_cast.rs): with any order of tied hull corners it matches at most 70 of the 80 wedge cast positions"
 		},
 		{
 			"line": "shapewedge C down 0.25 C pos ",
-			"why": "a client's Blockcast or Shapecast Position against a wedge, a corner wedge or a wedge cast lies elsewhere along the contact edge or face than ree's centre-ratio point (300.23 where ree has 300.08); the Distance and Normal match. Not the GJK cast a box against a box follows (world/box_cast.rs): with any order of tied hull corners it matches at most 70 of the 80 wedge cast positions"
+			"why": "a client's Blockcast or Shapecast Position against a wedge, a corner wedge or a wedge cast lies elsewhere along the contact edge or face than r-engine's centre-ratio point (300.23 where r-engine has 300.08); the Distance and Normal match. Not the GJK cast a box against a box follows (world/box_cast.rs): with any order of tied hull corners it matches at most 70 of the 80 wedge cast positions"
 		},
 		{
 			"line": "shapewedge C down 0.75 C pos ",
-			"why": "a client's Blockcast or Shapecast Position against a wedge, a corner wedge or a wedge cast lies elsewhere along the contact edge or face than ree's centre-ratio point (300.23 where ree has 300.08); the Distance and Normal match. Not the GJK cast a box against a box follows (world/box_cast.rs): with any order of tied hull corners it matches at most 70 of the 80 wedge cast positions"
+			"why": "a client's Blockcast or Shapecast Position against a wedge, a corner wedge or a wedge cast lies elsewhere along the contact edge or face than r-engine's centre-ratio point (300.23 where r-engine has 300.08); the Distance and Normal match. Not the GJK cast a box against a box follows (world/box_cast.rs): with any order of tied hull corners it matches at most 70 of the 80 wedge cast positions"
 		},
 		{
 			"line": "shapewedge C front -0.5 C pos ",
-			"why": "a client's Blockcast or Shapecast Position against a wedge, a corner wedge or a wedge cast lies elsewhere along the contact edge or face than ree's centre-ratio point (300.23 where ree has 300.08); the Distance and Normal match. Not the GJK cast a box against a box follows (world/box_cast.rs): with any order of tied hull corners it matches at most 70 of the 80 wedge cast positions"
+			"why": "a client's Blockcast or Shapecast Position against a wedge, a corner wedge or a wedge cast lies elsewhere along the contact edge or face than r-engine's centre-ratio point (300.23 where r-engine has 300.08); the Distance and Normal match. Not the GJK cast a box against a box follows (world/box_cast.rs): with any order of tied hull corners it matches at most 70 of the 80 wedge cast positions"
 		},
 		{
 			"line": "shapewedge C side -0.5 C pos ",
-			"why": "a client's Blockcast or Shapecast Position against a wedge, a corner wedge or a wedge cast lies elsewhere along the contact edge or face than ree's centre-ratio point (300.23 where ree has 300.08); the Distance and Normal match. Not the GJK cast a box against a box follows (world/box_cast.rs): with any order of tied hull corners it matches at most 70 of the 80 wedge cast positions"
+			"why": "a client's Blockcast or Shapecast Position against a wedge, a corner wedge or a wedge cast lies elsewhere along the contact edge or face than r-engine's centre-ratio point (300.23 where r-engine has 300.08); the Distance and Normal match. Not the GJK cast a box against a box follows (world/box_cast.rs): with any order of tied hull corners it matches at most 70 of the 80 wedge cast positions"
 		},
 		{
 			"line": "shapewedge C front 0 C pos ",
-			"why": "a client's Blockcast or Shapecast Position against a wedge, a corner wedge or a wedge cast lies elsewhere along the contact edge or face than ree's centre-ratio point (300.23 where ree has 300.08); the Distance and Normal match. Not the GJK cast a box against a box follows (world/box_cast.rs): with any order of tied hull corners it matches at most 70 of the 80 wedge cast positions"
+			"why": "a client's Blockcast or Shapecast Position against a wedge, a corner wedge or a wedge cast lies elsewhere along the contact edge or face than r-engine's centre-ratio point (300.23 where r-engine has 300.08); the Distance and Normal match. Not the GJK cast a box against a box follows (world/box_cast.rs): with any order of tied hull corners it matches at most 70 of the 80 wedge cast positions"
 		},
 		{
 			"line": "shapewedge C side 0 C pos ",
-			"why": "a client's Blockcast or Shapecast Position against a wedge, a corner wedge or a wedge cast lies elsewhere along the contact edge or face than ree's centre-ratio point (300.23 where ree has 300.08); the Distance and Normal match. Not the GJK cast a box against a box follows (world/box_cast.rs): with any order of tied hull corners it matches at most 70 of the 80 wedge cast positions"
+			"why": "a client's Blockcast or Shapecast Position against a wedge, a corner wedge or a wedge cast lies elsewhere along the contact edge or face than r-engine's centre-ratio point (300.23 where r-engine has 300.08); the Distance and Normal match. Not the GJK cast a box against a box follows (world/box_cast.rs): with any order of tied hull corners it matches at most 70 of the 80 wedge cast positions"
 		},
 		{
 			"line": "shapewedge C front 0.5 C pos ",
-			"why": "a client's Blockcast or Shapecast Position against a wedge, a corner wedge or a wedge cast lies elsewhere along the contact edge or face than ree's centre-ratio point (300.23 where ree has 300.08); the Distance and Normal match. Not the GJK cast a box against a box follows (world/box_cast.rs): with any order of tied hull corners it matches at most 70 of the 80 wedge cast positions"
+			"why": "a client's Blockcast or Shapecast Position against a wedge, a corner wedge or a wedge cast lies elsewhere along the contact edge or face than r-engine's centre-ratio point (300.23 where r-engine has 300.08); the Distance and Normal match. Not the GJK cast a box against a box follows (world/box_cast.rs): with any order of tied hull corners it matches at most 70 of the 80 wedge cast positions"
 		},
 		{
 			"line": "shapewedge C side 0.5 C pos ",
-			"why": "a client's Blockcast or Shapecast Position against a wedge, a corner wedge or a wedge cast lies elsewhere along the contact edge or face than ree's centre-ratio point (300.23 where ree has 300.08); the Distance and Normal match. Not the GJK cast a box against a box follows (world/box_cast.rs): with any order of tied hull corners it matches at most 70 of the 80 wedge cast positions"
+			"why": "a client's Blockcast or Shapecast Position against a wedge, a corner wedge or a wedge cast lies elsewhere along the contact edge or face than r-engine's centre-ratio point (300.23 where r-engine has 300.08); the Distance and Normal match. Not the GJK cast a box against a box follows (world/box_cast.rs): with any order of tied hull corners it matches at most 70 of the 80 wedge cast positions"
 		},
 		{
 			"line": "shapewedge T side -0.5 T pos ",
-			"why": "a client's Blockcast or Shapecast Position against a wedge, a corner wedge or a wedge cast lies elsewhere along the contact edge or face than ree's centre-ratio point (300.23 where ree has 300.08); the Distance and Normal match. Not the GJK cast a box against a box follows (world/box_cast.rs): with any order of tied hull corners it matches at most 70 of the 80 wedge cast positions"
+			"why": "a client's Blockcast or Shapecast Position against a wedge, a corner wedge or a wedge cast lies elsewhere along the contact edge or face than r-engine's centre-ratio point (300.23 where r-engine has 300.08); the Distance and Normal match. Not the GJK cast a box against a box follows (world/box_cast.rs): with any order of tied hull corners it matches at most 70 of the 80 wedge cast positions"
 		},
 		{
 			"line": "shapewedge T front 0 T pos ",
-			"why": "a client's Blockcast or Shapecast Position against a wedge, a corner wedge or a wedge cast lies elsewhere along the contact edge or face than ree's centre-ratio point (300.23 where ree has 300.08); the Distance and Normal match. Not the GJK cast a box against a box follows (world/box_cast.rs): with any order of tied hull corners it matches at most 70 of the 80 wedge cast positions"
+			"why": "a client's Blockcast or Shapecast Position against a wedge, a corner wedge or a wedge cast lies elsewhere along the contact edge or face than r-engine's centre-ratio point (300.23 where r-engine has 300.08); the Distance and Normal match. Not the GJK cast a box against a box follows (world/box_cast.rs): with any order of tied hull corners it matches at most 70 of the 80 wedge cast positions"
 		},
 		{
 			"line": "sphere WT diag WT pos ",
-			"why": "a client's contact carries its iteration's error (about 1e-4 at a turned wedge or a corner wedge's slope edge), ree's is exact"
+			"why": "a client's contact carries its iteration's error (about 1e-4 at a turned wedge or a corner wedge's slope edge), r-engine's is exact"
 		},
 		{
 			"line": "block WT front 0 WT pos ",
-			"why": "a client's normal carries a tiny negative component from its iteration (prints -0.000 for ree's 0); position and distance match"
+			"why": "a client's normal carries a tiny negative component from its iteration (prints -0.000 for r-engine's 0); position and distance match"
 		},
 		{
 			"line": "shapeball WT side -0.5 WT pos ",
-			"why": "a client's contact carries its iteration's error (about 1e-4 at a turned wedge or a corner wedge's slope edge), ree's is exact"
+			"why": "a client's contact carries its iteration's error (about 1e-4 at a turned wedge or a corner wedge's slope edge), r-engine's is exact"
 		},
 		{
 			"line": "shapewedge WT front -0.5 WT pos ",
-			"why": "a client's normal carries a tiny negative component from its iteration (prints -0.000 for ree's 0); position and distance match"
+			"why": "a client's normal carries a tiny negative component from its iteration (prints -0.000 for r-engine's 0); position and distance match"
 		}
 	],
 	"readonly_properties": [
 		{
 			"line": "readonly ImageButton.IsLoaded",
-			"why": "read-only property: an image with no image is not loaded in a client; ree answers true"
+			"why": "read-only property: an image with no image is not loaded in a client; r-engine answers true"
 		},
 		{
 			"line": "readonly ImageLabel.IsLoaded",
-			"why": "read-only property: an image with no image is not loaded in a client; ree answers true"
+			"why": "read-only property: an image with no image is not loaded in a client; r-engine answers true"
 		},
 		{
 			"line": "readonly Tween.TweenInfo",
-			"why": "read-only property: Instance.new(\"Tween\")'s TweenInfo is the default TweenInfo in a client; ree reads nil"
+			"why": "read-only property: Instance.new(\"Tween\")'s TweenInfo is the default TweenInfo in a client; r-engine reads nil"
 		},
 		{
 			"line": "readonly UIGridLayout.AbsoluteCellCount",
-			"why": "read-only property: a layout's cell count comes from a GUI layer's layout (a host's), which plain ree has not"
+			"why": "read-only property: a layout's cell count comes from a GUI layer's layout (a host's), which plain r-engine has not"
 		},
 		{
 			"line": "service Players.",
-			"why": "read-only property: NumPlayers / PreferredPlayers count the joined player (1) and ClassicChat reads true in a client and a server; ree counts 0 while it has a LocalPlayer and reads false"
+			"why": "read-only property: NumPlayers / PreferredPlayers count the joined player (1) and ClassicChat reads true in a client and a server; r-engine counts 0 while it has a LocalPlayer and reads false"
 		},
 		{
 			"line": "service GuiService.IsWindows",
-			"why": "read-only property: IsWindows is the capture machine's platform (true); ree's client profile says false"
+			"why": "read-only property: IsWindows is the capture machine's platform (true); r-engine's client profile says false"
 		},
 		{
 			"line": "service Terrain.",
-			"why": "read-only property: Terrain's CurrentPhysicalProperties, ExtentsSize (2044 252 2044), IsSmooth, MaxExtents, ResizeIncrement, ResizeableFaces and SpecificGravity have values in a client; ree reads nil or 0"
+			"why": "read-only property: Terrain's CurrentPhysicalProperties, ExtentsSize (2044 252 2044), IsSmooth, MaxExtents, ResizeIncrement, ResizeableFaces and SpecificGravity have values in a client; r-engine reads nil or 0"
 		}
 	],
 	"rigid_constraints": [
 		{
 			"line": "lists dynamic made ",
-			"why": "a part that a solver-driven constraint (here an AnimationConstraint that is not kinematic) joins to another part roots its free assembly ahead of the later made part on a client (backlog ROOT-BESIDE-SOLVER-CONSTRAINT); ree takes the later made part"
+			"why": "a part that a solver-driven constraint (here an AnimationConstraint that is not kinematic) joins to another part roots its free assembly ahead of the later made part on a client (backlog ROOT-BESIDE-SOLVER-CONSTRAINT); r-engine takes the later made part"
 		},
 		{
 			"line": "lists dynamic kinematic ",
-			"why": "GetConnectedParts(true)'s tree walk after joints left and came back and the root changed: a client orders a part's children its own way (backlog ASM-TREE-CHILD-ORDER); ree takes the newest listed joint's child first"
+			"why": "GetConnectedParts(true)'s tree walk after joints left and came back and the root changed: a client orders a part's children its own way (backlog ASM-TREE-CHILD-ORDER); r-engine takes the newest listed joint's child first"
 		}
 	],
 	"service_answers": [
 		{
 			"line": "GetCore ChatActive error GetCore: ChatActive has not been registered by the CoreScripts ",
-			"why": "the capture harness's clients run no core scripts, so every GetCore raises \"has not been registered by the CoreScripts\" there; ree answers the names Roblox's StarterGui documentation lists as a client with its core scripts does (services/mod.rs GET_CORE)"
+			"why": "the capture harness's clients run no core scripts, so every GetCore raises \"has not been registered by the CoreScripts\" there; r-engine answers the names Roblox's StarterGui documentation lists as a client with its core scripts does (services/mod.rs GET_CORE)"
 		},
 		{
 			"line": "GetCore PointsNotificationsActive error GetCore: PointsNotificationsActive has not been registered by the CoreScripts ",
-			"why": "the capture harness's clients run no core scripts, so every GetCore raises \"has not been registered by the CoreScripts\" there; ree answers the names Roblox's StarterGui documentation lists as a client with its core scripts does (services/mod.rs GET_CORE)"
+			"why": "the capture harness's clients run no core scripts, so every GetCore raises \"has not been registered by the CoreScripts\" there; r-engine answers the names Roblox's StarterGui documentation lists as a client with its core scripts does (services/mod.rs GET_CORE)"
 		},
 		{
 			"line": "GetCore BadgesNotificationsActive error GetCore: BadgesNotificationsActive has not been registered by the CoreScripts ",
-			"why": "the capture harness's clients run no core scripts, so every GetCore raises \"has not been registered by the CoreScripts\" there; ree answers the names Roblox's StarterGui documentation lists as a client with its core scripts does (services/mod.rs GET_CORE)"
+			"why": "the capture harness's clients run no core scripts, so every GetCore raises \"has not been registered by the CoreScripts\" there; r-engine answers the names Roblox's StarterGui documentation lists as a client with its core scripts does (services/mod.rs GET_CORE)"
 		},
 		{
 			"line": "GetCore GetBlockedUserIds error GetCore: GetBlockedUserIds has not been registered by the CoreScripts ",
-			"why": "the capture harness's clients run no core scripts, so every GetCore raises \"has not been registered by the CoreScripts\" there; ree answers the names Roblox's StarterGui documentation lists as a client with its core scripts does (services/mod.rs GET_CORE)"
+			"why": "the capture harness's clients run no core scripts, so every GetCore raises \"has not been registered by the CoreScripts\" there; r-engine answers the names Roblox's StarterGui documentation lists as a client with its core scripts does (services/mod.rs GET_CORE)"
 		},
 		{
 			"line": "GetCore PlayerBlockedEvent error GetCore: PlayerBlockedEvent has not been registered by the CoreScripts ",
-			"why": "the capture harness's clients run no core scripts, so every GetCore raises \"has not been registered by the CoreScripts\" there; ree answers the names Roblox's StarterGui documentation lists as a client with its core scripts does (services/mod.rs GET_CORE)"
+			"why": "the capture harness's clients run no core scripts, so every GetCore raises \"has not been registered by the CoreScripts\" there; r-engine answers the names Roblox's StarterGui documentation lists as a client with its core scripts does (services/mod.rs GET_CORE)"
 		},
 		{
 			"line": "GetCore PlayerUnblockedEvent error GetCore: PlayerUnblockedEvent has not been registered by the CoreScripts ",
-			"why": "the capture harness's clients run no core scripts, so every GetCore raises \"has not been registered by the CoreScripts\" there; ree answers the names Roblox's StarterGui documentation lists as a client with its core scripts does (services/mod.rs GET_CORE)"
+			"why": "the capture harness's clients run no core scripts, so every GetCore raises \"has not been registered by the CoreScripts\" there; r-engine answers the names Roblox's StarterGui documentation lists as a client with its core scripts does (services/mod.rs GET_CORE)"
 		},
 		{
 			"line": "GetCore PlayerMutedEvent error GetCore: PlayerMutedEvent has not been registered by the CoreScripts ",
-			"why": "the capture harness's clients run no core scripts, so every GetCore raises \"has not been registered by the CoreScripts\" there; ree answers the names Roblox's StarterGui documentation lists as a client with its core scripts does (services/mod.rs GET_CORE)"
+			"why": "the capture harness's clients run no core scripts, so every GetCore raises \"has not been registered by the CoreScripts\" there; r-engine answers the names Roblox's StarterGui documentation lists as a client with its core scripts does (services/mod.rs GET_CORE)"
 		},
 		{
 			"line": "GetCore PlayerUnmutedEvent error GetCore: PlayerUnmutedEvent has not been registered by the CoreScripts ",
-			"why": "the capture harness's clients run no core scripts, so every GetCore raises \"has not been registered by the CoreScripts\" there; ree answers the names Roblox's StarterGui documentation lists as a client with its core scripts does (services/mod.rs GET_CORE)"
+			"why": "the capture harness's clients run no core scripts, so every GetCore raises \"has not been registered by the CoreScripts\" there; r-engine answers the names Roblox's StarterGui documentation lists as a client with its core scripts does (services/mod.rs GET_CORE)"
 		},
 		{
 			"line": "GetCore PlayerFriendedEvent error GetCore: PlayerFriendedEvent has not been registered by the CoreScripts ",
-			"why": "the capture harness's clients run no core scripts, so every GetCore raises \"has not been registered by the CoreScripts\" there; ree answers the names Roblox's StarterGui documentation lists as a client with its core scripts does (services/mod.rs GET_CORE)"
+			"why": "the capture harness's clients run no core scripts, so every GetCore raises \"has not been registered by the CoreScripts\" there; r-engine answers the names Roblox's StarterGui documentation lists as a client with its core scripts does (services/mod.rs GET_CORE)"
 		},
 		{
 			"line": "GetCore PlayerUnfriendedEvent error GetCore: PlayerUnfriendedEvent has not been registered by the CoreScripts ",
-			"why": "the capture harness's clients run no core scripts, so every GetCore raises \"has not been registered by the CoreScripts\" there; ree answers the names Roblox's StarterGui documentation lists as a client with its core scripts does (services/mod.rs GET_CORE)"
+			"why": "the capture harness's clients run no core scripts, so every GetCore raises \"has not been registered by the CoreScripts\" there; r-engine answers the names Roblox's StarterGui documentation lists as a client with its core scripts does (services/mod.rs GET_CORE)"
 		},
 		{
 			"line": "GetCore DevConsoleVisible error GetCore: DevConsoleVisible has not been registered by the CoreScripts ",
-			"why": "the capture harness's clients run no core scripts, so every GetCore raises \"has not been registered by the CoreScripts\" there; ree answers the names Roblox's StarterGui documentation lists as a client with its core scripts does (services/mod.rs GET_CORE)"
+			"why": "the capture harness's clients run no core scripts, so every GetCore raises \"has not been registered by the CoreScripts\" there; r-engine answers the names Roblox's StarterGui documentation lists as a client with its core scripts does (services/mod.rs GET_CORE)"
 		},
 		{
 			"line": "GetCore ChatWindowPosition error GetCore: ChatWindowPosition has not been registered by the CoreScripts ",
-			"why": "the capture harness's clients run no core scripts, so every GetCore raises \"has not been registered by the CoreScripts\" there; ree answers the names Roblox's StarterGui documentation lists as a client with its core scripts does (services/mod.rs GET_CORE)"
+			"why": "the capture harness's clients run no core scripts, so every GetCore raises \"has not been registered by the CoreScripts\" there; r-engine answers the names Roblox's StarterGui documentation lists as a client with its core scripts does (services/mod.rs GET_CORE)"
 		},
 		{
 			"line": "GetCore ChatWindowSize error GetCore: ChatWindowSize has not been registered by the CoreScripts ",
-			"why": "the capture harness's clients run no core scripts, so every GetCore raises \"has not been registered by the CoreScripts\" there; ree answers the names Roblox's StarterGui documentation lists as a client with its core scripts does (services/mod.rs GET_CORE)"
+			"why": "the capture harness's clients run no core scripts, so every GetCore raises \"has not been registered by the CoreScripts\" there; r-engine answers the names Roblox's StarterGui documentation lists as a client with its core scripts does (services/mod.rs GET_CORE)"
 		},
 		{
 			"line": "GetCore ChatBarDisabled error GetCore: ChatBarDisabled has not been registered by the CoreScripts ",
-			"why": "the capture harness's clients run no core scripts, so every GetCore raises \"has not been registered by the CoreScripts\" there; ree answers the names Roblox's StarterGui documentation lists as a client with its core scripts does (services/mod.rs GET_CORE)"
+			"why": "the capture harness's clients run no core scripts, so every GetCore raises \"has not been registered by the CoreScripts\" there; r-engine answers the names Roblox's StarterGui documentation lists as a client with its core scripts does (services/mod.rs GET_CORE)"
 		},
 		{
 			"line": "GetCore AvatarContextMenuEnabled error GetCore: AvatarContextMenuEnabled has not been registered by the CoreScripts ",
-			"why": "the capture harness's clients run no core scripts, so every GetCore raises \"has not been registered by the CoreScripts\" there; ree answers the names Roblox's StarterGui documentation lists as a client with its core scripts does (services/mod.rs GET_CORE)"
+			"why": "the capture harness's clients run no core scripts, so every GetCore raises \"has not been registered by the CoreScripts\" there; r-engine answers the names Roblox's StarterGui documentation lists as a client with its core scripts does (services/mod.rs GET_CORE)"
 		},
 		{
 			"line": "GetCore TopbarEnabled error GetCore: TopbarEnabled has not been registered by the CoreScripts ",
-			"why": "the capture harness's clients run no core scripts, so every GetCore raises \"has not been registered by the CoreScripts\" there; a client running its core scripts answers TopbarEnabled, a boolean that SetCore(\"TopbarEnabled\", true or false) sets (measured in a client running its core scripts (StarterScript), package R1), as ree does (services/mod.rs GET_CORE)"
+			"why": "the capture harness's clients run no core scripts, so every GetCore raises \"has not been registered by the CoreScripts\" there; a client running its core scripts answers TopbarEnabled, a boolean that SetCore(\"TopbarEnabled\", true or false) sets (measured in a client running its core scripts (StarterScript), package R1), as r-engine does (services/mod.rs GET_CORE)"
 		},
 		{
 			"line": "GetCore ResetButtonCallback error GetCore: ResetButtonCallback has not been registered by the CoreScripts ",
-			"why": "the capture harness's clients run no core scripts, so every GetCore raises \"has not been registered by the CoreScripts\" there; a client running its core scripts answers it (core_settings.luau, captured in a client running its core scripts: StarterScript), as ree does (services/mod.rs GET_CORE)"
+			"why": "the capture harness's clients run no core scripts, so every GetCore raises \"has not been registered by the CoreScripts\" there; a client running its core scripts answers it (core_settings.luau, captured in a client running its core scripts: StarterScript), as r-engine does (services/mod.rs GET_CORE)"
 		},
 		{
 			"line": "GetCore AvatarContextMenuTarget error GetCore: AvatarContextMenuTarget has not been registered by the CoreScripts ",
-			"why": "the capture harness's clients run no core scripts, so every GetCore raises \"has not been registered by the CoreScripts\" there; a client running its core scripts answers it (core_settings.luau, captured in a client running its core scripts: StarterScript), as ree does (services/mod.rs GET_CORE)"
+			"why": "the capture harness's clients run no core scripts, so every GetCore raises \"has not been registered by the CoreScripts\" there; a client running its core scripts answers it (core_settings.luau, captured in a client running its core scripts: StarterScript), as r-engine does (services/mod.rs GET_CORE)"
 		},
 		{
 			"line": "SetCore ChatActive error SetCore: ChatActive has not been registered by the CoreScripts ",
-			"why": "the capture harness's clients run no core scripts, so every SetCore raises \"has not been registered by the CoreScripts\" there; a client running its core scripts keeps it (core_settings.luau), as ree does (services/mod.rs CORE_SWITCHES)"
+			"why": "the capture harness's clients run no core scripts, so every SetCore raises \"has not been registered by the CoreScripts\" there; a client running its core scripts keeps it (core_settings.luau), as r-engine does (services/mod.rs CORE_SWITCHES)"
 		},
 		{
 			"line": "SetCore PointsNotificationsActive error SetCore: PointsNotificationsActive has not been registered by the CoreScripts ",
-			"why": "the capture harness's clients run no core scripts, so every SetCore raises \"has not been registered by the CoreScripts\" there; a client running its core scripts keeps it (core_settings.luau), as ree does (services/mod.rs CORE_SWITCHES)"
+			"why": "the capture harness's clients run no core scripts, so every SetCore raises \"has not been registered by the CoreScripts\" there; a client running its core scripts keeps it (core_settings.luau), as r-engine does (services/mod.rs CORE_SWITCHES)"
 		}
 	],
 	"table_breadth": [
 		{
 			"line": "json fan 10000x1000: ok 20020001",
-			"why": "ree stops a copy past its own guard of 4,194,304 values (lua/bindable.rs COPY_VALUES); a 0.747 client and server wrote all 10,000,000"
+			"why": "r-engine stops a copy past its own guard of 4,194,304 values (lua/bindable.rs COPY_VALUES); a 0.747 client and server wrote all 10,000,000"
 		}
 	],
 	"text_bounds": [
 		{
 			"line": "cloud 12187607287 ExtraBold Normal \"Hello world, Level 12\" 140 20",
-			"why": "a cloud family that kerns (Prompt, PT Serif, Rubik): ree measures its faces with per-glyph tables fitted without kerning (data/text-cloud-faces.json), 1 to 3 px wider here than a client, whose faces kern glyph pairs; open as TEXT-KERN"
+			"why": "a cloud family that kerns (Prompt, PT Serif, Rubik): r-engine measures its faces with per-glyph tables fitted without kerning (data/text-cloud-faces.json), 1 to 3 px wider here than a client, whose faces kern glyph pairs; open as TEXT-KERN"
 		},
 		{
 			"line": "cloud 12187607287 ExtraBold Normal \"Join Match\" 73 20",
-			"why": "a cloud family that kerns (Prompt, PT Serif, Rubik): ree measures its faces with per-glyph tables fitted without kerning (data/text-cloud-faces.json), 1 to 3 px wider here than a client, whose faces kern glyph pairs; open as TEXT-KERN"
+			"why": "a cloud family that kerns (Prompt, PT Serif, Rubik): r-engine measures its faces with per-glyph tables fitted without kerning (data/text-cloud-faces.json), 1 to 3 px wider here than a client, whose faces kern glyph pairs; open as TEXT-KERN"
 		},
 		{
 			"line": "cloud 12187607287 ExtraBold Normal wraps 59 28",
-			"why": "a cloud family that kerns (Prompt, PT Serif, Rubik): ree measures its faces with per-glyph tables fitted without kerning (data/text-cloud-faces.json), 1 to 3 px wider here than a client, whose faces kern glyph pairs; open as TEXT-KERN"
+			"why": "a cloud family that kerns (Prompt, PT Serif, Rubik): r-engine measures its faces with per-glyph tables fitted without kerning (data/text-cloud-faces.json), 1 to 3 px wider here than a client, whose faces kern glyph pairs; open as TEXT-KERN"
 		},
 		{
 			"line": "cloud 12187606624 Bold Normal \"Hello world, Level 12\" 156 20",
-			"why": "a cloud family that kerns (Prompt, PT Serif, Rubik): ree measures its faces with per-glyph tables fitted without kerning (data/text-cloud-faces.json), 1 to 3 px wider here than a client, whose faces kern glyph pairs; open as TEXT-KERN"
+			"why": "a cloud family that kerns (Prompt, PT Serif, Rubik): r-engine measures its faces with per-glyph tables fitted without kerning (data/text-cloud-faces.json), 1 to 3 px wider here than a client, whose faces kern glyph pairs; open as TEXT-KERN"
 		},
 		{
 			"line": "cloud 12187365977 ExtraBold Normal \"Hello world, Level 12\" 180 20",
-			"why": "a cloud family that kerns (Prompt, PT Serif, Rubik): ree measures its faces with per-glyph tables fitted without kerning (data/text-cloud-faces.json), 1 to 3 px wider here than a client, whose faces kern glyph pairs; open as TEXT-KERN"
+			"why": "a cloud family that kerns (Prompt, PT Serif, Rubik): r-engine measures its faces with per-glyph tables fitted without kerning (data/text-cloud-faces.json), 1 to 3 px wider here than a client, whose faces kern glyph pairs; open as TEXT-KERN"
 		},
 		{
 			"line": "cloud 12187365977 ExtraBold Normal wraps 53 42",
-			"why": "a cloud family that kerns (Prompt, PT Serif, Rubik): ree measures its faces with per-glyph tables fitted without kerning (data/text-cloud-faces.json), 1 to 3 px wider here than a client, whose faces kern glyph pairs; open as TEXT-KERN"
+			"why": "a cloud family that kerns (Prompt, PT Serif, Rubik): r-engine measures its faces with per-glyph tables fitted without kerning (data/text-cloud-faces.json), 1 to 3 px wider here than a client, whose faces kern glyph pairs; open as TEXT-KERN"
 		},
 		{
 			"line": "rich \"<b>Hello</b>\" 116 20 | 43 20",
-			"why": "rich text markup: a client reads its tags, entities and <br/>, and raises on markup that does not parse; without a host layer ree has no rich-text parser, measures the text as written and reports it missing"
+			"why": "rich text markup: a client reads its tags, entities and <br/>, and raises on markup that does not parse; without a host layer r-engine has no rich-text parser, measures the text as written and reports it missing"
 		},
 		{
 			"line": "rich \"a &amp; b\" 80 20 | 41 20",
-			"why": "rich text markup: a client reads its tags, entities and <br/>, and raises on markup that does not parse; without a host layer ree has no rich-text parser, measures the text as written and reports it missing"
+			"why": "rich text markup: a client reads its tags, entities and <br/>, and raises on markup that does not parse; without a host layer r-engine has no rich-text parser, measures the text as written and reports it missing"
 		},
 		{
 			"line": "rich \"<font size=\"30\">Big</font> small\" 276 20 | 87 30",
-			"why": "rich text markup: a client reads its tags, entities and <br/>, and raises on markup that does not parse; without a host layer ree has no rich-text parser, measures the text as written and reports it missing"
+			"why": "rich text markup: a client reads its tags, entities and <br/>, and raises on markup that does not parse; without a host layer r-engine has no rich-text parser, measures the text as written and reports it missing"
 		},
 		{
 			"line": "rich \"x<br/>y\" 69 20 | 10 40",
-			"why": "rich text markup: a client reads its tags, entities and <br/>, and raises on markup that does not parse; without a host layer ree has no rich-text parser, measures the text as written and reports it missing"
+			"why": "rich text markup: a client reads its tags, entities and <br/>, and raises on markup that does not parse; without a host layer r-engine has no rich-text parser, measures the text as written and reports it missing"
 		},
 		{
 			"line": "rich \"<b>Hello\" 75 20 | error Error parsing rich text",
-			"why": "rich text markup: a client reads its tags, entities and <br/>, and raises on markup that does not parse; without a host layer ree has no rich-text parser, measures the text as written and reports it missing"
+			"why": "rich text markup: a client reads its tags, entities and <br/>, and raises on markup that does not parse; without a host layer r-engine has no rich-text parser, measures the text as written and reports it missing"
 		},
 		{
 			"line": "rich \"a < b\" 39 20 | error Error parsing rich text",
-			"why": "rich text markup: a client reads its tags, entities and <br/>, and raises on markup that does not parse; without a host layer ree has no rich-text parser, measures the text as written and reports it missing"
+			"why": "rich text markup: a client reads its tags, entities and <br/>, and raises on markup that does not parse; without a host layer r-engine has no rich-text parser, measures the text as written and reports it missing"
 		}
 	],
 	"tween_args": [
 		{
 			"line": "create info-string ok",
-			"why": "a string for TweenService:Create's TweenInfo gives a client's tween a style and direction that are no enum item (reading them raises `Invalid value for enum EasingStyle`, tostring leaves them empty) and \" \" a Time of 1; ree's is Linear, In and the string's number or 0, so the tween completes at once as there"
+			"why": "a string for TweenService:Create's TweenInfo gives a client's tween a style and direction that are no enum item (reading them raises `Invalid value for enum EasingStyle`, tostring leaves them empty) and \" \" a Time of 1; r-engine's is Linear, In and the string's number or 0, so the tween completes at once as there"
 		},
 		{
 			"line": "create target-nil-badinfo ok",
-			"why": "a string for TweenService:Create's TweenInfo gives a client's tween a style and direction that are no enum item (reading them raises `Invalid value for enum EasingStyle`, tostring leaves them empty) and \" \" a Time of 1; ree's is Linear, In and the string's number or 0, so the tween completes at once as there"
+			"why": "a string for TweenService:Create's TweenInfo gives a client's tween a style and direction that are no enum item (reading them raises `Invalid value for enum EasingStyle`, tostring leaves them empty) and \" \" a Time of 1; r-engine's is Linear, In and the string's number or 0, so the tween completes at once as there"
 		},
 		{
 			"line": "create play-string ok",
-			"why": "a string for TweenService:Create's TweenInfo gives a client's tween a style and direction that are no enum item (reading them raises `Invalid value for enum EasingStyle`, tostring leaves them empty) and \" \" a Time of 1; ree's is Linear, In and the string's number or 0, so the tween completes at once as there"
+			"why": "a string for TweenService:Create's TweenInfo gives a client's tween a style and direction that are no enum item (reading them raises `Invalid value for enum EasingStyle`, tostring leaves them empty) and \" \" a Time of 1; r-engine's is Linear, In and the string's number or 0, so the tween completes at once as there"
 		},
 		{
 			"line": "string-info [",
-			"why": "a string for TweenService:Create's TweenInfo gives a client's tween a style and direction that are no enum item (reading them raises `Invalid value for enum EasingStyle`, tostring leaves them empty) and \" \" a Time of 1; ree's is Linear, In and the string's number or 0, so the tween completes at once as there"
+			"why": "a string for TweenService:Create's TweenInfo gives a client's tween a style and direction that are no enum item (reading them raises `Invalid value for enum EasingStyle`, tostring leaves them empty) and \" \" a Time of 1; r-engine's is Linear, In and the string's number or 0, so the tween completes at once as there"
 		}
 	],
 	"collection_moves": [
 		{
 			"line": "in, write, out, in OnAdded(A2) OnChanged(A2,Parent) A2.Changed(Parent) OnChanged(A2,Name) A2.Changed(Name) A2.Changed(Parent) OnChanged(A2,Parent) A2.Changed(Parent)",
-			"why": "a client delivers OnChanged through a connection the collection makes to the member's Changed as it comes below the root, so it runs before the handlers connected earlier (Roblox's newest-first order); ree's OnChanged follows the change's own handlers (services/collections.rs)"
+			"why": "a client delivers OnChanged through a connection the collection makes to the member's Changed as it comes below the root, so it runs before the handlers connected earlier (Roblox's newest-first order); r-engine's OnChanged follows the change's own handlers (services/collections.rs)"
 		},
 		{
 			"line": "tag off and on, write OnChanged(A3,Name) A3.Changed(Name)",
-			"why": "a client delivers OnChanged through a connection the collection makes to the member's Changed as it comes below the root, so it runs before the handlers connected earlier (Roblox's newest-first order); ree's OnChanged follows the change's own handlers (services/collections.rs)"
+			"why": "a client delivers OnChanged through a connection the collection makes to the member's Changed as it comes below the root, so it runs before the handlers connected earlier (Roblox's newest-first order); r-engine's OnChanged follows the change's own handlers (services/collections.rs)"
 		},
 		{
 			"line": "destroy now OnRemoved(A3) OnRemoved(O)",
-			"why": "the order of Destroy's OnRemoved calls is the client's own (neither the order the members joined nor tree order); ree calls them in the order they joined"
+			"why": "the order of Destroy's OnRemoved calls is the client's own (neither the order the members joined nor tree order); r-engine calls them in the order they joined"
 		}
 	],
 	"user_values": [
 		{
 			"line": "global DebuggerManager nil error @35: attempt to call a nil value",
-			"why": "the harness's session, the engine without Studio's editor, has no DebuggerManager; a playtest in Studio 0.748 has it, client and server, and refuses a game script as ree does (docs/engine.md, PluginManager)"
+			"why": "the harness's session, the engine without Studio's editor, has no DebuggerManager; a playtest in Studio 0.748 has it, client and server, and refuses a game script as r-engine does (docs/engine.md, PluginManager)"
 		},
 		{
 			"line": "fromId alone error User: universe ID is not set",
-			"why": "no place was set for the harness's session, so it has no universe; a playtest of an unpublished place in Studio 0.748 makes a user of the experience 0, as ree does (docs/engine.md, User)"
+			"why": "no place was set for the harness's session, so it has no universe; a playtest of an unpublished place in Studio 0.748 makes a user of the experience 0, as r-engine does (docs/engine.md, User)"
 		}
 	],
 	"plugin_services": [
 		{
 			"line": "sweep get 15 ",
-			"why": "Studio's own code (identity 4) gets six Studio services ree has no class of (InstanceFileSyncService, PlaceSettings, PluginConnectionService, ScriptDebuggerService, StudioCaptureService, StudioDeviceSimulatorService: neither the dump nor rbx-dom describes them), so GetService answers nil for them in ree"
+			"why": "Studio's own code (identity 4) gets six Studio services r-engine has no class of (InstanceFileSyncService, PlaceSettings, PluginConnectionService, ScriptDebuggerService, StudioCaptureService, StudioDeviceSimulatorService: neither the dump nor rbx-dom describes them), so GetService answers nil for them in r-engine"
 		},
 		{
 			"line": "sweep nil 184 ",
-			"why": "Studio's own code (identity 4) gets six Studio services ree has no class of (InstanceFileSyncService, PlaceSettings, PluginConnectionService, ScriptDebuggerService, StudioCaptureService, StudioDeviceSimulatorService: neither the dump nor rbx-dom describes them), so GetService answers nil for them in ree"
+			"why": "Studio's own code (identity 4) gets six Studio services r-engine has no class of (InstanceFileSyncService, PlaceSettings, PluginConnectionService, ScriptDebuggerService, StudioCaptureService, StudioDeviceSimulatorService: neither the dump nor rbx-dom describes them), so GetService answers nil for them in r-engine"
 		}
 	],
 	"style_edit_places": [
 		{
 			"line": "moved out of the DataModel color 163,162,165 size 0,0,0,0 corner error GetStyled: Instance has no active styles, cannot resolve selector '::UICorner' rotation 0 query true signals 3",
-			"why": "a StyleQuery moved out of the DataModel keeps the IsActive it had in the client, where ree sets it false"
+			"why": "a StyleQuery moved out of the DataModel keeps the IsActive it had in the client, where r-engine sets it false"
 		}
 	],
 	"description_scales": [
 		{
 			"line": "type1-prop0 hip ",
-			"why": "the HipHeight of an R15 rig a description scales: ree takes the right leg's length from the root part's bottom to the foot's, a float step from a client's own computation (CHAR-DESCRIPTION-FRICTION); the default description's is as measured"
+			"why": "the HipHeight of an R15 rig a description scales: r-engine takes the right leg's length from the root part's bottom to the foot's, a float step from a client's own computation (CHAR-DESCRIPTION-FRICTION); the default description's is as measured"
 		},
 		{
 			"line": "large hip ",
-			"why": "the HipHeight of an R15 rig a description scales: ree takes the right leg's length from the root part's bottom to the foot's, a float step from a client's own computation (CHAR-DESCRIPTION-FRICTION); the default description's is as measured"
+			"why": "the HipHeight of an R15 rig a description scales: r-engine takes the right leg's length from the root part's bottom to the foot's, a float step from a client's own computation (CHAR-DESCRIPTION-FRICTION); the default description's is as measured"
 		},
 		{
 			"line": "type1-prop0 friction ",
-			"why": "a ball socket's MaxFrictionTorque on an R15 rig a description scales: ree scales the unscaled body's torque by the volume of the socket's part, which matches a client's own computation (from the part's mass, not measured further) to two float steps (CHAR-DESCRIPTION-FRICTION); the default description's torques are as measured (rigs.luau DEFAULT_FRICTION)"
+			"why": "a ball socket's MaxFrictionTorque on an R15 rig a description scales: r-engine scales the unscaled body's torque by the volume of the socket's part, which matches a client's own computation (from the part's mass, not measured further) to two float steps (CHAR-DESCRIPTION-FRICTION); the default description's torques are as measured (rigs.luau DEFAULT_FRICTION)"
 		},
 		{
 			"line": "type1 friction ",
-			"why": "a ball socket's MaxFrictionTorque on an R15 rig a description scales: ree scales the unscaled body's torque by the volume of the socket's part, which matches a client's own computation (from the part's mass, not measured further) to two float steps (CHAR-DESCRIPTION-FRICTION); the default description's torques are as measured (rigs.luau DEFAULT_FRICTION)"
+			"why": "a ball socket's MaxFrictionTorque on an R15 rig a description scales: r-engine scales the unscaled body's torque by the volume of the socket's part, which matches a client's own computation (from the part's mass, not measured further) to two float steps (CHAR-DESCRIPTION-FRICTION); the default description's torques are as measured (rigs.luau DEFAULT_FRICTION)"
 		},
 		{
 			"line": "type0.5-prop0.5 friction ",
-			"why": "a ball socket's MaxFrictionTorque on an R15 rig a description scales: ree scales the unscaled body's torque by the volume of the socket's part, which matches a client's own computation (from the part's mass, not measured further) to two float steps (CHAR-DESCRIPTION-FRICTION); the default description's torques are as measured (rigs.luau DEFAULT_FRICTION)"
+			"why": "a ball socket's MaxFrictionTorque on an R15 rig a description scales: r-engine scales the unscaled body's torque by the volume of the socket's part, which matches a client's own computation (from the part's mass, not measured further) to two float steps (CHAR-DESCRIPTION-FRICTION); the default description's torques are as measured (rigs.luau DEFAULT_FRICTION)"
 		},
 		{
 			"line": "type0-sized friction ",
-			"why": "a ball socket's MaxFrictionTorque on an R15 rig a description scales: ree scales the unscaled body's torque by the volume of the socket's part, which matches a client's own computation (from the part's mass, not measured further) to two float steps (CHAR-DESCRIPTION-FRICTION); the default description's torques are as measured (rigs.luau DEFAULT_FRICTION)"
+			"why": "a ball socket's MaxFrictionTorque on an R15 rig a description scales: r-engine scales the unscaled body's torque by the volume of the socket's part, which matches a client's own computation (from the part's mass, not measured further) to two float steps (CHAR-DESCRIPTION-FRICTION); the default description's torques are as measured (rigs.luau DEFAULT_FRICTION)"
 		},
 		{
 			"line": "sized friction ",
-			"why": "a ball socket's MaxFrictionTorque on an R15 rig a description scales: ree scales the unscaled body's torque by the volume of the socket's part, which matches a client's own computation (from the part's mass, not measured further) to two float steps (CHAR-DESCRIPTION-FRICTION); the default description's torques are as measured (rigs.luau DEFAULT_FRICTION)"
+			"why": "a ball socket's MaxFrictionTorque on an R15 rig a description scales: r-engine scales the unscaled body's torque by the volume of the socket's part, which matches a client's own computation (from the part's mass, not measured further) to two float steps (CHAR-DESCRIPTION-FRICTION); the default description's torques are as measured (rigs.luau DEFAULT_FRICTION)"
 		},
 		{
 			"line": "large friction ",
-			"why": "a ball socket's MaxFrictionTorque on an R15 rig a description scales: ree scales the unscaled body's torque by the volume of the socket's part, which matches a client's own computation (from the part's mass, not measured further) to two float steps (CHAR-DESCRIPTION-FRICTION); the default description's torques are as measured (rigs.luau DEFAULT_FRICTION)"
+			"why": "a ball socket's MaxFrictionTorque on an R15 rig a description scales: r-engine scales the unscaled body's torque by the volume of the socket's part, which matches a client's own computation (from the part's mass, not measured further) to two float steps (CHAR-DESCRIPTION-FRICTION); the default description's torques are as measured (rigs.luau DEFAULT_FRICTION)"
 		}
 	],
 	"humanoid_move": [
@@ -1126,63 +1126,63 @@
 		},
 		{
 			"line": "step walktopoint the same ",
-			"why": "a WalkToPoint written the point it already holds leaves MoveDirection none in a client (as a new point and MoveTo do); ree's write that changes nothing reaches no hook of the Humanoid's, and a setter for it doubled a WalkToPoint write's cost: open as WALKTOPOINT-SAME-MOVEDIRECTION"
+			"why": "a WalkToPoint written the point it already holds leaves MoveDirection none in a client (as a new point and MoveTo do); r-engine's write that changes nothing reaches no hook of the Humanoid's, and a setter for it doubled a WalkToPoint write's cost: open as WALKTOPOINT-SAME-MOVEDIRECTION"
 		}
 	],
 	"style_api_edges": [
 		{
 			"line": "value Ray | SetProperty true  keeps Ray warned [] | SetProperties true  keys Y,Z Y Ray warned []",
-			"why": "a client keeps a Ray, a Region3, a Vector2int16, a Vector3int16, PhysicalProperties, Faces, Axes, a buffer and a TweenInfo in a rule (and a Ray in a condition) with no warning, where ree drops them with its warning: their bytes in the blob (styles/codec.rs) are not measured (STYLE-VALUE-TYPES)"
+			"why": "a client keeps a Ray, a Region3, a Vector2int16, a Vector3int16, PhysicalProperties, Faces, Axes, a buffer and a TweenInfo in a rule (and a Ray in a condition) with no warning, where r-engine drops them with its warning: their bytes in the blob (styles/codec.rs) are not measured (STYLE-VALUE-TYPES)"
 		},
 		{
 			"line": "value Vector2int16 | SetProperty true  keeps Vector2int16 warned [] | SetProperties true  keys Y,Z Y Vector2int16 warned []",
-			"why": "a client keeps a Ray, a Region3, a Vector2int16, a Vector3int16, PhysicalProperties, Faces, Axes, a buffer and a TweenInfo in a rule (and a Ray in a condition) with no warning, where ree drops them with its warning: their bytes in the blob (styles/codec.rs) are not measured (STYLE-VALUE-TYPES)"
+			"why": "a client keeps a Ray, a Region3, a Vector2int16, a Vector3int16, PhysicalProperties, Faces, Axes, a buffer and a TweenInfo in a rule (and a Ray in a condition) with no warning, where r-engine drops them with its warning: their bytes in the blob (styles/codec.rs) are not measured (STYLE-VALUE-TYPES)"
 		},
 		{
 			"line": "value Vector3int16 | SetProperty true  keeps Vector3int16 warned [] | SetProperties true  keys Y,Z Y Vector3int16 warned []",
-			"why": "a client keeps a Ray, a Region3, a Vector2int16, a Vector3int16, PhysicalProperties, Faces, Axes, a buffer and a TweenInfo in a rule (and a Ray in a condition) with no warning, where ree drops them with its warning: their bytes in the blob (styles/codec.rs) are not measured (STYLE-VALUE-TYPES)"
+			"why": "a client keeps a Ray, a Region3, a Vector2int16, a Vector3int16, PhysicalProperties, Faces, Axes, a buffer and a TweenInfo in a rule (and a Ray in a condition) with no warning, where r-engine drops them with its warning: their bytes in the blob (styles/codec.rs) are not measured (STYLE-VALUE-TYPES)"
 		},
 		{
 			"line": "value Region3 | SetProperty true  keeps Region3 warned [] | SetProperties true  keys Y,Z Y Region3 warned []",
-			"why": "a client keeps a Ray, a Region3, a Vector2int16, a Vector3int16, PhysicalProperties, Faces, Axes, a buffer and a TweenInfo in a rule (and a Ray in a condition) with no warning, where ree drops them with its warning: their bytes in the blob (styles/codec.rs) are not measured (STYLE-VALUE-TYPES)"
+			"why": "a client keeps a Ray, a Region3, a Vector2int16, a Vector3int16, PhysicalProperties, Faces, Axes, a buffer and a TweenInfo in a rule (and a Ray in a condition) with no warning, where r-engine drops them with its warning: their bytes in the blob (styles/codec.rs) are not measured (STYLE-VALUE-TYPES)"
 		},
 		{
 			"line": "value PhysicalProperties | SetProperty true  keeps PhysicalProperties warned [] | SetProperties true  keys Y,Z Y PhysicalProperties warned []",
-			"why": "a client keeps a Ray, a Region3, a Vector2int16, a Vector3int16, PhysicalProperties, Faces, Axes, a buffer and a TweenInfo in a rule (and a Ray in a condition) with no warning, where ree drops them with its warning: their bytes in the blob (styles/codec.rs) are not measured (STYLE-VALUE-TYPES)"
+			"why": "a client keeps a Ray, a Region3, a Vector2int16, a Vector3int16, PhysicalProperties, Faces, Axes, a buffer and a TweenInfo in a rule (and a Ray in a condition) with no warning, where r-engine drops them with its warning: their bytes in the blob (styles/codec.rs) are not measured (STYLE-VALUE-TYPES)"
 		},
 		{
 			"line": "value buffer | SetProperty true  keeps buffer warned [] | SetProperties true  keys Y,Z Y buffer warned []",
-			"why": "a client keeps a Ray, a Region3, a Vector2int16, a Vector3int16, PhysicalProperties, Faces, Axes, a buffer and a TweenInfo in a rule (and a Ray in a condition) with no warning, where ree drops them with its warning: their bytes in the blob (styles/codec.rs) are not measured (STYLE-VALUE-TYPES)"
+			"why": "a client keeps a Ray, a Region3, a Vector2int16, a Vector3int16, PhysicalProperties, Faces, Axes, a buffer and a TweenInfo in a rule (and a Ray in a condition) with no warning, where r-engine drops them with its warning: their bytes in the blob (styles/codec.rs) are not measured (STYLE-VALUE-TYPES)"
 		},
 		{
 			"line": "value TweenInfo | SetProperty true  keeps TweenInfo warned [] | SetProperties true  keys Y,Z Y TweenInfo warned []",
-			"why": "a client keeps a Ray, a Region3, a Vector2int16, a Vector3int16, PhysicalProperties, Faces, Axes, a buffer and a TweenInfo in a rule (and a Ray in a condition) with no warning, where ree drops them with its warning: their bytes in the blob (styles/codec.rs) are not measured (STYLE-VALUE-TYPES)"
+			"why": "a client keeps a Ray, a Region3, a Vector2int16, a Vector3int16, PhysicalProperties, Faces, Axes, a buffer and a TweenInfo in a rule (and a Ray in a condition) with no warning, where r-engine drops them with its warning: their bytes in the blob (styles/codec.rs) are not measured (STYLE-VALUE-TYPES)"
 		},
 		{
 			"line": "value Faces | SetProperty true  keeps Faces warned [] | SetProperties true  keys Y,Z Y Faces warned []",
-			"why": "a client keeps a Ray, a Region3, a Vector2int16, a Vector3int16, PhysicalProperties, Faces, Axes, a buffer and a TweenInfo in a rule (and a Ray in a condition) with no warning, where ree drops them with its warning: their bytes in the blob (styles/codec.rs) are not measured (STYLE-VALUE-TYPES)"
+			"why": "a client keeps a Ray, a Region3, a Vector2int16, a Vector3int16, PhysicalProperties, Faces, Axes, a buffer and a TweenInfo in a rule (and a Ray in a condition) with no warning, where r-engine drops them with its warning: their bytes in the blob (styles/codec.rs) are not measured (STYLE-VALUE-TYPES)"
 		},
 		{
 			"line": "value Axes | SetProperty true  keeps Axes warned [] | SetProperties true  keys Y,Z Y Axes warned []",
-			"why": "a client keeps a Ray, a Region3, a Vector2int16, a Vector3int16, PhysicalProperties, Faces, Axes, a buffer and a TweenInfo in a rule (and a Ray in a condition) with no warning, where ree drops them with its warning: their bytes in the blob (styles/codec.rs) are not measured (STYLE-VALUE-TYPES)"
+			"why": "a client keeps a Ray, a Region3, a Vector2int16, a Vector3int16, PhysicalProperties, Faces, Axes, a buffer and a TweenInfo in a rule (and a Ray in a condition) with no warning, where r-engine drops them with its warning: their bytes in the blob (styles/codec.rs) are not measured (STYLE-VALUE-TYPES)"
 		},
 		{
 			"line": "condition Ray true  | MinSize Ray warned []",
-			"why": "a client keeps a Ray, a Region3, a Vector2int16, a Vector3int16, PhysicalProperties, Faces, Axes, a buffer and a TweenInfo in a rule (and a Ray in a condition) with no warning, where ree drops them with its warning: their bytes in the blob (styles/codec.rs) are not measured (STYLE-VALUE-TYPES)"
+			"why": "a client keeps a Ray, a Region3, a Vector2int16, a Vector3int16, PhysicalProperties, Faces, Axes, a buffer and a TweenInfo in a rule (and a Ray in a condition) with no warning, where r-engine drops them with its warning: their bytes in the blob (styles/codec.rs) are not measured (STYLE-VALUE-TYPES)"
 		}
 	],
 	"style_pseudo_edges": [
 		{
 			"line": "strokes on Frame #B 5, #C 7 | ::UIStroke error GetStyled: Selector segment 'UIStroke' not found (pseudo-instance does not exist) | ::UIStroke#B ok 5 | ::UIStroke#C ok 7",
-			"why": "a non-text GuiObject keeps one UIStroke pseudo-instance for each name its rules give (#B, #C and the unnamed one side by side), where ree keeps one per class named by the last matching rule, as a client does on a TextLabel (STYLE-NAMED-PSEUDO-SEVERAL)"
+			"why": "a non-text GuiObject keeps one UIStroke pseudo-instance for each name its rules give (#B, #C and the unnamed one side by side), where r-engine keeps one per class named by the last matching rule, as a client does on a TextLabel (STYLE-NAMED-PSEUDO-SEVERAL)"
 		},
 		{
 			"line": "strokes on Frame #B 5, #C 7, unnamed 3 | ::UIStroke ok 3 | ::UIStroke#B ok 5 | ::UIStroke#C ok 7",
-			"why": "a non-text GuiObject keeps one UIStroke pseudo-instance for each name its rules give (#B, #C and the unnamed one side by side), where ree keeps one per class named by the last matching rule, as a client does on a TextLabel (STYLE-NAMED-PSEUDO-SEVERAL)"
+			"why": "a non-text GuiObject keeps one UIStroke pseudo-instance for each name its rules give (#B, #C and the unnamed one side by side), where r-engine keeps one per class named by the last matching rule, as a client does on a TextLabel (STYLE-NAMED-PSEUDO-SEVERAL)"
 		},
 		{
 			"line": "strokes on Frame unnamed 3 { #B 9 } | ::UIStroke ok 3 | ::UIStroke#B ok 9 | ::UIStroke#C error GetStyled: Selector segment 'UIStroke#C' not found (pseudo-instance does not exist)",
-			"why": "a non-text GuiObject keeps one UIStroke pseudo-instance for each name its rules give (#B, #C and the unnamed one side by side), where ree keeps one per class named by the last matching rule, as a client does on a TextLabel (STYLE-NAMED-PSEUDO-SEVERAL)"
+			"why": "a non-text GuiObject keeps one UIStroke pseudo-instance for each name its rules give (#B, #C and the unnamed one side by side), where r-engine keeps one per class named by the last matching rule, as a client does on a TextLabel (STYLE-NAMED-PSEUDO-SEVERAL)"
 		}
 	]
 }

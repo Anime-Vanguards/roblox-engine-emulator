@@ -8,7 +8,7 @@ use crate::{launch::Host, loopback_tests::lines, player_scripts, record::run};
 
 fn scratch(name: &str) -> PathBuf {
     let nanos = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_nanos();
-    let dir = std::env::temp_dir().join(format!("ree-player-scripts-{name}-{}-{nanos}", std::process::id()));
+    let dir = std::env::temp_dir().join(format!("r-engine-player-scripts-{name}-{}-{nanos}", std::process::id()));
     std::fs::create_dir_all(&dir).unwrap();
     dir
 }
@@ -244,7 +244,7 @@ fn the_profile_field_is_a_boolean_of_loopback_runs() {
 /// The install is the parent of R_INTERFACE_ROBLOX_CONTENT's content folder when it holds the player scripts, else the newest
 /// Windows install that does; never one without them
 #[test]
-fn the_install_is_found_as_rur_finds_studio() {
+fn the_install_is_found_as_r_interface_finds_studio() {
     let base = scratch("find");
     let old = base.join("Roblox/Versions/version-a");
     let new = base.join("Roblox/Versions/version-b");

@@ -14,7 +14,7 @@ use crate::{
 #[inline(never)]
 fn scratch(name: &str) -> PathBuf {
     let nanos = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_nanos();
-    let dir = std::env::temp_dir().join(format!("ree-client-profile-{name}-{}-{nanos}", std::process::id()));
+    let dir = std::env::temp_dir().join(format!("r-engine-client-profile-{name}-{}-{nanos}", std::process::id()));
     std::fs::create_dir_all(&dir).unwrap();
     dir
 }
@@ -597,9 +597,9 @@ fn engine_luau_trace_lines_stay_where_they_were() {
     assert_eq!(
         traces,
         [
-            "rur.services:32 function Read\nrur.services:1147 function RegistryName\nrur.services:1175\nReplicatedStorage.RURFixtures.Traces:3\nrur.record:1\nrur.prelude:680 function CallBody\n",
-            "rur.services:32 function Read\nrur.services:1147 function RegistryName\nrur.services:1192\nReplicatedStorage.RURFixtures.Traces:4\nrur.record:1\nrur.prelude:680 function CallBody\n",
-            "rur.services:32 function Read\nrur.services:1455 function LogLine\nrur.services:1509\nrur.services:45\nReplicatedStorage.RURFixtures.Traces:7\nReplicatedStorage.RURFixtures.Traces:6\nrur.record:1\nrur.prelude:680 function CallBody\n",
+            "r-interface.services:32 function Read\nr-interface.services:1147 function RegistryName\nr-interface.services:1175\nReplicatedStorage.RInterfaceFixtures.Traces:3\nr-interface.record:1\nr-interface.prelude:680 function CallBody\n",
+            "r-interface.services:32 function Read\nr-interface.services:1147 function RegistryName\nr-interface.services:1192\nReplicatedStorage.RInterfaceFixtures.Traces:4\nr-interface.record:1\nr-interface.prelude:680 function CallBody\n",
+            "r-interface.services:32 function Read\nr-interface.services:1455 function LogLine\nr-interface.services:1509\nr-interface.services:45\nReplicatedStorage.RInterfaceFixtures.Traces:7\nReplicatedStorage.RInterfaceFixtures.Traces:6\nr-interface.record:1\nr-interface.prelude:680 function CallBody\n",
         ]
     );
 }

@@ -78,7 +78,7 @@ function stats(points) {
 }
 
 // (row-file.mjs: a row in a board's row store carries its grid key already worked out)
-const rowMeta = Symbol.for("ree.physics.rowMeta");
+const rowMeta = Symbol.for("r-engine.physics.rowMeta");
 
 export const distributionGrid = row => grid(row);
 

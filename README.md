@@ -1,22 +1,22 @@
 # ree — Emulated Roblox Engine in Rust
 
-`ree` runs Roblox Luau code outside Roblox Studio and the Roblox client. It emulates Roblox instances (using Studio reflection properties, defaults, and events), Roblox datatypes, deferred signals, a virtual-time `RunService` scheduler, standard services (`TweenService`, `Players`, `CollectionService`, `HttpService`, ...), `require` over Rojo project layouts, 3D world queries (CFrames, raycasts, shape casts, particle emits, sounds), and a 3D recorder whose output [ror](https://github.com/Anime-Vanguards/roblox-object-renderer) renders to video.
+`ree` runs Roblox Luau code outside Roblox Studio and the Roblox client. It emulates Roblox instances (using Studio reflection properties, defaults, and events), Roblox datatypes, deferred signals, a virtual-time `RunService` scheduler, standard services (`TweenService`, `Players`, `CollectionService`, `HttpService`, ...), `require` over Rojo project layouts, 3D world queries (CFrames, raycasts, shape casts, particle emits, sounds), and a 3D recorder whose output [ror](https://github.com/Anime-Vanguards/r-object) renders to video.
 
 All Luau executes inside an embedded, patched Luau VM (`mlua`) compiled directly into the Rust crate.
 
 > [!NOTE]
 > Nearly all of the code in this repository was written by Anthropic's Claude under maintainer direction. Behavior is verified against Roblox Studio measurements, parity probes, and benchmarks, but Claude wrote almost all of the implementation.
 
-<a href="https://anime-vanguards.github.io/roblox-engine-emulator/">
+<a href="https://anime-vanguards.github.io/r-engine/">
 <picture>
-<source media="(prefers-color-scheme: dark)" srcset="https://anime-vanguards.github.io/roblox-engine-emulator/summary-dark.svg">
-<img src="https://anime-vanguards.github.io/roblox-engine-emulator/summary.svg" width="640" alt="ree's share of CI checks that match Roblox, per category">
+<source media="(prefers-color-scheme: dark)" srcset="https://anime-vanguards.github.io/r-engine/summary-dark.svg">
+<img src="https://anime-vanguards.github.io/r-engine/summary.svg" width="640" alt="r-engine's share of CI checks that match Roblox, per category">
 </picture>
 </a>
 
 <a href="docs/media/cutscene-1.mp4"><img src="docs/media/cutscene-1.webp" width="100%" alt="A cutscene: a giant winged figure rises over a dark field, a burst of light, and a shockwave rolls over the ground"></a>
 
-A live game's cutscene executed completely offline. The unmodified cutscene Luau builds the scene and drives cameras, animation tracks, VFX, tweens, and lighting changes inside `ree`; [ror](https://github.com/Anime-Vanguards/roblox-object-renderer) renders the recorded `Workspace` to video. [MP4](docs/media/cutscene-1.mp4).
+A live game's cutscene executed completely offline. The unmodified cutscene Luau builds the scene and drives cameras, animation tracks, VFX, tweens, and lighting changes inside `ree`; [ror](https://github.com/Anime-Vanguards/r-object) renders the recorded `Workspace` to video. [MP4](docs/media/cutscene-1.mp4).
 
 <a href="docs/media/game-logic-offline.mp4"><img src="docs/media/game-logic-offline.webp" width="100%" alt="Enemies walk a map's track while three units beside it hit them with a slash, arrows and a black hole"></a>
 
@@ -26,9 +26,9 @@ Additional demo: [second cutscene from the same game](docs/media/cutscene-2.mp4)
 
 ## What it is
 
-`ree` ships both as an embeddable Rust crate (`roblox_engine_emulator`) and as a standalone CLI binary (`ree`):
+`ree` ships both as an embeddable Rust crate (`r_engine`) and as a standalone CLI binary (`ree`):
 
-- **UI renderer foundation:** [roblox-ui-renderer](https://github.com/Anime-Vanguards/roblox-ui-renderer) (`rur`) builds on `ree`, layering text shaping with real fonts, input, drawing, and scene export on top via the engine's extension hooks ([docs/engine.md](docs/engine.md)). (`ree` was extracted from `rur` on 2026-10-10.)
+- **UI renderer foundation:** [r-interface](https://github.com/Anime-Vanguards/r-interface) (`rur`) builds on `ree`, layering text shaping with real fonts, input, drawing, and scene export on top via the engine's extension hooks ([docs/engine.md](docs/engine.md)). (`ree` was extracted from `rur` on 2026-10-10.)
 - **Headless 3D recording (`ree record`):** Runs a Luau harness against a project and writes a deterministic scene + timeline recording that `ror` renders as stills or video.
 - **Paired client + server (`ree run --run-context loopback`):** Runs a server and its client in a single process with live instance replication and remotes between them ([docs/engine.md](docs/engine.md#loopback-run-context---run-context-loopback-srcloopback)).
 - **Roblox API metadata for tools:** Editors, documentation generators and linters can read Studio's classes, members and enums through the crate's `reflection` module, with no `Engine` needed: each property's Properties-panel category, deprecation messages, permits and security capabilities, parameters with their types and defaults, return types, and rbx-dom's tags and serialization, with members listed in a stable order ([docs/api.md](docs/api.md#class-member-and-enum-metadata)).
@@ -39,15 +39,15 @@ Every script-visible behavior is calibrated against Roblox Studio (or follows of
 
 ### Option 1: Install a release binary
 
-Download the zip for your platform from [Releases](https://github.com/Anime-Vanguards/roblox-engine-emulator/releases) and put `ree` on your `PATH`, or install with [Rokit](https://github.com/rojo-rbx/rokit) in `rokit.toml` (Aftman and Foreman also work):
+Download the zip for your platform from [Releases](https://github.com/Anime-Vanguards/r-engine/releases) and put `ree` on your `PATH`, or install with [Rokit](https://github.com/rojo-rbx/rokit) in `rokit.toml` (Aftman and Foreman also work):
 
 ```toml
-ree = "Anime-Vanguards/roblox-engine-emulator@0.1.0"
+r-engine = "Anime-Vanguards/r-engine@0.1.0"
 ```
 
 > Use Rokit 1.0+ on Linux and macOS. Rokit 0.2.x cannot locate `ree` there because the binary name differs from the repository name.
 
-For a build of `main` between releases, download `ree-canary-<os>-<arch>.zip` from the nightly [canary](https://github.com/Anime-Vanguards/roblox-engine-emulator/releases/tag/canary) prerelease. It is not tested as a release and may break.
+For a build of `main` between releases, download `ree-canary-<os>-<arch>.zip` from the nightly [canary](https://github.com/Anime-Vanguards/r-engine/releases/tag/canary) prerelease. It is not tested as a release and may break.
 
 Release binaries run standalone: caches go to `R_INTERFACE_STATE_DIR`, else `R_INTERFACE_CACHE_DIR`, else your per-user `ree` cache directory, and `--repo` refers only to input data. `--version`, `--help`, and stateless commands work without a cache folder. See [docs/building.md](docs/building.md#release-binaries) for state paths, requirements, and provenance verification.
 
@@ -103,7 +103,7 @@ ree run --harness Probe.luau --rojo default.project.json
 
 `ree run` emits structured JSON containing the run status and every output line stamped with its virtual time:
 
-<img src="docs/media/ree-run.webp" width="100%" alt="A Luau harness that creates a Part, tweens it, raycasts at it and changes an attribute, and the JSON ree run prints for it">
+<img src="docs/media/r-engine-run.webp" width="100%" alt="A Luau harness that creates a Part, tweens it, raycasts at it and changes an attribute, and the JSON ree run prints for it">
 
 ## Profiling Luau performance
 
@@ -141,7 +141,7 @@ See [docs/cli.md](docs/cli.md#the-profile-viewer) for all views, keybindings, an
 
 - [Building](docs/building.md): release binaries, build requirements, Cargo features, mimalloc, and updating Luau.
 - [Command line](docs/cli.md): `run`, `record`, `serve`, harnesses and `Context`, engine flags, guards, animations, profiling, what-if comparisons, and environment variables.
-- [Rust API](docs/api.md): embedding `roblox_engine_emulator`, writing custom layers/extensions, reading class and member metadata, and Cargo git dependencies.
+- [Rust API](docs/api.md): embedding `r_engine`, writing custom layers/extensions, reading class and member metadata, and Cargo git dependencies.
 - [Engine contract](docs/engine.md): internal architecture, Studio-measured rules, recording formats, and known limitations.
 - [Verification](docs/verification.md) & [Source layout](docs/layout.md): test suites, parity probes, and repository structure.
 

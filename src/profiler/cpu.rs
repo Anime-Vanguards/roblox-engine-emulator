@@ -154,7 +154,7 @@ fn pmc_missing(sources: &[String]) -> String {
         return format!("hardware counters are read on Windows only so far ({offered})");
     }
     format!(
-        "hardware counters (instructions, cycles, cache and branch misses) are the hw kind's: --profile hw reads them through ree's counter service, \
+        "hardware counters (instructions, cycles, cache and branch misses) are the hw kind's: --profile hw reads them through r-engine's counter service, \
          which tools/hw-counters/setup.ps1 installs once from an elevated PowerShell (docs/cli.md \"Hardware counters\"); {offered}"
     )
 }

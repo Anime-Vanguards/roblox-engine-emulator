@@ -79,7 +79,7 @@ pub(super) fn install(engine: &Rc<Engine>, behaviors: &mut Behaviors) {
                 None => {
                     let run = lua
                         .load(RUN_CALLBACK)
-                        .set_name("=rur.editor")
+                        .set_name("=r-interface.editor")
                         .set_environment(lua.globals())
                         .into_function()?
                         .call::<LuaFunction>(())?;

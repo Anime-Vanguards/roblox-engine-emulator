@@ -186,8 +186,8 @@ export const RENDERED_PROFILE = JSON.stringify({ device: { topbarInset: 58, view
 // ("topbar=gamepad": the same on a client whose only input is a gamepad)
 export const TOPBAR_GAMEPAD_PROFILE = JSON.stringify({ device: { kind: "gamepad", topbarInset: 58, viewport: [1280, 720] } });
 
-function defaultRee() {
-	const exe = path.join(REPO, "target", "release", process.platform === "win32" ? "ree.exe" : "ree");
+function defaultREngine() {
+	const exe = path.join(REPO, "target", "release", process.platform === "win32" ? "r-engine.exe" : "r-engine");
 	return fs.existsSync(exe) ? exe : null;
 }
 
@@ -209,7 +209,7 @@ __ParityRealPrint("@done")`;
 
 // A probe's `ree run`: the harness's text, the name of the file it is (the harness's module is named by it, so it is the
 // same whether the file is written or the text given with a batch's job), and the run's other arguments.
-export function reeRun(name, scratch, server = false, realAssets = false) {
+export function rEngineRun(name, scratch, server = false, realAssets = false) {
 	const harness = path.join(scratch, `${name}.luau`);
 	const text = `return function(Context)\n${HARNESS_PRINT}\n${body(name)}\n${HARNESS_FLUSH}\nend\n`;
 	// (the server capture's place has ServerScriptService.LoadStringEnabled on; a probe's "flag=" names an engine flag it needs on;
@@ -241,7 +241,7 @@ export function reeRun(name, scratch, server = false, realAssets = false) {
 
 // A paired probe's `ree run --run-context loopback`: the harness's Server and Client run the probe's two sides; the client
 // prints both sides' lines (loopback.luau), then `@done`.
-export function reeRunLoopback(name, scratch) {
+export function rEngineRunLoopback(name, scratch) {
 	const harness = path.join(scratch, `${name}.luau`);
 	// (several clients: each runs the client's half and client 1, which prints every side's lines, ends the run)
 	const clients = loopbackClients(name);
@@ -284,32 +284,32 @@ export function aloneTimeoutMs(run, environment = process.env) {
 // lines (the run's own `@done` dropped), the errors and warnings scripts and the engine reported (output, not failures: a
 // real engine reports them too), and why the run failed if it did. The process is stopped when it outlasts
 // aloneTimeoutMs: the run is then reported as failed, like one that crashed.
-function runAlone(ree, run) {
+function runAlone(rEngine, run) {
 	fs.writeFileSync(run.harness, run.text);
 	const timeout = aloneTimeoutMs(run);
-	const result = spawnSync(ree, ["run", "--harness", run.harness, ...run.args], {
+	const result = spawnSync(rEngine, ["run", "--harness", run.harness, ...run.args], {
 		encoding: "utf8", maxBuffer: 256 * 1024 * 1024, windowsHide: true, timeout, killSignal: "SIGKILL",
 	});
 	if (result.error?.code === "ETIMEDOUT") {
-		return { lines: [], messages: [], errors: [`ree did not end within ${Math.round(timeout / 100) / 10} s on the clock and was stopped`] };
+		return { lines: [], messages: [], errors: [`r-engine did not end within ${Math.round(timeout / 100) / 10} s on the clock and was stopped`] };
 	}
 	let summary;
 	try {
 		summary = JSON.parse((result.stdout || "").trim().split("\n").at(-1));
 	} catch {
-		return { lines: [], messages: [], errors: [`ree exited ${result.status}: ${(result.stderr || "").trim().split("\n").slice(-3).join(" / ")}`] };
+		return { lines: [], messages: [], errors: [`r-engine exited ${result.status}: ${(result.stderr || "").trim().split("\n").slice(-3).join(" / ")}`] };
 	}
 	return readSummary(summary);
 }
 
 // One probe through `ree run`, in a process of its own
-export function runInRee(name, ree, scratch, server = false, realAssets = false) {
-	return runAlone(ree, reeRun(name, scratch, server, realAssets));
+export function runInREngine(name, rEngine, scratch, server = false, realAssets = false) {
+	return runAlone(rEngine, rEngineRun(name, scratch, server, realAssets));
 }
 
 // One paired probe through `ree run --run-context loopback`, in a process of its own
-export function runInReeLoopback(name, ree, scratch) {
-	return runAlone(ree, reeRunLoopback(name, scratch));
+export function runInREngineLoopback(name, rEngine, scratch) {
+	return runAlone(rEngine, rEngineRunLoopback(name, scratch));
 }
 
 // A run's summary read: its printed lines (its `@done` dropped), the other output lines, and why it failed if it did
@@ -386,7 +386,7 @@ function withoutOutputCap(args) {
 // other probe (its job hit the cap or output cap, the batch timed out, crashed or printed nothing, was killed, or is an
 // older ree's that knows no job text) runs again in a process of its own, so what is reported for it is what `--no-batch`
 // reports.
-export function runBatch(ree, runs) {
+export function runBatch(rEngine, runs) {
 	const asArray = Array.isArray(runs);
 	const items = asArray
 		? runs.map((run, index) => ({ id: String(index), run }))
@@ -419,7 +419,7 @@ export function runBatch(ree, runs) {
 		const supervisorTimeoutMs = Number.isFinite(envTimeoutMs) && envTimeoutMs > 0
 			? envTimeoutMs
 			: Math.min(2_147_483_647, Math.max(30_000, waves * perJobMs + 30_000));
-		const result = spawnSync(ree, ["run", "--batch", "-"], {
+		const result = spawnSync(rEngine, ["run", "--batch", "-"], {
 			input: JSON.stringify({ workers, jobs: longestFirst(jobs) }),
 			maxBuffer: 1024 * 1024 * 1024,
 			timeout: supervisorTimeoutMs,
@@ -448,23 +448,23 @@ export function runBatch(ree, runs) {
 		}
 	}
 	// (a process of its own is bounded by its own buffer, as `--no-batch` runs are: a job's output cap is the batch's)
-	for (const { id, run } of items) byId[id] ??= runAlone(ree, { ...run, args: withoutOutputCap(run.args) });
+	for (const { id, run } of items) byId[id] ??= runAlone(rEngine, { ...run, args: withoutOutputCap(run.args) });
 	if (asArray) return items.map(({ id }) => byId[id]);
 	return byId;
 }
 
-// One probe through rur (roblox-ui-renderer), which adds a GUI layout and a renderer to ree: `rur render` of the body as
+// One probe through rur (r-interface), which adds a GUI layout and a renderer to ree: `rur render` of the body as
 // a fixture, in play mode on the probe's device, on the capture client's screen (1920x1080 at scale 1 under a 58 px
 // top-bar inset, as a probe's coordinates line prints it), for 5 s of game time or the probe's "-- parity: rur-time=<s>".
-// R_INTERFACE_BIN picks a rur-native build, as for rur itself.
-export function runInRur(name, checkout, scratch) {
+// R_INTERFACE_BIN picks a r-interface build, as for rur itself.
+export function runInRInterface(name, checkout, scratch) {
 	const fixture = path.join(scratch, `${name}.luau`);
 	fs.writeFileSync(fixture, `return function(Target)\n${HARNESS_PRINT}\n${body(name)}\n${HARNESS_FLUSH}\nend\n`);
-	const out = path.join(scratch, `${name}-rur`);
+	const out = path.join(scratch, `${name}-r-interface`);
 	const options = probeOptions(name);
 	const device = String(options.device || "desktop");
-	const time = String(Number(options["rur-time"]) > 0 ? Number(options["rur-time"]) : 5);
-	const result = spawnSync(process.execPath, [path.join(checkout, "cli", "rur.mjs"), "render", "--fixture", fixture, "--mode", "play",
+	const time = String(Number(options["r-interface-time"]) > 0 ? Number(options["r-interface-time"]) : 5);
+	const result = spawnSync(process.execPath, [path.join(checkout, "cli", "r-interface.mjs"), "render", "--fixture", fixture, "--mode", "play",
 		"--device", device, "--topbar-inset", "58", "--viewport", "1920x1080", "--scale", "1", "--time", time, "--out", out], {
 		encoding: "utf8", cwd: checkout, maxBuffer: 256 * 1024 * 1024, windowsHide: true,
 	});
@@ -472,7 +472,7 @@ export function runInRur(name, checkout, scratch) {
 	try {
 		scene = JSON.parse(fs.readFileSync(path.join(out, "scene.json"), "utf8"));
 	} catch {
-		return { lines: [], messages: [], errors: [`rur exited ${result.status}: ${(result.stderr || "").trim().split("\n").slice(-3).join(" / ")}`] };
+		return { lines: [], messages: [], errors: [`r-interface exited ${result.status}: ${(result.stderr || "").trim().split("\n").slice(-3).join(" / ")}`] };
 	}
 	const lines = [];
 	const messages = [];
@@ -482,7 +482,7 @@ export function runInRur(name, checkout, scratch) {
 		else if (entry.kind === "print") lines.push(...String(entry.message).split("\n"));
 		else messages.push(`${entry.kind}: ${String(entry.message).split("\n")[0]}`);
 	}
-	return { lines, messages, errors: done ? [] : [`the probe did not finish within rur's ${time} seconds (a longer probe says "-- parity: rur-time=<s>")`] };
+	return { lines, messages, errors: done ? [] : [`the probe did not finish within r-interface's ${time} seconds (a longer probe says "-- parity: r-interface-time=<s>")`] };
 }
 
 // A line diff (longest common subsequence), as [kind, expectedIndex, actualIndex] with kind " ", "-" or "+".
@@ -557,7 +557,7 @@ function capture(names, server = false, loopback = false) {
 	for (const name of hand) console.error(`parity: ${name}: captured in a Studio play test by hand, left out (README.md)`);
 	names = names.filter(name => !topbar.includes(name) && !studio.includes(name) && !hand.includes(name));
 	if (!names.length) return;
-	const scratch = fs.mkdtempSync(path.join(os.tmpdir(), "ree-parity-"));
+	const scratch = fs.mkdtempSync(path.join(os.tmpdir(), "r-engine-parity-"));
 	const input = path.join(scratch, "bodies.json");
 	const output = path.join(scratch, "outputs.json");
 	// (a paired probe gives each side's whole text: the server's runs as a server Script, the client's as the client's job)
@@ -587,11 +587,11 @@ function capture(names, server = false, loopback = false) {
 
 function main() {
 	const args = process.argv.slice(2);
-	const options = { ree: defaultRee(), rur: null, diff: false, json: null, capture: false, writeKnown: false, server: false, loopback: false, realAssets: false, batch: true, names: [] };
+	const options = { rEngine: defaultREngine(), rInterface: null, diff: false, json: null, capture: false, writeKnown: false, server: false, loopback: false, realAssets: false, batch: true, names: [] };
 	for (let index = 0; index < args.length; index++) {
 		const arg = args[index];
-		if (arg === "--ree") options.ree = args[++index];
-		else if (arg === "--rur") options.rur = args[++index];
+		if (arg === "--r-engine") options.rEngine = args[++index];
+		else if (arg === "--r-interface") options.rInterface = args[++index];
 		else if (arg === "--no-batch") options.batch = false;
 		else if (arg === "--diff") options.diff = true;
 		else if (arg === "--json") options.json = args[++index];
@@ -608,31 +608,31 @@ function main() {
 		else options.names.push(arg);
 	}
 	if (options.server && options.loopback) throw new Error("--loopback runs both sides; leave out --server");
-	if (options.realAssets && (options.loopback || options.rur || options.capture || options.writeKnown)) throw new Error("--real-assets runs ree's client or server probes, and writes nothing");
+	if (options.realAssets && (options.loopback || options.rInterface || options.capture || options.writeKnown)) throw new Error("--real-assets runs r-engine's client or server probes, and writes nothing");
 	// (--real-assets: the probes that name an id a stand-in is for)
 	const ids = standInIds();
 	const loadsStandIn = name => ids.some(id => fs.readFileSync(path.join(PROBES, `${name}.luau`), "utf8").includes(id));
 	const names = options.names.length ? options.names : options.loopback ? loopbackProbeNames() : probeNames().filter(name => (!options.server || serverProbe(name)) && (!options.realAssets || loadsStandIn(name)));
 	if (options.capture) return capture(names, options.server, options.loopback);
-	if (!options.ree && !options.rur) throw new Error("no ree: build it (cargo build --release) or pass --ree <exe>");
-	if (options.rur && options.writeKnown) throw new Error("--write-known records ree's differences, not rur's");
-	if (options.rur && options.server) throw new Error("--server runs ree as a server; rur hosts a client");
-	if (options.rur && options.loopback) throw new Error("--loopback runs ree's own loopback");
+	if (!options.rEngine && !options.rInterface) throw new Error("no r-engine: build it (cargo build --release) or pass --r-engine <exe>");
+	if (options.rInterface && options.writeKnown) throw new Error("--write-known records r-engine's differences, not r-interface's");
+	if (options.rInterface && options.server) throw new Error("--server runs r-engine as a server; r-interface hosts a client");
+	if (options.rInterface && options.loopback) throw new Error("--loopback runs r-engine's own loopback");
 	// (known.json lists ree's differences: through rur every line must match)
-	const known = options.rur ? {} : readKnown(options.server, options.loopback);
-	const host = options.rur ? "rur" : "ree";
-	const scratch = fs.mkdtempSync(path.join(os.tmpdir(), "ree-parity-"));
+	const known = options.rInterface ? {} : readKnown(options.server, options.loopback);
+	const host = options.rInterface ? "r-interface" : "r-engine";
+	const scratch = fs.mkdtempSync(path.join(os.tmpdir(), "r-engine-parity-"));
 	// (ree's probes go through one process: runBatch; `--no-batch` gives each a process of its own, as rur's have.
 	// Pass an array rather than an object map so duplicate explicit probe names are preserved and run each time.)
-	const batched = options.rur || !options.batch
+	const batched = options.rInterface || !options.batch
 		? null
-		: runBatch(options.ree, names.map(name => (options.loopback ? reeRunLoopback(name, scratch) : reeRun(name, scratch, options.server, options.realAssets))));
+		: runBatch(options.rEngine, names.map(name => (options.loopback ? rEngineRunLoopback(name, scratch) : rEngineRun(name, scratch, options.server, options.realAssets))));
 	const rows = [];
 	let failed = 0;
 	for (let index = 0; index < names.length; index++) {
 		const name = names[index];
 		const expected = readExpected(name, options.server, options.loopback);
-		const ran = options.rur ? runInRur(name, options.rur, scratch) : batched ? batched[index] : options.loopback ? runInReeLoopback(name, options.ree, scratch) : runInRee(name, options.ree, scratch, options.server, options.realAssets);
+		const ran = options.rInterface ? runInRInterface(name, options.rInterface, scratch) : batched ? batched[index] : options.loopback ? runInREngineLoopback(name, options.rEngine, scratch) : runInREngine(name, options.rEngine, scratch, options.server, options.realAssets);
 		if (!expected) {
 			rows.push({ name, status: "no expected output", ran });
 			continue;

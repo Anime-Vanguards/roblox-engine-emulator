@@ -29,7 +29,7 @@ const negativeZeroLiteral = JSON.rawJSON?.("-0");
 function traceJson(value) {
 	if (negativeZeroLiteral) return JSON.stringify(value, (_, v) => Object.is(v, -0) ? negativeZeroLiteral : v);
 	const ordinary = JSON.stringify(value);
-	let token = "__ree_negative_zero__";
+	let token = "__r_engine_negative_zero__";
 	while (ordinary.includes(token)) token += "_";
 	return JSON.stringify(value, (_, v) => Object.is(v, -0) ? token : v).replaceAll(JSON.stringify(token), "-0");
 }

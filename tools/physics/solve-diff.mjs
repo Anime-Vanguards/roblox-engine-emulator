@@ -91,7 +91,7 @@ export function parseStudioTrace(text) {
 // both sides).
 // -> { constraints, rows, prescribedRows }.
 export const UNCOUNTED_KINDS = new Set(["Prescribed"]);
-export function reeCounts(rowList) {
+export function rEngineCounts(rowList) {
 	const rows = { linear: 0, angular: 0, unilateral: 0 };
 	let constraints = 0, prescribedRows = 0, group = null;
 	if (rowList.length > 0 && "constraint" in rowList[0]) {
@@ -123,14 +123,14 @@ export function reeCounts(rowList) {
 
 // ree's R_ENGINE_PHYSICS_SOLVER_TRACE lines -> the same shape. A step that lists its rows (R_ENGINE_PHYSICS_SOLVER_TRACE_ROWS, which
 // the replay sets) is counted by reeCounts; one that does not keeps ree's own counts, Prescribed rows included.
-export function parseReeTrace(text) {
+export function parseREngineTrace(text) {
 	const solves = [];
 	for (const line of text.split(/\r?\n/)) {
 		if (!line.startsWith("{")) continue;
 		const t = JSON.parse(line);
 		if (t.solver && t.solver !== "nextgen") continue;
 		const v = t.stages?.velocity;
-		const counted = Array.isArray(t.rowList) ? reeCounts(t.rowList) : { constraints: t.constraints, rows: t.rows, prescribedRows: null };
+		const counted = Array.isArray(t.rowList) ? rEngineCounts(t.rowList) : { constraints: t.constraints, rows: t.rows, prescribedRows: null };
 		solves.push({
 			frame: t.f, phase: t.phase, solve: t.solve, island: t.island, dt: t.dt, bodies: t.bodies, constraints: counted.constraints, rows: counted.rows,
 			prescribedRows: counted.prescribedRows, mass: t.mass,
@@ -155,28 +155,28 @@ export function close(a, b, tol = 1e-6) {
 }
 
 // The first stage where ree's solve leaves Studio's, or null when every logged quantity agrees.
-export function compareSolve(studio, ree, tol = 1e-6, { skipLimitAl = false } = {}) {
+export function compareSolve(studio, rEngine, tol = 1e-6, { skipLimitAl = false } = {}) {
 	// (ree's trace writes a value that is not finite as null)
-	const diff = (stage, what, a, b) => ({ stage, what: b === null && a != null ? `${what} (ree's is not finite)` : what, studio: a, ree: b });
-	if (!close(studio.dt, ree.dt, tol)) return diff("rate", "dt", studio.dt, ree.dt);
-	for (const k of ["al", "linear"]) if (studio.budgets && ree.budgets && studio.budgets[k] !== ree.budgets[k]) return diff("rate", `velocity budget ${k}`, studio.budgets[k], ree.budgets[k]);
-	for (const k of ["bodies", "constraints"]) if (studio[k] !== ree[k]) return diff("row set", k, studio[k], ree[k]);
-	for (const k of ["linear", "angular", "unilateral"]) if ((studio.rows?.[k] ?? 0) !== (ree.rows?.[k] ?? 0)) return diff("row set", `${k} rows`, studio.rows?.[k], ree.rows?.[k]);
+	const diff = (stage, what, a, b) => ({ stage, what: b === null && a != null ? `${what} (r-engine's is not finite)` : what, studio: a, rEngine: b });
+	if (!close(studio.dt, rEngine.dt, tol)) return diff("rate", "dt", studio.dt, rEngine.dt);
+	for (const k of ["al", "linear"]) if (studio.budgets && rEngine.budgets && studio.budgets[k] !== rEngine.budgets[k]) return diff("rate", `velocity budget ${k}`, studio.budgets[k], rEngine.budgets[k]);
+	for (const k of ["bodies", "constraints"]) if (studio[k] !== rEngine[k]) return diff("row set", k, studio[k], rEngine[k]);
+	for (const k of ["linear", "angular", "unilateral"]) if ((studio.rows?.[k] ?? 0) !== (rEngine.rows?.[k] ?? 0)) return diff("row set", `${k} rows`, studio.rows?.[k], rEngine.rows?.[k]);
 	// ree solves an island with contact rows only on its float32 path (nextgen/float32.rs), which logs no AL iterations:
 	// only the step's end can be compared there.
-	const float32 = ree.its.length === 0 && studio.its.length > 0;
+	const float32 = rEngine.its.length === 0 && studio.its.length > 0;
 	// --skip-limit-al: Studio logs a unilateral joint row's AL term at a factor of its own (see the header).
-	const skipAl = skipLimitAl && ree.limitRows > 0;
-	const [s0, r0] = [studio.its[0], ree.its[0]];
+	const skipAl = skipLimitAl && rEngine.limitRows > 0;
+	const [s0, r0] = [studio.its[0], rEngine.its[0]];
 	if (s0 && r0) {
 		// Studio puts a Torque's or RocketPropulsion's impulse in the inertial term, ree in Prescribed rows: the objective terms
 		// then differ by construction, and the verdict says so.
-		const prescribed = ree.prescribedRows ? ` (ree solves ${ree.prescribedRows} Prescribed rows Studio applies as forces)` : "";
+		const prescribed = rEngine.prescribedRows ? ` (r-engine solves ${rEngine.prescribedRows} Prescribed rows Studio applies as forces)` : "";
 		if (!close(s0.inertialBefore, r0.inertialBefore, tol)) return diff("start state", `inertial term before iteration 0${prescribed}`, s0.inertialBefore, r0.inertialBefore);
 		if (!skipAl && !close(s0.alBefore, r0.alBefore, tol)) return diff("constraint start", `AL term before iteration 0${prescribed}`, s0.alBefore, r0.alBefore);
 	}
-	for (let d = 0; d < Math.min(studio.its.length, ree.its.length); d++) {
-		const [s, r] = [studio.its[d] ?? {}, ree.its[d] ?? {}];
+	for (let d = 0; d < Math.min(studio.its.length, rEngine.its.length); d++) {
+		const [s, r] = [studio.its[d] ?? {}, rEngine.its[d] ?? {}];
 		if (s.linearSolver && r.linearSolver && s.linearSolver !== r.linearSolver) return diff("linear solve", `solver at iteration ${d}`, s.linearSolver, r.linearSolver);
 		if (s.linearIterations != null && r.linearIterations != null && s.linearIterations !== r.linearIterations) return diff("linear solve", `linear iterations at iteration ${d}`, s.linearIterations, r.linearIterations);
 		if (!close(s.inertialAfter, r.inertialAfter, tol)) return diff(`iteration ${d}`, "inertial term after", s.inertialAfter, r.inertialAfter);
@@ -185,14 +185,14 @@ export function compareSolve(studio, ree, tol = 1e-6, { skipLimitAl = false } = 
 		// the next iteration's constraint_al_before.
 		if (skipAl) continue;
 		if (!close(s.alAfter, r.alAfter, tol)) return diff(`iteration ${d}`, "AL term after the Newton step", s.alAfter, r.alAfter);
-		const [sNext, rNext] = [studio.its[d + 1]?.alBefore, ree.its[d + 1]?.alBefore];
+		const [sNext, rNext] = [studio.its[d + 1]?.alBefore, rEngine.its[d + 1]?.alBefore];
 		if (sNext !== undefined && rNext !== undefined && !close(sNext, rNext, tol)) return diff(`iteration ${d}`, "AL term after the dual update", sNext, rNext);
 	}
-	if (!float32 && studio.its.length !== ree.its.length) return diff("iterations", "AL iterations", studio.its.length, ree.its.length);
-	if (!float32 && Boolean(studio.position) !== Boolean(ree.position)) return diff("position stage", "logged by one side only", Boolean(studio.position), Boolean(ree.position));
-	if (!float32 && studio.position && ree.position && !close(studio.position.inertialAfter, ree.position.inertialAfter, tol)) return diff("position stage", "inertial term after", studio.position.inertialAfter, ree.position.inertialAfter);
+	if (!float32 && studio.its.length !== rEngine.its.length) return diff("iterations", "AL iterations", studio.its.length, rEngine.its.length);
+	if (!float32 && Boolean(studio.position) !== Boolean(rEngine.position)) return diff("position stage", "logged by one side only", Boolean(studio.position), Boolean(rEngine.position));
+	if (!float32 && studio.position && rEngine.position && !close(studio.position.inertialAfter, rEngine.position.inertialAfter, tol)) return diff("position stage", "inertial term after", studio.position.inertialAfter, rEngine.position.inertialAfter);
 	// ree's float32 path logs a wrong maxSpeed at the step end (FLOAT-O fixes the logging; then compare it again)
-	for (const k of float32 ? ["maxCorr", "maxDisp"] : ["maxSpeed", "maxCorr", "maxDisp"]) if (studio.end && ree.end && !close(studio.end[k], ree.end[k], tol)) return { ...diff(float32 ? "step end (float32 solve)" : "step end", k, studio.end[k], ree.end[k]), float32 };
+	for (const k of float32 ? ["maxCorr", "maxDisp"] : ["maxSpeed", "maxCorr", "maxDisp"]) if (studio.end && rEngine.end && !close(studio.end[k], rEngine.end[k], tol)) return { ...diff(float32 ? "step end (float32 solve)" : "step end", k, studio.end[k], rEngine.end[k]), float32 };
 	return null;
 }
 
@@ -243,26 +243,26 @@ const termDistance = (a, b) => {
 // Of a step's equal-mass islands, one with the same rows first (measure-constraints/pivot-startup-threshold: 74 pairs of
 // 1-stud parts, each a hinge, ball socket or universal, logged in another order on each side), then by logged terms.
 const pairCost = (s, r) => (shape(s) === shape(r) ? 0 : 1e9) + termDistance(s, r);
-export function pairFrame(studio, ree, tol = 1e-6) {
+export function pairFrame(studio, rEngine, tol = 1e-6) {
 	const used = new Set(), byMass = new Map();
 	for (const [i, s] of studio.entries()) {
-		const first = ree.findIndex((r, j) => !used.has(j) && sameMass(s, r));
+		const first = rEngine.findIndex((r, j) => !used.has(j) && sameMass(s, r));
 		if (first < 0) continue;
 		let j = first;
-		for (let k = first + 1; k < ree.length; k++) {
-			if (!used.has(k) && ree[k].solve === ree[first].solve && sameMass(s, ree[k]) && pairCost(s, ree[k]) < pairCost(s, ree[j])) j = k;
+		for (let k = first + 1; k < rEngine.length; k++) {
+			if (!used.has(k) && rEngine[k].solve === rEngine[first].solve && sameMass(s, rEngine[k]) && pairCost(s, rEngine[k]) < pairCost(s, rEngine[j])) j = k;
 		}
 		used.add(j); byMass.set(i, j);
 	}
-	const restS = studio.filter((_, i) => !byMass.has(i)), restR = ree.filter((_, j) => !used.has(j));
-	const pairs = [...[...byMass].map(([i, j]) => [studio[i], ree[j]]), ...alignSolves(restS, restR, tol)];
-	const si = new Map(studio.map((s, i) => [s, i])), rj = new Map(ree.map((r, j) => [r, j]));
+	const restS = studio.filter((_, i) => !byMass.has(i)), restR = rEngine.filter((_, j) => !used.has(j));
+	const pairs = [...[...byMass].map(([i, j]) => [studio[i], rEngine[j]]), ...alignSolves(restS, restR, tol)];
+	const si = new Map(studio.map((s, i) => [s, i])), rj = new Map(rEngine.map((r, j) => [r, j]));
 	const studioAt = new Map(pairs.filter(([s, r]) => s && r).map(([s, r]) => [rj.get(r), si.get(s)]));
 	const key = ([s, r]) => {
 		if (s) return si.get(s);
 		let at = -1;
 		for (const [j, i] of studioAt) if (j < rj.get(r) && i > at) at = i;
-		return at + 0.5 + rj.get(r) / (2 * ree.length + 2);
+		return at + 0.5 + rj.get(r) / (2 * rEngine.length + 2);
 	};
 	return pairs.sort((x, y) => key(x) - key(y));
 }
@@ -274,40 +274,40 @@ export function pairFrame(studio, ree, tol = 1e-6) {
 // `cause` (missingCause) when the frames line up.
 // -> { solves: [studio, ree], anchored, matched, differing: [{ frame, studioFrame, studioSolve, reeSolve, stage, what,
 // cause?, studio, ree }], first, byStage }.
-export function solveDiff(studioSolves, reeSolves, { tol = 1e-6, from = -Infinity, to = Infinity, skipLimitAl = false } = {}) {
+export function solveDiff(studioSolves, rEngineSolves, { tol = 1e-6, from = -Infinity, to = Infinity, skipLimitAl = false } = {}) {
 	const inside = s => s.frame != null && s.frame >= from && s.frame <= to;
-	const studio = studioSolves.filter(inside), ree = reeSolves.filter(inside);
+	const studio = studioSolves.filter(inside), rEngine = rEngineSolves.filter(inside);
 	const framesOf = list => new Set(list.map(s => s.frame));
 	// The traces line up when they share at least half the shorter one's frames.
 	const linedUp = (a, b) => {
 		const [fa, fb] = [framesOf(a), framesOf(b)];
 		return [...fa].filter(f => fb.has(f)).length >= Math.max(1, 0.5 * Math.min(fa.size, fb.size));
 	};
-	const [fs1, fs2] = [framesOf(studio), framesOf(ree)];
-	const anchored = linedUp(studio, ree);
+	const [fs1, fs2] = [framesOf(studio), framesOf(rEngine)];
+	const anchored = linedUp(studio, rEngine);
 	let pairs;
 	if (anchored) {
 		pairs = [];
 		for (const frame of [...new Set([...fs1, ...fs2])].sort((x, y) => x - y))
-			pairs.push(...pairFrame(studio.filter(s => s.frame === frame), ree.filter(s => s.frame === frame), tol));
+			pairs.push(...pairFrame(studio.filter(s => s.frame === frame), rEngine.filter(s => s.frame === frame), tol));
 	} else {
-		if (studio.length > 6000 || ree.length > 6000) throw new Error(`the traces' frames do not line up and they are too long to align whole (${studio.length} and ${ree.length} solves): pass --frames`);
-		pairs = alignSolves(studio, ree, tol);
+		if (studio.length > 6000 || rEngine.length > 6000) throw new Error(`the traces' frames do not line up and they are too long to align whole (${studio.length} and ${rEngine.length} solves): pass --frames`);
+		pairs = alignSolves(studio, rEngine, tol);
 	}
 	const differing = [];
 	let matched = 0;
 	// A side's solves that pair with none or with an island of another size: it grouped those bodies differently.
 	const regrouped = k => pairs.filter(p => p[k] && p[1 - k]?.bodies !== p[k].bodies).map(p => p[k]);
 	// A missing solve's cause reads the whole traces, and needs their frames to line up (not just the window's).
-	const regroupedBoth = [regrouped(0), regrouped(1)], whole = [studioSolves, reeSolves].map(list => list.filter(s => s.frame != null));
+	const regroupedBoth = [regrouped(0), regrouped(1)], whole = [studioSolves, rEngineSolves].map(list => list.filter(s => s.frame != null));
 	const named = linedUp(...whole);
 	for (const [s, r] of pairs) {
-		const at = { frame: (r ?? s).frame, studioFrame: s?.frame ?? null, studioSolve: s ? `${s.solve}:${s.island}` : null, reeSolve: r ? `${r.solve}:${r.island}` : null };
+		const at = { frame: (r ?? s).frame, studioFrame: s?.frame ?? null, studioSolve: s ? `${s.solve}:${s.island}` : null, rEngineSolve: r ? `${r.solve}:${r.island}` : null };
 		if (!s || !r) {
 			const one = s ?? r;
 			const k = s ? 0 : 1;
-			const why = named ? missingCause(one, { mine: whole[k], other: whole[1 - k], regroupedMine: regroupedBoth[k], regroupedOther: regroupedBoth[1 - k], side: k ? "Studio" : "ree" }) : null;
-			differing.push({ ...at, stage: s ? "missing in ree" : "missing in Studio", what: `dt ${Number(one.dt).toPrecision(4)}, ${one.bodies} bodies, ${one.constraints} constraints${!s && one.prescribedRows ? ` and ${one.prescribedRows} Prescribed rows Studio applies as forces` : ""}${why ? `; ${why.cause}: ${why.detail}` : ""}`, ...(why ? { cause: why.cause } : {}) });
+			const why = named ? missingCause(one, { mine: whole[k], other: whole[1 - k], regroupedMine: regroupedBoth[k], regroupedOther: regroupedBoth[1 - k], side: k ? "Studio" : "r-engine" }) : null;
+			differing.push({ ...at, stage: s ? "missing in r-engine" : "missing in Studio", what: `dt ${Number(one.dt).toPrecision(4)}, ${one.bodies} bodies, ${one.constraints} constraints${!s && one.prescribedRows ? ` and ${one.prescribedRows} Prescribed rows Studio applies as forces` : ""}${why ? `; ${why.cause}: ${why.detail}` : ""}`, ...(why ? { cause: why.cause } : {}) });
 			continue;
 		}
 		matched++;
@@ -316,7 +316,7 @@ export function solveDiff(studioSolves, reeSolves, { tol = 1e-6, from = -Infinit
 	}
 	const byStage = {};
 	for (const d of differing) byStage[d.stage] = (byStage[d.stage] ?? 0) + 1;
-	return { solves: [studio.length, ree.length], anchored, matched, differing, first: differing[0] ?? null, byStage };
+	return { solves: [studio.length, rEngine.length], anchored, matched, differing, first: differing[0] ?? null, byStage };
 }
 
 // Why a solve (`one`) is on one side only, from both sides' whole traces (not just the --frames window), so the cause
@@ -363,13 +363,13 @@ export function missingCause(one, { mine, other, regroupedMine, regroupedOther, 
 // clusters.mjs reads for its Stage column. One entry per scene, the newest run winning. A take whose trace moved its
 // physics (traceAgreement: it left every untraced take) from a PH at or before the first difference is kept but marked
 // `moved`, and clusters.mjs leaves it out.
-export function stageEntry(result, { take = null, agreement = null, ree = null, at = new Date().toISOString() } = {}) {
+export function stageEntry(result, { take = null, agreement = null, rEngine = null, at = new Date().toISOString() } = {}) {
 	const first = result.first;
 	const left = agreement?.firstDifference?.frame;
 	return {
-		stage: first?.stage ?? "none", what: first?.what ?? null, frame: first?.frame ?? null, studio: first?.studio ?? null, ree: first?.ree ?? null,
+		stage: first?.stage ?? "none", what: first?.what ?? null, frame: first?.frame ?? null, studio: first?.studio ?? null, rEngine: first?.rEngine ?? null,
 		byStage: result.byStage, solves: result.solves, matched: result.matched, differing: result.differing.length,
-		moved: left != null && first?.frame != null && left <= first.frame, agreement, take, exe: ree, at,
+		moved: left != null && first?.frame != null && left <= first.frame, agreement, take, exe: rEngine, at,
 	};
 }
 
@@ -386,10 +386,10 @@ export function recordStage(file, scene, result, info) {
 export function diffText(result, { all = false } = {}) {
 	const lines = [];
 	const fmt = v => (typeof v === "number" ? String(+v.toPrecision(10)) : String(v));
-	const where = d => (d.studioSolve && d.reeSolve ? (d.studioFrame === d.frame ? `frame ${d.frame}` : `Studio frame ${d.studioFrame}, ree frame ${d.frame}`)
-		: d.studioSolve ? `Studio frame ${d.studioFrame}` : `ree frame ${d.frame}`);
-	const one = d => `${where(d)} (Studio solve ${d.studioSolve ?? "-"}, ree solve ${d.reeSolve ?? "-"}): ${d.stage}: ${d.what}${"studio" in d ? ` (Studio ${fmt(d.studio)}, ree ${fmt(d.ree)})` : ""}`;
-	lines.push(`${result.solves[0]} Studio solves, ${result.solves[1]} ree solves, ${result.matched} paired ${result.anchored ? "frame by frame" : "as whole sequences (the frames do not line up)"}, ${result.differing.length} differ.`);
+	const where = d => (d.studioSolve && d.rEngineSolve ? (d.studioFrame === d.frame ? `frame ${d.frame}` : `Studio frame ${d.studioFrame}, r-engine frame ${d.frame}`)
+		: d.studioSolve ? `Studio frame ${d.studioFrame}` : `r-engine frame ${d.frame}`);
+	const one = d => `${where(d)} (Studio solve ${d.studioSolve ?? "-"}, r-engine solve ${d.rEngineSolve ?? "-"}): ${d.stage}: ${d.what}${"studio" in d ? ` (Studio ${fmt(d.studio)}, rEngine ${fmt(d.rEngine)})` : ""}`;
+	lines.push(`${result.solves[0]} Studio solves, ${result.solves[1]} r-engine solves, ${result.matched} paired ${result.anchored ? "frame by frame" : "as whole sequences (the frames do not line up)"}, ${result.differing.length} differ.`);
 	lines.push(result.first ? `First difference: ${one(result.first)}` : "No difference: every logged solve quantity agrees.");
 	if (result.differing.length) lines.push(`By stage: ${Object.entries(result.byStage).map(([k, v]) => `${k} ${v}`).join(", ")}`);
 	if (all) for (const d of result.differing) lines.push("  " + one(d));
@@ -412,7 +412,7 @@ export function takeReplay(s, take) {
 	};
 }
 
-async function traceRee(scene, exe, take, keep) {
+async function traceREngine(scene, exe, take, keep) {
 	const here = path.dirname(fileURLToPath(import.meta.url));
 	const imp = f => import(pathToFileURL(path.join(here, f)).href);
 	const { scenariosDirect, useSolver } = await imp("scenario.mjs");
@@ -493,9 +493,9 @@ export function parseArgs(argv) {
 	const opts = { tol: 1e-6, take: 0 }, rest = [];
 	for (let i = 0; i < argv.length; i++) {
 		const a = argv[i];
-		if (["--frames", "--tol", "--json", "--studio", "--take", "--ree", "--keep", "--record"].includes(a)) {
+		if (["--frames", "--tol", "--json", "--studio", "--take", "--r-engine", "--keep", "--record"].includes(a)) {
 			if (i + 1 >= argv.length) throw new Error(`${a} needs a value`);
-			opts[a.slice(2)] = argv[++i];
+			opts[a.slice(2).replace(/-(\w)/g, (_, c) => c.toUpperCase())] = argv[++i];
 		} else if (a === "--all") opts.all = true;
 		else if (a === "--skip-limit-al") opts.skipLimitAl = true;
 		else if (a === "--help" || a === "-h") opts.help = true;
@@ -516,33 +516,33 @@ export function parseArgs(argv) {
 }
 
 if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
-	const usage = "usage: node tools/physics/solve-diff.mjs <studio.flog> <ree-trace.jsonl> [--frames a-b] [--tol 1e-6] [--all] [--skip-limit-al] [--json <file>]\n" +
-		"       node tools/physics/solve-diff.mjs <group/name> --ree <exe> [--studio <trace dir>] [--take 0] [--keep <trace.jsonl>] [--record <stages.json>] [--skip-limit-al]\n" +
+	const usage = "usage: node tools/physics/solve-diff.mjs <studio.flog> <r-engine-trace.jsonl> [--frames a-b] [--tol 1e-6] [--all] [--skip-limit-al] [--json <file>]\n" +
+		"       node tools/physics/solve-diff.mjs <group/name> --r-engine <exe> [--studio <trace dir>] [--take 0] [--keep <trace.jsonl>] [--record <stages.json>] [--skip-limit-al]\n" +
 		"  --skip-limit-al  leave the AL terms out on solves with an engaged limit, rope or winch, spring stop or rod cone row (Studio logs\n" +
 		"                   their residual at a factor of its own); inertial terms, linear solves, position stage and step end still count";
-	let opts, studioText, reeText, result, found;
+	let opts, studioText, rEngineText, result, found;
 	try {
 		opts = parseArgs(process.argv.slice(2));
 		if (opts.help) { console.log(usage); process.exit(0); }
 		if (!opts.rest.length) throw new Error("nothing to compare");
-		if (opts.studio || opts.ree) {
+		if (opts.studio || opts.rEngine) {
 			const scene = opts.rest[0];
-			if (!opts.ree) throw new Error("--ree <exe> runs the scene for ree's side");
-			if (!fs.existsSync(opts.ree)) throw new Error(`no executable ${opts.ree}`);
+			if (!opts.rEngine) throw new Error("--r-engine <exe> runs the scene for r-engine's side");
+			if (!fs.existsSync(opts.rEngine)) throw new Error(`no executable ${opts.rEngine}`);
 			found = await studioTake(scene, opts.studio, opts.take, await sceneHash(scene));
 			studioText = found.flog;
 			console.log(`Studio take: ${found.file}`);
-			reeText = await traceRee(scene, path.resolve(opts.ree), found.take, opts.keep && path.resolve(opts.keep));
+			rEngineText = await traceREngine(scene, path.resolve(opts.rEngine), found.take, opts.keep && path.resolve(opts.keep));
 		} else {
-			if (opts.rest.length < 2) throw new Error("give a Studio .flog and a ree trace");
+			if (opts.rest.length < 2) throw new Error("give a Studio .flog and a r-engine trace");
 			studioText = fs.readFileSync(opts.rest[0], "utf8");
-			reeText = fs.readFileSync(opts.rest[1], "utf8");
+			rEngineText = fs.readFileSync(opts.rest[1], "utf8");
 		}
-		result = solveDiff(parseStudioTrace(studioText), parseReeTrace(reeText), { tol: opts.tol, from: opts.from, to: opts.to, skipLimitAl: opts.skipLimitAl });
+		result = solveDiff(parseStudioTrace(studioText), parseREngineTrace(rEngineText), { tol: opts.tol, from: opts.from, to: opts.to, skipLimitAl: opts.skipLimitAl });
 		if (opts.record && opts.skipLimitAl) throw new Error("--record keeps the full check: drop --skip-limit-al");
 		if (opts.record) {
-			if (!found) throw new Error("--record needs a scene: <group/name> --ree <exe>");
-			recordStage(path.resolve(opts.record), opts.rest[0], result, { take: found.file, agreement: found.take.traceAgreement ?? null, ree: path.resolve(opts.ree) });
+			if (!found) throw new Error("--record needs a scene: <group/name> --r-engine <exe>");
+			recordStage(path.resolve(opts.record), opts.rest[0], result, { take: found.file, agreement: found.take.traceAgreement ?? null, rEngine: path.resolve(opts.rEngine) });
 		}
 	} catch (error) {
 		console.error(`solve-diff: ${error.message}\n${usage}`);

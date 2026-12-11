@@ -73,7 +73,7 @@ fn temp_dir(name: &str) -> std::path::PathBuf {
     static NEXT: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
     let stamp = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_nanos();
     let seq = NEXT.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
-    std::env::temp_dir().join(format!("ree-profile-{name}-{}-{stamp}-{seq}", std::process::id()))
+    std::env::temp_dir().join(format!("r-engine-profile-{name}-{}-{stamp}-{seq}", std::process::id()))
 }
 
 /// A handler queued while no profile ran still knows, when a profile later delivers it, that its price is a Studio-era one: the job
@@ -676,7 +676,7 @@ fn run_profiled_page(name: &str, source: &str, game: &str, kinds: &str, seconds:
     let args: Vec<String> = ["--harness", harness.to_str().unwrap(), "--mount", &mount, "--seconds", seconds, "--profile", kinds, "--profile-out", out.to_str().unwrap()].iter().map(|arg| arg.to_string()).collect();
     // (on a thread with a service worker's stack, as the ree binary runs its commands)
     let code = std::thread::Builder::new().stack_size(64 << 20).spawn(move || crate::record::run::cli_in_process(&args, &crate::launch::Host::default(), false)).unwrap().join().unwrap();
-    assert_eq!(code, 0, "ree run {name}");
+    assert_eq!(code, 0, "r-engine run {name}");
     let json: serde_json::Value = serde_json::from_str(&std::fs::read_to_string(out.join("profile.json")).unwrap()).unwrap();
     let page = std::fs::read_to_string(out.join("report.html")).unwrap();
     let _ = std::fs::remove_dir_all(&dir);
@@ -868,7 +868,7 @@ fn inlined_functions_count_their_calls_where_their_copies_run() {
 /// new string up by its bytes (1,000 keys made at run time: 1,000 misses), a hit when read off the string. What they say of the
 /// game itself is listed as its facts: the instances the scripts touched, the datatype property reads.
 #[test]
-fn ree_caches_count_hits_and_misses() {
+fn r_engine_caches_count_hits_and_misses() {
     let (lua, engine) = start();
     let config = Config { print: false, ..Config::new(Kinds::CACHES, temp_dir("caches")) };
     let session = profiler::Session::begin(config.clone());
@@ -883,7 +883,7 @@ fn ree_caches_count_hits_and_misses() {
     let summary = session.finish(profiler::Run { command: "test".into(), status: "ok".into(), ..Default::default() }).unwrap();
     let json: serde_json::Value = serde_json::from_str(&std::fs::read_to_string(config.out.join("profile.json")).unwrap()).unwrap();
     let _ = std::fs::remove_dir_all(&config.out);
-    assert!(json.get("ree_caches").is_none(), "ree's caches are the emulator's");
+    assert!(json.get("r_engine_caches").is_none(), "r-engine's caches are the emulator's");
     let cache = |name: &str| json["emulator"]["caches"].as_array().unwrap().iter().find(|row| row["name"] == name).cloned().unwrap();
     let members = cache("member dispatch");
     assert!(members["hits"].as_u64().unwrap() >= 198, "{members}");
@@ -899,7 +899,7 @@ fn ree_caches_count_hits_and_misses() {
     assert!(game["datatype_reads"].as_u64().unwrap() >= 100, "{game}");
     // (each read makes a new value, as a client's does: none is handed back again)
     assert_eq!(game["datatype_reads_reused"].as_u64().unwrap(), 0, "{game}");
-    assert!(summary.contains("game facts") && summary.contains("emulator: ree's own caches"), "{summary}");
+    assert!(summary.contains("game facts") && summary.contains("emulator: r-engine's own caches"), "{summary}");
     assert!(json["luau_caches"]["by_kind"].as_array().is_some(), "Luau's caches come with the stepping");
 }
 
@@ -1067,9 +1067,9 @@ fn harness_profile(name: &str, watched: u32, phases: Option<&str>) -> (String, s
     run(&lua, &engine, "ReplicatedStorage.Scene.Mount", &spin("mount", 40000));
     profiler::phase("steady");
     run(&lua, &engine, "ReplicatedStorage.Scene.Attack", &spin("attack", 20000));
-    run(&lua, &engine, "ReplicatedStorage.RURFixtures.Clip", &spin("watch", watched));
+    run(&lua, &engine, "ReplicatedStorage.RInterfaceFixtures.Clip", &spin("watch", watched));
     // (the engine's chunk that calls a harness, as `ree record` names it)
-    run(&lua, &engine, "rur.record", &spin("drive", 3000));
+    run(&lua, &engine, "r-interface.record", &spin("drive", 3000));
     profiler::phase("after");
     run(&lua, &engine, "ReplicatedStorage.Scene.Idle", &spin("idle", 5000));
     profiler::collect(&lua);
@@ -1086,7 +1086,7 @@ fn section<'a>(summary: &'a str, title: &str) -> &'a str {
     &rest[..rest.find("\n\n").unwrap_or(rest.len())]
 }
 
-/// The summary reports the steady phase the run marked, and the harness's own code (under ReplicatedStorage.RURFixtures)
+/// The summary reports the steady phase the run marked, and the harness's own code (under ReplicatedStorage.RInterfaceFixtures)
 /// apart from the game's: its work moves with what it watches, not with the game
 #[test]
 fn the_summary_reports_the_steady_phase_with_the_harnesss_code_apart() {

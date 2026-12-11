@@ -5,7 +5,7 @@
 
 use std::time::Instant;
 
-use roblox_engine_emulator::{Emulator, Engine, Options, RunContext, loopback, mount::ProjectSpec};
+use r_engine::{Emulator, Engine, Options, RunContext, loopback, mount::ProjectSpec};
 
 #[global_allocator]
 static GLOBAL: mimalloc::MiMalloc = mimalloc::MiMalloc;
@@ -22,7 +22,7 @@ fn options(context: RunContext) -> Options {
 /// A plain engine of `context` with an empty project, its modules interpreted as `ree run` loads them
 fn plain(context: RunContext) -> Emulator {
     let engine = Engine::new(options(context)).unwrap();
-    roblox_engine_emulator::lua::modules::interpret_modules(&engine);
+    r_engine::lua::modules::interpret_modules(&engine);
     Emulator::start(engine, &ProjectSpec::default()).unwrap()
 }
 
@@ -38,8 +38,8 @@ fn pair() -> Emulator {
 fn session(clients: usize) -> Emulator {
     let mut options = options(RunContext::Loopback);
     options.roster = (2..=clients)
-        .map(|user| roblox_engine_emulator::client_profile::ClientProfile {
-            identity: roblox_engine_emulator::client_profile::Identity { user_id: Some(user as f64), ..Default::default() },
+        .map(|user| r_engine::client_profile::ClientProfile {
+            identity: r_engine::client_profile::Identity { user_id: Some(user as f64), ..Default::default() },
             ..Default::default()
         })
         .collect();
@@ -206,10 +206,10 @@ fn loopback_bench() {
         flushes.push(started.elapsed().as_secs_f64() / parts);
         bridge.seal(loopback::Side::Server);
         let started = Instant::now();
-        roblox_engine_emulator::scheduler::step_one(&client.lua, &client.engine, Some(1.0 / 60.0)).unwrap();
+        r_engine::scheduler::step_one(&client.lua, &client.engine, Some(1.0 / 60.0)).unwrap();
         let made = started.elapsed().as_secs_f64();
         let started = Instant::now();
-        roblox_engine_emulator::scheduler::step_one(&client.lua, &client.engine, Some(1.0 / 60.0)).unwrap();
+        r_engine::scheduler::step_one(&client.lua, &client.engine, Some(1.0 / 60.0)).unwrap();
         let idle = started.elapsed().as_secs_f64();
         applies.push((made - idle) / parts);
         drop(server);

@@ -100,7 +100,7 @@ export function rowGroups(row) {
 	return out;
 }
 
-rowGroups.known = Symbol.for("ree.physics.rowGroups");
+rowGroups.known = Symbol.for("r-engine.physics.rowGroups");
 
 
 // The index of a board written without one (before run.mjs wrote them): every row is checked against the board's own

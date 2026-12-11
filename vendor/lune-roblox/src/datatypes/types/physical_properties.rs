@@ -173,7 +173,7 @@ impl From<PhysicalProperties> for DomCustomPhysicalProperties {
 
     NOTE: The material definitions below are each material's values as a playing Roblox client reads them
     (PhysicalProperties.new(material) for every Enum.Material item, Studio 0.744: tools/parity/probes/
-    physical_materials.luau in roblox-engine-emulator), each written as the shortest decimal that rounds to the
+    physical_materials.luau in r-engine), each written as the shortest decimal that rounds to the
     float the client printed. (The table was generated with the physical_properties_enum_map script and rounded
     to two decimals, which put Basalt's density at 2.69 where Roblox has 2.691 and Water's friction at 0.)
 

@@ -22,7 +22,7 @@ LIBRARY = {"strsub", "format", "sort", "tconcat", "concat", "strfind", "tclone"}
 GAME_LIKE = {"meshslice", "wavefill", "waveouter", "particles", "registry", "cframechain", "closures"}
 
 
-def ree_runs(path):
+def r_engine_runs(path):
     runs = {}
     for line in json.loads(Path(path).read_text())["output"]:
         if line["message"].startswith("BENCH "):
@@ -39,7 +39,7 @@ def features(run):
 
 
 def main():
-    runs, studio = ree_runs(sys.argv[1]), json.loads(Path(sys.argv[2]).read_text())
+    runs, studio = r_engine_runs(sys.argv[1]), json.loads(Path(sys.argv[2]).read_text())
     if "--weights" in sys.argv:
         given = json.loads(sys.argv[sys.argv.index("--weights") + 1])
         weights = [given[name] * 1e-9 for name in FEATURES]

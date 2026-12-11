@@ -69,7 +69,7 @@ const FETCHERS: usize = 4;
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum BundleShape {
     /// The children of the bundle's one instance (an asset worker's `bundle` command, which
-    /// roblox-ui-renderer's asset helper asks for): the instance's class and values are not in the
+    /// r-interface's asset helper asks for): the instance's class and values are not in the
     /// file, so its path holds a Folder of them
     #[default]
     Members,
@@ -449,7 +449,7 @@ fn import(engine: &Engine, id: InstanceId, own_only: bool) {
             Ok((path, _)) => crate::files::note(path),
             Err(error) => {
                 crate::files::note_unchecked("a bundle failed to load");
-                crate::output::diagnostic(&format!("ree: bundle {key} did not load: {error}"));
+                crate::output::diagnostic(&format!("r-engine: bundle {key} did not load: {error}"));
             }
         }
         match result.map(|(_, plan)| plan) {
@@ -833,7 +833,7 @@ fn tags_unread(engine: &Engine, failed: Vec<(String, String, Option<PathBuf>)>) 
         fresh.len(),
         named.join(", ")
     );
-    crate::output::diagnostic(&format!("ree: {message}"));
+    crate::output::diagnostic(&format!("r-engine: {message}"));
     engine.warn(message);
 }
 
@@ -1490,7 +1490,7 @@ impl Decoding {
         for _ in 0..threads {
             let shared = decoding.clone();
             let reflection = reflection.clone();
-            let _ = std::thread::Builder::new().name("ree-bundles".into()).spawn(move || shared.work(&reflection));
+            let _ = std::thread::Builder::new().name("r-engine-bundles".into()).spawn(move || shared.work(&reflection));
         }
         Some(decoding)
     }
@@ -1547,7 +1547,7 @@ impl Decoding {
 /// instance), at `<state dir>/model-bundles/asset-<AssetId>-v<Version>.rbxm`: named by what it holds,
 /// so a file that exists is current and one file serves every project folder that pins the version.
 /// The files the `bundle` command wrote here before (`<sha256 of [project folder, key]>-<manifest line
-/// digest>.rbxm`, the name roblox-ui-renderer's asset helper gives its own, and their plans) are never
+/// digest>.rbxm`, the name r-interface's asset helper gives its own, and their plans) are never
 /// read; each goes when its bundle is next used. Started on first use: the catalog and the bundle
 /// files are reused while the manifest pins the same versions.
 pub struct AssetWorker {
@@ -1711,13 +1711,13 @@ fn format_worker_not_named(standalone_sources: Option<&[PathBuf]>) -> String {
     match standalone_sources {
         Some(sources) => {
             let why = if sources.is_empty() {
-                "no roblox-engine-emulator Cargo.toml + Cargo.lock ancestor found".to_string()
+                "no r-engine Cargo.toml + Cargo.lock ancestor found".to_string()
             } else {
                 let checked = sources.iter().map(|path| path.display().to_string()).collect::<Vec<_>>().join(", ");
-                format!("no roblox-engine-emulator Cargo.toml + Cargo.lock ancestor above {checked}")
+                format!("no r-engine Cargo.toml + Cargo.lock ancestor above {checked}")
             };
             format!(
-                "manifest bundles need an asset worker: running in standalone mode ({why}); set R_ENGINE_ASSET_WORKER to the worker executable (and R_ENGINE_ASSET_WORKER_ARGS for any arguments, using absolute paths because standalone workers run in the state dir), or run a build inside a roblox-engine-emulator checkout (docs/engine.md, \"Asset bundles\")"
+                "manifest bundles need an asset worker: running in standalone mode ({why}); set R_ENGINE_ASSET_WORKER to the worker executable (and R_ENGINE_ASSET_WORKER_ARGS for any arguments, using absolute paths because standalone workers run in the state dir), or run a build inside a r-engine checkout (docs/engine.md, \"Asset bundles\")"
             )
         }
         None => "manifest bundles need an asset worker: set R_ENGINE_ASSET_WORKER to the worker executable (and R_ENGINE_ASSET_WORKER_ARGS for any arguments) (docs/engine.md, \"Asset bundles\")".to_string(),
@@ -2269,7 +2269,7 @@ fn short_digest(text: &str) -> String {
     Sha256::digest(text.as_bytes()).iter().take(8).map(|byte| format!("{byte:02x}")).collect()
 }
 
-/// sha256 of JSON [project folder, key]: the names roblox-ui-renderer's asset helper gives bundle files
+/// sha256 of JSON [project folder, key]: the names r-interface's asset helper gives bundle files
 fn bundle_digest(project: &Path, key: &str) -> String {
     use sha2::{Digest, Sha256};
     let name = serde_json::to_string(&json!([project, key])).unwrap_or_default();
@@ -2290,7 +2290,7 @@ mod tests {
         #[cfg(not(windows))]
         assert_eq!(resolve_executable(Path::new("worker")).unwrap(), Path::new("worker"));
         #[cfg(windows)]
-        assert!(resolve_executable(Path::new("ree_missing_test_worker.exe")).unwrap_err().contains("program not found"));
+        assert!(resolve_executable(Path::new("r_engine_missing_test_worker.exe")).unwrap_err().contains("program not found"));
         assert_eq!(resolve_executable(Path::new("./worker")).unwrap(), absolute_path(Path::new("./worker")).unwrap());
         assert_eq!(resolve_executable(Path::new("helpers/worker")).unwrap(), absolute_path(Path::new("helpers/worker")).unwrap());
         #[cfg(windows)]
@@ -2314,7 +2314,7 @@ mod tests {
     fn cloning_and_enumerating_materialize_real_bundle_children() {
         use crate::{Options, lua};
         use rbx_dom_weak::{InstanceBuilder, types::Vector3};
-        let directory = std::env::temp_dir().join(format!("ree-model-mount-{}-{}", std::process::id(), std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_nanos()));
+        let directory = std::env::temp_dir().join(format!("r-engine-model-mount-{}-{}", std::process::id(), std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_nanos()));
         std::fs::create_dir_all(&directory).unwrap();
         let model_file = directory.join("model.rbxm");
         let dom = WeakDom::new(InstanceBuilder::new("DataModel").with_child(InstanceBuilder::new("Part").with_name("RealPart").with_property("Size", Vector3::new(2., 3., 4.))));
@@ -2998,7 +2998,7 @@ mod tests {
         let _ = std::fs::remove_dir_all(&project);
     }
 
-    /// The bundle file names roblox-ui-renderer's asset helper (cli/viewports.mjs) gives the same
+    /// The bundle file names r-interface's asset helper (cli/viewports.mjs) gives the same
     /// bundle: sha256 of JSON.stringify([project, key])
     #[test]
     fn bundle_files_are_named_as_the_asset_helper_names_them() {
@@ -3011,7 +3011,7 @@ mod tests {
     }
 
     fn scratch(name: &str) -> PathBuf {
-        let directory = std::env::temp_dir().join(format!("ree-{name}-{}-{}", std::process::id(), std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_nanos()));
+        let directory = std::env::temp_dir().join(format!("r-engine-{name}-{}-{}", std::process::id(), std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_nanos()));
         std::fs::create_dir_all(&directory).unwrap();
         directory
     }
@@ -3256,11 +3256,11 @@ mod tests {
 
     #[test]
     fn standalone_missing_worker_error_explains_reason_and_remedy() {
-        let exe = PathBuf::from(r"C:\tools\ree.exe");
+        let exe = PathBuf::from(r"C:\tools\r-engine.exe");
         let standalone_msg = format_worker_not_named(Some(&[exe]));
         assert!(standalone_msg.contains("standalone mode"), "{standalone_msg}");
         assert!(standalone_msg.contains("Cargo.toml + Cargo.lock"), "{standalone_msg}");
-        assert!(standalone_msg.contains(r"C:\tools\ree.exe"), "{standalone_msg}");
+        assert!(standalone_msg.contains(r"C:\tools\r-engine.exe"), "{standalone_msg}");
         assert!(standalone_msg.contains("set R_ENGINE_ASSET_WORKER"), "{standalone_msg}");
         assert!(standalone_msg.contains("R_ENGINE_ASSET_WORKER_ARGS"), "{standalone_msg}");
         assert!(standalone_msg.contains("state dir"), "{standalone_msg}");

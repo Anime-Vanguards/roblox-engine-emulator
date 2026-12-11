@@ -6,7 +6,7 @@
 
 ## Out of scope
 
-This issue tracker is strictly for `roblox-engine-emulator`. Issues about the following will be closed:
+This issue tracker is strictly for `r-engine`. Issues about the following will be closed:
 - Roblox account issues, bans, purchases, or specific Roblox games.
 - Requests to download assets, places, or models you do not own, or to bypass Roblox moderation or permissions.
 - Cheats, exploits, or injectors.

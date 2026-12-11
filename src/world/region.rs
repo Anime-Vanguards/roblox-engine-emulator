@@ -1866,7 +1866,7 @@ mod tests {
             Within("ArePartsTouchingOthers of the Workspace with 100 of a WorldModel's parts waiting", Took(workspace, Lone), -0.3, 0.3)
             Within("of the WorldModel, taking them in", Took(World, InWorld), 100, 135)
             Within("of the WorldModel, after", Took(World, InWorld), -0.3, 0.3)
-            -- the first query of a WorldModel of 1,000 parts makes its index (ree's own work: cost.rs FIND_NODE an instance walked;
+            -- the first query of a WorldModel of 1,000 parts makes its index (r-engine's own work: cost.rs FIND_NODE an instance walked;
             -- the parts wait, and a query that takes them in pays for that, so its walk files none, MODEL_INDEX_PART); one after an
             -- ArePartsTouchingOthers of nothing, which took them in and made the index, pays nothing more
             local function Once(F)

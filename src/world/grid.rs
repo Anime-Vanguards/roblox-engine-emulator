@@ -173,7 +173,7 @@ pub fn filed_box(frame: &Affine3A, size: Vec3) -> Option<(Vec3, Vec3)> {
 fn refused(lo: Vec3, hi: Vec3) {
     static SAID: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
     if !SAID.swap(true, std::sync::atomic::Ordering::Relaxed) {
-        eprintln!("ree: a part's filed box ({lo:?}..{hi:?}) is non-finite or needs more than {MAX_FILED_CELLS} grid cells; it goes to the loose list");
+        eprintln!("r-engine: a part's filed box ({lo:?}..{hi:?}) is non-finite or needs more than {MAX_FILED_CELLS} grid cells; it goes to the loose list");
     }
 }
 

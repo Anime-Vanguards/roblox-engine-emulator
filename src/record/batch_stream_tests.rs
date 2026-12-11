@@ -7,7 +7,7 @@ use std::path::PathBuf;
 
 /// A folder of this test's own, empty
 fn scratch(name: &str) -> PathBuf {
-    let dir = std::env::temp_dir().join(format!("ree-batch-stream-{}-{name}", std::process::id()));
+    let dir = std::env::temp_dir().join(format!("r-engine-batch-stream-{}-{name}", std::process::id()));
     let _ = std::fs::remove_dir_all(&dir);
     std::fs::create_dir_all(dir.join("empty")).unwrap();
     dir

@@ -4,7 +4,7 @@
 
 use crate::common::Temp;
 use crate::fixture::*;
-use ree_profile_view::{issues::Target, metric::Metric, model::Profile};
+use r_engine_profile_view::{issues::Target, metric::Metric, model::Profile};
 use serde_json::{Map, Value};
 
 /// The fixture profile with `counters` in its profile.json (and each counter's folded file as `counters.<name>.folded`)
@@ -23,7 +23,7 @@ fn with_counters(dir: &std::path::Path, counters: Value, folded: &[(&str, &str)]
 fn new_counters() -> Value {
     let names = ["instructions", "cycles", "load-stall-cycles", "miss-buffer-occupancy", "miss-buffer-allocs", "branch-misses"];
     let counts = |values: [f64; 6]| -> Value { names.iter().zip(values).map(|(name, value)| (name.to_string(), Value::from(value))).collect::<Map<_, _>>().into() };
-    let about: Vec<Value> = names.iter().map(|name| ree_profile_view::hw_counters::known(name).map_or(Value::Null, |known| Value::String(known.about.into()))).collect();
+    let about: Vec<Value> = names.iter().map(|name| r_engine_profile_view::hw_counters::known(name).map_or(Value::Null, |known| Value::String(known.about.into()))).collect();
     let mut c = parse_json(
         r#"{
             "source": "service",
@@ -91,9 +91,9 @@ fn a_function_that_waits_on_memory_is_named_from_its_numbers() {
     let line = p.lines_of(update).find(|(line, _)| *line == 12).map(|(_, fig)| stalls.line_self(fig)).unwrap();
     assert_eq!(line, 900_000.0);
     // the timeline: the counters a frame, and the stall share a frame derived from them
-    let series = ree_profile_view::ui::timeline::series(p);
+    let series = r_engine_profile_view::ui::timeline::series(p);
     assert!(series.contains(&"hw:load stall share".to_string()) && series.contains(&"hw:L1D miss latency".to_string()), "{series:?}");
-    let (values, _, _) = ree_profile_view::ui::timeline::values(p, "hw:load stall share").unwrap();
+    let (values, _, _) = r_engine_profile_view::ui::timeline::values(p, "hw:load stall share").unwrap();
     assert_eq!(values, vec![0.5, 0.05]);
     let mut app = app;
     let overview = screen(&mut app, "1", 240, 48);
@@ -152,7 +152,7 @@ fn a_profile_with_the_old_counter_names_opens_with_their_names_now() {
     let new_names = ["instructions", "cycles", "demand-fills", "demand-fills-beyond-l2", "demand-fills-beyond-l3", "branch-misses"];
     new_counters["run"]["counts"] = counts(&new_names, [2000.0, 1000.0, 15.0, 2.0, 1.0, 5.0]);
     with_counters(&new, new_counters, &[]);
-    let (figures, notes) = ree_profile_view::diff::headline(&p, &Profile::load(&new).unwrap());
+    let (figures, notes) = r_engine_profile_view::diff::headline(&p, &Profile::load(&new).unwrap());
     assert!(notes.iter().any(|note| note.contains("reached functions in other ways") && note.contains("1 ms samples")), "the counters reached functions in other ways: {notes:?}");
     let row = figures.iter().find(|figure| figure.name == "demand-fills (CPU counter)").unwrap_or_else(|| panic!("{:?}", figures.iter().map(|f| &f.name).collect::<Vec<_>>()));
     assert_eq!((row.before, row.after), (30.0, 15.0));

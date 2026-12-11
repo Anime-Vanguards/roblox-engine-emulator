@@ -1,5 +1,5 @@
 //! Optional sampling profiler for the engine's Luau VM (`R_INTERFACE_LUAU_PROFILE=<file>`: the native app
-//! and `rur-native engine`, so every host).
+//! and `r-interface engine`, so every host).
 //!
 //! A ticker thread advances a shared counter every millisecond. The VM's existing interrupt
 //! callback (called at loop back edges, calls and returns) notices a changed counter and records
@@ -292,7 +292,7 @@ pub(crate) fn start_suite_ticker() -> u64 {
             let stop = Arc::new(AtomicBool::new(false));
             let ticker_stop = stop.clone();
             let (start_ticks, started) = (TICKS.load(Ordering::Relaxed), Instant::now());
-            let spawned = thread::Builder::new().name("ree-profile-ticker".into()).spawn(move || {
+            let spawned = thread::Builder::new().name("r-engine-profile-ticker".into()).spawn(move || {
                 // a tick that comes late leaves the booking points it should have woken asleep, and the first one after it books all
                 // the time since the last booking to itself: with every CPU busy (8 recordings at once on 4 CPUs) a ticker at the
                 // normal priority slept through the first frame's 3-5 ms of engine work, and a Heartbeat handler's loop line took
@@ -419,7 +419,7 @@ pub(crate) fn begin_time_at(path: PathBuf, work_clock: bool, microseconds: bool)
     if !work_clock {
         let ticker_stop = stop.clone();
         let (base, started) = (TICKS.load(Ordering::Relaxed), Instant::now());
-        let ticker = thread::Builder::new().name("rur-luau-profile".into()).spawn(move || {
+        let ticker = thread::Builder::new().name("r-interface-luau-profile".into()).spawn(move || {
             // a tick is a millisecond since the profile began, read from the clock: a sleep of 1 ms lasts up to
             // 15.6 ms on Windows unless some process raised the timer resolution, which made 100 ms of native time
             // count 6 ticks (the host-time test failed 1 run in 4 here); it runs at a priority of its own so that a busy machine
@@ -582,7 +582,7 @@ fn timed_engine_step<R>(name: &str, step: impl FnOnce() -> R) -> R {
         };
         if ticks > 0 && Some(samples.seen) == seen {
             samples.seen += ticks;
-            *samples.stacks.entry(format!("{};(ree engine step: {name})", samples.phase)).or_default() += ticks;
+            *samples.stacks.entry(format!("{};(r-engine engine step: {name})", samples.phase)).or_default() += ticks;
         }
     });
     result
@@ -828,7 +828,7 @@ mod folded_tests {
         stacks.insert("b;c".into(), (10.4, 2.0));
         stacks.insert("a".into(), (9.6, 0.4));
         stacks.insert("z".into(), (3.5, 1.0));
-        let path = std::env::temp_dir().join(format!("ree-folded-test-{}", std::process::id()));
+        let path = std::env::temp_dir().join(format!("r-engine-folded-test-{}", std::process::id()));
         write_folded(&path, folded(stacks.iter().map(|(stack, (bytes, _))| (stack.as_str(), *bytes)))).unwrap();
         assert_eq!(std::fs::read_to_string(&path).unwrap(), "a 10\nb;c 10\nz 4\n");
         write_folded(&path, folded(stacks.iter().map(|(stack, (_, counts))| (stack.as_str(), *counts)))).unwrap();

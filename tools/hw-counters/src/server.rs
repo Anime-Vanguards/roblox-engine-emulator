@@ -486,10 +486,10 @@ mod tests {
     #[test]
     fn a_client_joins_a_session_that_counts_what_it_asks_for() {
         let names = |list: &[&str]| list.iter().map(|name| name.to_string()).collect::<Vec<_>>();
-        let session = names(&["InstructionRetired", "TotalCycles", "ReeL1dMisses"]);
+        let session = names(&["InstructionRetired", "TotalCycles", "REngineL1dMisses"]);
         assert_eq!(admit(&session, &names(&["InstructionRetired", "TotalCycles"])), Ok(vec![0, 1]));
         assert_eq!(admit(&session, &names(&["TotalCycles", "InstructionRetired"])), Ok(vec![1, 0]));
-        assert_eq!(admit(&session, &names(&["ReeL1dMisses"])), Ok(vec![2]));
+        assert_eq!(admit(&session, &names(&["REngineL1dMisses"])), Ok(vec![2]));
         let refused = admit(&names(&["InstructionRetired", "TotalCycles"]), &names(&["InstructionRetired", "BranchMispredictions"])).unwrap_err();
         assert!(refused.starts_with("busy: the counter service counts InstructionRetired, TotalCycles for another client, and not BranchMispredictions"), "{refused}");
     }

@@ -353,7 +353,7 @@ unsafe fn raised_into_engine(state: *mut ffi::lua_State) -> bool {
         }
         let source = unsafe { CStr::from_ptr(frame.source) }.to_bytes();
         let name = source.strip_prefix(b"=").or_else(|| source.strip_prefix(b"@")).unwrap_or(source);
-        name.starts_with(b"rur.") || name.starts_with(b"ree.") || name.starts_with(b"__mlua")
+        name.starts_with(b"r-interface.") || name.starts_with(b"r-engine.") || name.starts_with(b"__mlua")
     }
     unsafe {
         let mut frame: ffi::lua_Debug = std::mem::zeroed();

@@ -1,4 +1,4 @@
-//! TextService:GetTextSize without a text layer (a host layer, roblox-ui-renderer's, measures with real fonts and replaces this): a script
+//! TextService:GetTextSize without a text layer (a host layer, r-interface's, measures with real fonts and replaces this): a script
 //! that reads `.X` of it ran into nil in a plain `ree run` (a settings window). The answer comes from Studio's own
 //! measurements, per Enum.Font (data/text-advances.json, from a text_advances probe): Studio hints its fonts, so a glyph's advance
 //! is a whole number of pixels at the size asked and does not scale down from a large size. A least-squares line per character over 23

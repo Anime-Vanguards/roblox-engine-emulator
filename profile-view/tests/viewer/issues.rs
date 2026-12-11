@@ -3,12 +3,12 @@
 
 use crate::common::Temp;
 use crate::fixture::*;
-use ree_profile_view::{
+use r_engine_profile_view::{
     issues::{Issue, Severity, Target},
     model::{Kind, Profile},
 };
 
-fn issues_of(dir: &std::path::Path) -> (Vec<Issue>, Vec<String>, ree_profile_view::app::App) {
+fn issues_of(dir: &std::path::Path) -> (Vec<Issue>, Vec<String>, r_engine_profile_view::app::App) {
     let app = open(&[dir]);
     let found = app.issues();
     (found.0.clone(), found.1.clone(), app)
@@ -18,7 +18,7 @@ fn find<'a>(issues: &'a [Issue], kind: &str) -> Vec<&'a Issue> {
     issues.iter().filter(|issue| issue.kind == kind).collect()
 }
 
-fn func_named(app: &ree_profile_view::app::App, name: &str) -> u32 {
+fn func_named(app: &r_engine_profile_view::app::App, name: &str) -> u32 {
     app.profile().funcs.iter().position(|f| f.name == name).unwrap() as u32
 }
 
@@ -83,7 +83,7 @@ fn each_pattern_is_named_with_its_numbers() {
     assert_eq!(spike[0].once, Some(60.0));
     assert!(spike[0].ms.is_none());
     assert_eq!(spike[0].severity, Severity::Info);
-    assert!(spike[0].evidence[0].starts_with("not priced: what made it, so what doing it ahead saves, is not in this profile (a newer ree splits a frame's work"), "{}", spike[0].evidence[0]);
+    assert!(spike[0].evidence[0].starts_with("not priced: what made it, so what doing it ahead saves, is not in this profile (a newer r-engine splits a frame's work"), "{}", spike[0].evidence[0]);
     assert!(all(spike[0]).contains("frame 60: 2.000 ms of work, against a mean frame of 0.106 ms in phase steady"), "{}", all(spike[0]));
 
     // connections: 10 at frame 21 to 109 at frame 120, one more every frame
@@ -250,7 +250,7 @@ fn c_rows_profile(dir: &std::path::Path, invocations: bool, comparator: bool) ->
 }
 
 #[test]
-fn a_sort_with_no_comparator_is_found_from_the_c_calls_a_newer_ree_records() {
+fn a_sort_with_no_comparator_is_found_from_the_c_calls_a_newer_r_engine_records() {
     // table.sort called 100 times at rank's line 22 with no comparator: 50 us a sort, found because the profile
     // records C calls whether or not Luau runs under them
     let temp = Temp::new("sort-c");
@@ -324,7 +324,7 @@ fn a_what_if_run_is_not_read_frame_by_frame() {
     for kind in ["frame spike", "gc spike", "sort calls", "growth", "hot line", "hot function"] {
         assert!(find(&issues, kind).is_empty(), "{kind}: {issues:#?}");
     }
-    assert!(unchecked.iter().any(|note| note.contains("a what-if run (ree profile try)")), "{unchecked:?}");
+    assert!(unchecked.iter().any(|note| note.contains("a what-if run (r-engine profile try)")), "{unchecked:?}");
 }
 
 #[test]
@@ -379,7 +379,7 @@ fn what_the_kinds_cannot_show_is_said_and_not_guessed() {
 fn a_comparison_names_cost_that_grows_faster_than_n() {
     let temp = Temp::new("scaling");
     let dir = write_comparison(&temp.path().join("what-if"));
-    let compare = ree_profile_view::compare::Compare::load(&dir).unwrap();
+    let compare = r_engine_profile_view::compare::Compare::load(&dir).unwrap();
     let issues = compare.issues();
     // t[v][k]'s work grows as n^1.15 (under the 1.3 the list starts at); its sortAll as n^1.9
     assert!(issues.iter().all(|issue| !issue.title.contains("work grows")), "{issues:#?}");
@@ -401,7 +401,7 @@ fn a_quadratic_scan_is_named_by_its_growth_at_large_n() {
     let mut compare: serde_json::Value = serde_json::from_str(&std::fs::read_to_string(&path).unwrap()).unwrap();
     compare["scaling"][1] = parse_json(r#"{"variant": "t[v][k]", "metric": "work_ms", "exponent": 1.15, "r2": 0.97, "last": 1.76, "points": [[10, 0.0041], [100, 0.0142], [1000, 0.816]]}"#);
     std::fs::write(&path, serde_json::to_string(&compare).unwrap()).unwrap();
-    let issues = ree_profile_view::compare::Compare::load(&dir).unwrap().issues();
+    let issues = r_engine_profile_view::compare::Compare::load(&dir).unwrap().issues();
     let scan = issues.iter().find(|issue| issue.title.contains("t[v][k]: work grows")).expect("the version 1 scan is named");
     assert!(scan.title.contains("n^1.76") && scan.severity == Severity::Warning, "{scan:#?}");
     // version 2: the exponent at large n, the growing part's slope with the fixed cost apart (ree's stats::growth on
@@ -413,7 +413,7 @@ fn a_quadratic_scan_is_named_by_its_growth_at_large_n() {
             "segments": [[10, 100, 0.54], [100, 1000, 1.76]], "points": [[10, 0.0041], [100, 0.0142], [1000, 0.816]]}"#,
     );
     std::fs::write(&path, serde_json::to_string(&compare).unwrap()).unwrap();
-    let issues = ree_profile_view::compare::Compare::load(&dir).unwrap().issues();
+    let issues = r_engine_profile_view::compare::Compare::load(&dir).unwrap().issues();
     let scan = issues.iter().find(|issue| issue.title.contains("t[v][k]: work grows")).expect("the version 2 scan is named");
     assert!(scan.title.contains("n^1.90") && scan.severity == Severity::Serious, "{scan:#?}");
     assert!(scan.evidence[0].contains("10-100 0.54") && scan.evidence[0].contains("100-1000 1.76"), "{:?}", scan.evidence);
@@ -538,7 +538,7 @@ fn the_harnesss_own_code_is_left_out_of_the_issues() {
     // a newer ree would tell)
     let spikes = find(&issues, "frame spike");
     assert!(spikes[0].title.ends_with("of work"), "{}", spikes[0].title);
-    assert!(spikes[0].evidence[0].contains("a newer ree splits a frame's work between the game's code, the harness's and the engine, and records each function's"), "{:?}", spikes[0].evidence);
+    assert!(spikes[0].evidence[0].contains("a newer r-engine splits a frame's work between the game's code, the harness's and the engine, and records each function's"), "{:?}", spikes[0].evidence);
     // without a harness, no such note
     let (_, unchecked, _) = issues_of(&write_profile(&temp.path().join("plain"), Shape::BEFORE));
     assert!(unchecked.iter().all(|note| !note.contains("harness")), "{unchecked:?}");
@@ -679,7 +679,7 @@ fn rees_own_code_is_never_an_issue() {
     std::fs::write(&path, json.to_string()).unwrap();
     let (issues, _, app) = issues_of(&dir);
     assert!(app.profile().funcs.iter().any(|f| f.tool && f.name == "rank"));
-    assert!(find(&issues, "sort calls").is_empty(), "rank is ree's own: {issues:#?}");
+    assert!(find(&issues, "sort calls").is_empty(), "rank is r-engine's own: {issues:#?}");
 }
 
 /// How a function's work in the 120 frames of a profile was spread: the frames it worked in, and its work in each

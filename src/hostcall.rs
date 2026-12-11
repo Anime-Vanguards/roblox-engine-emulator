@@ -149,7 +149,7 @@ pub(crate) struct Called {
 pub unsafe fn take_environment(use_them: bool) -> Result<(), String> {
     if let Some(taken) = TAKEN.get() {
         return Err(match taken {
-            Ok(()) => format!("{ADDRESS_VAR} and {TOKEN_VAR} were read already: ree reads them once, as it starts"),
+            Ok(()) => format!("{ADDRESS_VAR} and {TOKEN_VAR} were read already: r-engine reads them once, as it starts"),
             Err(error) => error.clone(),
         });
     }
@@ -311,7 +311,7 @@ impl Link {
             *blocked += began.elapsed();
         }
         if let Some(lost) = &session.lost {
-            return Err(Failure::new(format!("the connection to the host is gone ({lost}); ree does not dial again in this run: a new run starts a new session")));
+            return Err(Failure::new(format!("the connection to the host is gone ({lost}); r-engine does not dial again in this run: a new run starts a new session")));
         }
         if deadline.is_some_and(|deadline| left(deadline).is_none()) {
             return Err(capped());
@@ -384,7 +384,7 @@ impl Link {
         if let (Ok(local), Ok(peer)) = (stream.local_addr(), stream.peer_addr())
             && local == peer
         {
-            return Err(Dialled::Failed(Failure::new(format!("cannot connect to the host at {} ({ADDRESS_VAR}): nothing listens there (the dial reached ree itself)", self.address))));
+            return Err(Dialled::Failed(Failure::new(format!("cannot connect to the host at {} ({ADDRESS_VAR}): nothing listens there (the dial reached r-engine itself)", self.address))));
         }
         // (a request and its reply are one exchange each: nothing to gain from waiting to fill a segment)
         let _ = stream.set_nodelay(true);
@@ -482,7 +482,7 @@ impl Io<'_> {
             let written = self.connection.stream.write(bytes);
             *self.blocked += began.elapsed();
             match written {
-                Ok(0) => return Err(Failure::new("the connection to the host broke while ree sent the request: it took no more bytes".into())),
+                Ok(0) => return Err(Failure::new("the connection to the host broke while r-engine sent the request: it took no more bytes".into())),
                 Ok(count) => {
                     self.sent += count;
                     bytes = &bytes[count..];
@@ -550,7 +550,7 @@ impl Io<'_> {
         if self.past_deadline() {
             return capped();
         }
-        Failure::new(format!("the connection to the host broke while ree {while_it}: {error}"))
+        Failure::new(format!("the connection to the host broke while r-engine {while_it}: {error}"))
     }
 }
 
@@ -810,7 +810,7 @@ mod tests {
         listener.set_nonblocking(true).unwrap();
         let again = link.call(b"x", None).result.unwrap_err();
         assert!(again.message.starts_with("the connection to the host is gone (cannot connect to the host at "), "{}", again.message);
-        assert!(again.message.ends_with("ree does not dial again in this run: a new run starts a new session"), "{}", again.message);
+        assert!(again.message.ends_with("r-engine does not dial again in this run: a new run starts a new session"), "{}", again.message);
         assert_eq!(listener.accept().map(|_| ()).unwrap_err().kind(), ErrorKind::WouldBlock, "no second dial");
     }
 
@@ -840,7 +840,7 @@ mod tests {
     /// before anything is sent. Made here on purpose, with a socket bound to the port it then dials (std has no call for that)
     #[cfg(windows)]
     #[test]
-    fn a_dial_that_reached_ree_itself_is_refused() {
+    fn a_dial_that_reached_r_engine_itself_is_refused() {
         use std::os::windows::io::FromRawSocket;
         /// Winsock's `sockaddr_in`
         #[allow(dead_code)]
@@ -872,8 +872,8 @@ mod tests {
         assert_eq!(unsafe { connect(raw, &at(port), length) }, 0, "dialled its own port");
         assert_eq!(itself.peer_addr().unwrap(), itself.local_addr().unwrap(), "joined to itself");
         let link = Link::new(itself.peer_addr().unwrap(), b"tok".to_vec());
-        let Err(Dialled::Failed(failure)) = link.connected(itself) else { panic!("a connection to ree itself was taken for the host") };
-        assert_eq!(failure, Failure::new(format!("cannot connect to the host at 127.0.0.1:{port} (R_ENGINE_HOST_CALL): nothing listens there (the dial reached ree itself)")));
+        let Err(Dialled::Failed(failure)) = link.connected(itself) else { panic!("a connection to r-engine itself was taken for the host") };
+        assert_eq!(failure, Failure::new(format!("cannot connect to the host at 127.0.0.1:{port} (R_ENGINE_HOST_CALL): nothing listens there (the dial reached r-engine itself)")));
         assert!(self::link(&host).connected(TcpStream::connect(host.address).unwrap()).is_ok(), "a connection to the host is taken");
     }
 
@@ -894,7 +894,7 @@ mod tests {
             let link = link(&host);
             assert_eq!(link.call(b"req", None).result.unwrap_err().message, says);
             let gone = link.call(b"req", None).result.unwrap_err().message;
-            assert_eq!(gone, format!("the connection to the host is gone ({says}); ree does not dial again in this run: a new run starts a new session"));
+            assert_eq!(gone, format!("the connection to the host is gone ({says}); r-engine does not dial again in this run: a new run starts a new session"));
             drop(link);
             assert_eq!(host.connections(), 1);
         }
@@ -1016,7 +1016,7 @@ mod tests {
         let (failure, at_deadline) = ended(&mut connection, Duration::from_millis(5), true);
         assert!(failure.capped && at_deadline, "a write 5 ms from the deadline: {} (at it: {at_deadline})", failure.message);
         let (failure, at_deadline) = ended(&mut connection, Duration::from_secs(5), true);
-        assert!(!failure.capped && !at_deadline && failure.message.starts_with("the connection to the host broke while ree sent the request: "), "{}", failure.message);
+        assert!(!failure.capped && !at_deadline && failure.message.starts_with("the connection to the host broke while r-engine sent the request: "), "{}", failure.message);
     }
 
     /// A host that never answers and a short deadline, many times over, each read on a fresh connection that has just sent its

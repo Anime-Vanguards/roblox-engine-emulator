@@ -65,7 +65,7 @@ export function rowFile(file) {
 }
 
 // What a row store keeps about each row besides its bytes (rowMemory): { sha256, md, grid, index }, from describe().
-export const rowMeta = Symbol.for("ree.physics.rowMeta");
+export const rowMeta = Symbol.for("r-engine.physics.rowMeta");
 
 const level3 = { params: { [zlib.constants.ZSTD_c_compressionLevel]: 3, [zlib.constants.ZSTD_c_checksumFlag]: 1 } };
 export const compressRow = bytes => zlib.zstdCompressSync(bytes, level3);
@@ -95,7 +95,7 @@ export function rowMemory(describe = () => ({})) {
 		Object.defineProperty(slim, span, { value: i });
 		Object.defineProperty(slim, rowMeta, { value: meta });
 		// (regressions.mjs compares a row's birth-phase groups: worked out already in its index entry)
-		if (meta.index?.groups) Object.defineProperty(slim, Symbol.for("ree.physics.rowGroups"), { value: meta.index.groups });
+		if (meta.index?.groups) Object.defineProperty(slim, Symbol.for("r-engine.physics.rowGroups"), { value: meta.index.groups });
 		rows.push(slim);
 		return slim;
 	};

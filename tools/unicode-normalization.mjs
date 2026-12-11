@@ -18,7 +18,7 @@ const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const OUT = path.join(ROOT, "data", "unicode-normalization.rs");
 const VERSION = "12.1.0";
 const CACHE = path.join(ROOT, ".cache", "unicode", VERSION);
-const USER_AGENT = "ree-unicode-normalization (+https://github.com/Anime-Vanguards/roblox-engine-emulator)";
+const USER_AGENT = "r-engine-unicode-normalization (+https://github.com/Anime-Vanguards/r-engine)";
 const FILES = [
 	{ name: "UnicodeData.txt", sha256: "93ab1acd8fd9d450463b50ae77eab151a7cda48f98b25b56baed8070f80fc936" },
 	{ name: "CompositionExclusions.txt", sha256: "abc8394c5bde62453118b00c1c5842160a04d7fffb2e829ee5426b846596d081" },

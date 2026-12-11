@@ -21,12 +21,12 @@ export const SUITES = {
 	full: { about: "The CI set at a larger size, for checking a store or worker change locally.", workloads: ["batch-cold-full", "batch-warm-full", "store-stress-full", "serve-series", "record", "parity-probes"] },
 };
 
-const EXE = process.platform === "win32" ? "ree.exe" : "ree";
+const EXE = process.platform === "win32" ? "r-engine.exe" : "r-engine";
 
-function reeBinary(context) {
-	const given = context.args.ree || process.env.R_ENGINE_BIN;
+function rEngineBinary(context) {
+	const given = context.args.rEngine || process.env.R_ENGINE_BIN;
 	const binary = path.resolve(given || path.join(context.repo, "target", "release", EXE));
-	if (!fs.existsSync(binary)) throw new Error(`tools/resources: no ree at ${binary} (cargo build --release, or pass --ree <exe>)`);
+	if (!fs.existsSync(binary)) throw new Error(`tools/resources: no r-engine at ${binary} (cargo build --release, or pass --r-engine <exe>)`);
 	return binary;
 }
 
@@ -125,7 +125,7 @@ function batchWorkload({ id, title, about, size, processes, workers, stateOf, fr
 	return {
 		id, title, about, requires,
 		prepare(context) {
-			const ree = reeBinary(context);
+			const rEngine = rEngineBinary(context);
 			const root = project(context, size);
 			const state = path.join(context.work, stateOf);
 			if (fresh) fs.rmSync(state, { recursive: true, force: true });
@@ -139,7 +139,7 @@ function batchWorkload({ id, title, about, size, processes, workers, stateOf, fr
 				for (let job = index; job < size.jobs; job += processes) jobs.push({ id: `job${job}`, args: jobArgs(root, job, size) });
 				const spec = path.join(out, `batch-${index}.json`);
 				fs.writeFileSync(spec, JSON.stringify({ workers, jobs }));
-				parallel.push({ argv: [ree, "run", "--batch", spec], log: path.join(out, `batch-${index}.log`) });
+				parallel.push({ argv: [rEngine, "run", "--batch", spec], log: path.join(out, `batch-${index}.log`) });
 			}
 			const plan = path.join(out, "plan.json");
 			fs.writeFileSync(plan, JSON.stringify({ steps: [{ parallel }] }));
@@ -179,13 +179,13 @@ function parityWorkload({ id, title, about, sample }) {
 	return {
 		id, title, about,
 		prepare(context) {
-			const ree = reeBinary(context);
+			const rEngine = rEngineBinary(context);
 			const state = path.join(context.work, `${id}-state`);
 			fs.rmSync(state, { recursive: true, force: true });
 			fs.mkdirSync(state, { recursive: true });
 			const probes = fs.readdirSync(path.join(context.repo, "tools", "parity", "probes")).filter(name => name.endsWith(".luau")).map(name => name.slice(0, -5)).sort();
 			const chosen = sample ? sampled(probes, sample) : [];
-			return { argv: [context.node, path.join(context.repo, "tools", "parity", "run.mjs"), ...chosen, "--ree", ree], cwd: context.repo, folders: folders(context, id, state), env: { R_INTERFACE_STATE_DIR: state } };
+			return { argv: [context.node, path.join(context.repo, "tools", "parity", "run.mjs"), ...chosen, "--r-engine", rEngine], cwd: context.repo, folders: folders(context, id, state), env: { R_INTERFACE_STATE_DIR: state } };
 		},
 	};
 }
@@ -201,7 +201,7 @@ export function workloads() {
 	return [
 		batchWorkload({
 			id: "batch-cold", title: "Batch, cold module store",
-			about: "144 jobs in 3 `ree run --batch` processes of 2 workers each, on a new state folder: every module is compiled and appended to the module store's journal (about 37 MB), once.",
+			about: "144 jobs in 3 `r-engine run --batch` processes of 2 workers each, on a new state folder: every module is compiled and appended to the module store's journal (about 37 MB), once.",
 			size: CI_SIZE, processes: 3, workers: 2, stateOf: "batch-state", fresh: true,
 		}),
 		batchWorkload({
@@ -211,7 +211,7 @@ export function workloads() {
 		}),
 		batchWorkload({
 			id: "store-stress", title: "Many processes sharing one cold store",
-			about: "360 jobs over 12 `ree run --batch` processes of one worker each, all starting together on one new state folder, each job also loading 14 older slices from the store: where every process would compile and write what the others did unless it finds their publications, as many render workers do.",
+			about: "360 jobs over 12 `r-engine run --batch` processes of one worker each, all starting together on one new state folder, each job also loading 14 older slices from the store: where every process would compile and write what the others did unless it finds their publications, as many render workers do.",
 			size: STRESS_SIZE, processes: 12, workers: 1, stateOf: "stress-state", fresh: true,
 		}),
 		batchWorkload({
@@ -231,9 +231,9 @@ export function workloads() {
 		}),
 		{
 			id: "serve-series", title: "Warm service, a series of jobs",
-			about: "12 `ree run --service` jobs one after another (the second starts the `ree serve` service, which keeps compiled modules and prepares ahead), then `ree serve --stop`.",
+			about: "12 `r-engine run --service` jobs one after another (the second starts the `r-engine serve` service, which keeps compiled modules and prepares ahead), then `r-engine serve --stop`.",
 			prepare(context) {
-				const ree = reeBinary(context);
+				const rEngine = rEngineBinary(context);
 				const root = project(context, CI_SIZE);
 				const state = path.join(context.work, "serve-state");
 				fs.rmSync(state, { recursive: true, force: true });
@@ -242,8 +242,8 @@ export function workloads() {
 				fs.rmSync(path.join(context.work, "serve-series"), { recursive: true, force: true });
 				fs.mkdirSync(out, { recursive: true });
 				const steps = [];
-				for (let job = 0; job < 12; job++) steps.push({ argv: [ree, "run", "--service", ...jobArgs(root, job % 4, CI_SIZE)], log: path.join(out, `job-${job}.log`) });
-				steps.push({ argv: [ree, "serve", "--stop"], log: path.join(out, "stop.log") });
+				for (let job = 0; job < 12; job++) steps.push({ argv: [rEngine, "run", "--service", ...jobArgs(root, job % 4, CI_SIZE)], log: path.join(out, `job-${job}.log`) });
+				steps.push({ argv: [rEngine, "serve", "--stop"], log: path.join(out, "stop.log") });
 				const plan = path.join(out, "plan.json");
 				fs.writeFileSync(plan, JSON.stringify({ steps }));
 				return { argv: [context.node, context.fanout, plan], folders: folders(context, "serve-series", state), env: { R_INTERFACE_STATE_DIR: state, R_ENGINE_SERVE_WORKERS: "2" }, lingerMs: 10000 };
@@ -251,9 +251,9 @@ export function workloads() {
 		},
 		{
 			id: "record", title: "Recording a 3D scene",
-			about: "`ree record` of tools/resources/fixtures/Scene.luau (parts that move, spin, appear and go away) for 3 seconds at 60 frames a second: the world, the recorder and its files.",
+			about: "`r-engine record` of tools/resources/fixtures/Scene.luau (parts that move, spin, appear and go away) for 3 seconds at 60 frames a second: the world, the recorder and its files.",
 			prepare(context) {
-				const ree = reeBinary(context);
+				const rEngine = rEngineBinary(context);
 				const state = path.join(context.work, "record-state");
 				const out = path.join(context.work, "record", "out");
 				const empty = path.join(context.work, "record", "empty");
@@ -262,17 +262,17 @@ export function workloads() {
 				fs.mkdirSync(empty, { recursive: true });
 				fs.mkdirSync(state, { recursive: true });
 				const harness = path.join(context.repo, "tools", "resources", "fixtures", "Scene.luau");
-				return { argv: [ree, "record", "--harness", harness, "--roots", empty, "--out", out, "--seconds", "3", "--fps", "60"], folders: folders(context, "record", state), env: { R_INTERFACE_STATE_DIR: state } };
+				return { argv: [rEngine, "record", "--harness", harness, "--roots", empty, "--out", out, "--seconds", "3", "--fps", "60"], folders: folders(context, "record", state), env: { R_INTERFACE_STATE_DIR: state } };
 			},
 		},
 		parityWorkload({
 			id: "parity-sample", title: "A sample of the parity probes",
-			about: "`node tools/parity/run.mjs` with 23 of the probes in tools/parity/probes (chosen by name, so the sample keeps its size as probes are added, and a new probe moves only itself in and one other out), all of them the jobs of one `ree run --batch` process, compared with what a Roblox client printed.",
+			about: "`node tools/parity/run.mjs` with 23 of the probes in tools/parity/probes (chosen by name, so the sample keeps its size as probes are added, and a new probe moves only itself in and one other out), all of them the jobs of one `r-engine run --batch` process, compared with what a Roblox client printed.",
 			sample: 23,
 		}),
 		parityWorkload({
 			id: "parity-probes", title: "The parity probes",
-			about: "`node tools/parity/run.mjs`: every probe in tools/parity/probes, all of them the jobs of one `ree run --batch` process, compared with what a Roblox client printed.",
+			about: "`node tools/parity/run.mjs`: every probe in tools/parity/probes, all of them the jobs of one `r-engine run --batch` process, compared with what a Roblox client printed.",
 		}),
 	];
 }

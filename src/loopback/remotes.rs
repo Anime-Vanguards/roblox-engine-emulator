@@ -207,7 +207,7 @@ pub fn install(lua: &Lua, engine: &Rc<Engine>, side: Side) -> LuaResult<()> {
         move |lua, args| invoke(lua, &engine, side, Args::new(args))
     })?;
     let players = crate::services::get_service(engine, engine.world().game, "Players").map_err(|_| LuaError::runtime("no Players"))?;
-    let chunk = crate::lua::modules::load_engine_luau_in(lua, engine, LOOPBACK, "=rur.loopback", None)?;
+    let chunk = crate::lua::modules::load_engine_luau_in(lua, engine, LOOPBACK, "=r-interface.loopback", None)?;
     // (a thread the chunk parked, resumed as task.spawn resumes one, with no thread price: the call that parked it is priced)
     let resume = {
         let engine = engine.clone();

@@ -6,7 +6,7 @@
 
 use std::{path::{Path, PathBuf}, process::{Command, Output}};
 
-use roblox_engine_emulator::{Options, checkout_of, default_repo, is_standalone, launch::{self, Host}, serve::client::{absolute_paths, named_project}, set_default_repo, shared_state_path, state_dir};
+use r_engine::{Options, checkout_of, default_repo, is_standalone, launch::{self, Host}, serve::client::{absolute_paths, named_project}, set_default_repo, shared_state_path, state_dir};
 
 /// The failure message of a child test: what it printed.
 fn describe(output: &Output) -> String {
@@ -39,20 +39,20 @@ fn assert_service_paths_are_absolute() {
 fn binary_defaults() {
     let Some(source) = std::env::var_os("R_ENGINE_TEST_BINARY_SOURCE") else { return };
     let root = std::env::current_dir().unwrap();
-    roblox_engine_emulator::init_binary(Path::new(&source), None).unwrap();
+    r_engine::init_binary(Path::new(&source), None).unwrap();
 
     // standalone: the empty repo, and the per-user cache of the platform (the parent redirected the folders into `root`)
     assert!(default_repo().as_os_str().is_empty());
     assert!(is_standalone(&Options::default().repo));
     let per_user_cache = match std::env::consts::OS {
-        "windows" => root.join("local/ree"),
-        "macos" => root.join("home/Library/Caches/ree"),
-        _ => root.join("xdg/ree"),
+        "windows" => root.join("local/r-engine"),
+        "macos" => root.join("home/Library/Caches/r-engine"),
+        _ => root.join("xdg/r-engine"),
     };
     assert_eq!(state_dir(&default_repo()), per_user_cache);
 
     // spooling script output writes a file too, even though it is deleted once closed, so it goes in state
-    let mut output = roblox_engine_emulator::output::Output::default();
+    let mut output = r_engine::output::Output::default();
     assert!(output.spool());
     assert!(per_user_cache.join("output").is_dir(), "standalone output spools in state");
 
@@ -84,7 +84,7 @@ fn binary_defaults() {
 fn consumer_defaults() {
     let Some(expected) = std::env::var_os("R_ENGINE_TEST_HOST") else { return };
     let expected = PathBuf::from(expected);
-    assert_ne!(env!("CARGO_PKG_NAME"), "roblox-engine-emulator", "the host is not ree");
+    assert_ne!(env!("CARGO_PKG_NAME"), "r-engine", "the host is not r-engine");
 
     // every default names the host's repo, and its cache is inside it
     assert_eq!(default_repo(), expected);
@@ -109,9 +109,9 @@ fn consumer_defaults() {
 #[test]
 fn binary_without_cache() {
     let Some(source) = std::env::var_os("R_ENGINE_TEST_BINARY_WITHOUT_CACHE") else { return };
-    roblox_engine_emulator::init_binary(Path::new(&source), None).unwrap();
+    r_engine::init_binary(Path::new(&source), None).unwrap();
     let expected = "cannot find a per-user cache folder; set R_INTERFACE_STATE_DIR to a writable folder";
-    assert_eq!(roblox_engine_emulator::Engine::new(Options::default()).err().unwrap(), expected);
+    assert_eq!(r_engine::Engine::new(Options::default()).err().unwrap(), expected);
     assert_eq!(launch::prepare(&Default::default(), &default_repo()).err().unwrap(), expected);
 }
 
@@ -121,7 +121,7 @@ fn binary_without_cache() {
 #[test]
 fn a_consumer_keeps_its_checkout_and_dot_fallback() {
     // (kept when the test fails, so the files can be looked at)
-    let root = std::env::temp_dir().join(format!("ree-consumer-{}", std::process::id()));
+    let root = std::env::temp_dir().join(format!("r-engine-consumer-{}", std::process::id()));
     std::fs::create_dir_all(&root).unwrap();
     // the temporary folder may be reached through a link (macOS /var is /private/var), while the child reports real paths
     let root = std::fs::canonicalize(root).unwrap();
@@ -138,7 +138,7 @@ fn a_consumer_keeps_its_checkout_and_dot_fallback() {
     if std::fs::hard_link(std::env::current_exe().unwrap(), &binary).is_err() {
         std::fs::copy(std::env::current_exe().unwrap(), &binary).unwrap();
     }
-    std::fs::write(host.join("Cargo.toml"), "[package]\nname = \"ree-test-host\"\n").unwrap();
+    std::fs::write(host.join("Cargo.toml"), "[package]\nname = \"r-engine-test-host\"\n").unwrap();
     std::fs::write(host.join("Cargo.lock"), "").unwrap();
     assert_eq!(checkout_of(&binary), Some(host.clone()));
 
@@ -149,7 +149,7 @@ fn a_consumer_keeps_its_checkout_and_dot_fallback() {
     if std::fs::hard_link(&binary, &binary_without_lock).is_err() {
         std::fs::copy(&binary, &binary_without_lock).unwrap();
     }
-    std::fs::write(host_without_lock.join("Cargo.toml"), "[package]\nname = \"ree-test-host\"\n").unwrap();
+    std::fs::write(host_without_lock.join("Cargo.toml"), "[package]\nname = \"r-engine-test-host\"\n").unwrap();
     assert_eq!(checkout_of(&binary_without_lock), None);
 
     // the child runs from `root`, with no cache folder chosen by the environment
@@ -200,7 +200,7 @@ fn a_consumer_keeps_its_checkout_and_dot_fallback() {
 fn consumer_checks_accept_a_linked_temporary_folder() {
     // node makes the link `argv[2]` to the folder `argv[1]`: a Windows junction needs no privilege, a symlink would
     const MAKE_LINK: &str = "require('node:fs').symlinkSync(process.argv[1], process.argv[2], process.platform === 'win32' ? 'junction' : 'dir')";
-    let root = std::env::temp_dir().join(format!("ree-consumer-linked-{}", std::process::id()));
+    let root = std::env::temp_dir().join(format!("r-engine-consumer-linked-{}", std::process::id()));
     let real = root.join("real");
     let linked = root.join("linked temp");
     std::fs::create_dir_all(&real).unwrap();

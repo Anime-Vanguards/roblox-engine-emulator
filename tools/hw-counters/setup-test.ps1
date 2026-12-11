@@ -26,7 +26,7 @@ function Invoke-GuardedCommand([string]$Guard, [int]$StaleCode) {
     return (& powershell.exe -NoProfile -ExecutionPolicy Bypass -Command $command) -join "`n"
 }
 
-$root = Join-Path $env:TEMP ('ree-hw-setup-test-' + [guid]::NewGuid().ToString('N'))
+$root = Join-Path $env:TEMP ('r-engine-hw-setup-test-' + [guid]::NewGuid().ToString('N'))
 $source = Join-Path $root 'build'
 $install = Join-Path $root 'install'
 $protected = Join-Path $root 'protected'
@@ -34,12 +34,12 @@ $link = Join-Path $root 'link'
 $shadows = Join-Path $root 'path'
 New-Item -ItemType Directory -Force -Path $source, $install, $protected, $shadows | Out-Null
 try {
-    $exe = Join-Path $source 'ree-hw-counters.exe'
+    $exe = Join-Path $source 'r-engine-hw-counters.exe'
     [System.IO.File]::WriteAllBytes($exe, [byte[]](1..200))
     $hash = (Get-Sha256 ([System.IO.File]::ReadAllBytes($exe)))
 
     # a build that matches the hash step 1 printed: staged in the folder, the same bytes, the protected ACL
-    $staged = Copy-Verified $exe $install 'ree-hw-counters.exe' $hash.ToLowerInvariant() -KeepOwner
+    $staged = Copy-Verified $exe $install 'r-engine-hw-counters.exe' $hash.ToLowerInvariant() -KeepOwner
     Check 'a build with its own hash is staged' ((Test-Path -LiteralPath $staged) -and ((Get-Sha256 ([System.IO.File]::ReadAllBytes($staged))) -eq $hash))
     $protectedCopy = $true
     try { Test-Protected $staged -KeepOwner } catch { $protectedCopy = $false; $copyError = $_.Exception.Message }
@@ -49,12 +49,12 @@ try {
 
     # a build changed after its hash was printed: refused before anything is written
     $refused = $null
-    try { Copy-Verified $exe $install 'ree-hw-counters.exe' ('0' * 64) -KeepOwner | Out-Null } catch { $refused = $_.Exception.Message }
+    try { Copy-Verified $exe $install 'r-engine-hw-counters.exe' ('0' * 64) -KeepOwner | Out-Null } catch { $refused = $_.Exception.Message }
     Check 'a changed build is refused' ($refused -match 'changed after it was built') $refused
     Check 'and nothing is written' (@(Get-ChildItem -LiteralPath $install -Force).Count -eq 0)
 
     $malformed = $null
-    try { Copy-Verified $exe $install 'ree-hw-counters.exe' 'abc' -KeepOwner | Out-Null } catch { $malformed = $_.Exception.Message }
+    try { Copy-Verified $exe $install 'r-engine-hw-counters.exe' 'abc' -KeepOwner | Out-Null } catch { $malformed = $_.Exception.Message }
     Check 'a malformed hash is refused' ($malformed -match '64 hex digits') $malformed
 
     # the install folder's ACL: exactly three rules, protected

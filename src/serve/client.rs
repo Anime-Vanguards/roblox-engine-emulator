@@ -32,7 +32,7 @@ pub fn cli(argv: &[String], record: bool) -> i32 {
     if ["R_INTERFACE_LUAU_PROFILE", "R_INTERFACE_LUAU_ALLOC_PROFILE"].iter().any(|name| std::env::var_os(name).is_some_and(|value| !value.is_empty())) || crate::profiler::requested(&args) || crate::hostcall::configured() {
         return run_here(&args, record);
     }
-    let Some(state_dir) = super::default_state_dir("ree") else { return 2 };
+    let Some(state_dir) = super::default_state_dir("r-engine") else { return 2 };
     let name = if record { "record" } else { "run" };
     let body = json!({ "command": name, "args": absolute_paths(&named_project(args.clone())) }).to_string();
     let (build, env) = (build_id(), env_digest());
@@ -55,7 +55,7 @@ pub fn cli(argv: &[String], record: bool) -> i32 {
             reply["code"].as_i64().unwrap_or(1) as i32
         }
         Err(error) => {
-            eprintln!("ree: no service ({error}); running here");
+            eprintln!("r-engine: no service ({error}); running here");
             run_here(&args, record)
         }
     }
@@ -98,7 +98,7 @@ fn burst(state_dir: &Path, build: &str, env: &str) -> bool {
 /// missing) reads in what a first recording of the project reads (record::run::warm); prints its
 /// JSON summary. The exit code: 0 when warm, 1 when there is no service or the warm-up failed.
 pub fn warm(args: &[String]) -> i32 {
-    let Some(state_dir) = super::default_state_dir("ree serve --warm") else { return 2 };
+    let Some(state_dir) = super::default_state_dir("r-engine serve --warm") else { return 2 };
     // the service runs in its state dir, so a standalone warm-up carries the current folder as its project
     let args = if crate::is_standalone_binary() { named_project(args.to_vec()) } else { args.to_vec() };
     let body = json!({ "command": "warm", "args": absolute_paths(&args) }).to_string();
@@ -109,7 +109,7 @@ pub fn warm(args: &[String]) -> i32 {
             reply["code"].as_i64().unwrap_or(1) as i32
         }
         Err(error) => {
-            eprintln!("ree serve --warm: no service ({error})");
+            eprintln!("r-engine serve --warm: no service ({error})");
             1
         }
     }
@@ -203,7 +203,7 @@ fn alive(pid: u32) -> bool {
     let mut size = name.len() as u32;
     let image = (unsafe { QueryFullProcessImageNameW(process, 0, name.as_mut_ptr(), &mut size) } != 0).then(|| String::from_utf16_lossy(&name[..size as usize]));
     unsafe { CloseHandle(process) };
-    running && image.is_some_and(|image| Path::new(&image).file_name().is_some_and(|file| file.to_string_lossy().to_ascii_lowercase().starts_with("ree")))
+    running && image.is_some_and(|image| Path::new(&image).file_name().is_some_and(|file| file.to_string_lossy().to_ascii_lowercase().starts_with("r-engine")))
 }
 
 #[cfg(not(windows))]
@@ -421,7 +421,7 @@ fn service_binary_held(exe: &Path, state_dir: &Path, build: &str, link: bool) ->
     let extension = exe.extension().map(|extension| format!(".{}", extension.to_string_lossy())).unwrap_or_default();
     let mut chosen = None;
     let mut failure = None;
-    for name in [format!("ree-{build}{extension}"), format!("ree-{build}-copy{extension}")] {
+    for name in [format!("r-engine-{build}{extension}"), format!("r-engine-{build}-copy{extension}")] {
         let target = directory.join(&name);
         if target.exists() && usable(&target, exe, link) {
             chosen = Some((target, name));
@@ -471,7 +471,7 @@ fn remove_other_builds(directory: &Path, keep: Option<&str>, live_builds: &[Stri
     let now = SystemTime::now();
     for entry in entries.flatten() {
         let file = entry.file_name().to_string_lossy().into_owned();
-        if Some(file.as_str()) == keep || !file.starts_with("ree-") {
+        if Some(file.as_str()) == keep || !file.starts_with("r-engine-") {
             continue;
         }
         // Never delete another concurrent starter's fresh temp file; only reap genuinely stale ones.
@@ -486,7 +486,7 @@ fn remove_other_builds(directory: &Path, keep: Option<&str>, live_builds: &[Stri
                 continue;
             }
         }
-        if live_builds.iter().any(|build| file.starts_with(&format!("ree-{build}")) && (file.len() == 4 + build.len() || matches!(file.as_bytes()[4 + build.len()], b'.' | b'-'))) {
+        if live_builds.iter().any(|build| { let stem = format!("r-engine-{build}"); file.starts_with(&stem) && (file.len() == stem.len() || matches!(file.as_bytes()[stem.len()], b'.' | b'-')) }) {
             continue;
         }
         let _ = std::fs::remove_file(entry.path());
@@ -515,7 +515,7 @@ fn same_source(a: Option<&str>, b: Option<&str>) -> bool {
 fn start(state_dir: &Path, build: &str, env: &str) -> Result<ServiceInfo, String> {
     // (the service runs in its state dir: a relative one is the caller's)
     let state_dir = &std::path::absolute(state_dir).map_err(|e| format!("{}: {e}", state_dir.display()))?;
-    let running = std::env::current_exe().map_err(|e| format!("locating ree: {e}"))?;
+    let running = std::env::current_exe().map_err(|e| format!("locating r-engine: {e}"))?;
     // (the binaries' lock is kept until the service's process is started from its file: service_binary_held)
     let (exe, bin_lock) = match ServiceBinary::chosen(std::env::var("R_ENGINE_SERVICE_LINK").ok().as_deref(), cfg!(unix)) {
         ServiceBinary::Itself => {
@@ -622,7 +622,7 @@ mod tests {
     /// A record whose process is gone, or whose pid another program has now, names no service.
     #[test]
     fn a_dead_or_foreign_pid_is_no_service() {
-        assert!(!alive(std::process::id()), "this test binary is not a ree binary");
+        assert!(!alive(std::process::id()), "this test binary is not a r-engine binary");
         let mut child = std::process::Command::new("cmd").args(["/C", "exit 0"]).spawn().unwrap();
         let pid = child.id();
         child.wait().unwrap();
@@ -634,16 +634,16 @@ mod tests {
     #[cfg(feature = "bundles")]
     #[test]
     fn the_service_binary_is_a_copy_or_with_link_a_hard_link() {
-        let state = std::env::temp_dir().join(format!("ree-service-binary-{}-{}", std::process::id(), SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_nanos()));
+        let state = std::env::temp_dir().join(format!("r-engine-service-binary-{}-{}", std::process::id(), SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_nanos()));
         let (copied, linked) = (state.join("copied"), state.join("linked"));
         std::fs::create_dir_all(linked.join("bin")).unwrap();
-        std::fs::write(linked.join("bin").join("ree-old"), "an earlier build's").unwrap();
+        std::fs::write(linked.join("bin").join("r-engine-old"), "an earlier build's").unwrap();
         // (a stand-in for the binary beside them, on their volume: a copy of this test's own would be a 100 MB one)
-        let exe = state.join("ree.exe");
+        let exe = state.join("r-engine.exe");
         std::fs::write(&exe, "the running binary").unwrap();
         let copy = service_binary(&exe, &copied, "b", false).unwrap();
         let link = service_binary(&exe, &linked, "b", true).unwrap();
-        assert_eq!(copy, copied.join("bin").join("ree-b.exe"));
+        assert_eq!(copy, copied.join("bin").join("r-engine-b.exe"));
         assert_eq!(std::fs::read(&copy).unwrap(), b"the running binary");
         assert!(!crate::files::same_file(&copy, &exe), "a copy is a file of its own");
         assert!(crate::files::same_file(&link, &exe), "a link is the binary's own file");
@@ -655,13 +655,13 @@ mod tests {
         assert!(!crate::files::same_file(&copy_after_link, &exe), "R_ENGINE_SERVICE_LINK=0 must not reuse an existing hard link");
         assert_eq!(std::fs::read(&copy_after_link).unwrap(), b"the running binary");
         // Cleanup must not delete another concurrent starter's fresh .tmp file.
-        let fresh_tmp = linked.join("bin").join("ree-other.99999-0.tmp");
+        let fresh_tmp = linked.join("bin").join("r-engine-other.99999-0.tmp");
         std::fs::write(&fresh_tmp, "in-flight").unwrap();
         let _ = service_binary(&exe, &linked, "b", false).unwrap();
         assert!(fresh_tmp.exists(), "cleanup must preserve another starter's fresh temp file");
         // A rename failure when target does not exist must return Err, never silently succeed.
-        let bad_target = linked.join("bin").join("missing-dir").join("ree-z.exe");
-        assert!(publish_binary(&exe, &linked.join("bin"), "ree-z.exe", &bad_target, false).is_err());
+        let bad_target = linked.join("bin").join("missing-dir").join("r-engine-z.exe");
+        assert!(publish_binary(&exe, &linked.join("bin"), "r-engine-z.exe", &bad_target, false).is_err());
         let _ = std::fs::remove_dir_all(&state);
     }
 
@@ -670,12 +670,12 @@ mod tests {
     /// where no link can be made). Any other file of that name is replaced, not started.
     #[test]
     fn a_file_under_the_builds_name_is_used_only_when_it_is_the_binary() {
-        let state = std::env::temp_dir().join(format!("ree-service-verify-{}-{}", std::process::id(), SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_nanos()));
+        let state = std::env::temp_dir().join(format!("r-engine-service-verify-{}-{}", std::process::id(), SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_nanos()));
         let bin = state.join("state").join("bin");
         std::fs::create_dir_all(&bin).unwrap();
-        let exe = state.join("ree.exe");
+        let exe = state.join("r-engine.exe");
         std::fs::write(&exe, "the running binary").unwrap();
-        let target = bin.join("ree-b.exe");
+        let target = bin.join("r-engine-b.exe");
         for link in [false, true] {
             // another file of the build's name: the same length and other bytes, then another length
             for other in ["the running binarx", "something else entirely"] {
@@ -712,10 +712,10 @@ mod tests {
     /// then removed it, a file no record named yet, before the first one's process was made.
     #[test]
     fn a_binary_published_a_moment_ago_is_not_removed_by_another_builds_start() {
-        let state = std::env::temp_dir().join(format!("ree-service-race-{}-{}", std::process::id(), SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_nanos()));
+        let state = std::env::temp_dir().join(format!("r-engine-service-race-{}-{}", std::process::id(), SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_nanos()));
         let dir = state.join("state");
         std::fs::create_dir_all(&dir).unwrap();
-        let exe = state.join("ree.exe");
+        let exe = state.join("r-engine.exe");
         std::fs::write(&exe, "the running binary").unwrap();
         // (build names hold `-`, as build_id's do)
         let (first_build, second_build) = ("0.1.0-18-1000", "0.1.0-18-2000");
@@ -781,12 +781,12 @@ mod tests {
     #[test]
     fn a_binary_is_removed_and_built_again_while_a_service_runs_from_its_link() {
         use std::process::Stdio;
-        let state = std::env::temp_dir().join(format!("ree-service-link-{}-{}", std::process::id(), SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_nanos()));
+        let state = std::env::temp_dir().join(format!("r-engine-service-link-{}-{}", std::process::id(), SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_nanos()));
         let install = state.join("install");
         std::fs::create_dir_all(&install).unwrap();
         // (a small program that runs a minute: the system's ping, as the binary)
         let ping = PathBuf::from(std::env::var_os("SystemRoot").expect("SystemRoot")).join("System32").join("ping.exe");
-        let exe = install.join("ree.exe");
+        let exe = install.join("r-engine.exe");
         std::fs::copy(ping, &exe).unwrap();
         let link = service_binary(&exe, &state.join("state"), "b", true).unwrap();
         assert!(crate::files::same_file(&link, &exe));
@@ -816,7 +816,7 @@ mod tests {
     /// starts a service.
     #[test]
     fn only_a_burst_of_jobs_starts_a_service() {
-        let state = std::env::temp_dir().join(format!("ree-burst-{}-{}", std::process::id(), SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_nanos()));
+        let state = std::env::temp_dir().join(format!("r-engine-burst-{}-{}", std::process::id(), SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_nanos()));
         assert!(!burst(&state, "b", "e"), "the first job");
         assert!(burst(&state, "b", "e"), "the next one at once");
         assert!(!burst(&state, "b", "other"), "another environment's first");

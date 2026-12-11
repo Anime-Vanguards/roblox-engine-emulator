@@ -206,7 +206,7 @@ pub fn headline(b: &Profile, a: &Profile) -> (Vec<Figure>, Vec<String>) {
     // other folders are the same harness)
     let differ = match (b.harness_identity(), a.harness_identity()) {
         (Some((true, hb)), Some((true, ha))) => (hb != ha).then_some("their contents differ"),
-        (Some(_), Some(_)) => (b.harness() != a.harness()).then_some("by their file names: a profile from before ree hashed the harness"),
+        (Some(_), Some(_)) => (b.harness() != a.harness()).then_some("by their file names: a profile from before r-engine hashed the harness"),
         _ => None,
     };
     if let Some(how) = differ {

@@ -678,7 +678,7 @@ fn load_prelude(lua: &Lua, engine: &Rc<Engine>) -> LuaResult<()> {
         "Vector3",
         crate::cost::engine_luau(
             lua,
-            modules::load_engine_luau_in(lua, engine, VECTOR3, "=rur.vector3", None)?,
+            modules::load_engine_luau_in(lua, engine, VECTOR3, "=r-interface.vector3", None)?,
         )?,
     )?;
     r.set(
@@ -701,7 +701,7 @@ fn load_prelude(lua: &Lua, engine: &Rc<Engine>) -> LuaResult<()> {
     )?;
 
     let roblox = lune_roblox::module(lua.clone())?;
-    let prelude = modules::load_engine_luau_in(lua, engine, PRELUDE, "=rur.prelude", None)?;
+    let prelude = modules::load_engine_luau_in(lua, engine, PRELUDE, "=r-interface.prelude", None)?;
     let exports: LuaTable = crate::cost::engine_luau(lua, prelude)?.call((r, roblox))?;
     name_datatype_methods(lua, &exports)?;
     let prelude = Prelude {
@@ -871,7 +871,7 @@ fn mount_client(lua: &Lua, engine: &Rc<Engine>, yieldable: bool) -> LuaResult<()
     };
     if let Some(mount) = mount {
         if let Err(error) = mount.call::<()>(()) {
-            engine.warn(format!("rur.json clientGui: {}", scheduler::error_message(&error)));
+            engine.warn(format!("r-interface.json clientGui: {}", scheduler::error_message(&error)));
         }
         let _ = lua;
     }
@@ -1059,7 +1059,7 @@ pub fn start(lua: &Lua, engine: &Rc<Engine>) -> LuaResult<()> {
     }
     super::arguments::check_stand_ins(engine);
     super::capabilities::guard_emulated(engine);
-    // The host's layers (roblox-ui-renderer: its text measurement, input, drawing), in their order
+    // The host's layers (r-interface: its text measurement, input, drawing), in their order
     for layer in engine.layers() {
         layer.install(engine);
         engine.clear_member_cache();
@@ -2050,7 +2050,7 @@ mod tests {
                 out
             }
         };
-        let chunk = crate::lua::modules::load_tiny_engine_luau(&emulator.lua, &emulator.engine, LATE_PROBE, "=ree.lateprobe", None).unwrap();
+        let chunk = crate::lua::modules::load_tiny_engine_luau(&emulator.lua, &emulator.engine, LATE_PROBE, "=r-engine.lateprobe", None).unwrap();
         let func: mlua::Function = crate::cost::engine_luau(&emulator.lua, chunk).unwrap().call(()).unwrap();
         // First call must run interpreted (not eagerly JIT-compiled), counting host instructions
         let b1 = read_host();

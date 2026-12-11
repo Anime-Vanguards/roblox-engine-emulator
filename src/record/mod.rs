@@ -3,7 +3,7 @@
 //! (port and extension of an earlier Lune-based recorder). Engine core: it reads
 //! the dom, reflection and the scheduler's clock, observes property and hierarchy hooks and
 //! engine::world's events, and depends on nothing of the UI side (layout, text, export, input,
-//! sessions). run.rs is its command line (`rur-native record`).
+//! sessions). run.rs is its command line (`r-interface record`).
 //!
 //! - Everything that is ever in the Workspace gets one copy in the scene, as it was when it
 //!   appeared (a Camera's children too, as roots: Roblox draws what a client parents to a camera in

@@ -92,7 +92,7 @@ unsafe extern "C-unwind" fn error_hook(state: *mut ffi::lua_State) {
 /// `rur.*` and `ree.*`), which stand in for what a client does in C++.
 fn internal_chunk(source: &[u8]) -> bool {
     let name = source.strip_prefix(b"=").or_else(|| source.strip_prefix(b"@")).unwrap_or(source);
-    name.starts_with(b"__mlua") || name.starts_with(b"rur.") || name.starts_with(b"ree.")
+    name.starts_with(b"__mlua") || name.starts_with(b"r-interface.") || name.starts_with(b"r-engine.")
 }
 
 /// Where a client's Luau check says an error is (`luaL_where(L, 1)`): the calling function's `<chunk>:<line>: `, or

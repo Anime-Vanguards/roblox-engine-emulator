@@ -380,7 +380,7 @@ pub fn run(endpoint: client::Endpoint) -> i32 {
     }
     let (vendor, family) = register::cpu();
     let custom = register::custom_counters_fit();
-    println!("ree-hw-counters probe: {vendor} family {family:#x}, pinned to CPU {cpu}; ree's AMD counters: {}", if custom { "yes" } else { "not defined for this CPU" });
+    println!("r-engine-hw-counters probe: {vendor} family {family:#x}, pinned to CPU {cpu}; r-engine's AMD counters: {}", if custom { "yes" } else { "not defined for this CPU" });
     let line = cycle(64, 64);
     let small = cycle(16 << 10, 16 << 10);
     let l2 = cycle(512 << 10, 512 << 10);

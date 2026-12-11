@@ -776,7 +776,7 @@ impl Store {
 /// The key of what the store knows of the source file `path` while its stamp is `stamp` ([`KIND_SOURCE_STAT`])
 pub(crate) fn stat_key(path: &str, stamp: &crate::files::FileStamp) -> EntryKey {
     let mut material = Vec::with_capacity(path.len() + 72);
-    material.extend_from_slice(b"ree source stat 2\0");
+    material.extend_from_slice(b"r-engine source stat 2\0");
     material.extend_from_slice(path.as_bytes());
     material.push(0);
     material.extend_from_slice(&stamp.bytes());
@@ -1332,7 +1332,7 @@ mod tests {
 
     fn temp_dir(label: &str) -> PathBuf {
         let dir = std::env::temp_dir().join(format!(
-            "ree-modstore-{label}-{}-{}",
+            "r-engine-modstore-{label}-{}-{}",
             std::process::id(),
             SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_nanos()
         ));

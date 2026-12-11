@@ -62,7 +62,7 @@ function capture(families) {
 		console.error("text-faces: set R_ENGINE_PARITY_CAPTURE to the parity capture command, or pass --from <outputs.json>");
 		process.exit(2);
 	}
-	const scratch = fs.mkdtempSync(path.join(os.tmpdir(), "ree-text-faces-"));
+	const scratch = fs.mkdtempSync(path.join(os.tmpdir(), "r-engine-text-faces-"));
 	const input = path.join(scratch, "bodies.json");
 	const output = path.join(scratch, "outputs.json");
 	const listed = `local Families = { ${families.map(family => JSON.stringify(family)).join(", ")} }\n`;
@@ -174,7 +174,7 @@ function build(lines) {
 		const [head, target] = line.split(" | ");
 		const [family, weight, style] = head.slice(6).split(" ");
 		if (!target.includes(" ")) {
-			if (!enums[target]?.held) throw new Error(`text-faces: ${head} is an alias of ${target}, whose table ree does not hold`);
+			if (!enums[target]?.held) throw new Error(`text-faces: ${head} is an alias of ${target}, whose table r-engine does not hold`);
 			put(same, family, `${weight} ${style}`, target);
 			continue;
 		}

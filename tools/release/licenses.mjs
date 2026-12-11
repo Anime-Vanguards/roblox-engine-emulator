@@ -108,7 +108,7 @@ function isCompiledEdge(pkg, edge, active, packages) {
 // sorted by name and version. The resolve graph is already filtered for the build target, so a dependency of another
 // platform is not in it.
 export function normalPackages(metadata) {
-	const engine = metadata.packages.find((pkg) => pkg.name === "roblox-engine-emulator" && metadata.workspace_members.includes(pkg.id));
+	const engine = metadata.packages.find((pkg) => pkg.name === "r-engine" && metadata.workspace_members.includes(pkg.id));
 	if (!engine) throw new Error("metadata has no engine package");
 	const nodes = new Map(metadata.resolve.nodes.map((node) => [node.id, node]));
 	const packages = new Map(metadata.packages.map((pkg) => [pkg.id, pkg]));
@@ -160,7 +160,7 @@ function fileSection(heading, file, content) {
 
 export function licenses(metadata, root = ROOT) {
 	const text = [
-		"Third-party licenses for ree",
+		"Third-party licenses for r-engine",
 		"Generated from the target-filtered, locked default-feature normal dependency graph.",
 		"",
 	];

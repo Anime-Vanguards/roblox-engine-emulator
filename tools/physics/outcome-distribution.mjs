@@ -26,7 +26,7 @@ function numericFeature(label, values, threshold) {
 function distribution(reason, groups, actual, count, trigger) {
 	const classes = groups.map(g => ({ ...g, count: g.takes.length, fraction: g.takes.length / count,
 		interval95: interval(g.takes.length, count) }));
-	return { reason, trigger, classes, reeClass: actual, total: count, targetTakes, confidence: 0.95,
+	return { reason, trigger, classes, rEngineClass: actual, total: count, targetTakes, confidence: 0.95,
 		precision, needsMoreTakes: count < targetTakes };
 }
 

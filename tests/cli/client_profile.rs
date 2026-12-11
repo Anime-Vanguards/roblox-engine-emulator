@@ -8,7 +8,7 @@ use std::{
 
 fn scratch(name: &str) -> PathBuf {
     let nanos = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_nanos();
-    let root = std::env::temp_dir().join(format!("ree-client-profile-{name}-{}-{nanos}", std::process::id()));
+    let root = std::env::temp_dir().join(format!("r-engine-client-profile-{name}-{}-{nanos}", std::process::id()));
     std::fs::create_dir_all(root.join("empty")).unwrap();
     root
 }
@@ -37,7 +37,7 @@ fn batch_jobs_keep_their_own_client_profiles() {
     let file = root.join("jobs.json");
     std::fs::write(&file, spec.to_string()).unwrap();
     // (the job's relative profile file is read from the caller's folder; the state stays in this test's folder)
-    let output = Command::new(env!("CARGO_BIN_EXE_ree"))
+    let output = Command::new(env!("CARGO_BIN_EXE_r-engine"))
         .args(["run", "--batch"])
         .arg(&file)
         .current_dir(&root)
@@ -75,7 +75,7 @@ fn batch_jobs_keep_their_own_harness_identity() {
     ] });
     let file = root.join("jobs.json");
     std::fs::write(&file, spec.to_string()).unwrap();
-    let output = Command::new(env!("CARGO_BIN_EXE_ree")).args(["run", "--batch"]).arg(&file).current_dir(&root).env("R_INTERFACE_STATE_DIR", root.join("state")).output().unwrap();
+    let output = Command::new(env!("CARGO_BIN_EXE_r-engine")).args(["run", "--batch"]).arg(&file).current_dir(&root).env("R_INTERFACE_STATE_DIR", root.join("state")).output().unwrap();
     assert!(output.status.success(), "{}", String::from_utf8_lossy(&output.stderr));
     let report: serde_json::Value = serde_json::from_slice(&output.stdout).unwrap();
     let line = |index: usize| report["results"][index]["summary"]["output"][0]["message"].as_str().unwrap_or_default().to_string();

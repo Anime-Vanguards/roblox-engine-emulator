@@ -117,7 +117,7 @@ unsafe fn script_source(debug: &ffi::lua_Debug) -> Option<String> {
         return None;
     }
     let source = unsafe { CStr::from_ptr(debug.short_src) }.to_string_lossy();
-    if source == "[C]" || source.starts_with("ree.") || source.starts_with("rur.") || source.contains("prelude") {
+    if source == "[C]" || source.starts_with("r-engine.") || source.starts_with("r-interface.") || source.contains("prelude") {
         return None;
     }
     Some(source.strip_prefix("[string \"").and_then(|inner| inner.strip_suffix("\"]")).unwrap_or(&source).to_string())

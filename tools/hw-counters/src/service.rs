@@ -93,7 +93,7 @@ pub fn run(allowed: Sid) -> Result<(), String> {
     if unsafe { ffi::StartServiceCtrlDispatcherW(table.as_ptr()) } == 0 {
         let error = unsafe { ffi::GetLastError() };
         return Err(if error == ffi::ERROR_FAILED_SERVICE_CONTROLLER_CONNECT {
-            "`service` is what the service manager runs; in a console, run `ree-hw-counters serve`".into()
+            "`service` is what the service manager runs; in a console, run `r-engine-hw-counters serve`".into()
         } else {
             format!("the service manager: error {error}")
         });

@@ -5,7 +5,7 @@
 local HttpService = game:GetService("HttpService")
 
 local function fail(message)
-	error("ree profile try: " .. message, 0)
+	error("r-engine profile try: " .. message, 0)
 end
 
 local function say(kind, fields)

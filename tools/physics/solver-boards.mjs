@@ -15,7 +15,7 @@ function column(row) {
 }
 
 export function compareBoards(legacy, nextgen) {
-	if (!legacy.build || legacy.build !== nextgen.build) throw new Error("The solver boards need the same ree binary.");
+	if (!legacy.build || legacy.build !== nextgen.build) throw new Error("The solver boards need the same r-engine binary.");
 	const cases = new Map(), solvers = {};
 	for (const [index, report] of [legacy, nextgen].entries()) {
 		const name = names[index];
@@ -57,7 +57,7 @@ const YIELD_LINE = /^Board (waits|goes on): /;
 
 export async function pairedBoards(argv, opts) {
 	if (process.env.AV_BOARD_FAST === "0") return pairedBoardsInTurn(argv, opts);
-	const scratch = fs.mkdtempSync(path.join(os.tmpdir(), "ree-solver-boards-"));
+	const scratch = fs.mkdtempSync(path.join(os.tmpdir(), "r-engine-solver-boards-"));
 	const out = opts.out ? path.resolve(opts.out) : !opts.ci && !opts.json ? path.join(here, "solver-boards","v2") : null;
 	const owned = ["--out", "--json", "--solver", "--previous"];
 	const args = argv.filter((arg,i) => !owned.includes(arg) && !owned.includes(argv[i-1]));
@@ -113,7 +113,7 @@ export async function pairedBoards(argv, opts) {
 }
 
 function pairedBoardsInTurn(argv, opts) {
-	const scratch = fs.mkdtempSync(path.join(os.tmpdir(), "ree-solver-boards-"));
+	const scratch = fs.mkdtempSync(path.join(os.tmpdir(), "r-engine-solver-boards-"));
 	const out = opts.out ? path.resolve(opts.out) : !opts.ci && !opts.json ? path.join(here, "solver-boards","v2") : null;
 	const owned = ["--out", "--json", "--solver", "--previous"];
 	const args = argv.filter((arg,i) => !owned.includes(arg) && !owned.includes(argv[i-1]));
@@ -139,7 +139,7 @@ function pairedBoardsInTurn(argv, opts) {
 
 // The comparison's console table, and its files when the boards have an --out directory (or --json).
 function writePaired(board, out, opts) {
-	const lines = ["# Physics solver comparison", "", "ree SHA-256 `" + board.build + "`", "",
+	const lines = ["# Physics solver comparison", "", "r-engine SHA-256 `" + board.build + "`", "",
 		"| Solver | Studio reference | Exact | Within spread | Diverged | Matches B | Branch unconfirmed | Missing capture | Incomplete | Archive unavailable | Other errors |",
 		"| --- | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |"];
 	for (const name of names) {

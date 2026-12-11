@@ -82,7 +82,7 @@ export function inspectBodyHistory(history, visit, selectedId) {
 
 function independentReadings(witness, frames) {
 	if (!witness.bodyStates) {
-		if (!witness.controlReadings?.ph0 || !witness.controlReadings.samples) throw new Error("Independent ree clock samples are missing.");
+		if (!witness.controlReadings?.ph0 || !witness.controlReadings.samples) throw new Error("Independent r-engine clock samples are missing.");
 		return witness.controlReadings;
 	}
 	const id = witness.independentClock.bodyId;

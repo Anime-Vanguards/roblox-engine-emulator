@@ -8,7 +8,7 @@ use crate::{launch::Host, record::run};
 /// The printed lines of a `ree run` of `source` (a harness body) in `context`, and its `missing` members
 fn run_lines(name: &str, context: &str, source: &str) -> (Vec<String>, Vec<String>) {
     let nanos = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_nanos();
-    let dir = std::env::temp_dir().join(format!("ree-audio-{name}-{}-{nanos}", std::process::id()));
+    let dir = std::env::temp_dir().join(format!("r-engine-audio-{name}-{}-{nanos}", std::process::id()));
     std::fs::create_dir_all(dir.join("empty")).unwrap();
     let cache = crate::state_dir(&dir).join("sounds");
     std::fs::create_dir_all(&cache).unwrap();

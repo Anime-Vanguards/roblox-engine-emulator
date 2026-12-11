@@ -139,7 +139,7 @@ fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
 fn write_line(shared: &Shared, text: &str) {
     let mut out = lock(&shared.out);
     if out.write_all(text.as_bytes()).and_then(|()| out.write_all(b"\n")).and_then(|()| out.flush()).is_err() {
-        eprintln!("ree run --batch-stream: the standard output is closed: stopping");
+        eprintln!("r-engine run --batch-stream: the standard output is closed: stopping");
         std::process::exit(1);
     }
 }
@@ -205,7 +205,7 @@ fn serve<I: BufRead>(input: impl FnOnce() -> I + Send + 'static, out: Box<dyn Wr
 
     let reader = {
         let shared = shared.clone();
-        std::thread::Builder::new().name("ree-stream-input".into()).spawn(move || read_jobs(&shared, input()))
+        std::thread::Builder::new().name("r-engine-stream-input".into()).spawn(move || read_jobs(&shared, input()))
     };
     let reader = match reader {
         Ok(reader) => reader,
@@ -230,7 +230,7 @@ fn serve<I: BufRead>(input: impl FnOnce() -> I + Send + 'static, out: Box<dyn Wr
     let spawn = |index: usize| -> std::io::Result<()> {
         let (shared, exits, repo, name) = (shared.clone(), exits.clone(), host.repo.clone(), host.name);
         std::thread::Builder::new()
-            .name(format!("ree-batch-{index}"))
+            .name(format!("r-engine-batch-{index}"))
             .stack_size(64 << 20)
             .spawn(move || {
                 let mut exit = Exit { index, panicked: true, exits };
@@ -276,7 +276,7 @@ fn read_jobs(shared: &Shared, input: impl BufRead) {
         let text = match text {
             Ok(text) => text,
             Err(error) => {
-                eprintln!("ree run --batch-stream: the standard input: {error}");
+                eprintln!("r-engine run --batch-stream: the standard input: {error}");
                 break;
             }
         };
@@ -396,7 +396,7 @@ fn run_as_batch(job: &Job) -> String {
         return failed(Some(&job.id), 2, started, error);
     }
     let ran = (|| -> Result<BatchResult, String> {
-        let exe = std::env::current_exe().map_err(|error| format!("ree's own path: {error}"))?;
+        let exe = std::env::current_exe().map_err(|error| format!("r-engine's own path: {error}"))?;
         let mut command = std::process::Command::new(exe);
         command.args(["run", "--batch", "-"]).stdin(std::process::Stdio::piped()).stdout(std::process::Stdio::piped()).stderr(std::process::Stdio::inherit());
         for (name, value) in &job.env_overrides {
@@ -408,19 +408,19 @@ fn run_as_batch(job: &Job) -> String {
         // (the old path's physics threads: one, unless the job asked for more)
         command.env("RAYON_NUM_THREADS", job.max_threads.unwrap_or(1).to_string());
         let spec = serde_json::json!({ "workers": 1, "jobs": [{ "id": job.id, "args": job.args, "harness": job.harness, "dependencies": job.dependencies }] });
-        let mut child = command.spawn().map_err(|error| format!("cannot start ree run --batch: {error}"))?;
+        let mut child = command.spawn().map_err(|error| format!("cannot start r-engine run --batch: {error}"))?;
         let written = child.stdin.take().map(|mut input| input.write_all(spec.to_string().as_bytes()));
-        let output = child.wait_with_output().map_err(|error| format!("ree run --batch: {error}"))?;
+        let output = child.wait_with_output().map_err(|error| format!("r-engine run --batch: {error}"))?;
         if let Some(Err(error)) = written {
-            return Err(format!("ree run --batch: its input: {error}"));
+            return Err(format!("r-engine run --batch: its input: {error}"));
         }
         if !output.status.success() {
-            return Err(format!("ree run --batch exited with {}", output.status));
+            return Err(format!("r-engine run --batch exited with {}", output.status));
         }
-        let text = String::from_utf8(output.stdout).map_err(|_| "ree run --batch wrote no text".to_string())?;
+        let text = String::from_utf8(output.stdout).map_err(|_| "r-engine run --batch wrote no text".to_string())?;
         let last = text.lines().rev().find(|line| !line.trim().is_empty()).unwrap_or("");
-        let batch: Batch = serde_json::from_str(last).map_err(|error| format!("ree run --batch's result: {error}"))?;
-        batch.results.into_iter().next().ok_or_else(|| "ree run --batch gave no result".to_string())
+        let batch: Batch = serde_json::from_str(last).map_err(|error| format!("r-engine run --batch's result: {error}"))?;
+        batch.results.into_iter().next().ok_or_else(|| "r-engine run --batch gave no result".to_string())
     })();
     let wall = started.elapsed().as_secs_f64();
     match ran {

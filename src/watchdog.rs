@@ -386,7 +386,7 @@ impl ScriptTimeout {
         registry.watches.push(Arc::downgrade(&watch));
         match &registry.thread {
             Some(thread) => thread.unpark(),
-            None => registry.thread = std::thread::Builder::new().name("ree-script-timeout".into()).spawn(watchdog).ok().map(|handle| handle.thread().clone()),
+            None => registry.thread = std::thread::Builder::new().name("r-engine-script-timeout".into()).spawn(watchdog).ok().map(|handle| handle.thread().clone()),
         }
         Some(ScriptTimeout(watch))
     }
@@ -881,7 +881,7 @@ pub unsafe fn check(state: *mut lua_State) {
                 watch.host_timeouts.fetch_add(1, Ordering::Relaxed);
             }
             let place = script_stack(state);
-            crate::output::diagnostic(&format!("ree: script timeout {count} at {place}"));
+            crate::output::diagnostic(&format!("r-engine: script timeout {count} at {place}"));
             if watch.stop_after > 0 && count >= watch.stop_after {
                 *watch.last.lock().unwrap_or_else(|poison| poison.into_inner()) = place;
                 watch.stopped.store(true, Ordering::Relaxed);
@@ -1072,7 +1072,7 @@ fn in_engine_luau(state: *mut lua_State) -> bool {
         if mlua::ffi::lua_getinfo(state, 0, c"s".as_ptr(), &mut debug) == 0 || debug.source.is_null() {
             return false;
         }
-        CStr::from_ptr(debug.source).to_bytes().starts_with(b"=rur.")
+        CStr::from_ptr(debug.source).to_bytes().starts_with(b"=r-interface.")
     }
 }
 
@@ -1103,7 +1103,7 @@ fn caller_is_script(state: *mut lua_State) -> bool {
         if mlua::ffi::lua_getinfo(state, 1, c"sl".as_ptr(), &mut debug) == 0 || debug.currentline <= 0 || debug.source.is_null() {
             return false;
         }
-        !CStr::from_ptr(debug.source).to_bytes().starts_with(b"=rur.")
+        !CStr::from_ptr(debug.source).to_bytes().starts_with(b"=r-interface.")
     }
 }
 
@@ -1205,10 +1205,10 @@ pub fn cap_run(command: &str, cap: f64, seconds: f64, started: Instant) {
         return;
     }
     let message = format!(
-        "ree {command}: wall-clock cap reached after {cap:.0} s (the run asked for {seconds} virtual seconds; --max-wall-seconds or R_ENGINE_MAX_WALL_SECONDS sets the cap, 0 turns it off); the run did not finish"
+        "r-engine {command}: wall-clock cap reached after {cap:.0} s (the run asked for {seconds} virtual seconds; --max-wall-seconds or R_ENGINE_MAX_WALL_SECONDS sets the cap, 0 turns it off); the run did not finish"
     );
     let Some(deadline) = cap_deadline(started, cap) else { return };
-    let _ = std::thread::Builder::new().name("ree-wall-cap".into()).spawn(move || {
+    let _ = std::thread::Builder::new().name("r-engine-wall-cap".into()).spawn(move || {
         loop {
             let now = Instant::now();
             if now >= deadline {
@@ -1336,7 +1336,7 @@ mod platform {
 
     pub fn watch_parent(command: &str) {
         let Some(parent) = parent_id().filter(|&pid| pid != 0) else { return };
-        let message = format!("ree {command}: its parent process (pid {parent}) is gone; exiting");
+        let message = format!("r-engine {command}: its parent process (pid {parent}) is gone; exiting");
         let handle = unsafe { OpenProcess(SYNCHRONIZE | PROCESS_QUERY_LIMITED_INFORMATION, 0, parent) };
         if handle.is_null() {
             // no such process: the parent ended before this one looked (access denied: one we may not watch)
@@ -1355,7 +1355,7 @@ mod platform {
             }
         }
         let handle = handle as usize;
-        let _ = std::thread::Builder::new().name("ree-parent-watch".into()).spawn(move || {
+        let _ = std::thread::Builder::new().name("r-engine-parent-watch".into()).spawn(move || {
             if unsafe { WaitForSingleObject(handle as *mut c_void, INFINITE) } == WAIT_OBJECT_0 {
                 super::terminate(&message, super::EXIT_ORPHANED);
             }
@@ -1370,8 +1370,8 @@ mod platform {
         if parent <= 1 {
             return;
         }
-        let message = format!("ree {command}: its parent process (pid {parent}) is gone; exiting");
-        let _ = std::thread::Builder::new().name("ree-parent-watch".into()).spawn(move || {
+        let message = format!("r-engine {command}: its parent process (pid {parent}) is gone; exiting");
+        let _ = std::thread::Builder::new().name("r-engine-parent-watch".into()).spawn(move || {
             loop {
                 std::thread::sleep(std::time::Duration::from_millis(500));
                 if std::os::unix::process::parent_id() != parent {

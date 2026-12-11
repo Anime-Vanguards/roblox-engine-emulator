@@ -3,7 +3,7 @@
 //! closing row add up to the measured work.
 use crate::common::Temp;
 use crate::fixture::parse_json;
-use ree_profile_view::{
+use r_engine_profile_view::{
     app::App,
     cli,
     issues::{Issue, Severity},
@@ -376,7 +376,7 @@ fn fixture(series: &[(&str, WorkByFrame)], fps: f64) -> Value {
     let seconds = frames as f64 / fps;
     let mut p = parse_json(&format!(
         r#"{{
-            "version": 2, "tool": "ree", "kinds": ["work", "timeline"],
+            "version": 2, "tool": "r-engine", "kinds": ["work", "timeline"],
             "run": {{"command": "run", "status": "ok", "frames": {frames}, "seconds": {seconds:?}, "fps": {fps:?}}},
             "phases": ["startup", "steady"],
             "scope": {{"phases": ["steady"], "game_self_ms": {total_ms:?}, "harness_self_ms": 0}},
@@ -650,14 +650,14 @@ fn comparison_refinalization_keeps_the_complete_edit_bound() {
     let folder = temp.path().join("comparison");
     std::fs::write(
         folder.join("compare.json"),
-        r#"{"format":"ree-what-if","baseline":"base","variants":[{"name":"base","slug":"base"}],"sizes":[1],"runs":[{"variant":"base","size":1,"status":"ok","profile":"."}]}"#,
+        r#"{"format":"r-engine-what-if","baseline":"base","variants":[{"name":"base","slug":"base"}],"sizes":[1],"runs":[{"variant":"base","size":1,"status":"ok","profile":"."}]}"#,
     )
     .unwrap();
     let app = cli::open(&[folder.join("compare.json")], ThemeKind::Dark).unwrap();
     let mut issues = found(&app);
     // Re-finalizing must not forget that the sort edit's bound can exceed Compare's recorded part.
     for _ in 0..3 {
-        ree_profile_view::issues::finish(&mut issues);
+        r_engine_profile_view::issues::finish(&mut issues);
     }
     // The sort edit could save up to 0.8 ms, more than Compare's 0.6, so no issue can claim to save the most
     let strongest: Vec<_> = issues.iter().filter(|issue| issue.advice.contains("nothing elsewhere")).collect();
@@ -864,7 +864,7 @@ fn calling_lines_accept_the_parallel_array_and_earlier_seventh_elements() {
         let issues = found(app);
         let sort = of_kind(&issues, "sort calls");
         close(sort.ms.unwrap(), 0.5);
-        assert_eq!(sort.target, ree_profile_view::issues::Target::Line(0, 10));
+        assert_eq!(sort.target, r_engine_profile_view::issues::Target::Line(0, 10));
     }
 }
 
@@ -912,7 +912,7 @@ fn an_unlisted_larger_rate_prevents_the_strongest_saving_claim() {
     close(function(&issues, "Event").ms.unwrap(), 0.03);
     assert!(issues.iter().all(|issue| !issue.title.starts_with("Quiet ")));
     for _ in 0..3 {
-        ree_profile_view::issues::finish(&mut issues);
+        r_engine_profile_view::issues::finish(&mut issues);
         assert!(issues.iter().all(|issue| !issue.advice.contains("nothing elsewhere")));
     }
     accounts(&app, &issues);

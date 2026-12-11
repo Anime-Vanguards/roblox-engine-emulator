@@ -5,7 +5,7 @@ import {
 	angularImpulse, linearizePivot, replayStep, compareStep, replaySteps, parseArgs, jv, forceLaw,
 	compareStudio, replayedSolve, studioPair,
 } from "./replay.mjs";
-import { parseReeTrace } from "./solve-diff.mjs";
+import { parseREngineTrace } from "./solve-diff.mjs";
 
 // A trace step around a synthetic replay input, numbers written as trace.rs `exact` writes them.
 const exact = x => (Number.isFinite(x) ? x : Number.isNaN(x) ? "NaN" : x > 0 ? "Infinity" : "-Infinity");
@@ -320,7 +320,7 @@ test("a replayed solve is compared with Studio's paired solve as solve-diff comp
 	traced.bodies = 1;
 	traced.constraints = 1;
 	traced.rows = { linear: 1, angular: 0, unilateral: 0 };
-	const [own] = parseReeTrace(JSON.stringify(traced));
+	const [own] = parseREngineTrace(JSON.stringify(traced));
 	// Studio's solve as parseStudioTrace gives it: the same numbers, its own position stage and end correction.
 	const studio = JSON.parse(JSON.stringify({ ...own, solve: 3, position: { inertialAfter: 9 }, end: { ...own.end, maxCorr: 5 } }));
 	const result = replayStep(traced);
@@ -329,8 +329,8 @@ test("a replayed solve is compared with Studio's paired solve as solve-diff comp
 	assert.equal(same.studio, "3:0");
 	assert.equal(same.its.length, result.its.length);
 	assert.equal(same.its[0].alAfter.replay, result.its[0].obj.alAfter);
-	assert.equal(studioPair([studio], parseReeTrace(JSON.stringify(traced)), traced), studio);
-	assert.equal(studioPair([{ ...studio, frame: 2 }], parseReeTrace(JSON.stringify(traced)), traced), null);
+	assert.equal(studioPair([studio], parseREngineTrace(JSON.stringify(traced)), traced), studio);
+	assert.equal(studioPair([{ ...studio, frame: 2 }], parseREngineTrace(JSON.stringify(traced)), traced), null);
 
 	// Studio's AL term after iteration 0's Newton step differs: that is the stage named.
 	studio.its[0].alAfter = result.its[0].obj.alAfter * (1 + 1e-4) + 1e-6;

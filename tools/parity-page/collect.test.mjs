@@ -20,7 +20,7 @@ const row = (name, status, storage = 'repository') => ({ name, status, reference
 const board = (solver, studio) => ({ solver, studio, rows: [row('drop/cube', 'exact'), row('drop/ball', 'diverged'), row('drop/big', 'exact', 'local archive')] });
 
 function layout(files) {
-	const dir = mkdtempSync(join(tmpdir(), 'ree-parity-collect-'));
+	const dir = mkdtempSync(join(tmpdir(), 'r-engine-parity-collect-'));
 	for (const [rel, body] of Object.entries(files)) {
 		mkdirSync(join(dir, rel, '..'), { recursive: true });
 		writeFileSync(join(dir, rel), JSON.stringify(body));
@@ -91,7 +91,7 @@ test('a missed scenario is a small bar of its frames before it diverges, or that
 		{ name: 'bare', note: 'diverged' },
 	]);
 	assert.equal(category.groups[0].failing[0].path, 'tools/physics/scenarios/chaos/chain.luau');
-	const data = { schema: 1, engine: 'ree', repo: 'owner/roblox-engine-emulator', commit: '0'.repeat(40), version: null, measured: '2026-12-03T00:00:00Z', categories: [category] };
+	const data = { schema: 1, engine: 'r-engine', repo: 'owner/r-engine', commit: '0'.repeat(40), version: null, measured: '2026-12-03T00:00:00Z', categories: [category] };
 	assert.deepEqual(validate(data), []);
 	const html = renderSite(data).find((p) => p.dir === 'physics-nextgen/chaos/').html;
 	assert.match(html, /<span class="name">chain<\/span><span class="bar critical"[^>]*><span style="width:4\.93%"><\/span><\/span><span class="share">4\.9%<\/span><span class="count">7 \/ 142<\/span>/);
@@ -222,9 +222,9 @@ test('every probe is a case with its results: the ones that differ with their co
 		arg_checks: { lines: ['x'], differ: [] },
 		errors: { lines: ['e1', 'e2'], differ: [[0, null], [1, null]] },
 	});
-	const data = { schema: 1, engine: 'ree', repo: 'o/r', commit: 'c', measured: 'm', categories: [{ id: 'scripts', name: 'Script API', match: 'm', roblox: 'r', groups: [made.group] }] };
+	const data = { schema: 1, engine: 'r-engine', repo: 'o/r', commit: 'c', measured: 'm', categories: [{ id: 'scripts', name: 'Script API', match: 'm', roblox: 'r', groups: [made.group] }] };
 	assert.deepEqual(validate(data), []);
-	assert.deepEqual(validateResults(data, { schema: 1, engine: 'ree', commit: 'c', categories: { scripts: { Client: made.results } } }), []);
+	assert.deepEqual(validateResults(data, { schema: 1, engine: 'r-engine', commit: 'c', categories: { scripts: { Client: made.results } } }), []);
 	// (loopback probes live in their own folder)
 	assert.equal(probeGroup('loopback', 'Client and server', [probe('character_placement', ['a'], [])]).group.passing[0].path, 'tools/parity/probes/loopback/character_placement.luau');
 });
@@ -312,7 +312,7 @@ test('the corpus workflow checks out everything collect.mjs --nextgen reads', ()
 	});
 	const tracked = spawnSync('git', ['ls-files', '-z'], { cwd: root, encoding: 'utf8', maxBuffer: 1 << 28 });
 	assert.equal(tracked.status, 0, tracked.stderr);
-	const sparse = mkdtempSync(join(tmpdir(), 'ree-parity-sparse-'));
+	const sparse = mkdtempSync(join(tmpdir(), 'r-engine-parity-sparse-'));
 	const net = networkingRows();
 	const records = layout({
 		'probes-client.json': [probe('arg_checks', ['x'], []), ...net.client],
@@ -386,7 +386,7 @@ if (args[0] === 'run' && args[1] === 'list') {
 `;
 
 test('the published page is CI\'s parity-page artifact for the commit, and the live page only without one', async () => {
-	const dir = mkdtempSync(join(tmpdir(), 'ree-parity-published-test-'));
+	const dir = mkdtempSync(join(tmpdir(), 'r-engine-parity-published-test-'));
 	const fake = join(dir, 'gh.mjs');
 	writeFileSync(fake, FAKE_GH);
 	const env = { ...process.env, PARITY_PAGE_GH: JSON.stringify([process.execPath, fake]), FAKE_GH_LOG: join(dir, 'gh.log') };
@@ -451,7 +451,7 @@ function networkingRows(missing = {}) {
 			const paired = probe.startsWith('loopback/');
 			const name = paired ? probe.slice('loopback/'.length) : probe;
 			for (const set of paired ? ['loopback'] : ['client', 'server']) {
-				const differ = Array.from({ length: missing[`${set}:${name}`] ?? 0 }, (_, index) => [index, index === 0 ? null : `${name} ${index} ree`]);
+				const differ = Array.from({ length: missing[`${set}:${name}`] ?? 0 }, (_, index) => [index, index === 0 ? null : `${name} ${index} r-engine`]);
 				const lines = Array.from({ length: 10 }, (_, index) => `${name} ${index}`);
 				rows[set].push({ name, total: lines.length, missing: differ.length, lines, differ });
 			}
@@ -497,15 +497,15 @@ test('Networking: one case a probe, in the listed groups, a side that differs fa
 		['Encoding', 'json', 18, 20],
 	]);
 	assert.equal(some.groups.find((g) => g.name === 'Remote calls and timing').failing[0].path, 'tools/parity/probes/remote_call_order.luau');
-	const data = { schema: 1, engine: 'ree', repo: 'owner/roblox-engine-emulator', commit: '0'.repeat(40), version: null, measured: '2026-12-04T00:00:00Z', categories: [some] };
+	const data = { schema: 1, engine: 'r-engine', repo: 'owner/r-engine', commit: '0'.repeat(40), version: null, measured: '2026-12-04T00:00:00Z', categories: [some] };
 	assert.deepEqual(validate(data), []);
 	// (results: a probes/ probe's client lines, then its server lines, each named by its side; a paired probe's as they are)
 	const calls = made.results['Remote calls and timing'].remote_call_order;
 	assert.equal(calls.lines.length, 20);
 	assert.deepEqual([calls.lines[0], calls.lines[10]], ['client: remote_call_order 0', 'server: remote_call_order 0']);
-	assert.deepEqual(calls.differ, [[0, null], [10, null], [11, 'server: remote_call_order 1 ree'], [12, 'server: remote_call_order 2 ree'], [13, 'server: remote_call_order 3 ree']]);
-	assert.deepEqual(made.results['Remote arguments']['loopback/remote_values'].differ, [[0, null], [1, 'remote_values 1 ree'], [2, 'remote_values 2 ree']]);
-	assert.deepEqual(validateResults(data, { schema: 1, engine: 'ree', commit: data.commit, categories: { networking: made.results } }), []);
+	assert.deepEqual(calls.differ, [[0, null], [10, null], [11, 'server: remote_call_order 1 r-engine'], [12, 'server: remote_call_order 2 r-engine'], [13, 'server: remote_call_order 3 r-engine']]);
+	assert.deepEqual(made.results['Remote arguments']['loopback/remote_values'].differ, [[0, null], [1, 'remote_values 1 r-engine'], [2, 'remote_values 2 r-engine']]);
+	assert.deepEqual(validateResults(data, { schema: 1, engine: 'r-engine', commit: data.commit, categories: { networking: made.results } }), []);
 });
 
 test('Networking fails on a listed probe with no record', () => {

@@ -412,5 +412,5 @@ export function ledgerMarkdown(windows, { start = START, exactOrWithin = null } 
 export function trainHome(resultsDir, explicit = null, env = process.env) {
 	if (explicit) return explicit;
 	if (env.AV_MERGE_TRAIN_HOME) return env.AV_MERGE_TRAIN_HOME;
-	return path.resolve(resultsDir, "..", "..", "merge-train", "ree");
+	return path.resolve(resultsDir, "..", "..", "merge-train", "r-engine");
 }

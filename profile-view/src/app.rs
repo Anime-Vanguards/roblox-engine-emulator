@@ -447,8 +447,8 @@ impl App {
     pub fn set_view(&mut self, view: View) {
         if !self.available(view) {
             self.status = match view {
-                View::Diff => "Diff needs two profiles: ree profile view <before> <after>".into(),
-                View::Compare => "Compare needs a comparison: a folder with compare.json (ree profile try)".into(),
+                View::Diff => "Diff needs two profiles: r-engine profile view <before> <after>".into(),
+                View::Compare => "Compare needs a comparison: a folder with compare.json (r-engine profile try)".into(),
                 _ => "no profile loaded".into(),
             };
             return;

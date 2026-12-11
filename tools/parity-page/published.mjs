@@ -32,7 +32,7 @@ function fromArtifact(sha, out) {
 	const { runs, why } = ciRuns(sha);
 	if (!runs.length) return why ?? `no successful CI run on ${sha}`;
 	for (const id of runs) {
-		const dir = mkdtempSync(join(tmpdir(), 'ree-parity-published-'));
+		const dir = mkdtempSync(join(tmpdir(), 'r-engine-parity-published-'));
 		try {
 			const got = gh(['run', 'download', id, '--name', 'parity-page', '--dir', dir]);
 			if (got.status !== 0 || !existsSync(join(dir, 'parity.json'))) continue;

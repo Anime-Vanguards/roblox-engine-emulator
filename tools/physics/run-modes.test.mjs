@@ -217,13 +217,13 @@ test("boardMovers ranks regressions worst-first and improvements best-first, and
 test("topPerfRows prioritizes flagged rows then slowest ratios/ms, and sweepTable caps movers when maxMovers is given", () => {
 	const ok = { status: "comparable" };
 	const perfRows = [
-		{ name: "p/fast", perf: { ratio: 0.1, reeMs: 5, host: ok } },
-		{ name: "p/slow1", perf: { ratio: 0.9, reeMs: 50, host: ok } },
-		{ name: "p/flag", perf: { ratio: 0.2, reeMs: 10, host: { status: "heavy-load", cpuBusyRange: [70, 92] } } },
-		{ name: "p/slow2", perf: { ratio: 0.7, reeMs: 40, host: ok } },
-		{ name: "p/slow3", perf: { ratio: 0.5, reeMs: 30, host: ok } },
-		{ name: "p/slow4", perf: { ratio: 0.4, reeMs: 20, host: ok } },
-		{ name: "p/slow5", perf: { ratio: 0.3, reeMs: 15, host: ok } },
+		{ name: "p/fast", perf: { ratio: 0.1, rEngineMs: 5, host: ok } },
+		{ name: "p/slow1", perf: { ratio: 0.9, rEngineMs: 50, host: ok } },
+		{ name: "p/flag", perf: { ratio: 0.2, rEngineMs: 10, host: { status: "heavy-load", cpuBusyRange: [70, 92] } } },
+		{ name: "p/slow2", perf: { ratio: 0.7, rEngineMs: 40, host: ok } },
+		{ name: "p/slow3", perf: { ratio: 0.5, rEngineMs: 30, host: ok } },
+		{ name: "p/slow4", perf: { ratio: 0.4, rEngineMs: 20, host: ok } },
+		{ name: "p/slow5", perf: { ratio: 0.3, rEngineMs: 15, host: ok } },
 	];
 	assert.deepEqual(topPerfRows(perfRows, 5).map(r => r.name), ["p/flag", "p/slow1", "p/slow2", "p/slow3", "p/slow4"]);
 
@@ -238,8 +238,8 @@ test("topPerfRows prioritizes flagged rows then slowest ratios/ms, and sweepTabl
 
 test("compact board mode leaves scoreboard.json, scoreboard.index.json and scoreboard.md identical, writes board.txt, and stays compatible with clusters/land-check/regressions/both", (t) => {
 	const here = path.dirname(fileURLToPath(import.meta.url));
-	const ree = process.env.R_ENGINE_BIN || path.join(here, "../../target/release", process.platform === "win32" ? "ree.exe" : "ree");
-	if (!fs.existsSync(ree)) return t.skip("set R_ENGINE_BIN to a built ree");
+	const rEngine = process.env.R_ENGINE_BIN || path.join(here, "../../target/release", process.platform === "win32" ? "r-engine.exe" : "r-engine");
+	if (!fs.existsSync(rEngine)) return t.skip("set R_ENGINE_BIN to a built r-engine");
 	const names = ["drop/block-flat-low", "events/touch-mute", "shapes/cylinder-on-cylinder"];
 	const dir = fs.mkdtempSync(path.join(os.tmpdir(), "compact-board-e2e-"));
 	try {
@@ -247,7 +247,7 @@ test("compact board mode leaves scoreboard.json, scoreboard.index.json and score
 		const stripMtime = raw => { const o = JSON.parse(raw); delete o.scoreboard.mtimeMs; return JSON.stringify(o); };
 		const runArm = (arm, extraArgs, extraEnv) => {
 			const outDir = path.join(dir, arm);
-			const res = spawnSync(process.execPath, [path.join(here, "run.mjs"), "run", "--fg", "--solver", "nextgen", ...names, "--ree", ree, "--out", outDir, ...extraArgs],
+			const res = spawnSync(process.execPath, [path.join(here, "run.mjs"), "run", "--fg", "--solver", "nextgen", ...names, "--r-engine", rEngine, "--out", outDir, ...extraArgs],
 				{ encoding: "utf8", env: { ...env, AV_SCORE_CACHE: "0", ...extraEnv } });
 			assert.equal(res.status, 0, res.stdout + res.stderr);
 			return {
@@ -283,9 +283,9 @@ test("compact board mode leaves scoreboard.json, scoreboard.index.json and score
 
 		// --solver both keeps every scoreboard JSON identical and ends with the nextgen comparison row.
 		const bothCompact = path.join(dir, "both-compact"), bothOff = path.join(dir, "both-off");
-		const b1 = spawnSync(process.execPath, [path.join(here, "run.mjs"), "run", "--fg", "--solver", "both", ...names, "--ree", ree, "--out", bothCompact],
+		const b1 = spawnSync(process.execPath, [path.join(here, "run.mjs"), "run", "--fg", "--solver", "both", ...names, "--r-engine", rEngine, "--out", bothCompact],
 			{ encoding: "utf8", env: { ...env, AV_SCORE_CACHE: "0" } });
-		const b2 = spawnSync(process.execPath, [path.join(here, "run.mjs"), "run", "--fg", "--solver", "both", ...names, "--ree", ree, "--out", bothOff],
+		const b2 = spawnSync(process.execPath, [path.join(here, "run.mjs"), "run", "--fg", "--solver", "both", ...names, "--r-engine", rEngine, "--out", bothOff],
 			{ encoding: "utf8", env: { ...env, AV_SCORE_CACHE: "0", AV_COMPACT_BOARD: "0" } });
 		assert.equal(b1.status, 0, b1.stdout + b1.stderr);
 		assert.equal(b2.status, 0, b2.stdout + b2.stderr);

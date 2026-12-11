@@ -234,7 +234,7 @@ pub struct Allocations {
 /// hold (lua/raw.rs push_instance). A client keeps a cache like it in its Luau heap too (an Instance a script holds is a 48-byte
 /// userdata in both), but its table grows in rare large steps where ree's grows a slot at a time: memory a script's
 /// collectgarbage("count") sees, booked here apart from what the script's own code allocates.
-pub const ENGINE_CACHE: &str = "table storage: ree's Instance cache";
+pub const ENGINE_CACHE: &str = "table storage: r-engine's Instance cache";
 
 /// Runs `body` with the allocations it makes booked as the engine's own bookkeeping ([`ENGINE_CACHE`]).
 #[inline]

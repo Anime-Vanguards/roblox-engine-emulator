@@ -33,7 +33,7 @@ static DIRS: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0)
 fn scratch(name: &str) -> PathBuf {
     let unique = DIRS.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
     let nanos = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_nanos();
-    let dir = std::env::temp_dir().join(format!("ree-sound-log-{name}-{}-{nanos}-{unique}", std::process::id()));
+    let dir = std::env::temp_dir().join(format!("r-engine-sound-log-{name}-{}-{nanos}-{unique}", std::process::id()));
     std::fs::create_dir_all(dir.join("empty")).unwrap();
     let cache = crate::state_dir(&dir).join("sounds");
     std::fs::create_dir_all(&cache).unwrap();

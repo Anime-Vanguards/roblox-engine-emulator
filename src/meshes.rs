@@ -754,7 +754,7 @@ impl Mesh {
 
     /// A mesh from a decoded FileMesh: its first LOD's faces over every file vertex.
     #[cfg(feature = "meshes")]
-    fn from_file(file: &ror_mesh::Mesh) -> Mesh {
+    fn from_file(file: &r_object_mesh::Mesh) -> Mesh {
         let mut mesh = Mesh::default();
         let count = file.positions.len();
         for index in 0..count {
@@ -1368,7 +1368,7 @@ fn load_asset(engine: &Engine, uri: &str) -> Result<Arc<Mesh>, String> {
         }
     }
     let bytes = std::fs::read(&path).map_err(|error| format!("{}: {error}", path.display()))?;
-    let file = ror_mesh::decode_mesh(&bytes).map_err(|error| format!("{uri}: {error}"))?;
+    let file = r_object_mesh::decode_mesh(&bytes).map_err(|error| format!("{uri}: {error}"))?;
     let mesh = crate::alloc::long_lived(|| Arc::new(Mesh::from_file(&file)));
     if let Some(stamp) = stamp {
         let cache = KEPT_ASSETS.get_or_init(Default::default);

@@ -833,7 +833,7 @@ impl PhysicsPool {
         while count < target {
             let id = count;
             let spawned = std::thread::Builder::new()
-                .name(format!("ree-phys-{id}"))
+                .name(format!("r-engine-phys-{id}"))
                 .stack_size(1024 * 1024)
                 .spawn(move || self.worker_loop(id));
             if spawned.is_err() {

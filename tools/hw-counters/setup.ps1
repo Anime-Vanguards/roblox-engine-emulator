@@ -69,7 +69,7 @@ $ErrorActionPreference = 'Stop'
 foreach ($module in 'Microsoft.PowerShell.Management', 'Microsoft.PowerShell.Utility', 'Microsoft.PowerShell.Security') {
     Import-Module ([System.IO.Path]::Combine($PSHOME, 'Modules', $module, "$module.psd1"))
 }
-$name = 'ree-hw-counters'
+$name = 'r-engine-hw-counters'
 # Windows' own service tool, by its full path; the Program Files folder from Windows, not from an environment variable
 $sc = [System.IO.Path]::Combine([Environment]::SystemDirectory, 'sc.exe')
 $programFiles = [Environment]::GetFolderPath('ProgramFiles')
@@ -99,9 +99,9 @@ function Format-Quoted([string]$Text) {
 # from a script block, where an exit would close the shell, so the code is left for the shell's user to read)
 function Format-Guarded([string]$Hash, [string]$Arguments) {
     $path = Format-Quoted $scriptPath
-    $readFile = "`$reeSetup = [IO.File]::ReadAllBytes($path)"
-    $hashOfFile = "[BitConverter]::ToString([Security.Cryptography.SHA256]::Create().ComputeHash(`$reeSetup)).Replace('-','')"
-    $runChecked = "& ([ScriptBlock]::Create([Text.Encoding]::UTF8.GetString(`$reeSetup))) -ScriptPath $path $Arguments"
+    $readFile = "`$rEngineSetup = [IO.File]::ReadAllBytes($path)"
+    $hashOfFile = "[BitConverter]::ToString([Security.Cryptography.SHA256]::Create().ComputeHash(`$rEngineSetup)).Replace('-','')"
+    $runChecked = "& ([ScriptBlock]::Create([Text.Encoding]::UTF8.GetString(`$rEngineSetup))) -ScriptPath $path $Arguments"
     $refuseChanged = "'setup.ps1 is not the one that printed this: run step 1 again'; `$global:LASTEXITCODE = 1"
     $reportUnreadable = "'could not run setup.ps1: ' + `$_.Exception.Message; `$global:LASTEXITCODE = 1"
     return "`$global:LASTEXITCODE = 1; try { $readFile; if ($hashOfFile -eq '$Hash') { $runChecked } else { $refuseChanged } } catch { $reportUnreadable }"
@@ -198,7 +198,7 @@ function Remove-CounterService {
         try {
             $existing.WaitForStatus('Stopped', [TimeSpan]::FromSeconds(30))
         } catch {
-            throw 'the old service did not stop within 30 s: it may still be serving a client (a ree run with --profile hw), or another program may have its exe open. End those and run this again; the old service was not deleted or replaced'
+            throw 'the old service did not stop within 30 s: it may still be serving a client (a r-engine run with --profile hw), or another program may have its exe open. End those and run this again; the old service was not deleted or replaced'
         }
     }
     $deleted = (& $sc delete $name) -join ' '
@@ -207,7 +207,7 @@ function Remove-CounterService {
     if ($code -ne 0 -and $code -ne 1072) { throw "deleting the old service failed ($code): $deleted" }
     for ($i = 0; $i -lt 100 -and (Get-Service -Name $name -ErrorAction SilentlyContinue); $i++) { Start-Sleep -Milliseconds 100 }
     if (Get-Service -Name $name -ErrorAction SilentlyContinue) {
-        throw 'the old service is marked for deletion, but something still holds it open: the Services console, Event Viewer or Task Manager''s Services tab, or a client starting it again (a ree run with --profile hw). Close those, end the run, and run this again'
+        throw 'the old service is marked for deletion, but something still holds it open: the Services console, Event Viewer or Task Manager''s Services tab, or a client starting it again (a r-engine run with --profile hw). Close those, end the run, and run this again'
     }
 }
 
@@ -295,8 +295,8 @@ function Invoke-Install {
     if ((Get-Sha256 ([System.IO.File]::ReadAllBytes($exe))) -ne $Sha256.ToUpperInvariant()) { throw "$exe is not the build step 1 hashed" }
     Write-Host "Installed the build as $exe (SHA-256 $($Sha256.ToUpperInvariant()), as step 1 printed; owned by Administrators)."
 
-    New-Service -Name $name -BinaryPathName ('"' + $exe + '" service --allow ' + $sid) -DisplayName 'ree hardware counters' -StartupType Manual `
-        -Description "Counts CPU hardware events (instructions, cycles, cycles stalled on loads, cache misses outstanding, branch mispredictions) for ree's --profile hw, for processes of $account and only for their own threads. Starts on demand, stops itself when idle." | Out-Null
+    New-Service -Name $name -BinaryPathName ('"' + $exe + '" service --allow ' + $sid) -DisplayName 'r-engine hardware counters' -StartupType Manual `
+        -Description "Counts CPU hardware events (instructions, cycles, cycles stalled on loads, cache misses outstanding, branch mispredictions) for r-engine's --profile hw, for processes of $account and only for their own threads. Starts on demand, stops itself when idle." | Out-Null
     # LocalSystem with only the profiling right (and folder traversal)
     $limited = 'SeSystemProfilePrivilege/SeChangeNotifyPrivilege'
     & $sc privs $name $limited | Out-Null
@@ -344,7 +344,7 @@ function Invoke-Install {
     Write-Host ''
     if ($code -eq 0) {
         Write-Host "Done. Processes of $account now read the CPU's counters through the service:"
-        Write-Host '  ree run|record ... --profile hw [--profile-counters a,b]   (docs/cli.md "Hardware counters")'
+        Write-Host '  r-engine run|record ... --profile hw [--profile-counters a,b]   (docs/cli.md "Hardware counters")'
     } elseif ($code -eq 1) {
         Write-Host 'Installed, but some counters did not count what their names say (above): the profile reports them as they are.'
     } else {

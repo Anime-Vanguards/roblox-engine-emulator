@@ -3,7 +3,7 @@
 //! ([`Engine::teardown`]), so a process can run many in turn.
 //!
 //! ```no_run
-//! use roblox_engine_emulator::{Emulator, Engine, Options, mount::ProjectSpec};
+//! use r_engine::{Emulator, Engine, Options, mount::ProjectSpec};
 //! let engine = Engine::new(Options { mode: "play".into(), ..Options::default() })?;
 //! let spec = ProjectSpec { roots: vec!["C:/game/shared".into(), "C:/game/src".into()], ..Default::default() };
 //! let emulator = Emulator::start(engine, &spec)?;
@@ -229,7 +229,7 @@ mod tests {
     /// it yields to rayon: the page waited for the first root's listing forever.
     #[test]
     fn a_project_mounts_on_a_pool_of_the_mounting_thread_alone() {
-        let root = std::env::temp_dir().join(format!("ree-prescan-test-{}", std::process::id()));
+        let root = std::env::temp_dir().join(format!("r-engine-prescan-test-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&root);
         std::fs::create_dir_all(root.join("ReplicatedStorage/Shared")).unwrap();
         std::fs::write(root.join("ReplicatedStorage/Shared/Value.luau"), "return 4").unwrap();

@@ -1,7 +1,7 @@
-// A recording of NaNs and infinities is one roblox-object-renderer draws: `ree record` writes no `null` for them,
+// A recording of NaNs and infinities is one r-object draws: `ree record` writes no `null` for them,
 // and `ror render` and `ror video` take the recording while they are current.
 //
-//   node tests/ror_playback.mjs <ree> <ror>
+//   node tests/r_object_playback.mjs <ree> <ror>
 //
 // Not part of `cargo test`: it needs a built ror, which is a separate repository.
 
@@ -10,9 +10,9 @@ import { mkdtempSync, readFileSync, rmSync, writeFileSync, statSync } from "node
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 
-const [ree, ror] = process.argv.slice(2).map((path) => resolve(path));
-if (!ree || !ror) {
-	console.error("usage: node tests/ror_playback.mjs <ree> <ror>");
+const [rEngine, rObject] = process.argv.slice(2).map((path) => resolve(path));
+if (!rEngine || !rObject) {
+	console.error("usage: node tests/r_object_playback.mjs <r-engine> <r-object>");
 	process.exit(2);
 }
 
@@ -94,7 +94,7 @@ return function()
 end
 `;
 
-const dir = mkdtempSync(join(tmpdir(), "ree-ror-playback-"));
+const dir = mkdtempSync(join(tmpdir(), "r-engine-r-object-playback-"));
 const run = (exe, args) => {
 	const done = spawnSync(exe, args, { cwd: dir, encoding: "utf8", timeout: 300_000 });
 	if (done.status !== 0) {
@@ -105,7 +105,7 @@ const run = (exe, args) => {
 let failed = false;
 try {
 	writeFileSync(join(dir, "harness.luau"), harness);
-	run(ree, ["record", "--harness", "harness.luau", "--out", "record", "--seconds", "0.5", "--offline"]);
+	run(rEngine, ["record", "--harness", "harness.luau", "--out", "record", "--seconds", "0.5", "--offline"]);
 	const text = readFileSync(join(dir, "record", "playback.json"), "utf8");
 	const holds = (value) => value === null || (typeof value === "object" && Object.values(value).some(holds));
 	const playback = JSON.parse(text);
@@ -115,9 +115,9 @@ try {
 	}
 	const scene = join("record", "scene.rbxm");
 	const recorded = join("record", "playback.json");
-	run(ror, ["render", scene, "--playback", recorded, "--time", "0.4", "--out", "render"]);
-	run(ror, ["video", scene, "--playback", recorded, "--duration", "0.4", "--out", "video"]);
-	console.log(`ok: ${playback.actions.length} actions, no null; ror render and ror video took the recording`);
+	run(rObject, ["render", scene, "--playback", recorded, "--time", "0.4", "--out", "render"]);
+	run(rObject, ["video", scene, "--playback", recorded, "--duration", "0.4", "--out", "video"]);
+	console.log(`ok: ${playback.actions.length} actions, no null; r-object render and r-object video took the recording`);
 } catch (error) {
 	failed = true;
 	console.error(error.message);

@@ -246,7 +246,7 @@ impl Client {
             if std::time::Instant::now() >= deadline || (error == sys::ERROR_FILE_NOT_FOUND && endpoint == Endpoint::Console) {
                 return Err(match error {
                     sys::ERROR_PIPE_BUSY => "the counter service is counting for as many clients as it serves at once (eight); try again when one ends".into(),
-                    sys::ERROR_FILE_NOT_FOUND if endpoint == Endpoint::Console => "no `ree-hw-counters serve` is listening".into(),
+                    sys::ERROR_FILE_NOT_FOUND if endpoint == Endpoint::Console => "no `r-engine-hw-counters serve` is listening".into(),
                     sys::ERROR_ACCESS_DENIED => "the counter service's pipe refused this account (setup.ps1 gives it to the account that installs it)".into(),
                     error => format!("the counter service's pipe: error {error}"),
                 });
@@ -420,7 +420,7 @@ impl Reader {
         let quit = Arc::new(AtomicBool::new(false));
         let (helper_quit, events) = (quit.clone(), (go as usize, done as usize));
         let helper = std::thread::Builder::new()
-            .name("ree-hw-counters-reader".into())
+            .name("r-engine-hw-counters-reader".into())
             .spawn(move || {
                 if let Some(mask) = mask {
                     unsafe { sys::SetThreadAffinityMask(sys::GetCurrentThread(), mask) };

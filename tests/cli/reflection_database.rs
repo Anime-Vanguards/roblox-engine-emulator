@@ -7,14 +7,14 @@ use std::process::Command;
 #[test]
 fn a_local_reflection_database_is_not_read() {
     let nanos = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_nanos();
-    let root = std::env::temp_dir().join(format!("ree-reflection-database-{}-{nanos}", std::process::id()));
+    let root = std::env::temp_dir().join(format!("r-engine-reflection-database-{}-{nanos}", std::process::id()));
     std::fs::create_dir_all(root.join("empty")).unwrap();
     std::fs::write(root.join("Probe.luau"), "return function() local part = Instance.new('Part') print(part.Material, part.Size, #Enum.Material:GetEnumItems()) end").unwrap();
     // (rbx_reflection_database's empty.msgpack: a database with no classes or enums)
     let databases: [(&str, &[u8]); 2] = [("undecodable.msgpack", b"not a reflection database"), ("empty.msgpack", &[0x93, 0x94, 0, 0, 0, 0, 0x80, 0x80])];
     for (name, bytes) in databases {
         std::fs::write(root.join(name), bytes).unwrap();
-        let output = Command::new(env!("CARGO_BIN_EXE_ree"))
+        let output = Command::new(env!("CARGO_BIN_EXE_r-engine"))
             .args(["run", "--harness", &root.join("Probe.luau").to_string_lossy(), "--roots", &root.join("empty").to_string_lossy(), "--seconds", "0.1"])
             .env("R_INTERFACE_STATE_DIR", root.join("state"))
             .env("RBX_DATABASE", root.join(name))

@@ -1,6 +1,6 @@
 # Source layout
 
-Directory and module overview for `roblox-engine-emulator`.
+Directory and module overview for `r-engine`.
 
 ```text
 src/
@@ -10,7 +10,7 @@ src/
   emulator.rs          High-level Emulator wrapper owning Engine, Lua VM, and mounted project
   launch.rs            CLI engine option parsing -> Options, roots, mounts; Host trait
   mount.rs             Project mount orchestration
-  rojo.rs              Rojo project files (`--rojo`): a project's tree read into mounts, shared with roblox-ui-renderer
+  rojo.rs              Rojo project files (`--rojo`): a project's tree read into mounts, shared with r-interface
                        (end-to-end tests in rojo_tests.rs)
   dom.rs               Instance arena/DOM
   reflection.rs        Studio reflection database lookup & property metadata

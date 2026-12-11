@@ -1,4 +1,4 @@
-# Contributing to roblox-engine-emulator
+# Contributing to r-engine
 
 Thanks for contributing. This guide covers how pull requests are merged, how to set up a local build, and what we can accept.
 
@@ -22,8 +22,8 @@ Search open issues before filing a duplicate.
 1. Install **Rust 1.90+** (`rustup`), a **C++ toolchain** for the Luau VM (Visual Studio Build Tools with C++ workload on Windows), and **Git**. **Node.js 20+** is only needed when re-vendoring the VM or running parity/release scripts.
 2. Clone, build, and test:
    ```sh
-   git clone https://github.com/Anime-Vanguards/roblox-engine-emulator
-   cd roblox-engine-emulator
+   git clone https://github.com/Anime-Vanguards/r-engine
+   cd r-engine
    cargo build --release
    cargo test --release
    ```
@@ -74,4 +74,4 @@ PRs are screened for security first, then reviewed for quality and fit. Push req
 
 ## License and conduct
 
-`roblox-engine-emulator` is licensed under GPL-2.0-or-later ([LICENSE](LICENSE)). By contributing, you confirm you have the right to submit your work under those terms. All participants follow the [Code of Conduct](CODE_OF_CONDUCT.md).
+`r-engine` is licensed under GPL-2.0-or-later ([LICENSE](LICENSE)). By contributing, you confirm you have the right to submit your work under those terms. All participants follow the [Code of Conduct](CODE_OF_CONDUCT.md).

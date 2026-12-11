@@ -90,7 +90,7 @@ export function sessionYield(opts = {}, { env = process.env, read = null, log = 
 	const note = found => {
 		if (found && !session) {
 			since = now();
-			log(`Board waits: exclusive ${found.kind} session ${found.who ?? "?"} (${found.reason}) is ${found.state}; ree work goes on when it ends (--ignore-exclusive runs anyway).`);
+			log(`Board waits: exclusive ${found.kind} session ${found.who ?? "?"} (${found.reason}) is ${found.state}; r-engine work goes on when it ends (--ignore-exclusive runs anyway).`);
 		} else if (!found && session) {
 			log(`Board goes on: the exclusive session ended after ${minutes(now() - since)} of waiting.`);
 		}

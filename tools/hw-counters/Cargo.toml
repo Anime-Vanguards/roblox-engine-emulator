@@ -1,15 +1,15 @@
 [package]
-name = "ree-hw-counters"
+name = "r-engine-hw-counters"
 version = "0.2.0"
 edition = "2024"
 rust-version = "1.90"
 publish = false
 license = "GPL-2.0-or-later"
-repository = "https://github.com/Anime-Vanguards/roblox-engine-emulator"
-description = "The Windows service ree's --profile hw reads the CPU's hardware counters through: counts them for the asking process's own threads"
+repository = "https://github.com/Anime-Vanguards/r-engine"
+description = "The Windows service r-engine's --profile hw reads the CPU's hardware counters through: counts them for the asking process's own threads"
 
 [[bin]]
-name = "ree-hw-counters"
+name = "r-engine-hw-counters"
 path = "src/main.rs"
 
 # A workspace of its own, with no dependencies: setup.ps1 builds it from an ordinary shell (never an elevated one) in

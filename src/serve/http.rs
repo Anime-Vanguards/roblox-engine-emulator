@@ -1,4 +1,4 @@
-//! Minimal HTTP/1.1 for the local service (as roblox-object-renderer's render service speaks it):
+//! Minimal HTTP/1.1 for the local service (as r-object's render service speaks it):
 //! one request per connection, Content-Length bodies only.
 
 use std::{
@@ -141,7 +141,7 @@ pub fn request(port: u16, method: &str, path: &str, proof: Option<&str>, body: &
     stream.set_read_timeout(Some(timeout)).map_err(error)?;
     stream.set_nodelay(true).map_err(error)?;
     let proof = proof.map(|proof| format!("{}: {proof}\r\n", super::token::HEADER)).unwrap_or_default();
-    let head = format!("{method} {path} HTTP/1.1\r\nHost: 127.0.0.1:{port}\r\nX-REE: 1\r\n{proof}Content-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n", body.len());
+    let head = format!("{method} {path} HTTP/1.1\r\nHost: 127.0.0.1:{port}\r\nX-R-Engine: 1\r\n{proof}Content-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n", body.len());
     stream.write_all(head.as_bytes()).map_err(error)?;
     stream.write_all(body).map_err(error)?;
     stream.flush().map_err(error)?;

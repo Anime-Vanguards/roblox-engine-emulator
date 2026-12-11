@@ -10,7 +10,7 @@
 //! calls. Luau-side caches (instance userdata, method functions) live in [`lua::LuaRefs`].
 //!
 //! A host adds what it needs on top through [`Layer`]s (behaviours, hooks and frame phases
-//! installed at Engine.Start) and [`Extension`]s (per-engine state of its own): roblox-ui-renderer
+//! installed at Engine.Start) and [`Extension`]s (per-engine state of its own): r-interface
 //! adds GUI layout, text measurement, input and the scene export this way. `docs/engine.md` is the
 //! contract; docs/api.md the API in brief.
 
@@ -389,7 +389,7 @@ pub(crate) fn stack_frames(trace: &str) -> Vec<String> {
             None => (line, None),
         };
         let Some((chunk, number)) = place.rsplit_once(':') else { continue };
-        if chunk.starts_with("rur.") || chunk.starts_with('[') || number.parse::<u32>().is_err() {
+        if chunk.starts_with("r-interface.") || chunk.starts_with('[') || number.parse::<u32>().is_err() {
             continue;
         }
         frames.push(match function {
@@ -410,7 +410,7 @@ pub(crate) fn script_error_trace(trace: &str) -> String {
             None => (line, None),
         };
         let Some((chunk, number)) = place.rsplit_once(':') else { continue };
-        if chunk.starts_with("rur.") || chunk.starts_with('[') || number.parse::<u32>().is_err() {
+        if chunk.starts_with("r-interface.") || chunk.starts_with('[') || number.parse::<u32>().is_err() {
             continue;
         }
         match function {
@@ -714,7 +714,7 @@ fn service_source_from(arg0: Option<&std::ffi::OsStr>, exe: &Path, path_env: Opt
     let candidates = exe_candidates_from(arg0, exe, path_env);
     candidates
         .iter()
-        .find(|candidate| ree_checkout_of(candidate).is_some())
+        .find(|candidate| r_engine_checkout_of(candidate).is_some())
         .or_else(|| candidates.first())
         .cloned()
         .unwrap_or_else(|| clean_path(exe))
@@ -744,7 +744,7 @@ pub fn init_binary_exe(exe: &Path, state: Option<PathBuf>) -> Result<(), String>
 }
 
 fn init_binary_sources(sources: &[PathBuf], state: Option<PathBuf>) -> Result<(), String> {
-    let repo = sources.iter().find_map(|source| ree_checkout_of(source)).unwrap_or_default();
+    let repo = sources.iter().find_map(|source| r_engine_checkout_of(source)).unwrap_or_default();
     if repo.as_os_str().is_empty() {
         // a service changes its working directory, so a relative `--state-dir` is made absolute here
         let state = match state {
@@ -770,8 +770,8 @@ pub fn checkout_of(exe: &Path) -> Option<PathBuf> {
 
 /// Ree's own checkout, which also needs ree's manifest beside the lockfile: an installed ree can sit under any Cargo
 /// project, and its defaults and the copies it runs as a service must not take that project for a checkout.
-pub(crate) fn ree_checkout_of(exe: &Path) -> Option<PathBuf> {
-    checkout_matching(exe, is_ree_checkout)
+pub(crate) fn r_engine_checkout_of(exe: &Path) -> Option<PathBuf> {
+    checkout_matching(exe, is_r_engine_checkout)
 }
 
 /// The nearest ancestor of `exe` (not `exe` itself) that `is_checkout` accepts, without a verbatim prefix.
@@ -788,7 +788,7 @@ fn checkout_matching(exe: &Path, is_checkout: impl Fn(&Path) -> bool) -> Option<
 
 /// Whether `dir` is ree's own checkout: a `Cargo.lock` beside a `Cargo.toml` whose package is this crate. A lockfile
 /// alone is not enough, since an installed binary can sit under any Cargo project.
-fn is_ree_checkout(dir: &Path) -> bool {
+fn is_r_engine_checkout(dir: &Path) -> bool {
     if !dir.join("Cargo.lock").is_file() {
         return false;
     }
@@ -846,7 +846,7 @@ static STANDALONE_STATE: std::sync::OnceLock<Standalone> = std::sync::OnceLock::
 /// The state dir: R_INTERFACE_STATE_DIR, else R_INTERFACE_CACHE_DIR, else `<repo>/.cache` for a host's checkout,
 /// or, for every job of a standalone ree ([`init_binary`]), the per-user `ree` cache. Caches
 /// live here, so a checkout can be used without writing into it. (The variables keep the names they
-/// have in roblox-ui-renderer, which shares this engine's caches.)
+/// have in r-interface, which shares this engine's caches.)
 pub fn state_dir(repo: &Path) -> PathBuf {
     // Every command that reaches this has already called `try_state_dir` and reported its error, so this cannot fail
     try_state_dir(repo).expect("the state dir was resolved when the command started")
@@ -915,7 +915,7 @@ fn standalone_state_dir(os: &str, var: impl Fn(&str) -> Option<std::ffi::OsStrin
         return Ok(dir);
     }
     per_user_cache_dir(os, |name| env_path(&var, name))
-        .map(|dir| dir.join("ree"))
+        .map(|dir| dir.join("r-engine"))
         .ok_or_else(|| "cannot find a per-user cache folder; set R_INTERFACE_STATE_DIR to a writable folder".into())
 }
 
@@ -1267,7 +1267,7 @@ impl Hooks {
     }
 }
 
-/// What a host adds to every engine it starts (roblox-ui-renderer: GUI layout, TextService's text
+/// What a host adds to every engine it starts (r-interface: GUI layout, TextService's text
 /// measurement, input). [`lua::start`] installs each layer once the core's behaviours, derived
 /// views and world are in and before the DataModel is built, so a layer registers behaviours
 /// ([`Engine::behaviors`]), property / hierarchy hooks ([`Engine::hooks`]) and frame phases

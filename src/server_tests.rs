@@ -1055,7 +1055,7 @@ fn a_server_loads_characters_by_itself() {
 /// measurement had it.
 #[test]
 fn code_holding_local_user_loads_characters_by_blocking() {
-    let root = std::env::temp_dir().join(format!("ree-blocking-test-{}-{}", std::process::id(), std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_nanos()));
+    let root = std::env::temp_dir().join(format!("r-engine-blocking-test-{}-{}", std::process::id(), std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_nanos()));
     std::fs::create_dir_all(root.join("place")).unwrap();
     std::fs::write(
         root.join("Harness.luau"),

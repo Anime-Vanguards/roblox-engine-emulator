@@ -419,9 +419,9 @@ impl Prefetch {
     fn start_with(disk: Option<std::sync::Arc<store::Store>>, paths: Vec<String>) -> std::sync::Arc<Prefetch> {
         let prefetch = std::sync::Arc::new(Prefetch { ready: std::sync::Mutex::new(std::collections::HashMap::new()) });
         let shared = prefetch.clone();
-        let _ = std::thread::Builder::new().name("rur-prefetch".into()).spawn(move || {
+        let _ = std::thread::Builder::new().name("r-interface-prefetch".into()).spawn(move || {
             use rayon::prelude::*;
-            let Ok(pool) = rayon::ThreadPoolBuilder::new().num_threads(4).thread_name(|_| "rur-prefetch".into()).build() else { return };
+            let Ok(pool) = rayon::ThreadPoolBuilder::new().num_threads(4).thread_name(|_| "r-interface-prefetch".into()).build() else { return };
             pool.install(|| {
                 paths.par_iter().for_each(|path| {
                     let lua_source = path.ends_with(".lua") || path.ends_with(".luau");
@@ -859,9 +859,9 @@ pub fn precompile(paths: Vec<String>) {
         return;
     }
     let disk = store::default_store();
-    let _ = std::thread::Builder::new().name("ree-precompile".into()).spawn(move || {
+    let _ = std::thread::Builder::new().name("r-engine-precompile".into()).spawn(move || {
         use rayon::prelude::*;
-        let pool = rayon::ThreadPoolBuilder::new().num_threads(4).thread_name(|_| "ree-precompile".into()).start_handler(|_| TRANSIENT.with(|transient| transient.set(true)));
+        let pool = rayon::ThreadPoolBuilder::new().num_threads(4).thread_name(|_| "r-engine-precompile".into()).start_handler(|_| TRANSIENT.with(|transient| transient.set(true)));
         let Ok(pool) = pool.build() else { return };
         pool.install(|| {
             missing.par_iter().for_each(|path| {
@@ -1712,16 +1712,16 @@ pub fn deterministic_source<'a>(chunk_name: &str, source: &'a [u8]) -> std::borr
     if find(source, looped, loop_at + 1).is_some() || find(source, create, create_at + 1).is_some() {
         return source.into();
     }
-    let sorted: &[u8] = b"local __rur_sorted = {} for _, __rur_scope in scopes do table.insert(__rur_sorted, __rur_scope) end table.sort(__rur_sorted, function(a, b) return a.__rur_order < b.__rur_order end) for _, scope in __rur_sorted do";
+    let sorted: &[u8] = b"local __r_interface_sorted = {} for _, __r_interface_scope in scopes do table.insert(__r_interface_sorted, __r_interface_scope) end table.sort(__r_interface_sorted, function(a, b) return a.__r_interface_order < b.__r_interface_order end) for _, scope in __r_interface_sorted do";
     let mut patched = Vec::with_capacity(source.len() + 400);
     patched.extend_from_slice(&source[..loop_at]);
     patched.extend_from_slice(sorted);
     patched.extend_from_slice(&source[loop_at + looped.len()..]);
     let create_at = find(&patched, create, 0).unwrap();
     let mut result = Vec::with_capacity(patched.len() + 200);
-    result.extend_from_slice(b"local __rur_order_count = 0 local function __rur_next_order() __rur_order_count += 1 return __rur_order_count end ");
+    result.extend_from_slice(b"local __r_interface_order_count = 0 local function __r_interface_next_order() __r_interface_order_count += 1 return __r_interface_order_count end ");
     result.extend_from_slice(&patched[..create_at]);
-    result.extend_from_slice(b"scopes[v] = { __rur_order = __rur_next_order(),");
+    result.extend_from_slice(b"scopes[v] = { __r_interface_order = __r_interface_next_order(),");
     result.extend_from_slice(&patched[create_at + create.len()..]);
     result.into()
 }
@@ -1778,7 +1778,7 @@ pub fn environment_in(lua: &Lua, engine: &Rc<Engine>, script: InstanceId, vm: Vm
 }
 
 /// The registry field holding the metatable of the harness's own environments in the game's VM ([`environment_with`])
-const PRIVATE_ENV_META: &str = "ree.private_env_meta";
+const PRIVATE_ENV_META: &str = "r-engine.private_env_meta";
 
 /// Whether `env` is one of the harness's own environments ([`environment_with`]'s `private`: the one metatable registered for them)
 pub(crate) fn is_harness_env(lua: &Lua, env: &LuaTable) -> bool {
@@ -3491,7 +3491,7 @@ mod tests {
     #[test]
     fn a_compiled_module_follows_the_file_not_its_listing() {
         reuse_compiled_modules();
-        let directory = std::env::temp_dir().join(format!("ree-compiled-source-{}-{}", std::process::id(), std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_nanos()));
+        let directory = std::env::temp_dir().join(format!("r-engine-compiled-source-{}-{}", std::process::id(), std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_nanos()));
         std::fs::create_dir_all(&directory).unwrap();
         let file = directory.join("Module.luau");
         let path = file.to_string_lossy().into_owned();
@@ -3520,7 +3520,7 @@ mod tests {
     #[test]
     fn a_kept_sources_hash_is_taken_with_its_read_and_once() {
         reuse_compiled_modules();
-        let directory = std::env::temp_dir().join(format!("ree-kept-hash-{}-{}", std::process::id(), std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_nanos()));
+        let directory = std::env::temp_dir().join(format!("r-engine-kept-hash-{}-{}", std::process::id(), std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_nanos()));
         std::fs::create_dir_all(&directory).unwrap();
         let path_of = |name: &str, text: &str| {
             let file = directory.join(name);
@@ -3590,7 +3590,7 @@ mod tests {
     #[test]
     fn a_file_the_store_knows_by_its_stamp_loads_without_being_read_and_any_edit_is_read_again() {
         let folder = store_folder("stat-index");
-        let directory = std::env::temp_dir().join(format!("ree-stat-index-{}-{}", std::process::id(), crate::files::now_ticks()));
+        let directory = std::env::temp_dir().join(format!("r-engine-stat-index-{}-{}", std::process::id(), crate::files::now_ticks()));
         std::fs::create_dir_all(&directory).unwrap();
         let file = directory.join("Module.luau");
         let path = file.to_string_lossy().into_owned();
@@ -3686,7 +3686,7 @@ mod tests {
     #[test]
     fn a_required_module_the_store_knows_is_loaded_from_its_bytecode_and_pins_the_text_it_was_compiled_from() {
         let nanos = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_nanos();
-        let directory = std::env::temp_dir().join(format!("ree-unread-module-{}-{nanos}", std::process::id()));
+        let directory = std::env::temp_dir().join(format!("r-engine-unread-module-{}-{nanos}", std::process::id()));
         std::fs::create_dir_all(&directory).unwrap();
         let file = directory.join("Unread.luau");
         let path = file.to_string_lossy().into_owned();
@@ -3740,7 +3740,7 @@ mod tests {
     #[test]
     fn a_pinned_file_written_before_its_text_is_read_gives_no_text_and_never_the_new_one() {
         let nanos = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_nanos();
-        let directory = std::env::temp_dir().join(format!("ree-lost-source-{}-{nanos}", std::process::id()));
+        let directory = std::env::temp_dir().join(format!("r-engine-lost-source-{}-{nanos}", std::process::id()));
         std::fs::create_dir_all(&directory).unwrap();
         let file = directory.join("Pinned.luau");
         let path = file.to_string_lossy().into_owned();
@@ -3789,7 +3789,7 @@ mod tests {
     #[test]
     fn a_services_kept_source_is_checked_by_the_files_whole_stamp() {
         let folder = store_folder("live-stamp");
-        let directory = std::env::temp_dir().join(format!("ree-live-stamp-{}-{}", std::process::id(), crate::files::now_ticks()));
+        let directory = std::env::temp_dir().join(format!("r-engine-live-stamp-{}-{}", std::process::id(), crate::files::now_ticks()));
         std::fs::create_dir_all(&directory).unwrap();
         let file = directory.join("Live.luau");
         let path = file.to_string_lossy().into_owned();
@@ -3849,7 +3849,7 @@ mod tests {
     #[test]
     fn a_read_made_ahead_is_handed_over_only_for_the_file_as_it_was_read() {
         let folder = store_folder("prefetch-stamp");
-        let directory = std::env::temp_dir().join(format!("ree-prefetch-stamp-{}-{}", std::process::id(), crate::files::now_ticks()));
+        let directory = std::env::temp_dir().join(format!("r-engine-prefetch-stamp-{}-{}", std::process::id(), crate::files::now_ticks()));
         std::fs::create_dir_all(&directory).unwrap();
         let set_modified = |file: &std::path::Path, time: std::time::SystemTime| std::fs::File::options().write(true).open(file).unwrap().set_modified(time).unwrap();
         let files: Vec<std::path::PathBuf> = ["Same.luau", "Edited.luau", "Fresh.luau"].iter().map(|name| directory.join(name)).collect();
@@ -3891,7 +3891,7 @@ mod tests {
     #[test]
     fn a_stamp_that_was_fresh_when_its_file_was_read_is_not_stored_however_long_the_compile_takes() {
         let folder = store_folder("settle-start");
-        let directory = std::env::temp_dir().join(format!("ree-settle-start-{}-{}", std::process::id(), crate::files::now_ticks()));
+        let directory = std::env::temp_dir().join(format!("r-engine-settle-start-{}-{}", std::process::id(), crate::files::now_ticks()));
         std::fs::create_dir_all(&directory).unwrap();
         let file = directory.join("Slow.luau");
         let path = file.to_string_lossy().into_owned();
@@ -4108,7 +4108,7 @@ return module
     #[test]
     fn an_engine_that_loads_lazily_requires_a_module_as_one_that_loads_whole() {
         let nanos = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_nanos();
-        let directory = std::env::temp_dir().join(format!("ree-lazy-module-{}-{nanos}", std::process::id()));
+        let directory = std::env::temp_dir().join(format!("r-engine-lazy-module-{}-{nanos}", std::process::id()));
         std::fs::create_dir_all(&directory).unwrap();
         let file = directory.join("Lazy.luau");
         let path = file.to_string_lossy().into_owned();
@@ -4318,7 +4318,7 @@ return module
 
     /// A module store of its own in a new temporary folder, as a process opens the one of its state folder
     fn store_folder(name: &str) -> std::path::PathBuf {
-        let folder = std::env::temp_dir().join(format!("ree-engine-chunks-{name}-{}", std::process::id()));
+        let folder = std::env::temp_dir().join(format!("r-engine-engine-chunks-{name}-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&folder);
         folder
     }
@@ -4391,7 +4391,7 @@ return module
         let disk = store::Store::open_at(folder.clone(), abi);
         let lua = Lua::new();
         let compiles = engine_compiles();
-        let function = load_engine_luau_from(&lua, || Some(disk.clone()), SOURCE, "=rur.test", None).unwrap();
+        let function = load_engine_luau_from(&lua, || Some(disk.clone()), SOURCE, "=r-interface.test", None).unwrap();
         assert_eq!(function.call::<i64>(()).unwrap(), 42);
         assert!(engine_compiles() > compiles);
         let (kept, stored) = kept_engine_bytecode(engine_key(SOURCE)).unwrap();
@@ -4400,7 +4400,7 @@ return module
         // (a second VM loads what the process compiled: no more compiles)
         let compiles = engine_compiles_here();
         let second = Lua::new();
-        let function = load_engine_luau_from(&second, || Some(disk.clone()), SOURCE, "=rur.test", None).unwrap();
+        let function = load_engine_luau_from(&second, || Some(disk.clone()), SOURCE, "=r-interface.test", None).unwrap();
         assert_eq!(function.call::<i64>(()).unwrap(), 42);
         assert_eq!(engine_compiles_here(), compiles);
         forget_engine_bytecode(SOURCE);

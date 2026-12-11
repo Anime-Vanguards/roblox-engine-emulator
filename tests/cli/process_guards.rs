@@ -13,7 +13,7 @@ use std::{
 
 fn scratch(name: &str) -> PathBuf {
     let nanos = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_nanos();
-    let root = std::env::temp_dir().join(format!("ree-guards-{name}-{}-{nanos}", std::process::id()));
+    let root = std::env::temp_dir().join(format!("r-engine-guards-{name}-{}-{nanos}", std::process::id()));
     std::fs::create_dir_all(root.join("empty")).unwrap();
     root
 }
@@ -24,8 +24,8 @@ fn harness(root: &Path, source: &str) -> String {
     file.to_string_lossy().into_owned()
 }
 
-fn ree(root: &Path, harness: &str, extra: &[&str]) -> Command {
-    let mut command = Command::new(env!("CARGO_BIN_EXE_ree"));
+fn r_engine(root: &Path, harness: &str, extra: &[&str]) -> Command {
+    let mut command = Command::new(env!("CARGO_BIN_EXE_r-engine"));
     command.args(["run", "--harness", harness, "--roots", &root.join("empty").to_string_lossy()]).args(extra);
     for name in ["R_ENGINE_SCRIPT_TIMEOUT", "R_ENGINE_MAX_WALL_SECONDS", "R_ENGINE_MAX_SCRIPT_TIMEOUTS", "R_ENGINE_PARENT_WATCH"] {
         command.env_remove(name);
@@ -37,9 +37,9 @@ fn ree(root: &Path, harness: &str, extra: &[&str]) -> Command {
 fn help_after_run_or_record_prints_the_usage() {
     // help after `run` or `record` prints the usage instead of starting a run that lacks its `--harness`
     for words in [&["run", "--help"][..], &["run", "-h"], &["record", "--help"], &["record", "-h"]] {
-        let done = Command::new(env!("CARGO_BIN_EXE_ree")).args(words).output().unwrap();
+        let done = Command::new(env!("CARGO_BIN_EXE_r-engine")).args(words).output().unwrap();
         assert_eq!(done.status.code(), Some(0), "{words:?}: {}", String::from_utf8_lossy(&done.stderr));
-        assert!(String::from_utf8_lossy(&done.stdout).starts_with("usage: ree record --harness"), "{words:?}");
+        assert!(String::from_utf8_lossy(&done.stdout).starts_with("usage: r-engine record --harness"), "{words:?}");
     }
 }
 
@@ -52,7 +52,7 @@ fn a_run_past_its_wall_clock_cap_exits_124() {
     let root = scratch("cap");
     let spin = harness(&root, "return function() while true do end end");
     let started = Instant::now();
-    let done = ree(&root, &spin, &["--seconds", "1", "--script-timeout", "0", "--max-wall-seconds", "3"]).output().unwrap();
+    let done = r_engine(&root, &spin, &["--seconds", "1", "--script-timeout", "0", "--max-wall-seconds", "3"]).output().unwrap();
     let stderr = String::from_utf8_lossy(&done.stderr);
     assert_eq!(done.status.code(), Some(124), "{stderr}");
     let summary = serde_json::from_slice::<serde_json::Value>(&done.stdout).ok();
@@ -71,10 +71,10 @@ fn a_run_past_its_wall_clock_cap_exits_124() {
 fn repeated_script_timeouts_stop_the_run_with_126_and_its_output() {
     let root = scratch("timeouts");
     let spin = harness(&root, "return function() game:GetService('RunService').Heartbeat:Connect(function() while true do end end) end");
-    let done = ree(&root, &spin, &["--seconds", "5", "--fps", "10", "--script-timeout", "0.02", "--max-script-timeouts", "2"]).output().unwrap();
+    let done = r_engine(&root, &spin, &["--seconds", "5", "--fps", "10", "--script-timeout", "0.02", "--max-script-timeouts", "2"]).output().unwrap();
     let (stdout, stderr) = (String::from_utf8_lossy(&done.stdout), String::from_utf8_lossy(&done.stderr));
     assert_eq!(done.status.code(), Some(126), "{stderr}");
-    assert!(stderr.contains("ree: script timeout 2 at"), "{stderr}");
+    assert!(stderr.contains("r-engine: script timeout 2 at"), "{stderr}");
     let summary: serde_json::Value = serde_json::from_str(stdout.trim()).expect("the summary on stdout");
     assert_eq!(summary["status"], "error");
     assert!(summary["failure"].as_str().unwrap().contains("2 script timeouts: the run stops"), "{summary}");
@@ -106,13 +106,13 @@ end",
     );
     let mut outputs = Vec::new();
     for profile in [None, Some(root.join("profile"))] {
-        let mut command = ree(&root, &sorts, &["--seconds", "0.1", "--script-timeout", "0.05", "--max-script-timeouts", "0"]);
+        let mut command = r_engine(&root, &sorts, &["--seconds", "0.1", "--script-timeout", "0.05", "--max-script-timeouts", "0"]);
         if let Some(profile) = &profile {
             command.args(["--profile", "work", "--profile-out", &profile.to_string_lossy()]);
         }
         let done = command.output().unwrap();
         let (stdout, stderr) = (String::from_utf8_lossy(&done.stdout), String::from_utf8_lossy(&done.stderr));
-        assert!(stderr.contains("ree: script timeout 1 at") && stderr.contains("Guard:11"), "profile {profile:?}: {stderr}");
+        assert!(stderr.contains("r-engine: script timeout 1 at") && stderr.contains("Guard:11"), "profile {profile:?}: {stderr}");
         let summary: serde_json::Value = serde_json::from_str(stdout.trim()).expect("the summary on stdout");
         assert_eq!(summary["script_timeouts"], 1, "profile {profile:?}: {summary}");
         let lines: Vec<String> = summary["output"].as_array().unwrap().iter().map(|entry| entry["message"].as_str().unwrap().to_string()).collect();
@@ -128,10 +128,10 @@ fn a_run_whose_harness_fails_exits_1_with_its_whole_summary() {
     // it exited 0 with status `error` in its summary, which a caller that checks the exit code first read as a pass
     let root = scratch("failed");
     let fails = harness(&root, "return function() print('before') task.wait(0.1) assert(false, 'boom') end");
-    let done = ree(&root, &fails, &["--seconds", "0.5"]).output().unwrap();
+    let done = r_engine(&root, &fails, &["--seconds", "0.5"]).output().unwrap();
     let (stdout, stderr) = (String::from_utf8_lossy(&done.stdout), String::from_utf8_lossy(&done.stderr));
     assert_eq!(done.status.code(), Some(1), "{stderr}");
-    assert!(stderr.contains("ree: run error; 31 frames; 2 output lines; 1 errors;"), "{stderr}");
+    assert!(stderr.contains("r-engine: run error; 31 frames; 2 output lines; 1 errors;"), "{stderr}");
     let summary: serde_json::Value = serde_json::from_str(stdout.trim()).expect("the summary on stdout");
     assert_eq!(summary["status"], "error", "{summary}");
     assert!(summary["failure"].as_str().unwrap().contains("boom"), "{summary}");
@@ -141,7 +141,7 @@ fn a_run_whose_harness_fails_exits_1_with_its_whole_summary() {
     assert_eq!(output[1]["kind"], "error", "{summary}");
     // a recording exits the same way, its files written and its summary printed as they were
     let out = root.join("out");
-    let mut record = Command::new(env!("CARGO_BIN_EXE_ree"));
+    let mut record = Command::new(env!("CARGO_BIN_EXE_r-engine"));
     record.args(["record", "--harness", &fails, "--roots", &root.join("empty").to_string_lossy(), "--out", &out.to_string_lossy(), "--seconds", "0.5"]);
     for name in ["R_ENGINE_SCRIPT_TIMEOUT", "R_ENGINE_MAX_WALL_SECONDS", "R_ENGINE_MAX_SCRIPT_TIMEOUTS", "R_ENGINE_PARENT_WATCH"] {
         record.env_remove(name);
@@ -162,7 +162,7 @@ fn a_run_exits_by_its_status_not_by_its_script_errors() {
     // a spawned thread's error is the script's (counted in `errors`): the run goes on and ends `ok`, ended by `@done` here
     let root = scratch("clean");
     let spawned = harness(&root, "return function() task.spawn(function() error('a spawned thread fails') end) task.wait(0.1) print('@done') end");
-    let done = ree(&root, &spawned, &["--seconds", "1"]).output().unwrap();
+    let done = r_engine(&root, &spawned, &["--seconds", "1"]).output().unwrap();
     let (stdout, stderr) = (String::from_utf8_lossy(&done.stdout), String::from_utf8_lossy(&done.stderr));
     assert_eq!(done.status.code(), Some(0), "{stderr}");
     let summary: serde_json::Value = serde_json::from_str(stdout.trim()).expect("the summary on stdout");
@@ -176,10 +176,10 @@ fn a_run_whose_parent_is_gone_exits() {
     // cmd starts ree in the background and exits at once: ree's parent is gone
     let root = scratch("parent");
     let wait = harness(&root, "return function() while true do task.wait() end end");
-    let log = root.join("ree.log");
+    let log = root.join("r-engine.log");
     let line = format!(
         "start \"\" /b \"{}\" run --harness \"{wait}\" --roots \"{}\" --seconds 1000 --max-wall-seconds 60 > \"{}\" 2>&1",
-        env!("CARGO_BIN_EXE_ree"),
+        env!("CARGO_BIN_EXE_r-engine"),
         root.join("empty").display(),
         log.display()
     );
@@ -224,7 +224,7 @@ fn a_runaway_that_fills_the_reference_stack_errors_in_its_script_and_the_run_goe
             print('@done')
         end",
     );
-    let done = ree(&root, &runaway, &["--seconds", "3"]).output().unwrap();
+    let done = r_engine(&root, &runaway, &["--seconds", "3"]).output().unwrap();
     let (stdout, stderr) = (String::from_utf8_lossy(&done.stdout), String::from_utf8_lossy(&done.stderr));
     assert_eq!(done.status.code(), Some(0), "{stderr}");
     assert!(!stderr.contains("panicked"), "{stderr}");
@@ -259,7 +259,7 @@ fn a_deep_instance_tree_does_not_overflow_a_runs_stack() {
             print('@done')
         end",
     );
-    let done = ree(&root, &deep, &["--seconds", "1"]).output().unwrap();
+    let done = r_engine(&root, &deep, &["--seconds", "1"]).output().unwrap();
     let (stdout, stderr) = (String::from_utf8_lossy(&done.stdout), String::from_utf8_lossy(&done.stderr));
     assert_eq!(done.status.code(), Some(0), "{stderr}");
     let summary: serde_json::Value = serde_json::from_str(stdout.trim()).expect("the summary on stdout");
@@ -268,12 +268,12 @@ fn a_deep_instance_tree_does_not_overflow_a_runs_stack() {
 }
 
 #[test]
-fn a_profile_kind_ree_does_not_know_stops_a_recording_before_it_starts() {
+fn a_profile_kind_r_engine_does_not_know_stops_a_recording_before_it_starts() {
     // it used to be taken for `--profile` alone: the recording ran, wrote no profile and exited 0
     let root = scratch("profile-kind");
     let said = harness(&root, "return function() print('ran') end");
     let out = root.join("out");
-    let mut record = Command::new(env!("CARGO_BIN_EXE_ree"));
+    let mut record = Command::new(env!("CARGO_BIN_EXE_r-engine"));
     record.args(["record", "--harness", &said, "--roots", &root.join("empty").to_string_lossy(), "--out", &out.to_string_lossy(), "--profile", "memroy"]).current_dir(&root);
     for name in ["R_ENGINE_PROFILE", "R_ENGINE_PROFILE_OUT", "R_ENGINE_SCRIPT_TIMEOUT", "R_ENGINE_MAX_WALL_SECONDS", "R_ENGINE_MAX_SCRIPT_TIMEOUTS", "R_ENGINE_PARENT_WATCH"] {
         record.env_remove(name);
@@ -296,7 +296,7 @@ fn hardware_counters_leave_a_recording_as_it_was() {
     let busy = harness(&root, "return function(Context)\n\tlocal RunService = game:GetService(\"RunService\")\n\tlocal parts = {}\n\tfor i = 1, 200 do\n\t\tlocal part = Instance.new(\"Part\")\n\t\tpart.Position = Vector3.new(i, 0, 0)\n\t\tpart.Parent = workspace\n\t\tparts[i] = part\n\tend\n\tContext.ProfilePhase(\"steady\")\n\tRunService.Heartbeat:Connect(function(dt)\n\t\tfor i, part in parts do\n\t\t\tpart.Position += Vector3.new(0, dt * (i % 7), 0)\n\t\tend\n\t\tlocal x = 0\n\t\tfor i = 1, 20000 do\n\t\t\tx += i % 13\n\t\tend\n\tend)\nend\n");
     let record = |name: &str, profile: Option<&Path>| -> PathBuf {
         let out = root.join(name);
-        let mut command = Command::new(env!("CARGO_BIN_EXE_ree"));
+        let mut command = Command::new(env!("CARGO_BIN_EXE_r-engine"));
         command.args(["record", "--harness", &busy, "--roots", &root.join("empty").to_string_lossy(), "--out", &out.to_string_lossy(), "--seconds", "1"]).current_dir(&root);
         for name in ["R_ENGINE_PROFILE", "R_ENGINE_PROFILE_OUT", "R_ENGINE_PROFILE_COUNTERS", "R_ENGINE_SCRIPT_TIMEOUT", "R_ENGINE_MAX_WALL_SECONDS", "R_ENGINE_MAX_SCRIPT_TIMEOUTS", "R_ENGINE_PARENT_WATCH"] {
             command.env_remove(name);

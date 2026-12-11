@@ -44,7 +44,7 @@ impl Time {
     pub fn new(base: u64) -> Time {
         let cycles_per_ms = cpu::cycles_per_ms();
         let mut stacks = memory::Stacks::default();
-        let outside = stacks.intern(&[(report::outside_function("ree engine: outside scripts"), -1)]);
+        let outside = stacks.intern(&[(report::outside_function("r-engine engine: outside scripts"), -1)]);
         Time { stacks, samples: FxHashMap::default(), pcs: FxHashMap::default(), seen_ticks: base, seen_cycles: cpu::thread_cycles(), last_stack: None, regions: Vec::new(), outside, cycles_per_ms, base }
     }
 

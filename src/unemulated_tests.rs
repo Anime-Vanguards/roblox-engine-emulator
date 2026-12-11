@@ -15,13 +15,13 @@ use crate::{
 #[inline(never)]
 fn scratch(name: &str) -> PathBuf {
     let nanos = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_nanos();
-    let dir = std::env::temp_dir().join(format!("ree-unemulated-{name}-{}-{nanos}", std::process::id()));
+    let dir = std::env::temp_dir().join(format!("r-engine-unemulated-{name}-{}-{nanos}", std::process::id()));
     std::fs::create_dir_all(dir.join("empty")).unwrap();
     dir
 }
 
 /// The arguments of `ree run` (or `ree record` with `--out`) of `harness` (named `name`, mounted at
-/// ReplicatedStorage.RURFixtures.<name>) for 0.2 s with no project, and `extra`
+/// ReplicatedStorage.RInterfaceFixtures.<name>) for 0.2 s with no project, and `extra`
 #[inline(never)]
 fn args(dir: &std::path::Path, name: &str, harness: &str, extra: &[&str]) -> RecordArgs {
     let file = dir.join(format!("{name}.luau"));
@@ -77,9 +77,9 @@ end
     );
     assert_eq!(summary["status"], "ok", "{summary}");
     assert_eq!(summary["errors"], 0);
-    assert_eq!(missing_lines(&summary), ["Humanoid.RemoveAccessories is not emulated @ ReplicatedStorage.RURFixtures.RemoveAccessories:3"]);
+    assert_eq!(missing_lines(&summary), ["Humanoid.RemoveAccessories is not emulated @ ReplicatedStorage.RInterfaceFixtures.RemoveAccessories:3"]);
     assert_eq!(other_lines(&summary), ["print: 0 100"]);
-    assert_eq!(summary["unemulated"], json!([{ "member": "Humanoid.RemoveAccessories", "count": 3, "first": "ReplicatedStorage.RURFixtures.RemoveAccessories:3" }]));
+    assert_eq!(summary["unemulated"], json!([{ "member": "Humanoid.RemoveAccessories", "count": 3, "first": "ReplicatedStorage.RInterfaceFixtures.RemoveAccessories:3" }]));
 }
 
 /// An unemulated method answers a value of the type the reflection says it returns, a new one each call, and reports itself as before;
@@ -219,7 +219,7 @@ end
     assert!(other_lines(&summary).is_empty(), "{summary}");
     let members: Vec<&str> = summary["unemulated"].as_array().unwrap().iter().map(|entry| entry["member"].as_str().unwrap()).collect();
     assert!(members.contains(&"AvatarEditorService.GetAvatarRulesAsync") && !members.contains(&"InsertService.GetFreeModelsAsync"), "{members:?}");
-    assert_eq!(summary["unemulated"][0], json!({ "member": "AvatarEditorService.GetAvatarRulesAsync", "count": 4, "first": "ReplicatedStorage.RURFixtures.Waits:18" }));
+    assert_eq!(summary["unemulated"][0], json!({ "member": "AvatarEditorService.GetAvatarRulesAsync", "count": 4, "first": "ReplicatedStorage.RInterfaceFixtures.Waits:18" }));
 }
 
 /// What a Humanoid does that only physics decides reports itself, in a read, a request and a walk (world/humanoid.rs): health,
@@ -264,9 +264,9 @@ end
     assert_eq!(
         missing_lines(&summary),
         [
-            "Humanoid.GetState (a state physics decides) is not emulated @ ReplicatedStorage.RURFixtures.Physics:25",
-            "Humanoid.ChangeState (a state physics decides) is not emulated @ ReplicatedStorage.RURFixtures.Physics:26",
-            "Humanoid.MoveTo (the walk) is not emulated @ ReplicatedStorage.RURFixtures.Physics:27",
+            "Humanoid.GetState (a state physics decides) is not emulated @ ReplicatedStorage.RInterfaceFixtures.Physics:25",
+            "Humanoid.ChangeState (a state physics decides) is not emulated @ ReplicatedStorage.RInterfaceFixtures.Physics:26",
+            "Humanoid.MoveTo (the walk) is not emulated @ ReplicatedStorage.RInterfaceFixtures.Physics:27",
         ]
     );
 }
@@ -288,10 +288,10 @@ end
     let summary = run_harness("AwakeCount", harness, &[]);
     assert_eq!(summary["status"], "ok", "{summary}");
     assert_eq!(other_lines(&summary), ["print: 0", "print: 0"], "{summary}");
-    assert_eq!(missing_lines(&summary), ["Workspace.GetNumAwakeParts (the count physics keeps) is not emulated @ ReplicatedStorage.RURFixtures.AwakeCount:6"]);
+    assert_eq!(missing_lines(&summary), ["Workspace.GetNumAwakeParts (the count physics keeps) is not emulated @ ReplicatedStorage.RInterfaceFixtures.AwakeCount:6"]);
     assert_eq!(
         summary["unemulated"],
-        json!([{ "member": "Workspace.GetNumAwakeParts (the count physics keeps)", "count": 2, "first": "ReplicatedStorage.RURFixtures.AwakeCount:6" }])
+        json!([{ "member": "Workspace.GetNumAwakeParts (the count physics keeps)", "count": 2, "first": "ReplicatedStorage.RInterfaceFixtures.AwakeCount:6" }])
     );
     let summary = run_harness("AwakeCountPhysics", harness, &["--physics", "on"]);
     assert_eq!(summary["status"], "ok", "{summary}");
@@ -349,7 +349,7 @@ end
         &[],
     );
     assert_eq!(summary["status"], "ok", "{summary}");
-    let at = |line: u32| format!("ReplicatedStorage.RURFixtures.Stubs:{line}");
+    let at = |line: u32| format!("ReplicatedStorage.RInterfaceFixtures.Stubs:{line}");
     assert_eq!(
         summary["unemulated"],
         json!([
@@ -396,7 +396,7 @@ fn a_recording_lists_the_unemulated_members_too() {
     let summary = run::record(&args, &Host::default()).unwrap();
     let written: Json = serde_json::from_str(&std::fs::read_to_string(out.join("summary.json")).unwrap()).unwrap();
     let _ = std::fs::remove_dir_all(&dir);
-    let expected = json!([{ "member": "Humanoid.RemoveAccessories", "count": 1, "first": "ReplicatedStorage.RURFixtures.Recorded:2" }]);
+    let expected = json!([{ "member": "Humanoid.RemoveAccessories", "count": 1, "first": "ReplicatedStorage.RInterfaceFixtures.Recorded:2" }]);
     assert_eq!(summary["unemulated"], expected, "{summary}");
     assert_eq!(written["unemulated"], expected);
 }
@@ -461,7 +461,7 @@ fn a_loopback_run_lists_both_sides() {
     let list = summary["unemulated"].as_array().unwrap();
     assert_eq!(list[0]["member"], "Humanoid.RemoveAccessories");
     assert_eq!(list[0]["count"], 3);
-    assert_eq!(list[1], json!({ "member": "Stats.GetTotalMemoryUsageMb", "count": 1, "first": "ReplicatedStorage.RURFixtures.unemulated:10" }));
+    assert_eq!(list[1], json!({ "member": "Stats.GetTotalMemoryUsageMb", "count": 1, "first": "ReplicatedStorage.RInterfaceFixtures.unemulated:10" }));
 }
 
 /// Stand-ins for what a client fetches from the web (another account's name, an avatar, a badge) answer as before and report
@@ -484,7 +484,7 @@ end
         &[],
     );
     assert_eq!(other_lines(&summary), ["print: HumanoidDescription true User123456789", "print: 1"], "{summary}");
-    let at = |line: u32| format!("ReplicatedStorage.RURFixtures.Standins:{line}");
+    let at = |line: u32| format!("ReplicatedStorage.RInterfaceFixtures.Standins:{line}");
     assert_eq!(
         summary["unemulated"],
         json!([
@@ -519,7 +519,7 @@ end
         &["--run-context", "server"],
     );
     assert_eq!(other_lines(&summary), ["print: false Player Player disconnected during remote call to ReplicatedStorage.RemoteFunction"], "{summary}");
-    let at = |line: u32| format!("ReplicatedStorage.RURFixtures.Server:{line}");
+    let at = |line: u32| format!("ReplicatedStorage.RInterfaceFixtures.Server:{line}");
     assert_eq!(
         summary["unemulated"],
         json!([
@@ -558,7 +558,7 @@ end
     assert_eq!(other_lines(&filtered), ["print: 157 660"]);
     let edit = run_harness("FromCurrentEdit", harness, &["--mode", "edit", "--run-context", "edit"]);
     assert_eq!(edit["status"], "ok", "{edit}");
-    assert_eq!(missing_lines(&edit), ["SecurityCapabilities.fromCurrent is not emulated @ ReplicatedStorage.RURFixtures.FromCurrentEdit:2"]);
+    assert_eq!(missing_lines(&edit), ["SecurityCapabilities.fromCurrent is not emulated @ ReplicatedStorage.RInterfaceFixtures.FromCurrentEdit:2"]);
     assert_eq!(other_lines(&edit), ["print: true false"]);
 }
 
@@ -639,8 +639,8 @@ end
     );
     assert_eq!(summary["status"], "ok", "{summary}");
     assert_eq!(missing_lines(&summary), [
-        "MarketplaceService.PromptPurchase is not emulated @ ReplicatedStorage.RURFixtures.StandIns:14",
-        "Players.GetNameFromUserIdAsync is not emulated @ ReplicatedStorage.RURFixtures.StandIns:17",
+        "MarketplaceService.PromptPurchase is not emulated @ ReplicatedStorage.RInterfaceFixtures.StandIns:14",
+        "Players.GetNameFromUserIdAsync is not emulated @ ReplicatedStorage.RInterfaceFixtures.StandIns:17",
     ]);
 }
 
@@ -903,7 +903,7 @@ fn a_member_is_named_by_the_class_that_declares_it() {
 	end
 end
 "#;
-    let at = "ReplicatedStorage.RURFixtures.Declaring:4";
+    let at = "ReplicatedStorage.RInterfaceFixtures.Declaring:4";
     let report = run_harness("Declaring", harness, &["--run-context", "server", "--unemulated", "report"]);
     let error = run_harness("Declaring", harness, &["--run-context", "server", "--unemulated", "error"]);
     for summary in [&report, &error] {
@@ -960,7 +960,7 @@ end
 "#;
     let report = run_harness("Ordered", harness, &["--run-context", "server", "--load-string", "--unemulated", "report"]);
     let error = run_harness("Ordered", harness, &["--run-context", "server", "--load-string", "--unemulated", "error"]);
-    let at = "ReplicatedStorage.RURFixtures.Ordered:5";
+    let at = "ReplicatedStorage.RInterfaceFixtures.Ordered:5";
     let used = format!("missing: BasePart.GetTouchingParts is not emulated @ {at}");
     let vm = r#"print: false [string "Chunk"]:1: attempt to index nil with 'x'"#;
     assert_eq!(ordered_lines(&report), ["print: test 1", used.as_str(), "print: test 2", "print: test 3", "print: test 4", vm, "print: test 5", "print: true 0"], "{report}");
@@ -1031,7 +1031,7 @@ fn strict_an_engines_own_use_writes_its_line_each_time() {
 fn both_modes(name: &str, setup: &str, call: &str, member: &str, reported: &str) {
     let harness = format!("return function(Context) local Frame = 0 game:GetService(\"RunService\").Heartbeat:Connect(function() Frame += 1 end)\n\t{setup}\n\tlocal Began = Frame\n\tlocal Results = table.pack(pcall(function()\n\t\t{call}\n\tend))\n\tprint(table.unpack(Results, 1, Results.n))\n\tprint(Frame > Began)\nend\n");
     let line = 5 + setup.matches('\n').count();
-    let at = format!("ReplicatedStorage.RURFixtures.{name}:{line}");
+    let at = format!("ReplicatedStorage.RInterfaceFixtures.{name}:{line}");
     let report = run_harness(name, &harness, &["--unemulated", "report"]);
     let error = run_harness(name, &harness, &["--unemulated", "error"]);
     for summary in [&report, &error] {
@@ -1102,7 +1102,7 @@ end
 "#,
         &["--unemulated", "error"],
     );
-    let raised = "ReplicatedStorage.RURFixtures.Every:4: Stats.GetTotalMemoryUsageMb is not emulated";
+    let raised = "ReplicatedStorage.RInterfaceFixtures.Every:4: Stats.GetTotalMemoryUsageMb is not emulated";
     let lines = other_lines(&summary);
     assert_eq!(lines[..3], [format!("print: false {raised}"), format!("print: false {raised}"), "print: false Stats.GetTotalMemoryUsageMb is not emulated".to_string()], "{summary}");
     assert!(lines.iter().any(|line| line.starts_with("error: ") && line.contains("Humanoid.RemoveAccessories is not emulated")), "{summary}");
@@ -1182,12 +1182,12 @@ end
         "print: unlisted false GetUserID is not a valid member of StudioService \"StudioService\"".to_string(),
         "print: unlisted call false Nope is not a valid member of StudioService \"StudioService\"".to_string(),
     ], "{summary}");
-    assert_eq!(missing_lines(&summary), [8, 9, 10].map(|line| format!("{not_emulated} @ ReplicatedStorage.RURFixtures.Listed:{line}")), "{summary}");
+    assert_eq!(missing_lines(&summary), [8, 9, 10].map(|line| format!("{not_emulated} @ ReplicatedStorage.RInterfaceFixtures.Listed:{line}")), "{summary}");
     // (recorded, not raised, without the option: the call answers nil)
     let summary = run_harness("ListedReport", r##"return function(Context)
 	print(game:FindService("StudioService"):GetUserId())
 end
 "##, &["--run-context", "server", "--identity", "5"]);
     assert_eq!(other_lines(&summary), ["print: nil"], "{summary}");
-    assert_eq!(missing_lines(&summary), [format!("{not_emulated} @ ReplicatedStorage.RURFixtures.ListedReport:2")], "{summary}");
+    assert_eq!(missing_lines(&summary), [format!("{not_emulated} @ ReplicatedStorage.RInterfaceFixtures.ListedReport:2")], "{summary}");
 }

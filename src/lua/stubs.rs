@@ -39,7 +39,7 @@ pub(crate) static SERVER: &str = include_str!("server.luau");
 pub(crate) static PROFILE: &str = include_str!("profile.luau");
 /// The avatar rigs (both sides; R.Rigs loads them at a run's first rig)
 pub(crate) static RIGS_SOURCE: &str = include_str!("rigs.luau");
-const RIGS: &str = "ree.rigs";
+const RIGS: &str = "r-engine.rigs";
 
 pub(crate) fn resize_humanoid(lua: &Lua, engine: &Engine, h: InstanceId, initial: bool) -> LuaResult<()> {
     let stubs: LuaTable = lua.named_registry_value(STUBS)?;
@@ -49,7 +49,7 @@ pub(crate) fn resize_humanoid(lua: &Lua, engine: &Engine, h: InstanceId, initial
 
 /// The named registry value holding server.luau's R.SetJoinData (a server run's only): what
 /// Context.SetJoinData calls to give a player the join data Player:GetJoinData returns
-pub const SET_JOIN_DATA: &str = "ree.setjoindata";
+pub const SET_JOIN_DATA: &str = "r-engine.setjoindata";
 
 /// server.luau's R.OnRequest (a server run's only): what Context.OnRequest calls to have a harness answer the requests the
 /// server's scripts make of Roblox's services
@@ -106,7 +106,7 @@ pub fn data_changed(lua: &Lua, patch: &serde_json::Value) -> LuaResult<()> {
 }
 
 /// The named registry value holding the stubs' primitives (R): [`set_profile`] gives them a new client profile
-const STUBS: &str = "ree.stubs";
+const STUBS: &str = "r-engine.stubs";
 
 /// R.Profile: the client profile's set fields as Luau tables, with its player's `UserId`, when it sets a field the service
 /// stubs read ([`crate::client_profile::ClientProfile::read_by_luau`]); else nil, and the stubs answer as without a profile.
@@ -139,7 +139,7 @@ fn profile_fields(lua: &Lua, profile: &crate::client_profile::ClientProfile) -> 
 /// found through `Original(Class, Name)`
 fn load_profile(lua: &Lua, engine: &Rc<Engine>, r: &LuaTable) -> LuaResult<()> {
     let shared = engine.lua.borrow().shared.clone().ok_or_else(|| LuaError::runtime("shared globals"))?;
-    let chunk = modules::load_engine_luau_in(lua, engine, PROFILE, "=rur.profile", Some(shared))?;
+    let chunk = modules::load_engine_luau_in(lua, engine, PROFILE, "=r-interface.profile", Some(shared))?;
     let e = engine.clone();
     let original = super::lua_fn(lua, move |_, (class_name, name): (String, String)| {
         let (Some(class), Some(name)) = (e.reflection.class_id(&class_name), e.reflection.name_id(&name)) else { return Ok(LuaValue::Nil) };
@@ -1240,7 +1240,7 @@ pub fn load(lua: &Lua, engine: &Rc<Engine>) -> LuaResult<()> {
             let stubs: LuaTable = lua.named_registry_value(STUBS)?;
             install_rig_helpers(lua, &e, &stubs)?;
             let shared = e.lua.borrow().shared.clone().ok_or_else(|| LuaError::runtime("shared globals"))?;
-            let chunk = modules::load_engine_luau_in(lua, &e, RIGS_SOURCE, "=rur.rigs", Some(shared))?;
+            let chunk = modules::load_engine_luau_in(lua, &e, RIGS_SOURCE, "=r-interface.rigs", Some(shared))?;
             let rigs: LuaTable = crate::cost::engine_luau(lua, chunk)?.call(stubs)?;
             lua.set_named_registry_value(RIGS, rigs.clone())?;
             Ok(rigs)
@@ -1248,11 +1248,11 @@ pub fn load(lua: &Lua, engine: &Rc<Engine>) -> LuaResult<()> {
     )?;
 
     let shared = engine.lua.borrow().shared.clone().ok_or_else(|| LuaError::runtime("shared globals"))?;
-    let services = modules::load_engine_luau_in(lua, engine, SERVICES, "=rur.services", Some(shared.clone()))?;
+    let services = modules::load_engine_luau_in(lua, engine, SERVICES, "=r-interface.services", Some(shared.clone()))?;
     crate::cost::engine_luau(lua, services)?.call::<()>(r.clone())?;
     // A server's own services (DataStores, MemoryStores, MessagingService, the server side of remotes)
     if engine.options.server() {
-        let server = modules::load_engine_luau_in(lua, engine, SERVER, "=rur.server", Some(shared))?;
+        let server = modules::load_engine_luau_in(lua, engine, SERVER, "=r-interface.server", Some(shared))?;
         crate::cost::engine_luau(lua, server)?.call::<()>(r.clone())?;
         if let LuaValue::Function(set_join_data) = r.get::<LuaValue>("SetJoinData")? {
             lua.set_named_registry_value(SET_JOIN_DATA, set_join_data)?;

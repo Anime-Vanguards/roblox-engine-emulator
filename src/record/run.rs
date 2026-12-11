@@ -9,7 +9,7 @@
 //!        (default play) / --mount / --snapshot-dir / --player / --offline / --verbose ...]
 //!   ree run --harness <file.luau> [the same options but --out]
 //!
-//! The harness is a ModuleScript (mounted as `ReplicatedStorage.RURFixtures.<name>`) returning
+//! The harness is a ModuleScript (mounted as `ReplicatedStorage.RInterfaceFixtures.<name>`) returning
 //! `function(Context)`, or a table with `Run = function(Context)`. It builds what the run needs
 //! (requiring the game's modules through services, making the instances a server would replicate,
 //! connecting RunService) and may yield. `Context` holds `Seconds`, `Fps`, the `--context` object's
@@ -497,7 +497,7 @@ pub fn batch_cli(args: &[String], host: &Host) -> i32 {
         let results = results.clone();
         let host_repo = host_repo.clone();
         let handle = std::thread::Builder::new()
-            .name(format!("ree-batch-{worker_index}"))
+            .name(format!("r-engine-batch-{worker_index}"))
             .stack_size(64 << 20)
             .spawn(move || {
                 let host = Host { name: host_name, repo: host_repo, ..Host::default() };
@@ -625,7 +625,7 @@ fn default_profile_dir(args: &[String], record: bool) -> PathBuf {
     let recording_out = output_flags.iter().find_map(|flag| value(flag)).filter(|_| record);
     match recording_out {
         Some(out) => PathBuf::from(out).join("profile"),
-        None => crate::default_output_path("ree-profile"),
+        None => crate::default_output_path("r-engine-profile"),
     }
 }
 
@@ -1670,7 +1670,7 @@ fn begin_run_as(lua: &Lua, engine: &Rc<Engine>, args: &RecordArgs, park: bool, s
              Adopt(Harness) \
              return Harness(MakeContext(false))",
         )
-        .set_name("=rur.record")
+        .set_name("=r-interface.record")
         .set_environment(shared)
         .into_function()
         .map_err(lua_error)?;
@@ -2126,7 +2126,7 @@ fn harness_name(path: &std::path::Path) -> String {
     if stem.eq_ignore_ascii_case("init") { parent.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_else(|| "Harness".into()) } else { stem }
 }
 
-/// The harness as a ModuleScript under `ReplicatedStorage.RURFixtures` (requires reach the
+/// The harness as a ModuleScript under `ReplicatedStorage.RInterfaceFixtures` (requires reach the
 /// project through services, as a fixture's do), with its own modules as children
 /// ([`harness_layout`]), so it can require them through `script`.
 ///
@@ -2151,10 +2151,10 @@ fn mount_harness(engine: &Rc<Engine>, path: &std::path::Path, text: Option<&[u8]
         let reflection = &engine.reflection;
         let hooks = engine.hooks.borrow();
         let mut state = engine.state.borrow_mut();
-        let folder = match state.dom.find_child(storage, b"RURFixtures") {
+        let folder = match state.dom.find_child(storage, b"RInterfaceFixtures") {
             Some(folder) => folder,
             None => {
-                let folder = core::create_named(&mut state, reflection, reflection.class_id("Folder").expect("Folder"), "RURFixtures");
+                let folder = core::create_named(&mut state, reflection, reflection.class_id("Folder").expect("Folder"), "RInterfaceFixtures");
                 core::set_parent(&mut state, reflection, &hooks, folder, Some(storage)).map_err(|e| e.message)?;
                 folder
             }
@@ -2225,7 +2225,7 @@ fn context_table(lua: &Lua, engine: &Rc<Engine>, checkpoint: &Rc<Checkpoint>, sp
         lua,
         engine,
         "local Read = ... return function(Script) local Text, Problem = Read(Script) if Problem then error(Problem, 2) end return Text end",
-        "=ree.readsource",
+        "=r-engine.readsource",
         None,
     )?;
     context.set("ReadSource", crate::cost::engine_luau(lua, chunk)?.call::<LuaFunction>(read)?)?;
@@ -2264,7 +2264,7 @@ fn context_table(lua: &Lua, engine: &Rc<Engine>, checkpoint: &Rc<Checkpoint>, sp
         lua,
         engine,
         "local Check, Yield, Pass, Missed = ... return function() if not pcall(if Check() then Yield else Pass) then Missed() end end",
-        "=ree.checkpoint",
+        "=r-engine.checkpoint",
         None,
     )?;
     let function: LuaFunction = crate::cost::engine_luau(lua, chunk)?.call((check, raw_yield.clone(), pass, missed))?;
@@ -2299,7 +2299,7 @@ fn context_table(lua: &Lua, engine: &Rc<Engine>, checkpoint: &Rc<Checkpoint>, sp
         engine,
         "local Armed, Before, Between, Yield, Unparked = ... \
          return function() if Armed() then return Before() end if Between() and not pcall(Yield) then Unparked() end end",
-        "=ree.framecheckpoint",
+        "=r-engine.framecheckpoint",
         None,
     )?;
     let armed = {
@@ -2405,7 +2405,7 @@ fn context_table(lua: &Lua, engine: &Rc<Engine>, checkpoint: &Rc<Checkpoint>, sp
         lua,
         engine,
         "local Set = ... return function(Patch) local Problem = Set(Patch) if Problem then error(Problem, 0) end end",
-        "=ree.setclientprofile",
+        "=r-engine.setclientprofile",
         None,
     )?;
     context.set("SetClientProfile", crate::cost::engine_luau(lua, chunk)?.call::<LuaFunction>(set_profile)?)?;
@@ -2510,7 +2510,7 @@ fn context_table(lua: &Lua, engine: &Rc<Engine>, checkpoint: &Rc<Checkpoint>, sp
             lua,
             engine,
             "local Call = ... return function(Request) local Reply, Problem = Call(Request) if Problem then error(Problem, 2) end return Reply end",
-            "=rur.hostcall",
+            "=r-interface.hostcall",
             None,
         )?;
         context.set("HostCall", crate::cost::engine_luau(lua, chunk)?.call::<LuaFunction>(call)?)?;
@@ -2731,7 +2731,7 @@ mod warm_tests {
     /// A warm-up reads its project's lists, leaves another live checkout's alone and deletes a removed checkout's
     #[test]
     fn a_warm_up_reads_its_projects_lists_and_drops_those_of_removed_checkouts() {
-        let root = std::env::temp_dir().join(format!("ree-warm-lists-{}-{}", std::process::id(), std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_nanos()));
+        let root = std::env::temp_dir().join(format!("r-engine-warm-lists-{}-{}", std::process::id(), std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_nanos()));
         let slash = |path: &std::path::Path| path.to_string_lossy().replace('\\', "/");
         let project = root.join("Project");
         let other = root.join("Other");
@@ -2878,12 +2878,12 @@ fn difference_rank(at: f64, list: &str, fps: f64) -> (i64, u8) {
 /// What the probed range rests on, in words: the work clock's fidelity band, as ree's figures against a client's and as a
 /// client's script time against ree's modelled work (the band's inverse), and a phone's script time against a desktop client's
 fn probe_range_basis() -> String {
-    let (ree_over_client_low, ree_over_client_high) = FIDELITY_BAND;
-    let client_over_ree_low = trim_factor(1.0 / ree_over_client_high);
-    let client_over_ree_high = trim_factor(1.0 / ree_over_client_low);
+    let (r_engine_over_client_low, r_engine_over_client_high) = FIDELITY_BAND;
+    let client_over_r_engine_low = trim_factor(1.0 / r_engine_over_client_high);
+    let client_over_r_engine_high = trim_factor(1.0 / r_engine_over_client_low);
     let (phone_low, phone_high) = PHONE_SCRIPTS_BAND;
     format!(
-        "the work clock's fidelity band (ree/client {ree_over_client_low}-{ree_over_client_high}x; client/model {client_over_ree_low}-{client_over_ree_high}x) and phone/desktop script time ({phone_low}-{phone_high}x)"
+        "the work clock's fidelity band (r-engine/client {r_engine_over_client_low}-{r_engine_over_client_high}x; client/model {client_over_r_engine_low}-{client_over_r_engine_high}x) and phone/desktop script time ({phone_low}-{phone_high}x)"
     )
 }
 

@@ -370,7 +370,7 @@ fn temporary_file() -> std::io::Result<std::fs::File> {
     let directory = spool_directory()?;
     loop {
         let count = NEXT.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
-        let path = directory.join(format!("ree-output-{}-{count}.json", std::process::id()));
+        let path = directory.join(format!("r-engine-output-{}-{count}.json", std::process::id()));
         let mut options = std::fs::OpenOptions::new();
         options.read(true).write(true).create_new(true);
         #[cfg(windows)]

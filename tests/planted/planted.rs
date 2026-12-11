@@ -9,7 +9,7 @@ mod common;
 mod engine;
 
 use common::Temp;
-use ree_profile_view::{
+use r_engine_profile_view::{
     app::{App, View},
     cli,
     issues::{Issue, Severity, Target},
@@ -19,7 +19,7 @@ use ree_profile_view::{
 /// Pattern of 16 `%a` followed by `%d`: fails every start position on an `"a"` string, doing linear C work on the
 /// work clock (`17 * LUAU_MATCH_CLASS + LUAU_MATCH_STEP` ns/byte) with zero allocations and no builtin/cache noise.
 const WORK_PATTERN: &str = "%a%a%a%a%a%a%a%a%a%a%a%a%a%a%a%a%d";
-const WORK_NS_PER_BYTE: f64 = 17.0 * roblox_engine_emulator::cost::LUAU_MATCH_CLASS + roblox_engine_emulator::cost::LUAU_MATCH_STEP;
+const WORK_NS_PER_BYTE: f64 = 17.0 * r_engine::cost::LUAU_MATCH_CLASS + r_engine::cost::LUAU_MATCH_STEP;
 
 /// Length of `string.rep("a", n)` whose `string.match(_, WORK_PATTERN)` charges `ms` milliseconds on the work clock.
 /// The last 16 start positions hit end-of-string early and average half a pattern (8 bytes less work), so add 8.
@@ -310,7 +310,7 @@ fn boundary_member<'a>(boundary: &'a serde_json::Value, member: &str) -> &'a ser
 
 /// A repeated Position read keeps the keyed instruction and getter's C call beside the engine's read price.
 fn repeat_read_ms(reads: f64) -> f64 {
-    use roblox_engine_emulator::cost;
+    use r_engine::cost;
     let keyed_read_ns = cost::INTERPRETED_OPS[15];
     let read_ns = cost::READ * 1e9 + cost::LUAU_CCALL + keyed_read_ns;
     reads * read_ns / 1e6
@@ -402,7 +402,7 @@ return M"#
     };
     let expected_subtotal_ms = repeat_read_ms(1999.0);
     // Keeping the receiver in a local also removes 1999 GETUPVAL instructions (opcode 9).
-    let expected_saving_ms = expected_subtotal_ms + 1999.0 * roblox_engine_emulator::cost::INTERPRETED_OPS[9] / 1e6;
+    let expected_saving_ms = expected_subtotal_ms + 1999.0 * r_engine::cost::INTERPRETED_OPS[9] / 1e6;
 
     let temp = Temp::new("planted-receiver-bound");
     let handler = harness("Probe", "sink=M.Step()");
@@ -881,7 +881,7 @@ fn run_dir_with(temp: &Temp, case: &str, name: &str, source: &str, harness: &str
     // (on a thread with a service worker's stack, as the ree binary runs its commands; the test's folder for its checkout, so the
     // run's state, `.cache/record`, goes with the test: engine.rs run_engine_with)
     let repo = temp.path().to_path_buf();
-    let code = std::thread::Builder::new().stack_size(64 << 20).spawn(move || roblox_engine_emulator::record::run::cli_in_process(&args, &roblox_engine_emulator::launch::Host { repo, ..Default::default() }, false)).unwrap().join().unwrap();
+    let code = std::thread::Builder::new().stack_size(64 << 20).spawn(move || r_engine::record::run::cli_in_process(&args, &r_engine::launch::Host { repo, ..Default::default() }, false)).unwrap().join().unwrap();
     assert_eq!(code, 0, "{case}");
     out
 }
@@ -975,7 +975,7 @@ fn a_comparator_sort_is_named_once_and_its_calls_are_not_taken_for_runs() {
     if !invocations {
         assert!(app.select("Sorts:11"));
         app.view = View::Calls;
-        let text = ree_profile_view::export::text(&cli::screen(&mut app, 200, 30));
+        let text = r_engine_profile_view::export::text(&cli::screen(&mut app, 200, 30));
         assert!(text.contains("calls, counted once a C call (needs invocation counts)"), "{text}");
     }
 }
@@ -1140,7 +1140,7 @@ fn code_per_frame(app: &App) -> f64 {
     let p = app.profile();
     let (game, harness) = p.scope_work().unwrap();
     let frames = p.scope_frames(&p.scope()).unwrap();
-    let apart = p.has_harness() && ree_profile_view::model::harness_apart(game, harness);
+    let apart = p.has_harness() && r_engine_profile_view::model::harness_apart(game, harness);
     (if apart { game } else { game + harness }) / frames
 }
 

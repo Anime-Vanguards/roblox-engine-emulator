@@ -150,7 +150,7 @@ fn build_cpp_heap(root: &Path, out_dir: &Path) {
                 .collect();
             if !cached.is_empty() && cached.iter().all(|p| p.is_file()) {
                 for object in cached {
-                    println!("cargo:rustc-link-arg-bin=ree={}", object.display());
+                    println!("cargo:rustc-link-arg-bin=r-engine={}", object.display());
                 }
                 return;
             }
@@ -168,7 +168,7 @@ fn build_cpp_heap(root: &Path, out_dir: &Path) {
         let objects = build.compile_intermediates();
         let mut rels = Vec::with_capacity(objects.len());
         for object in &objects {
-            println!("cargo:rustc-link-arg-bin=ree={}", object.display());
+            println!("cargo:rustc-link-arg-bin=r-engine={}", object.display());
             if let Ok(rel) = object.strip_prefix(out_dir) {
                 rels.push(rel.to_string_lossy().replace('\\', "/"));
             }

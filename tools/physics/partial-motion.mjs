@@ -12,14 +12,14 @@ export function partialMotionSummary(row) {
 			for (const note of result.notes ?? []) {
 				if (note.scope !== "authored checkpoint outside shared time") continue;
 				const key = `PH${note.frame} ${note.label}`;
-				if (!observations.has(key)) observations.set(key, {ree: [], studio: []});
+				if (!observations.has(key)) observations.set(key, {rEngine: [], studio: []});
 				const values = observations.get(key);
-				values.ree.push(note.ree);
+				values.rEngine.push(note.rEngine);
 				values.studio.push(...note.roblox);
 			}
 		}
 		for (const [label, values] of observations)
-			details.push(`${label} outside shared time (ree ${range(values.ree)}, Studio ${range(values.studio)})`);
+			details.push(`${label} outside shared time (r-engine ${range(values.rEngine)}, Studio ${range(values.studio)})`);
 	}
 	return details.join("; ");
 }

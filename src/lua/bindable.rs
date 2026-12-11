@@ -174,7 +174,7 @@ pub const PRESIZE_LIMIT: usize = 1 << 16;
 
 /// The error of a copy past ree's guard ([`Tally`]): more than `limit` `what` (values, bytes)
 pub fn too_large(limit: u64, what: &str) -> String {
-    format!("ree: this copy would make more than {limit} {what} (a table is copied once for each place it appears)")
+    format!("r-engine: this copy would make more than {limit} {what} (a table is copied once for each place it appears)")
 }
 
 /// The stack height of a table found inside one at `height`: an array's item sits one slot above it, a dictionary's value

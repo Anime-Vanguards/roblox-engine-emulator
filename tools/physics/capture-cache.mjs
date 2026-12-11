@@ -36,7 +36,7 @@ export function captureCacheOff(env = process.env) {
 
 export function captureCacheDirectory(env = process.env) {
 	if (env.AV_CAPTURE_CACHE_DIR) return env.AV_CAPTURE_CACHE_DIR;
-	return path.join(os.homedir(), ".cache", "ree-sim-captures");
+	return path.join(os.homedir(), ".cache", "r-engine-sim-captures");
 }
 
 // Deterministic JSON encoding with recursively sorted object keys.
@@ -71,7 +71,7 @@ export function normalizeFlagOverrides(overrides) {
 
 // Stat-keyed SHA-256 for large executables (Studio, simulator binary, bootstrap DLL) so repeat lookups avoid re-reading
 // hundreds of megabytes from disk while still invalidating immediately whenever a binary's size or mtime changes.
-export function fileDigestCached(filePath, cacheFile = path.join(os.tmpdir(), "ree-capture-bin-cache.json")) {
+export function fileDigestCached(filePath, cacheFile = path.join(os.tmpdir(), "r-engine-capture-bin-cache.json")) {
 	if (!filePath || typeof filePath !== "string") return null;
 	let resolved, st;
 	try {

@@ -1,6 +1,6 @@
 # Third-party notices
 
-roblox-engine-emulator is licensed under the GNU General Public License, version 2 or (at your option) any later version
+r-engine is licensed under the GNU General Public License, version 2 or (at your option) any later version
 ([LICENSE](LICENSE)), GPL-2.0-or-later for short. It includes, or is built from,
 the third-party components below, each under its own license.
 
@@ -27,7 +27,7 @@ GPL code (its section 3.3).
 `cargo build` fetches the crates in [Cargo.lock](Cargo.lock) from crates.io and git (mlua, rbx-dom's crates, glam,
 serde, zstd, mimalloc and others). They are not part of this repository; the `ree` binary links them, each under its
 own license (most are MIT or Apache-2.0; tools such as `cargo about` list them). `ror-mesh` comes from
-[roblox-object-renderer](https://github.com/Anime-Vanguards/roblox-object-renderer), which is GPL-2.0-or-later like
+[r-object](https://github.com/Anime-Vanguards/r-object), which is GPL-2.0-or-later like
 this project.
 
 A release also ships a generated `THIRD_PARTY_LICENSES.txt`. It lists the normal dependencies of the engine package

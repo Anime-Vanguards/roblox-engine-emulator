@@ -6,10 +6,10 @@
 //!   ree serve [--status | --stop]                            the service (src/serve)
 //!   ree --version
 
-use roblox_engine_emulator::{launch::Host, record, serve};
+use r_engine::{launch::Host, record, serve};
 
 /// mimalloc instead of the system heap: the same results, faster allocation-heavy script code. What a
-/// warm service keeps across runs goes to a heap of its own (roblox_engine_emulator::alloc).
+/// warm service keeps across runs goes to a heap of its own (r_engine::alloc).
 #[cfg(not(feature = "dhat-heap"))]
 #[global_allocator]
 static GLOBAL: Allocator = Allocator;
@@ -41,9 +41,9 @@ mod heap {
         pub fn mi_collect(force: bool);
     }
 
-    /// What `ree serve` asks of the allocator (roblox_engine_emulator::alloc::Controls), done by mimalloc
-    pub fn controls() -> roblox_engine_emulator::alloc::Controls {
-        roblox_engine_emulator::alloc::Controls {
+    /// What `ree serve` asks of the allocator (r_engine::alloc::Controls), done by mimalloc
+    pub fn controls() -> r_engine::alloc::Controls {
+        r_engine::alloc::Controls {
             collect: || unsafe { mi_collect(true) },
             set_purge_delay: |milliseconds| unsafe { mi_option_set(MI_OPTION_PURGE_DELAY, milliseconds as std::ffi::c_long) },
         }
@@ -81,9 +81,9 @@ mod heap {
         #[cfg(all(windows, target_env = "msvc", target_arch = "x86_64"))]
         {
             unsafe extern "C" {
-                fn ree_mi_commit_as_filled();
+                fn r_engine_mi_commit_as_filled();
             }
-            unsafe { ree_mi_commit_as_filled() };
+            unsafe { r_engine_mi_commit_as_filled() };
         }
         #[cfg(not(all(windows, target_env = "msvc", target_arch = "x86_64")))]
         {
@@ -107,7 +107,7 @@ unsafe impl std::alloc::GlobalAlloc for Allocator {
     unsafe fn alloc(&self, layout: std::alloc::Layout) -> *mut u8 {
         let (size, align) = (layout.size(), layout.align());
         unsafe {
-            if roblox_engine_emulator::alloc::in_long_lived() {
+            if r_engine::alloc::in_long_lived() {
                 heap::mi_heap_malloc_aligned(heap::long_lived(), size, align).cast()
             } else if heap::plain(size, align) {
                 heap::mi_malloc(size).cast()
@@ -121,7 +121,7 @@ unsafe impl std::alloc::GlobalAlloc for Allocator {
     unsafe fn alloc_zeroed(&self, layout: std::alloc::Layout) -> *mut u8 {
         let (size, align) = (layout.size(), layout.align());
         unsafe {
-            if roblox_engine_emulator::alloc::in_long_lived() {
+            if r_engine::alloc::in_long_lived() {
                 heap::mi_heap_zalloc_aligned(heap::long_lived(), size, align).cast()
             } else if heap::plain(size, align) {
                 heap::mi_zalloc(size).cast()
@@ -140,7 +140,7 @@ unsafe impl std::alloc::GlobalAlloc for Allocator {
     unsafe fn realloc(&self, ptr: *mut u8, layout: std::alloc::Layout, new_size: usize) -> *mut u8 {
         let align = layout.align();
         unsafe {
-            if roblox_engine_emulator::alloc::in_long_lived() {
+            if r_engine::alloc::in_long_lived() {
                 heap::mi_heap_realloc_aligned(heap::long_lived(), ptr.cast(), new_size, align).cast()
             } else if heap::plain(new_size, align) {
                 heap::mi_realloc(ptr.cast(), new_size).cast()
@@ -161,29 +161,29 @@ mod cpp_heap {
     use std::ffi::c_void;
 
     unsafe extern "C" {
-        pub fn ree_cpp_heap_allocations() -> u64;
+        pub fn r_engine_cpp_heap_allocations() -> u64;
         #[cfg(test)]
-        pub fn ree_cpp_test_new(size: usize) -> *mut c_void;
+        pub fn r_engine_cpp_test_new(size: usize) -> *mut c_void;
         #[cfg(test)]
-        pub fn ree_cpp_test_delete(ptr: *mut c_void);
+        pub fn r_engine_cpp_test_delete(ptr: *mut c_void);
         #[cfg(test)]
-        pub fn ree_cpp_test_new_aligned(size: usize, align: usize) -> *mut c_void;
+        pub fn r_engine_cpp_test_new_aligned(size: usize, align: usize) -> *mut c_void;
         #[cfg(test)]
-        pub fn ree_cpp_test_delete_aligned(ptr: *mut c_void, align: usize);
+        pub fn r_engine_cpp_test_delete_aligned(ptr: *mut c_void, align: usize);
         #[cfg(test)]
-        pub fn ree_cpp_test_nothrow_oom() -> i32;
+        pub fn r_engine_cpp_test_nothrow_oom() -> i32;
         /// 1 when every nothrow form answered nullptr while a new handler threw something that is no `std::bad_alloc`
         #[cfg(test)]
-        pub fn ree_cpp_test_nothrow_handler_throws() -> i32;
+        pub fn r_engine_cpp_test_nothrow_handler_throws() -> i32;
         #[cfg(test)]
-        pub fn ree_cpp_test_throwing_oom() -> i32;
+        pub fn r_engine_cpp_test_throwing_oom() -> i32;
     }
 
     // Touch a symbol from `ree_cpp_heap` so the linker always pulls in `cpp_heap.obj`
     // and its global `operator new` / `operator delete` overrides before libcmt/msvcrt.
     #[inline]
     pub fn link_anchor() -> u64 {
-        unsafe { ree_cpp_heap_allocations() }
+        unsafe { r_engine_cpp_heap_allocations() }
     }
 }
 
@@ -258,7 +258,7 @@ fn main() {
     // (R_ENGINE_HOST_CALL and R_ENGINE_HOST_TOKEN out of the environment before anything else runs, so no process ree starts sees them; a
     // run's Context.HostCall reads them from here: hostcall.rs)
     // SAFETY: the process's first thread, before it starts any other
-    let host_call = unsafe { roblox_engine_emulator::hostcall::take_environment(matches!(argv.get(1).map(String::as_str), Some("record" | "run"))) };
+    let host_call = unsafe { r_engine::hostcall::take_environment(matches!(argv.get(1).map(String::as_str), Some("record" | "run"))) };
     // (and it keeps freed pages a while before it returns them: [`purge_delay`])
     #[cfg(not(feature = "dhat-heap"))]
     unsafe {
@@ -266,30 +266,30 @@ fn main() {
     }
     // (the service's idle collection and purge delay: the library calls mimalloc through these)
     #[cfg(not(feature = "dhat-heap"))]
-    let _ = roblox_engine_emulator::alloc::set_controls(heap::controls());
+    let _ = r_engine::alloc::set_controls(heap::controls());
     #[cfg(feature = "dhat-heap")]
     {
         *PROFILER.lock().unwrap() = Some(dhat::Profiler::new_heap());
-        let _ = roblox_engine_emulator::BEFORE_EXIT.set(|| drop(PROFILER.lock().unwrap().take()));
+        let _ = r_engine::BEFORE_EXIT.set(|| drop(PROFILER.lock().unwrap().take()));
     }
     if let Err(error) = select_defaults(&argv) {
-        eprintln!("ree: {error}");
+        eprintln!("r-engine: {error}");
         std::process::exit(2);
     }
     // (a launcher setting that is wrong fails the run before it starts: it is never dropped quietly)
     if let Err(error) = host_call
         && !asks_for_help(&argv)
     {
-        eprintln!("ree {}: {error}", argv[1]);
+        eprintln!("r-engine {}: {error}", argv[1]);
         std::process::exit(2);
     }
     if std::env::var_os("R_INTERFACE_CHARGE_TALLY").is_some() {
-        roblox_engine_emulator::cost::enable_tally();
+        r_engine::cost::enable_tally();
     }
     let service = argv.iter().any(|arg| arg == "--service");
     // (a service's client sizes it when it runs the command itself)
     if matches!(argv.get(1).map(String::as_str), Some("record" | "run")) && (!service || is_batch(&argv)) {
-        roblox_engine_emulator::serve::size_pool();
+        r_engine::serve::size_pool();
     }
     let code = if runs_no_engine(&argv, service) { run_command(&argv, service) } else { record::run::on_run_stack(|| run_command(&argv, service)) };
     #[cfg(feature = "dhat-heap")]
@@ -297,7 +297,7 @@ fn main() {
     std::process::exit(code);
 }
 
-/// Picks ree's checkout or standalone defaults ([`roblox_engine_emulator::init_binary`]), which must happen
+/// Picks ree's checkout or standalone defaults ([`r_engine::init_binary`]), which must happen
 /// before anything reads a default repo or a cache folder. Only the `ree` binary does this: a library host
 /// that never calls it keeps the nearest-`Cargo.lock` lookup.
 ///
@@ -305,7 +305,7 @@ fn main() {
 /// (`serve --source`), not from where its own file sits. `serve --state-dir` is the cache of a standalone
 /// service.
 fn select_defaults(argv: &[String]) -> Result<(), String> {
-    let args = roblox_engine_emulator::launch::split_equals(argv);
+    let args = r_engine::launch::split_equals(argv);
     let value_after = |key: &str| args.iter().position(|arg| arg == key).and_then(|index| args.get(index + 1));
     let is_service = args.get(1).map(String::as_str) == Some("serve");
     let (starter, state_dir) = if is_service {
@@ -314,10 +314,10 @@ fn select_defaults(argv: &[String]) -> Result<(), String> {
         (None, None)
     };
     if let Some(starter) = starter {
-        return roblox_engine_emulator::init_binary(std::path::Path::new(starter), state_dir);
+        return r_engine::init_binary(std::path::Path::new(starter), state_dir);
     }
-    let exe = std::env::current_exe().map_err(|error| format!("cannot find the ree executable: {error}"))?;
-    roblox_engine_emulator::init_binary_exe(&exe, state_dir)
+    let exe = std::env::current_exe().map_err(|error| format!("cannot find the r-engine executable: {error}"))?;
+    r_engine::init_binary_exe(&exe, state_dir)
 }
 
 /// `ree profile view|render ...`: the profile viewer, a binary of its own beside this one (profile-view/, which
@@ -325,19 +325,19 @@ fn select_defaults(argv: &[String]) -> Result<(), String> {
 /// this process's: the terminal UI runs in this terminal.
 fn profile_viewer(args: &[String]) -> i32 {
     // a release install holds ree alone, with no profile viewer beside it
-    if roblox_engine_emulator::is_standalone(&roblox_engine_emulator::default_repo()) {
-        eprintln!("ree profile {}: release installs contain only ree; build the workspace from source for the profile viewer, or use `ree profile report <dir>`", args[0]);
+    if r_engine::is_standalone(&r_engine::default_repo()) {
+        eprintln!("r-engine profile {}: release installs contain only r-engine; build the workspace from source for the profile viewer, or use `r-engine profile report <dir>`", args[0]);
         return 2;
     }
-    let name = format!("ree-profile-view{}", std::env::consts::EXE_SUFFIX);
+    let name = format!("r-engine-profile-view{}", std::env::consts::EXE_SUFFIX);
     let Some(exe) = std::env::current_exe().ok().map(|exe| exe.with_file_name(&name)).filter(|exe| exe.is_file()) else {
-        eprintln!("ree profile {}: the profile viewer ({name}) is not beside ree: `cargo build --release` in the checkout builds both", args[0]);
+        eprintln!("r-engine profile {}: the profile viewer ({name}) is not beside r-engine: `cargo build --release` in the checkout builds both", args[0]);
         return 2;
     };
     match std::process::Command::new(&exe).args(args).status() {
         Ok(status) => status.code().unwrap_or(1),
         Err(error) => {
-            eprintln!("ree profile {}: {}: {error}", args[0], exe.display());
+            eprintln!("r-engine profile {}: {}: {error}", args[0], exe.display());
             1
         }
     }
@@ -362,25 +362,25 @@ fn run_command(argv: &[String], service: bool) -> i32 {
         Some("run") if batch => record::run::batch_cli(&argv[2..], &host),
         Some("record") if service => serve::client::cli(&argv[2..], true),
         Some("run") if service => serve::client::cli(&argv[2..], false),
-        Some("lune") => roblox_engine_emulator::lune_run::cli(&argv[2..]),
+        Some("lune") => r_engine::lune_run::cli(&argv[2..]),
         Some("record") => record::run::cli(&argv[2..], &host, true),
         Some("run") => record::run::cli(&argv[2..], &host, false),
         Some("serve") => serve::cli(&argv[2..]),
         Some("profile") => match argv.get(2).map(String::as_str) {
-            Some("diff") => roblox_engine_emulator::profiler::diff::cli(&argv[3..]),
-            Some("report") => roblox_engine_emulator::profiler::diff::report_cli(&argv[3..]),
+            Some("diff") => r_engine::profiler::diff::cli(&argv[3..]),
+            Some("report") => r_engine::profiler::diff::report_cli(&argv[3..]),
             Some("view" | "render") => profile_viewer(&argv[2..]),
-            Some("try") => roblox_engine_emulator::profiler::whatif::cli(&argv[3..]),
+            Some("try") => r_engine::profiler::whatif::cli(&argv[3..]),
             _ => {
-                eprintln!("usage: ree profile diff <before dir> <after dir> [--out <dir>] [--top <n>]
-       ree profile report <profile dir>
-       ree profile view <dir> [<dir2>]   |   ree profile render <dir> [<dir2>] --view <name|all> --out <file|dir>
-       ree profile try <file.luau> [--sizes a,b] [--variants a,b] [--out <dir>]   (docs/cli.md \"What-if comparisons\")");
+                eprintln!("usage: r-engine profile diff <before dir> <after dir> [--out <dir>] [--top <n>]
+       r-engine profile report <profile dir>
+       r-engine profile view <dir> [<dir2>]   |   r-engine profile render <dir> [<dir2>] --view <name|all> --out <file|dir>
+       r-engine profile try <file.luau> [--sizes a,b] [--variants a,b] [--out <dir>]   (docs/cli.md \"What-if comparisons\")");
                 2
             }
         },
         Some("--version" | "-V" | "version") => {
-            println!("ree {}", env!("CARGO_PKG_VERSION"));
+            println!("r-engine {}", env!("CARGO_PKG_VERSION"));
             0
         }
         Some("--help" | "-h" | "help") => {
@@ -393,7 +393,7 @@ fn run_command(argv: &[String], service: bool) -> i32 {
         }
     };
     // (the tally is the command thread's)
-    roblox_engine_emulator::cost::dump_tally();
+    r_engine::cost::dump_tally();
     code
 }
 
@@ -430,19 +430,19 @@ mod tests {
         let bytecode = mlua::chunk::Compiler::new().compile("local List = {} for Index = 1, 100 do List[Index] = tostring(Index) end return List").expect("compiles");
         assert!(!bytecode.is_empty());
         assert!(count() > before, "the compiler allocated through this binary's operator new");
-        let block = unsafe { super::cpp_heap::ree_cpp_test_new(4096) };
+        let block = unsafe { super::cpp_heap::r_engine_cpp_test_new(4096) };
         assert!(!block.is_null() && unsafe { mi_is_in_heap_region(block) }, "a block of mimalloc's");
         unsafe { std::ptr::write_bytes(block.cast::<u8>(), 0xA5, 4096) };
-        unsafe { super::cpp_heap::ree_cpp_test_delete(block) };
+        unsafe { super::cpp_heap::r_engine_cpp_test_delete(block) };
 
-        let aligned = unsafe { super::cpp_heap::ree_cpp_test_new_aligned(256, 64) };
+        let aligned = unsafe { super::cpp_heap::r_engine_cpp_test_new_aligned(256, 64) };
         assert!(!aligned.is_null() && (aligned as usize) % 64 == 0 && unsafe { mi_is_in_heap_region(aligned) }, "over-aligned mimalloc block");
         unsafe { std::ptr::write_bytes(aligned.cast::<u8>(), 0x5A, 256) };
-        unsafe { super::cpp_heap::ree_cpp_test_delete_aligned(aligned, 64) };
+        unsafe { super::cpp_heap::r_engine_cpp_test_delete_aligned(aligned, 64) };
 
-        assert_eq!(unsafe { super::cpp_heap::ree_cpp_test_nothrow_oom() }, 1, "std::nothrow new must return nullptr on OOM");
-        assert_eq!(unsafe { super::cpp_heap::ree_cpp_test_nothrow_handler_throws() }, 1, "std::nothrow new must return nullptr whatever a new handler throws");
-        assert_eq!(unsafe { super::cpp_heap::ree_cpp_test_throwing_oom() }, 1, "throwing operator new must throw std::bad_alloc on OOM");
+        assert_eq!(unsafe { super::cpp_heap::r_engine_cpp_test_nothrow_oom() }, 1, "std::nothrow new must return nullptr on OOM");
+        assert_eq!(unsafe { super::cpp_heap::r_engine_cpp_test_nothrow_handler_throws() }, 1, "std::nothrow new must return nullptr whatever a new handler throws");
+        assert_eq!(unsafe { super::cpp_heap::r_engine_cpp_test_throwing_oom() }, 1, "throwing operator new must throw std::bad_alloc on OOM");
     }
 
     use super::*;
@@ -450,7 +450,7 @@ mod tests {
     /// `--help` and `-h` after `record` or `run` ask for the usage, not for a run; `serve` and `profile` keep their own.
     #[test]
     fn help_after_run_or_record_asks_for_the_usage() {
-        let asks = |words: &[&str]| asks_for_help(&std::iter::once("ree").chain(words.iter().copied()).map(String::from).collect::<Vec<_>>());
+        let asks = |words: &[&str]| asks_for_help(&std::iter::once("r-engine").chain(words.iter().copied()).map(String::from).collect::<Vec<_>>());
         for words in [&["run", "--help"][..], &["run", "-h"], &["record", "--help"], &["record", "-h"], &["run", "--service", "--help"], &["run", "--harness", "a.luau", "-h"]] {
             assert!(asks(words), "{words:?}");
         }
@@ -460,7 +460,7 @@ mod tests {
     }
 
     fn argv(words: &[&str]) -> Vec<String> {
-        std::iter::once("ree").chain(words.iter().copied()).map(String::from).collect()
+        std::iter::once("r-engine").chain(words.iter().copied()).map(String::from).collect()
     }
 
     /// A command that prints, asks a service or hands its jobs to worker threads stays on the process's first thread; one

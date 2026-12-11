@@ -1041,7 +1041,7 @@ async function capture(file) {
 }
 
 async function captureSession(manifest, items) {
-	const { takes, resumed = {}, scratch, ree: requestedRee, timing, calibration, birthWitness, creationResidue, trace } = manifest;
+	const { takes, resumed = {}, scratch, rEngine: requestedREngine, timing, calibration, birthWitness, creationResidue, trace } = manifest;
 	const { exe, studioExe } = resolveCaptureBinaries();
 	if (!exe) throw new Error("Simulator executable unavailable. Check the simulator installation and retry capture.");
 	if (!studioExe || !fs.existsSync(studioExe)) throw new Error("Set R_ENGINE_PHYSICS_STUDIO to the simulator’s Studio " + studioBuild + " executable and retry capture");
@@ -1057,10 +1057,10 @@ async function captureSession(manifest, items) {
 local roblox = require("@lune/roblox")
 local args = require("@lune/process").args
 fs.writeFile(args[2], roblox.serializePlace(roblox.deserializePlace(fs.readFile(args[1]))))`);
-	const ree = requestedRee || process.env.R_ENGINE_BIN || path.join(here, "../../target/release", process.platform === "win32" ? "ree.exe" : "ree");
+	const rEngine = requestedREngine || process.env.R_ENGINE_BIN || path.join(here, "../../target/release", process.platform === "win32" ? "r-engine.exe" : "r-engine");
 	const source = path.join(scratch, "empty.rbxlx");
 	fs.writeFileSync(source, solverPlace(fs.readFileSync(path.join(here, "empty.rbxlx"), "utf8"), solver));
-	const converted = spawnSync(ree, ["lune", converter, source, place], { encoding: "utf8", windowsHide: true });
+	const converted = spawnSync(rEngine, ["lune", converter, source, place], { encoding: "utf8", windowsHide: true });
 	if (converted.status !== 0 || !fs.existsSync(place)) throw new Error("Building the empty place failed: " + (converted.error?.message || converted.stderr || converted.stdout));
 	checkSolverPlace(fs.readFileSync(place), solver);
 	// On the shared Studio 0.747 clock a follower combined as many as four leader frames.

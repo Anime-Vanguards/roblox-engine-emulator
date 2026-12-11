@@ -1,5 +1,5 @@
 //! Scheduler tests (ports of runtime/tests/scheduler.luau; the session stepper's are
-//! roblox-ui-renderer's).
+//! r-interface's).
 
 use std::rc::Rc;
 
@@ -558,7 +558,7 @@ fn replay_split_frame_to_capture(reported_phase: &str) -> (String, serde_json::V
     globals.set("MarkPhase", mark_phase).unwrap();
 
     let unique_name = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_nanos();
-    let report_path = std::env::temp_dir().join(format!("ree-boundary-capture-{}-{unique_name}.json", std::process::id()));
+    let report_path = std::env::temp_dir().join(format!("r-engine-boundary-capture-{}-{unique_name}.json", std::process::id()));
     crate::boundary::begin(crate::boundary::Config { out: report_path.clone(), top: 5, phase: Some(reported_phase.to_string()) });
     crate::luau_profile::install(&lua);
     crate::luau_profile::set_phase("first");

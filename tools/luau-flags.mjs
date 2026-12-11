@@ -21,7 +21,7 @@ const OUT = path.join(ROOT, "data", "luau-flags.json");
 const PIN = path.join(ROOT, "patches", "luau", "upstream.json");
 const SETTINGS = "https://clientsettingscdn.roblox.com/v2/settings/application/";
 const VERSION = "https://clientsettingscdn.roblox.com/v2/client-version/";
-const USER_AGENT = "ree-luau-flags (+https://github.com/Anime-Vanguards/roblox-engine-emulator)";
+const USER_AGENT = "r-engine-luau-flags (+https://github.com/Anime-Vanguards/r-engine)";
 // the libraries luau0-src builds (vendor.mjs's crate); a flag defined anywhere else never reaches the VM
 const LIBRARIES = ["Ast", "Bytecode", "CodeGen", "Common", "Compiler", "Config", "Inliner", "Require", "VM"];
 

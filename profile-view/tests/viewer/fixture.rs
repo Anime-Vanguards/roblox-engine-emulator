@@ -11,7 +11,7 @@ use serde_json::{Map, Value};
 
 pub const MODULE: &str = "ReplicatedStorage.Fixture.Main";
 /// The harness's module, where ree mounts a run's --harness (its code is not the game's)
-pub const HARNESS_MODULE: &str = "ReplicatedStorage.RURFixtures.Fixture";
+pub const HARNESS_MODULE: &str = "ReplicatedStorage.RInterfaceFixtures.Fixture";
 
 /// Parses a JSON string into a `Value`, avoiding `serde_json::json!` macro LLVM IR expansion across large test fixtures.
 pub fn parse_json(text: &str) -> Value {
@@ -68,7 +68,7 @@ pub fn write_profile(dir: &Path, shape: Shape) -> PathBuf {
     let source_path = dir.join("Main.luau");
     let text = source();
     std::fs::write(&source_path, &text).unwrap();
-    let hash = format!("{:016x}", ree_profile_view::model::fxhash(text.as_bytes()));
+    let hash = format!("{:016x}", r_engine_profile_view::model::fxhash(text.as_bytes()));
     let sort_share = shape.sorts as f64 / 100.0;
     // the calling-context tree: [parent, function, calls, self work in us, self instructions, label]
     let compare_calls = 500 * shape.sorts;
@@ -257,7 +257,7 @@ pub fn write_profile(dir: &Path, shape: Shape) -> PathBuf {
             let module = match kind {
                 "Luau" => Some(MODULE),
                 "harness" => Some(HARNESS_MODULE),
-                "engine Luau" => Some("rur.prelude"),
+                "engine Luau" => Some("r-interface.prelude"),
                 _ => None,
             };
             let kind = if kind == "harness" { "Luau" } else { kind };
@@ -409,7 +409,7 @@ pub fn write_profile(dir: &Path, shape: Shape) -> PathBuf {
     let end_work = us(total_work) + 0.06;
     let mut profile = parse_json(&format!(
         r#"{{
-            "version": 1, "tool": "ree",
+            "version": 1, "tool": "r-engine",
             "kinds": ["work", "caches", "alloc", "heap", "timeline", "cpu", "phases"],
             "run": {{"command": "run", "status": "ok", "harness": "C:/fixture/Fixture.luau", "frames": 120, "seconds": 2.0, "fps": 60.0, "elapsed": 0.5}},
             "phases": ["startup", "frames", "steady"],
@@ -441,7 +441,7 @@ pub fn write_profile(dir: &Path, shape: Shape) -> PathBuf {
                     "by_state": [{{"state": "propagate", "steps": 400, "ms": 6.0}}, {{"state": "sweep", "steps": 240, "ms": 3.5}}]
                 }}
             }},
-            "ree_caches": [
+            "r_engine_caches": [
                 {{"name": "member atoms", "about": "member names to their atoms", "hits": 120000, "misses": 12, "evictions": 0}},
                 {{"name": "unused", "about": "", "hits": 0, "misses": 0, "evictions": 0}}
             ],
@@ -455,9 +455,9 @@ pub fn write_profile(dir: &Path, shape: Shape) -> PathBuf {
             }},
             "scope": {{
                 "phases": ["steady"], "game_self_ms": {:?}, "harness_self_ms": {:?},
-                "harness_folder": "ReplicatedStorage.RURFixtures"
+                "harness_folder": "ReplicatedStorage.RInterfaceFixtures"
             }},
-            "summary": "ree profile: run ok (a test fixture)\n",
+            "summary": "r-engine profile: run ok (a test fixture)\n",
             "files": ["summary.txt", "profile.json"]
         }}"#,
         end_work / 2.0,
@@ -487,7 +487,7 @@ pub fn write_profile(dir: &Path, shape: Shape) -> PathBuf {
     profile["source_hashes"] = Value::Object(Map::from_iter([(MODULE.to_string(), Value::String(hash))]));
     profile["scope"]["engine"] = steady_engine;
     std::fs::write(dir.join("profile.json"), serde_json::to_string(&profile).unwrap()).unwrap();
-    std::fs::write(dir.join("summary.txt"), "ree profile: run ok (a test fixture)\n").unwrap();
+    std::fs::write(dir.join("summary.txt"), "r-engine profile: run ok (a test fixture)\n").unwrap();
     // the folded allocations by phase: what profile.json's stacks hold, split by phase
     let frame = |name: &str, line: i64| format!("{name} {MODULE}:{line}");
     let update = frame("update", 10);
@@ -599,9 +599,9 @@ pub fn write_comparison(dir: &Path) -> PathBuf {
     }
     let mut compare = parse_json(
         r#"{
-            "format": "ree-what-if", "version": 1,
+            "format": "r-engine-what-if", "version": 1,
             "title": "t[k][v] or t[v][k]", "about": "two keys, many values each", "file": "nested-keys.luau", "out": ".",
-            "command": "ree profile try nested-keys.luau",
+            "command": "r-engine profile try nested-keys.luau",
             "baseline": "t[k][v]",
             "variants": [{"name": "t[k][v]", "slug": "t-k-v", "kind": "function", "source": "nested-keys.luau:12"}, {"name": "t[v][k]", "slug": "t-v-k", "kind": "function", "source": "nested-keys.luau:20"}],
             "sizes": [10, 100, 1000],
@@ -643,15 +643,15 @@ pub fn write_comparison(dir: &Path) -> PathBuf {
 }
 
 /// The profile at `dir` opened as the viewer opens it
-pub fn open(paths: &[&Path]) -> ree_profile_view::app::App {
+pub fn open(paths: &[&Path]) -> r_engine_profile_view::app::App {
     let paths: Vec<PathBuf> = paths.iter().map(|p| p.to_path_buf()).collect();
-    ree_profile_view::cli::open(&paths, ree_profile_view::theme::ThemeKind::Dark).unwrap()
+    r_engine_profile_view::cli::open(&paths, r_engine_profile_view::theme::ThemeKind::Dark).unwrap()
 }
 
 /// The screen as text after a key script
-pub fn screen(app: &mut ree_profile_view::app::App, keys: &str, cols: u16, rows: u16) -> String {
-    ree_profile_view::cli::play(app, keys, cols, rows).unwrap();
-    ree_profile_view::export::text(&ree_profile_view::cli::screen(app, cols, rows))
+pub fn screen(app: &mut r_engine_profile_view::app::App, keys: &str, cols: u16, rows: u16) -> String {
+    r_engine_profile_view::cli::play(app, keys, cols, rows).unwrap();
+    r_engine_profile_view::export::text(&r_engine_profile_view::cli::screen(app, cols, rows))
 }
 
 /// Compares a screen with its snapshot in tests/snapshots (R_ENGINE_VIEW_BLESS=1 writes them); the folders of the

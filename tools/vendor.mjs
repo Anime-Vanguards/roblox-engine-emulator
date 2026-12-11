@@ -24,7 +24,7 @@
 // lacks it. A backport says `# Upstream: <release>`, the first release that has the change with no flag; `bump` leaves it
 // out once the target is that release or later. `bump` rebases the rest onto the target with git's three-way merge, one
 // topic at a time, and stops at a topic that conflicts, naming its files and lines; once they are resolved,
-// `bump --continue` goes on. The patches carry their history from roblox-ui-renderer's tools/native-host.
+// `bump --continue` goes on. The patches carry their history from r-interface's tools/native-host.
 //
 // The vendored manifests lose `[lints] workspace = true` (Lune's workspace lints, not ours) and take the engine's mlua
 // version, and each Lune crate gets Lune's license text (MPL-2.0, the archive's LICENSE.txt) beside it, since its files
@@ -50,7 +50,7 @@ const SERIES = path.join(ROOT, "patches", "luau");
 const PIN = path.join(SERIES, "upstream.json");
 const BUMP = path.join(CACHE, "bump");
 const UPSTREAM = "https://github.com/luau-lang/luau";
-const USER_AGENT = "ree-vendor (+https://github.com/Anime-Vanguards/roblox-engine-emulator)";
+const USER_AGENT = "r-engine-vendor (+https://github.com/Anime-Vanguards/r-engine)";
 
 // Windows' own bsdtar: Git Bash puts GNU tar first on PATH, which reads "C:\..." as a remote host
 const TAR = process.platform === "win32" && fs.existsSync(path.join(process.env.SystemRoot || "C:\\Windows", "System32", "tar.exe"))
@@ -285,7 +285,7 @@ function differences(built) {
 }
 
 async function vendor(check) {
-	const work = fs.mkdtempSync(path.join(os.tmpdir(), "ree-vendor-"));
+	const work = fs.mkdtempSync(path.join(os.tmpdir(), "r-engine-vendor-"));
 	try {
 		const built = await build(work);
 		if (check) {
@@ -399,7 +399,7 @@ async function targetPin(spec, options, current) {
 }
 
 function git(work, parameters, options = {}) {
-	const result = capture("git", ["-c", "core.autocrlf=false", "-c", "core.safecrlf=false", "-c", "core.quotepath=false", "-c", "user.name=ree-vendor", "-c", "user.email=ree-vendor@localhost", "-c", "core.editor=true", "-c", "sequence.editor=true", ...parameters], work);
+	const result = capture("git", ["-c", "core.autocrlf=false", "-c", "core.safecrlf=false", "-c", "core.quotepath=false", "-c", "user.name=r-engine-vendor", "-c", "user.email=r-engine-vendor@localhost", "-c", "core.editor=true", "-c", "sequence.editor=true", ...parameters], work);
 	if (result.status !== 0 && !options.allowFailure) throw new Error(`git ${parameters.join(" ")}: ${(result.stderr || result.stdout).trim()}`);
 	return result;
 }
@@ -524,7 +524,7 @@ async function finish(state, series, options) {
 		["cargo build --release && cargo test --release", "the engine's tests and the patched VM's (tests/library/luau_vm.rs)"],
 		["node tools/parity/run.mjs --diff", "behaviour against a real client: it holds or improves"],
 		["tools/cost-parity (README)", "prices against a client: refit what the release moved, held-out rows apart"],
-		["a host's own checks", "a crate that pins this one (roblox-ui-renderer) moves both pins and runs its goldens"],
+		["a host's own checks", "a crate that pins this one (r-interface) moves both pins and runs its goldens"],
 	];
 	console.log("\nNext:");
 	steps.forEach(([command, what], index) => console.log(`  ${index + 1}. ${command.padEnd(48)} ${what}`));
@@ -589,7 +589,7 @@ async function attempt(spec, options) {
 	const current = readPin();
 	const series = readSeries();
 	const target = await targetPin(spec, options, current);
-	const work = fs.mkdtempSync(path.join(os.tmpdir(), "ree-vendor-try-"));
+	const work = fs.mkdtempSync(path.join(os.tmpdir(), "r-engine-vendor-try-"));
 	try {
 		console.log(`Luau ${current.luau} -> ${target.luau} (${target.source.ref}):`);
 		const commits = await prepare(work, current, series, target);

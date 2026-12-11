@@ -2,33 +2,33 @@
 	"replicated_model_moves": [
 		{
 			"line": "client: heard Inner WorldPivot",
-			"why": "a real client hears Changed(WorldPivot) for the stored pivot it receives; ree's PivotTo and ScaleTo store it unsignalled on both sides, so the client reads the value with no event"
+			"why": "a real client hears Changed(WorldPivot) for the stored pivot it receives; r-engine's PivotTo and ScaleTo store it unsignalled on both sides, so the client reads the value with no event"
 		}
 	],
 	"server_time": [
 		{
 			"line": "client: server time now: client minus server within a second true, not behind true",
-			"why": "ree's server and client start at the same virtual time and a message arrives in the client frame stepped after the server's, at the same frame time: the client's clocks are not later than the server's, as a real client's are"
+			"why": "r-engine's server and client start at the same virtual time and a message arrives in the client frame stepped after the server's, at the same frame time: the client's clocks are not later than the server's, as a real client's are"
 		}
 	],
 	"player_friends": [
 		{
 			"line": "server: web ",
-			"why": "the real engine's player is signed in to no account, so the web refuses each question about its friends (HTTP 401); ree answers as for a player with no friends (false, empty lists), or from the client profile's friends"
+			"why": "the real engine's player is signed in to no account, so the web refuses each question about its friends (HTTP 401); r-engine answers as for a player with no friends (false, empty lists), or from the client profile's friends"
 		},
 		{
 			"line": "client: web ",
-			"why": "the real engine's player is signed in to no account, so the web refuses each question about its friends (HTTP 401); ree answers as for a player with no friends (false, empty lists), or from the client profile's friends"
+			"why": "the real engine's player is signed in to no account, so the web refuses each question about its friends (HTTP 401); r-engine answers as for a player with no friends (false, empty lists), or from the client profile's friends"
 		}
 	],
 	"clients_order": [
 		{
 			"line": "client3: players 3,2,1,4 children 3,2,1,4 joins J2,J1,J3,J4",
-			"why": "a roster's clients join together, at one frame boundary (the D02 boundary: no joins at separate frames), so the folders the server makes as each player comes in are all made after every client joined and arrive in order; the real session's clients joined one after another, so a later client was sent the earlier ones with its join, in an order of the join stream (clients_join_lists). The players' order matches: ree lists a later client's earlier players with the last first"
+			"why": "a roster's clients join together, at one frame boundary (the D02 boundary: no joins at separate frames), so the folders the server makes as each player comes in are all made after every client joined and arrive in order; the real session's clients joined one after another, so a later client was sent the earlier ones with its join, in an order of the join stream (clients_join_lists). The players' order matches: r-engine lists a later client's earlier players with the last first"
 		},
 		{
 			"line": "client4: players 4,3,1,2 children 4,3,1,2 joins J3,J1,J2,J4",
-			"why": "a roster's clients join together, at one frame boundary (the D02 boundary: no joins at separate frames), so the folders the server makes as each player comes in are all made after every client joined and arrive in order; the real session's clients joined one after another, so a later client was sent the earlier ones with its join, in an order of the join stream (clients_join_lists). The players' order matches: ree lists a later client's earlier players with the last first"
+			"why": "a roster's clients join together, at one frame boundary (the D02 boundary: no joins at separate frames), so the folders the server makes as each player comes in are all made after every client joined and arrive in order; the real session's clients joined one after another, so a later client was sent the earlier ones with its join, in an order of the join stream (clients_join_lists). The players' order matches: r-engine lists a later client's earlier players with the last first"
 		}
 	],
 	"clients_join_lists": [
@@ -42,11 +42,11 @@
 		},
 		{
 			"line": "client2: before B2,B3,B4,B5,B6,B1",
-			"why": "a client that joins after another is sent what came in before it in an order of the session's join stream: two sessions gave these lines alike, but no rule of the list does (a list of six made before any join read B1 to B6 on the third client and B2 to B6, B1 on the second and fourth, nothing in it changed); ree sends every client each list in the order its children came in, as the first client is sent it (child_order)"
+			"why": "a client that joins after another is sent what came in before it in an order of the session's join stream: two sessions gave these lines alike, but no rule of the list does (a list of six made before any join read B1 to B6 on the third client and B2 to B6, B1 on the second and fourth, nothing in it changed); r-engine sends every client each list in the order its children came in, as the first client is sent it (child_order)"
 		},
 		{
 			"line": "client2: long L14,L15,L16,L17,L18,L19,L8,L9,L10,L11,L12,L13,L1,L3,L4,L5,L6,L7,L20,L21,L22,L2",
-			"why": "a client that joins after another is sent what came in before it in an order of the session's join stream: two sessions gave these lines alike, but no rule of the list does (a list of six made before any join read B1 to B6 on the third client and B2 to B6, B1 on the second and fourth, nothing in it changed); ree sends every client each list in the order its children came in, as the first client is sent it (child_order)"
+			"why": "a client that joins after another is sent what came in before it in an order of the session's join stream: two sessions gave these lines alike, but no rule of the list does (a list of six made before any join read B1 to B6 on the third client and B2 to B6, B1 on the second and fourth, nothing in it changed); r-engine sends every client each list in the order its children came in, as the first client is sent it (child_order)"
 		},
 		{
 			"line": "client2: joins J1a,J1b,J1c,K1,J2a,J2b,J2c,K2,J3a,J3b,J3c,K3,J4a,J4b,J4c,K4",
@@ -54,43 +54,43 @@
 		},
 		{
 			"line": "client3: long L2,L21,L22,L20,L1,L3,L4,L5,L6,L7,L8,L9,L10,L11,L12,L13,L14,L15,L16,L17,L18,L19",
-			"why": "a client that joins after another is sent what came in before it in an order of the session's join stream: two sessions gave these lines alike, but no rule of the list does (a list of six made before any join read B1 to B6 on the third client and B2 to B6, B1 on the second and fourth, nothing in it changed); ree sends every client each list in the order its children came in, as the first client is sent it (child_order)"
+			"why": "a client that joins after another is sent what came in before it in an order of the session's join stream: two sessions gave these lines alike, but no rule of the list does (a list of six made before any join read B1 to B6 on the third client and B2 to B6, B1 on the second and fourth, nothing in it changed); r-engine sends every client each list in the order its children came in, as the first client is sent it (child_order)"
 		},
 		{
 			"line": "client3: joins K1,J2a,J2b,J2c,J1b,J1c,J1a,K2,J3a,J3b,J3c,K3,J4a,J4b,J4c,K4",
-			"why": "a roster's clients join together, at one frame boundary (the D02 boundary: no joins at separate frames), so what the server makes as each player comes in and the delay after is all made after every client joined; the real session's clients joined one after another, ten seconds apart, so each player's items and the one two seconds on came in before the next player; a client that joins after another is sent what came in before it in an order of the session's join stream: two sessions gave these lines alike, but no rule of the list does (a list of six made before any join read B1 to B6 on the third client and B2 to B6, B1 on the second and fourth, nothing in it changed); ree sends every client each list in the order its children came in, as the first client is sent it (child_order)"
+			"why": "a roster's clients join together, at one frame boundary (the D02 boundary: no joins at separate frames), so what the server makes as each player comes in and the delay after is all made after every client joined; the real session's clients joined one after another, ten seconds apart, so each player's items and the one two seconds on came in before the next player; a client that joins after another is sent what came in before it in an order of the session's join stream: two sessions gave these lines alike, but no rule of the list does (a list of six made before any join read B1 to B6 on the third client and B2 to B6, B1 on the second and fourth, nothing in it changed); r-engine sends every client each list in the order its children came in, as the first client is sent it (child_order)"
 		},
 		{
 			"line": "client3: nest N2,N1,N3,N4 N2:n1,n2,n3 N1:n2,n3,n1 N3:n1,n2,n3 N4:n1,n2,n3",
-			"why": "a roster's clients join together, at one frame boundary (the D02 boundary: no joins at separate frames), so what the server makes as each player comes in and the delay after is all made after every client joined; the real session's clients joined one after another, ten seconds apart, so each player's items and the one two seconds on came in before the next player; a client that joins after another is sent what came in before it in an order of the session's join stream: two sessions gave these lines alike, but no rule of the list does (a list of six made before any join read B1 to B6 on the third client and B2 to B6, B1 on the second and fourth, nothing in it changed); ree sends every client each list in the order its children came in, as the first client is sent it (child_order)"
+			"why": "a roster's clients join together, at one frame boundary (the D02 boundary: no joins at separate frames), so what the server makes as each player comes in and the delay after is all made after every client joined; the real session's clients joined one after another, ten seconds apart, so each player's items and the one two seconds on came in before the next player; a client that joins after another is sent what came in before it in an order of the session's join stream: two sessions gave these lines alike, but no rule of the list does (a list of six made before any join read B1 to B6 on the third client and B2 to B6, B1 on the second and fourth, nothing in it changed); r-engine sends every client each list in the order its children came in, as the first client is sent it (child_order)"
 		},
 		{
 			"line": "client4: before B2,B3,B4,B5,B6,B1",
-			"why": "a client that joins after another is sent what came in before it in an order of the session's join stream: two sessions gave these lines alike, but no rule of the list does (a list of six made before any join read B1 to B6 on the third client and B2 to B6, B1 on the second and fourth, nothing in it changed); ree sends every client each list in the order its children came in, as the first client is sent it (child_order)"
+			"why": "a client that joins after another is sent what came in before it in an order of the session's join stream: two sessions gave these lines alike, but no rule of the list does (a list of six made before any join read B1 to B6 on the third client and B2 to B6, B1 on the second and fourth, nothing in it changed); r-engine sends every client each list in the order its children came in, as the first client is sent it (child_order)"
 		},
 		{
 			"line": "client4: long L14,L15,L16,L17,L18,L19,L8,L9,L10,L11,L12,L13,L1,L3,L20,L4,L5,L21,L22,L6,L7,L2",
-			"why": "a client that joins after another is sent what came in before it in an order of the session's join stream: two sessions gave these lines alike, but no rule of the list does (a list of six made before any join read B1 to B6 on the third client and B2 to B6, B1 on the second and fourth, nothing in it changed); ree sends every client each list in the order its children came in, as the first client is sent it (child_order)"
+			"why": "a client that joins after another is sent what came in before it in an order of the session's join stream: two sessions gave these lines alike, but no rule of the list does (a list of six made before any join read B1 to B6 on the third client and B2 to B6, B1 on the second and fourth, nothing in it changed); r-engine sends every client each list in the order its children came in, as the first client is sent it (child_order)"
 		},
 		{
 			"line": "client4: joins K2,J3a,J1a,J3b,J3c,J1b,J1c,J2b,J2c,J2a,K1,K3,J4a,J4b,J4c,K4",
-			"why": "a roster's clients join together, at one frame boundary (the D02 boundary: no joins at separate frames), so what the server makes as each player comes in and the delay after is all made after every client joined; the real session's clients joined one after another, ten seconds apart, so each player's items and the one two seconds on came in before the next player; a client that joins after another is sent what came in before it in an order of the session's join stream: two sessions gave these lines alike, but no rule of the list does (a list of six made before any join read B1 to B6 on the third client and B2 to B6, B1 on the second and fourth, nothing in it changed); ree sends every client each list in the order its children came in, as the first client is sent it (child_order)"
+			"why": "a roster's clients join together, at one frame boundary (the D02 boundary: no joins at separate frames), so what the server makes as each player comes in and the delay after is all made after every client joined; the real session's clients joined one after another, ten seconds apart, so each player's items and the one two seconds on came in before the next player; a client that joins after another is sent what came in before it in an order of the session's join stream: two sessions gave these lines alike, but no rule of the list does (a list of six made before any join read B1 to B6 on the third client and B2 to B6, B1 on the second and fourth, nothing in it changed); r-engine sends every client each list in the order its children came in, as the first client is sent it (child_order)"
 		},
 		{
 			"line": "client4: nest N3,N2,N1,N4 N3:n1,n2,n3 N2:n2,n3,n1 N1:n2,n3,n1 N4:n1,n2,n3",
-			"why": "a roster's clients join together, at one frame boundary (the D02 boundary: no joins at separate frames), so what the server makes as each player comes in and the delay after is all made after every client joined; the real session's clients joined one after another, ten seconds apart, so each player's items and the one two seconds on came in before the next player; a client that joins after another is sent what came in before it in an order of the session's join stream: two sessions gave these lines alike, but no rule of the list does (a list of six made before any join read B1 to B6 on the third client and B2 to B6, B1 on the second and fourth, nothing in it changed); ree sends every client each list in the order its children came in, as the first client is sent it (child_order)"
+			"why": "a roster's clients join together, at one frame boundary (the D02 boundary: no joins at separate frames), so what the server makes as each player comes in and the delay after is all made after every client joined; the real session's clients joined one after another, ten seconds apart, so each player's items and the one two seconds on came in before the next player; a client that joins after another is sent what came in before it in an order of the session's join stream: two sessions gave these lines alike, but no rule of the list does (a list of six made before any join read B1 to B6 on the third client and B2 to B6, B1 on the second and fourth, nothing in it changed); r-engine sends every client each list in the order its children came in, as the first client is sent it (child_order)"
 		}
 	],
 	"character_placement": [
 		{
 			"line": "client: SpawnerService: SpawnerService",
-			"why": "a client makes a SpawnerService of its own when its character spawns on a SpawnLocation, not on a load without one (two sim sessions, 0.747); ree's loopback client makes none (backlog CLIENT-SPAWNER-SERVICE)"
+			"why": "a client makes a SpawnerService of its own when its character spawns on a SpawnLocation, not on a load without one (two sim sessions, 0.747); r-engine's loopback client makes none (backlog CLIENT-SPAWNER-SERVICE)"
 		}
 	],
 	"character_spawn": [
 		{
 			"line": "server: spawn 1 3 1: centred 6/6, within the root's reach 0/6, heights 12.500007629394531",
-			"why": "a spawn too small for the character takes its centre and lifts it clear of the spawn as Model:MoveTo does; a server lands a few float steps higher (12.500008 for 12.5), steps that depend on where the StarterCharacter was made, which ree's lift (server.luau Place) does not follow (character_placement prints these heights rounded)"
+			"why": "a spawn too small for the character takes its centre and lifts it clear of the spawn as Model:MoveTo does; a server lands a few float steps higher (12.500008 for 12.5), steps that depend on where the StarterCharacter was made, which r-engine's lift (server.luau Place) does not follow (character_placement prints these heights rounded)"
 		}
 	],
 	"character_sounds": [
@@ -110,49 +110,49 @@
 	"character_client_tools": [
 		{
 			"line": "client: drop: to the Workspace: ",
-			"why": "the server's change made as it takes the client's tool move or EquipTool (the drop's grip removal, the pick-up's move and grip) reaches a real client 2 or more frames after its call (two sim sessions, 0.747, alike), ree's the next frame as a remote event's echo (backlog CLIENT-TOOL-REPLY-FRAME)"
+			"why": "the server's change made as it takes the client's tool move or EquipTool (the drop's grip removal, the pick-up's move and grip) reaches a real client 2 or more frames after its call (two sim sessions, 0.747, alike), r-engine's the next frame as a remote event's echo (backlog CLIENT-TOOL-REPLY-FRAME)"
 		},
 		{
 			"line": "client: a Workspace tool: equip: ",
-			"why": "the server's change made as it takes the client's tool move or EquipTool (the drop's grip removal, the pick-up's move and grip) reaches a real client 2 or more frames after its call (two sim sessions, 0.747, alike), ree's the next frame as a remote event's echo (backlog CLIENT-TOOL-REPLY-FRAME)"
+			"why": "the server's change made as it takes the client's tool move or EquipTool (the drop's grip removal, the pick-up's move and grip) reaches a real client 2 or more frames after its call (two sim sessions, 0.747, alike), r-engine's the next frame as a remote event's echo (backlog CLIENT-TOOL-REPLY-FRAME)"
 		},
 		{
 			"line": "client: a Workspace tool: unequip: ",
-			"why": "the server's change made as it takes the client's tool move or EquipTool (the drop's grip removal, the pick-up's move and grip) reaches a real client 2 or more frames after its call (two sim sessions, 0.747, alike), ree's the next frame as a remote event's echo (backlog CLIENT-TOOL-REPLY-FRAME)"
+			"why": "the server's change made as it takes the client's tool move or EquipTool (the drop's grip removal, the pick-up's move and grip) reaches a real client 2 or more frames after its call (two sim sessions, 0.747, alike), r-engine's the next frame as a remote event's echo (backlog CLIENT-TOOL-REPLY-FRAME)"
 		},
 		{
 			"line": "client: a dropped tool picked up: drop: ",
-			"why": "the server's change made as it takes the client's tool move or EquipTool (the drop's grip removal, the pick-up's move and grip) reaches a real client 2 or more frames after its call (two sim sessions, 0.747, alike), ree's the next frame as a remote event's echo (backlog CLIENT-TOOL-REPLY-FRAME)"
+			"why": "the server's change made as it takes the client's tool move or EquipTool (the drop's grip removal, the pick-up's move and grip) reaches a real client 2 or more frames after its call (two sim sessions, 0.747, alike), r-engine's the next frame as a remote event's echo (backlog CLIENT-TOOL-REPLY-FRAME)"
 		},
 		{
 			"line": "client: a dropped tool picked up: equip again: ",
-			"why": "the server's change made as it takes the client's tool move or EquipTool (the drop's grip removal, the pick-up's move and grip) reaches a real client 2 or more frames after its call (two sim sessions, 0.747, alike), ree's the next frame as a remote event's echo (backlog CLIENT-TOOL-REPLY-FRAME)"
+			"why": "the server's change made as it takes the client's tool move or EquipTool (the drop's grip removal, the pick-up's move and grip) reaches a real client 2 or more frames after its call (two sim sessions, 0.747, alike), r-engine's the next frame as a remote event's echo (backlog CLIENT-TOOL-REPLY-FRAME)"
 		},
 		{
 			"line": "client: a dropped tool picked up: unequip: ",
-			"why": "the server's change made as it takes the client's tool move or EquipTool (the drop's grip removal, the pick-up's move and grip) reaches a real client 2 or more frames after its call (two sim sessions, 0.747, alike), ree's the next frame as a remote event's echo (backlog CLIENT-TOOL-REPLY-FRAME)"
+			"why": "the server's change made as it takes the client's tool move or EquipTool (the drop's grip removal, the pick-up's move and grip) reaches a real client 2 or more frames after its call (two sim sessions, 0.747, alike), r-engine's the next frame as a remote event's echo (backlog CLIENT-TOOL-REPLY-FRAME)"
 		}
 	],
 	"remote_unreliable": [
 		{
 			"line": "server: order ",
-			"why": "of 40 unreliable and 40 reliable events fired in turn in one frame, a real client and server deliver the first 26 unreliable ones, then the 40 reliable ones, then the other 14 (each way, three captures alike; what sets the 26 is not measured, a packet's size is likely); ree's UnreliableRemoteEvent arrives after the frame's reliable events, in call order (backlog NET-UNRELIABLE-BATCH)"
+			"why": "of 40 unreliable and 40 reliable events fired in turn in one frame, a real client and server deliver the first 26 unreliable ones, then the 40 reliable ones, then the other 14 (each way, three captures alike; what sets the 26 is not measured, a packet's size is likely); r-engine's UnreliableRemoteEvent arrives after the frame's reliable events, in call order (backlog NET-UNRELIABLE-BATCH)"
 		},
 		{
 			"line": "client: order ",
-			"why": "of 40 unreliable and 40 reliable events fired in turn in one frame, a real client and server deliver the first 26 unreliable ones, then the 40 reliable ones, then the other 14 (each way, three captures alike; what sets the 26 is not measured, a packet's size is likely); ree's UnreliableRemoteEvent arrives after the frame's reliable events, in call order (backlog NET-UNRELIABLE-BATCH)"
+			"why": "of 40 unreliable and 40 reliable events fired in turn in one frame, a real client and server deliver the first 26 unreliable ones, then the 40 reliable ones, then the other 14 (each way, three captures alike; what sets the 26 is not measured, a packet's size is likely); r-engine's UnreliableRemoteEvent arrives after the frame's reliable events, in call order (backlog NET-UNRELIABLE-BATCH)"
 		}
 	],
 	"replicated_values": [
 		{
 			"line": "client: rewritten ObjDoomed",
-			"why": "a client's ObjectValue reads nil once the server destroys the instance it points at, with no Changed (the server's own keeps the destroyed instance, Parent nil); ree's client keeps its copy of the instance as the value (backlog NET-REF-DESTROYED)"
+			"why": "a client's ObjectValue reads nil once the server destroys the instance it points at, with no Changed (the server's own keeps the destroyed instance, Parent nil); r-engine's client keeps its copy of the instance as the value (backlog NET-REF-DESTROYED)"
 		}
 	],
 	"replication_client_moved": [
 		{
 			"line": "client: direct events: Direct Destroying, KeptDirect Destroying, KeptDirect.Root Destroying, StaysDirect Destroying, StaysDirect.Inner Destroying",
-			"why": "the order only: Studio's client destroys a tree the server destroyed in the containers in the server's order, the instance the client had moved out of it (into a folder of its own) in its server place, between its server siblings; ree's client destroys its copy of the tree with what is still in it there, then the copy it moved out (each instance destroyed, its Destroying fired, as in Studio)"
+			"why": "the order only: Studio's client destroys a tree the server destroyed in the containers in the server's order, the instance the client had moved out of it (into a folder of its own) in its server place, between its server siblings; r-engine's client destroys its copy of the tree with what is still in it there, then the copy it moved out (each instance destroyed, its Destroying fired, as in Studio)"
 		}
 	]
 }

@@ -45,7 +45,7 @@ pub fn draw_buffer(buf: &mut Buffer, area: Rect, app: &mut App) {
     let theme = app.theme.clone();
     Block::new().style(Style::new().bg(theme.page).fg(theme.ink)).render(area, buf);
     if area.width < MIN_WIDTH || area.height < MIN_HEIGHT {
-        Paragraph::new(format!("ree profile view needs {MIN_WIDTH}x{MIN_HEIGHT} at least ({}x{} now)", area.width, area.height)).render(area, buf);
+        Paragraph::new(format!("r-engine profile view needs {MIN_WIDTH}x{MIN_HEIGHT} at least ({}x{} now)", area.width, area.height)).render(area, buf);
         return;
     }
     header(buf, Rect { height: 1, ..area }, app, &theme);
@@ -77,7 +77,7 @@ fn header(buf: &mut Buffer, area: Rect, app: &App, theme: &Theme) {
     let bar = Style::new().bg(theme.raised).fg(theme.ink);
     Block::new().style(bar).render(area, buf);
     let mut spans = vec![
-        Span::styled(" ◆ ree profile ", Style::new().fg(theme.accent_ink).bg(theme.accent).add_modifier(Modifier::BOLD)),
+        Span::styled(" ◆ r-engine profile ", Style::new().fg(theme.accent_ink).bg(theme.accent).add_modifier(Modifier::BOLD)),
         Span::styled("  ", bar),
     ];
     let mut right: Vec<Span> = Vec::new();

@@ -91,7 +91,7 @@ pub fn parse(args: &[String]) -> Option<Config> {
     if !flag && env.is_none() {
         return None;
     }
-    let out = value("--profile-out").map(PathBuf::from).or_else(|| env.map(PathBuf::from)).unwrap_or_else(|| crate::default_output_path("ree-boundary.json"));
+    let out = value("--profile-out").map(PathBuf::from).or_else(|| env.map(PathBuf::from)).unwrap_or_else(|| crate::default_output_path("r-engine-boundary.json"));
     Some(Config { out, top: value("--profile-top").and_then(|top| top.parse().ok()).unwrap_or(30), phase: value("--profile-phase") })
 }
 
@@ -701,7 +701,7 @@ impl Recorder {
                     Some(&script) => script,
                     None => {
                         let text = CStr::from_ptr(debug.short_src).to_string_lossy().into_owned();
-                        let engine = text == "[C]" || text.starts_with("ree.") || text.starts_with("rur.") || text.contains("prelude");
+                        let engine = text == "[C]" || text.starts_with("r-engine.") || text.starts_with("r-interface.") || text.contains("prelude");
                         // (the engine's own Luau is marked with an empty name; it never becomes a site)
                         let name = if engine { String::new() } else { text.strip_prefix("[string \"").and_then(|inner| inner.strip_suffix("\"]")).unwrap_or(&text).to_string() };
                         self.scripts.push(name);

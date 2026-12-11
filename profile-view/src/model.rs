@@ -71,7 +71,7 @@ pub struct RawFunction {
     #[serde(rename = "self")]
     pub own: Figures,
     pub total: Figures,
-    /// The harness's own code (its module under ReplicatedStorage.RURFixtures); absent before ree c692e40
+    /// The harness's own code (its module under ReplicatedStorage.RInterfaceFixtures); absent before ree c692e40
     pub harness: Option<bool>,
     /// ree's own code (its rur.* and ree.* chunks, a what-if run's harness), never the game's or a user's harness (a
     /// newer ree's)
@@ -624,12 +624,12 @@ pub struct Heap {
 #[derive(Clone, Debug, Default, Deserialize)]
 #[serde(default)]
 pub struct Emulator {
-    pub caches: Vec<ReeCache>,
+    pub caches: Vec<REngineCache>,
 }
 
 #[derive(Clone, Debug, Default, Deserialize)]
 #[serde(default)]
-pub struct ReeCache {
+pub struct REngineCache {
     pub name: String,
     pub about: String,
     pub hits: f64,
@@ -906,7 +906,7 @@ pub struct Raw {
     pub time: Option<Time>,
     pub alloc: Option<Alloc>,
     pub heap: Option<Heap>,
-    pub ree_caches: Option<Vec<ReeCache>>,
+    pub r_engine_caches: Option<Vec<REngineCache>>,
     /// ree's own caches in a newer profile (`emulator.caches`; read into `ree_caches`)
     pub emulator: Option<Emulator>,
     pub timeline: Option<Columns>,
@@ -1027,12 +1027,12 @@ pub struct Func {
 
 /// Where a run's `--harness` module and what it brings along are mounted: code there is the harness's, not the code it
 /// measures (ree's report.rs `HARNESS_FOLDER`)
-pub const HARNESS_FOLDER: &str = "ReplicatedStorage.RURFixtures";
+pub const HARNESS_FOLDER: &str = "ReplicatedStorage.RInterfaceFixtures";
 
 /// Whether a module is the harness's own code: under [`HARNESS_FOLDER`], or the engine's chunks that drive it
 /// (`rur.record`, which calls the harness, is compiled as script code), as ree's report.rs `harness_module` (f8050ce)
 pub fn harness_module(module: &str) -> bool {
-    module.strip_prefix(HARNESS_FOLDER).is_some_and(|rest| rest.is_empty() || rest.starts_with('.')) || module.starts_with("rur.") || module.starts_with("ree.")
+    module.strip_prefix(HARNESS_FOLDER).is_some_and(|rest| rest.is_empty() || rest.starts_with('.')) || module.starts_with("r-interface.") || module.starts_with("r-engine.")
 }
 
 /// Whether the views set the harness's code apart, given the self work of the game's code and the harness's in the
@@ -1152,7 +1152,7 @@ impl Profile {
         let text = std::fs::read(&file).map_err(|error| format!("{}: {error}", file.display()))?;
         let mut raw: Raw = serde_json::from_slice(&text).map_err(|error| format!("{}: {error}", file.display()))?;
         if raw.version > READS_VERSION {
-            return Err(format!("{}: profile version {} is newer than this viewer reads ({READS_VERSION}): build the viewer of the ree that wrote it", file.display(), raw.version));
+            return Err(format!("{}: profile version {} is newer than this viewer reads ({READS_VERSION}): build the viewer of the r-engine that wrote it", file.display(), raw.version));
         }
         if raw.version < READS_VERSION {
             raw.warnings.push(format!("profile version {} (this viewer reads {READS_VERSION}): its host time is the wall clock's, its caches' outcomes and prices are as that version counted them", raw.version.max(1)));
@@ -1188,8 +1188,8 @@ impl Profile {
 
     /// A profile from its parsed JSON (tests build them this way)
     pub fn from_raw(dir: PathBuf, mut raw: Raw) -> Profile {
-        if raw.ree_caches.is_none() {
-            raw.ree_caches = raw.emulator.as_ref().map(|emulator| emulator.caches.clone());
+        if raw.r_engine_caches.is_none() {
+            raw.r_engine_caches = raw.emulator.as_ref().map(|emulator| emulator.caches.clone());
         }
         if let Some(counters) = raw.counters.as_mut() {
             counters.normalize();
@@ -1226,7 +1226,7 @@ impl Profile {
             let name = if function.name.is_empty() && !module.is_empty() { "anonymous".to_string() } else { function.name.clone() };
             // (the flag profile.json gives, else the rule ree applies: a script function under the harness's folder)
             let harness = function.harness.unwrap_or(kind == Kind::Script && harness_module(&module));
-            let tool = function.tool.unwrap_or(kind == Kind::Script && (module.starts_with("rur.") || module.starts_with("ree.")));
+            let tool = function.tool.unwrap_or(kind == Kind::Script && (module.starts_with("r-interface.") || module.starts_with("r-engine.")));
             let phases = function
                 .phases
                 .iter()
@@ -1375,7 +1375,7 @@ impl Profile {
         };
         let id = -3_000_000_000 - self.funcs.len() as i64;
         let harness = kind == Kind::Script && harness_module(&module);
-        let tool = kind == Kind::Script && (module.starts_with("rur.") || module.starts_with("ree."));
+        let tool = kind == Kind::Script && (module.starts_with("r-interface.") || module.starts_with("r-engine."));
         self.push_func(Func { id, key: frame.to_string(), short: short_module(&module).to_string(), module, name, line, last_line: line, code_hash: None, source_hash: None, kind, native: false, calls: 0, own: Figures::default(), total: Figures::default(), harness, tool, phases: BTreeMap::new() })
     }
 
@@ -1532,7 +1532,7 @@ impl Profile {
     /// profile, None when they do: a what-if run, or no timeline
     pub fn per_frame_unchecked(&self) -> Option<String> {
         if self.is_what_if() {
-            return Some("a what-if run (ree profile try): each variant's call runs in one frame, so a frame's figures are the call's, not a frame rate".into());
+            return Some("a what-if run (r-engine profile try): each variant's call runs in one frame, so a frame's figures are the call's, not a frame rate".into());
         }
         if self.raw.timeline.is_none() {
             return Some("needs timeline".into());

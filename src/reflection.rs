@@ -16,7 +16,7 @@
 //! stable order (the root class's first, each class's in the dump's order: [`Reflection::members`]).
 //!
 //! ```
-//! use roblox_engine_emulator::reflection::{Reflection, ReflectedMember};
+//! use r_engine::reflection::{Reflection, ReflectedMember};
 //!
 //! let reflection = Reflection::shared().unwrap();
 //! let part = reflection.class_id("Part").unwrap();
@@ -1179,7 +1179,7 @@ impl Reflection {
         // waited for only then.
         let (built, rbx_db) = std::thread::scope(|scope| {
             let rbx_thread = std::thread::Builder::new()
-                .name("ree-rbx-db".into())
+                .name("r-engine-rbx-db".into())
                 .spawn_scoped(scope, rbx_reflection_database::get)
                 .ok();
             let built = (|| {

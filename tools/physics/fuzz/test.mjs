@@ -20,7 +20,7 @@ test("fixture receipts survive Git checkout line endings and reject changed refe
 	assert.ok(!hashes.includes(digest('[1,3]\n')));
 });
 
-test("a native pair is reusable after a ree error only at its recorded role and residue", () => {
+test("a native pair is reusable after a r-engine error only at its recorded role and residue", () => {
 	const take = (side, worldPhase) => ({ [side]: { birth: { sessionId: "studio", worldPhase } } });
 	const r0 = { side: "client", residue: 0 };
 	const a = take("client", 0), b = take("client", 0);
@@ -165,7 +165,7 @@ test("component peaks from the harness retain the signed witness and take order"
 		const row = comparison(-3, [0, 2], { chaotic });
 		const side = row.sides.server;
 		side.notes = [];
-		side.items.body.componentExcess = { px: { component: "px", ree: -3, roblox: [2, 0], excess: -3, frame: 1 } };
+		side.items.body.componentExcess = { px: { component: "px", rEngine: -3, roblox: [2, 0], excess: -3, frame: 1 } };
 		const witness = rank([row])[0].findings.find(f => f.field === "sample px");
 		if (chaotic) assert.equal(witness, undefined);
 		else assert.deepEqual([witness.frame, witness.direction, witness.excess, witness.severity, ...witness.roblox], [1, -1, 3, 1.5, 2, 0]);
@@ -176,8 +176,8 @@ test("rotation uses the stated native anchor and each role keeps its own observa
 	const pose = degrees => [0, 0, 0, 0, 0, Math.sin(degrees * Math.PI / 360), Math.cos(degrees * Math.PI / 360), 0, 0, 0, 0, 0, 0];
 	const side = first => ({ notes: [], items: {}, eventDetails: [], first: { label: "body", frame: 1, ...first } });
 	const sides = {
-		client: side({ field: "pose and velocities", outside: ["rotation"], ree: pose(-30), roblox: [pose(0), pose(10)] }),
-		server: side({ field: "presence", ree: false, roblox: [true, true] }),
+		client: side({ field: "pose and velocities", outside: ["rotation"], rEngine: pose(-30), roblox: [pose(0), pose(10)] }),
+		server: side({ field: "presence", rEngine: false, roblox: [true, true] }),
 	};
 	const [row] = rank([{ name: "rotation", status: "diverged", frames: 1, takes: 2, sides }]);
 	const angle = row.findings.find(f => f.field === "first rotation");

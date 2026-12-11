@@ -11,7 +11,7 @@ use std::{
 
 fn scratch(name: &str) -> PathBuf {
     let nanos = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_nanos();
-    let root = std::env::temp_dir().join(format!("ree-privacy-{name}-{}-{nanos}", std::process::id()));
+    let root = std::env::temp_dir().join(format!("r-engine-privacy-{name}-{}-{nanos}", std::process::id()));
     std::fs::create_dir_all(&root).unwrap();
     root
 }
@@ -33,18 +33,18 @@ fn place(root: &Path, harness: &str) {
                 "ActorBox":{"$className":"Actor","ActorReader":{"$path":"actor/ActorReader.server.luau"}}},
             "ReplicatedStorage":{"$className":"ReplicatedStorage","Shared":{"$path":"shared"}}}}"#,
     );
-    let helper_path = "game:GetService('ReplicatedStorage'):WaitForChild('RURFixtures'):WaitForChild('Guard'):WaitForChild('Helper')";
+    let helper_path = "game:GetService('ReplicatedStorage'):WaitForChild('RInterfaceFixtures'):WaitForChild('Guard'):WaitForChild('Helper')";
     write(
         root,
         "server/Reader.server.luau",
         &format!(
             "local Helper = require({helper_path})
 print('game script', Helper.Next())
-local Export = require(game:GetService('ReplicatedStorage').RURFixtures.Guard)
+local Export = require(game:GetService('ReplicatedStorage').RInterfaceFixtures.Guard)
 print('game script has the harness export', rawequal(Export, shared.HarnessExport))"
         ),
     );
-    write(root, "server/EarlyReader.server.luau", "shared.EarlyGot = require(game:GetService('ReplicatedStorage'):WaitForChild('RURFixtures'):WaitForChild('Guard'))");
+    write(root, "server/EarlyReader.server.luau", "shared.EarlyGot = require(game:GetService('ReplicatedStorage'):WaitForChild('RInterfaceFixtures'):WaitForChild('Guard'))");
     write(root, "actor/ActorReader.server.luau", &format!("print('actor', require({helper_path}).Next())"));
     write(root, "shared/Probe.luau", &format!("return function() return require({helper_path}).Next() end"));
     write(root, "shared/Slow.luau", "task.wait(0.1) return {}");
@@ -76,7 +76,7 @@ fn run(root: &Path, identity: &str) -> Vec<String> {
 }
 
 fn run_for(root: &Path, identity: &str, seconds: &str) -> Vec<String> {
-    let mut command = Command::new(env!("CARGO_BIN_EXE_ree"));
+    let mut command = Command::new(env!("CARGO_BIN_EXE_r-engine"));
     command.args(["run", "--harness", &root.join("Guard.luau").to_string_lossy(), "--rojo", &root.join("default.project.json").to_string_lossy()]);
     command.args(["--run-context", "server", "--seconds", seconds, "--identity", identity]);
     for name in ["R_ENGINE_SCRIPT_TIMEOUT", "R_ENGINE_MAX_WALL_SECONDS", "R_ENGINE_MAX_SCRIPT_TIMEOUTS", "R_ENGINE_PARENT_WATCH", "R_ENGINE_HOST_CALL", "R_ENGINE_HOST_TOKEN"] {
@@ -191,7 +191,7 @@ fn a_modules_owner_goes_with_it_wherever_it_is_moved() {
                 "server/Reader.server.luau",
                 "local Storage = game:GetService('ReplicatedStorage')
 print('game moved helper', require(Storage:WaitForChild('MovedHelper')).Next())
-print('game counter', require(Storage:WaitForChild('RURFixtures'):WaitForChild('Guard'):WaitForChild('Counter')).Next())
+print('game counter', require(Storage:WaitForChild('RInterfaceFixtures'):WaitForChild('Guard'):WaitForChild('Counter')).Next())
 print('game copy', require(workspace:WaitForChild('CopiedTemplate')).Next())",
             ),
             (
@@ -241,10 +241,10 @@ fn a_forged_vm_name_in_an_environment_names_nothing() {
             (
                 "server/Forger.server.luau",
                 "local Storage = game:GetService('ReplicatedStorage')
-local Forged = setmetatable({}, { __index = getfenv(), ['ree.vm'] = true })
+local Forged = setmetatable({}, { __index = getfenv(), ['r-engine.vm'] = true })
 local function Ask(Module) return require(Module).Next() end
 setfenv(Ask, Forged)
-print('forged helper', Ask(Storage:WaitForChild('RURFixtures'):WaitForChild('Guard'):WaitForChild('Helper')))
+print('forged helper', Ask(Storage:WaitForChild('RInterfaceFixtures'):WaitForChild('Guard'):WaitForChild('Helper')))
 print('forged counter', Ask(Storage:WaitForChild('Shared'):WaitForChild('Counter')))",
             ),
             (
@@ -300,7 +300,7 @@ end",
 
 /// A loopback run of the place `place` wrote (its harness `Guard.luau`), at `identity`: each output line as `<side> <message>`
 fn run_loopback(root: &Path, identity: &str) -> Vec<String> {
-    let mut command = Command::new(env!("CARGO_BIN_EXE_ree"));
+    let mut command = Command::new(env!("CARGO_BIN_EXE_r-engine"));
     command.args(["run", "--harness", &root.join("Guard.luau").to_string_lossy(), "--rojo", &root.join("default.project.json").to_string_lossy()]);
     command.args(["--run-context", "loopback", "--seconds", "0.5", "--identity", identity]);
     for name in ["R_ENGINE_SCRIPT_TIMEOUT", "R_ENGINE_MAX_WALL_SECONDS", "R_ENGINE_MAX_SCRIPT_TIMEOUTS", "R_ENGINE_PARENT_WATCH", "R_ENGINE_HOST_CALL", "R_ENGINE_HOST_TOKEN"] {
@@ -424,7 +424,7 @@ end",
 
 /// A run's summary, as `run_for` runs it, with `extra` arguments
 fn summary_with(root: &Path, identity: &str, seconds: &str, extra: &[&str]) -> serde_json::Value {
-    let mut command = Command::new(env!("CARGO_BIN_EXE_ree"));
+    let mut command = Command::new(env!("CARGO_BIN_EXE_r-engine"));
     command.args(["run", "--harness", &root.join("Guard.luau").to_string_lossy(), "--rojo", &root.join("default.project.json").to_string_lossy()]);
     command.args(["--run-context", "server", "--seconds", seconds, "--identity", identity]);
     command.args(extra);
@@ -806,7 +806,7 @@ end",
         &root,
         "server/Thief.server.luau",
         "local Store = game:GetService('DataStoreService'):GetDataStore('Store')
-local Helper = game:GetService('ReplicatedStorage').RURFixtures.Guard.Helper
+local Helper = game:GetService('ReplicatedStorage').RInterfaceFixtures.Guard.Helper
 local Asker = coroutine.create(function() Store:GetAsync('k') end)
 coroutine.resume(Asker)
 local Handler
@@ -1023,7 +1023,7 @@ for _, Line in Out do print(Line) end");
 	game:GetService('ServerStorage').Counters.Parent = game:GetService('ServerScriptService')
 	task.wait(0.1)
 end");
-    let mut command = Command::new(env!("CARGO_BIN_EXE_ree"));
+    let mut command = Command::new(env!("CARGO_BIN_EXE_r-engine"));
     command.args(["run", "--harness", &root.join("Guard.luau").to_string_lossy(), "--rojo", &root.join("default.project.json").to_string_lossy()]);
     command.args(["--run-context", "server", "--seconds", "0.2"]);
     for name in ["R_ENGINE_SCRIPT_TIMEOUT", "R_ENGINE_MAX_WALL_SECONDS", "R_ENGINE_MAX_SCRIPT_TIMEOUTS", "R_ENGINE_PARENT_WATCH", "R_ENGINE_HOST_CALL", "R_ENGINE_HOST_TOKEN"] {

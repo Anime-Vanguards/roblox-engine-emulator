@@ -1353,9 +1353,9 @@ fn legacy_spikes(s: &Scoped, issues: &mut Vec<Issue>, unchecked: &mut Vec<String
     let mut evidence = vec![format!("frame {}: {} of {what}, against a mean frame of {} in {}", frame_of(worst), fmt::ms(values[worst]), fmt::ms(others(worst)), s.scope.label)];
     evidence.push(format!("frames that stand out: {}", list_frames(&standing.iter().map(|&row| frame_of(row)).collect::<Vec<_>>())));
     let hint = if timeline.index("game_ms").is_some() {
-        "a newer ree records each function's work a frame"
+        "a newer r-engine records each function's work a frame"
     } else if p.has_kind("work") && p.has_kind("timeline") {
-        "a newer ree splits a frame's work between the game's code, the harness's and the engine, and records each function's"
+        "a newer r-engine splits a frame's work between the game's code, the harness's and the engine, and records each function's"
     } else {
         "needs work with timeline"
     };
@@ -1541,7 +1541,7 @@ fn steady_allocation(s: &Scoped, sites: &[AllocSite], issues: &mut Vec<Issue>, u
     // (a site's figures by phase come from the folded allocation stacks: a folder that kept profile.json alone has its
     // sites over the run only, which says nothing of a phase's frames)
     if !sites.is_empty() && sites.iter().all(|site| site.phases.is_empty()) {
-        unchecked.push("steady allocation per site: needs the folded allocation stacks (alloc.folded), which this folder does not keep, or a newer ree's per-phase site table".into());
+        unchecked.push("steady allocation per site: needs the folded allocation stacks (alloc.folded), which this folder does not keep, or a newer r-engine's per-phase site table".into());
         return;
     }
     let frame_bytes = frame_allocation(p, phase);
@@ -2605,7 +2605,7 @@ fn repeat_reads(s: &Scoped, boundary: &crate::model::Boundary, issues: &mut Vec<
             advice: advice.into(),
             target: func.map_or(Target::None, |f| Target::Line(f, site.line)),
             ms,
-            unpriced: ms.is_none().then(|| "this boundary.json does not split a site's repeat reads' cost from its first read's, which takes the frame's cold charge a kept value keeps (needs a newer ree)".into()),
+            unpriced: ms.is_none().then(|| "this boundary.json does not split a site's repeat reads' cost from its first read's, which takes the frame's cold charge a kept value keeps (needs a newer r-engine)".into()),
             weight: site.repeat_reads,
             ..Default::default()
         }));
@@ -2643,7 +2643,7 @@ fn repeat_reads(s: &Scoped, boundary: &crate::model::Boundary, issues: &mut Vec<
             advice: "Write only when the value changes".into(),
             target: func.map_or(Target::None, |f| Target::Line(f, site.line)),
             ms,
-            unpriced: ms.is_none().then(|| "this boundary.json does not split the unchanged writes' cost from the site's other writes' (needs a newer ree)".into()),
+            unpriced: ms.is_none().then(|| "this boundary.json does not split the unchanged writes' cost from the site's other writes' (needs a newer r-engine)".into()),
             weight: site.unchanged_writes,
             ..Default::default()
         }));
@@ -2687,7 +2687,7 @@ fn memory_waits(p: &Profile, c: &crate::model::Counters, harness_out: bool, issu
                 evidence.push(format!("its L1 data cache misses stayed outstanding {:.0} cycles on average, {:.2} outstanding on average over its cycles", inflight / allocated, inflight / spent));
             }
         }
-        evidence.push("the counters measure ree's own process running the Luau: where memory costs, not a client's frame time (the work clock's)".into());
+        evidence.push("the counters measure r-engine's own process running the Luau: where memory costs, not a client's frame time (the work clock's)".into());
         let f = &p.funcs[func];
         issues.push(Issue {
             severity: if of_run >= 0.10 {

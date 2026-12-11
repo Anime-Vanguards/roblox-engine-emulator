@@ -889,7 +889,7 @@ mod tests {
     #[cfg(feature = "bundles")]
     #[test]
     fn file_identity_distinguishes_copies_from_hard_links() {
-        let root = std::env::temp_dir().join(format!("ree-file-id-{}", std::process::id()));
+        let root = std::env::temp_dir().join(format!("r-engine-file-id-{}", std::process::id()));
         std::fs::create_dir_all(&root).unwrap();
         let file = root.join("file");
         let link = root.join("link");
@@ -907,7 +907,7 @@ mod tests {
     /// with the file's content even when the length and the modification time are put back.
     #[test]
     fn a_file_stamp_is_the_same_by_path_handle_and_listing_and_moves_with_the_content() {
-        let root = std::env::temp_dir().join(format!("ree-file-stamp-{}-{}", std::process::id(), super::now_ticks()));
+        let root = std::env::temp_dir().join(format!("r-engine-file-stamp-{}-{}", std::process::id(), super::now_ticks()));
         std::fs::create_dir_all(root.join("sub")).unwrap();
         let file = root.join("a.luau");
         std::fs::write(&file, b"return 1").unwrap();
@@ -984,7 +984,7 @@ mod tests {
     /// A deferred text reads its file when first asked, once.
     #[test]
     fn a_deferred_text_reads_its_file_once_when_asked() {
-        let file = std::env::temp_dir().join(format!("ree-file-text-{}-{}", std::process::id(), super::now_ticks()));
+        let file = std::env::temp_dir().join(format!("r-engine-file-text-{}-{}", std::process::id(), super::now_ticks()));
         std::fs::write(&file, b"return 3").unwrap();
         let digest = crate::lua::modules::sha256(b"return 3");
         let text = super::FileText::deferred(&file.to_string_lossy(), 8, digest);
@@ -1013,7 +1013,7 @@ mod tests {
 
     #[test]
     fn a_stamp_changes_with_the_file() {
-        let file = std::env::temp_dir().join(format!("ree-stamp-{}-{}", std::process::id(), std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_nanos()));
+        let file = std::env::temp_dir().join(format!("r-engine-stamp-{}-{}", std::process::id(), std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_nanos()));
         assert!(super::stamp(&file).is_none());
         std::fs::write(&file, b"one").unwrap();
         let first = super::stamp(&file).unwrap();

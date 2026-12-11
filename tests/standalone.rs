@@ -13,8 +13,8 @@ use std::sync::{Arc, Mutex, Weak};
 struct Stage(PathBuf);
 
 impl Stage {
-    fn ree(&self) -> PathBuf {
-        self.0.join(if cfg!(windows) { "ree.exe" } else { "ree" })
+    fn r_engine(&self) -> PathBuf {
+        self.0.join(if cfg!(windows) { "r-engine.exe" } else { "r-engine" })
     }
 }
 
@@ -32,7 +32,7 @@ fn stage() -> Arc<Stage> {
         return stage;
     }
     let number = STAGES.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
-    let stage = Stage(std::env::temp_dir().join(format!("ree-test-stage-{}-{number}", std::process::id())));
+    let stage = Stage(std::env::temp_dir().join(format!("r-engine-test-stage-{}-{number}", std::process::id())));
     let _ = std::fs::remove_dir_all(&stage.0);
     std::fs::create_dir_all(&stage.0).unwrap();
     // a hard link where the binary is on the same volume, else the one copy
@@ -41,7 +41,7 @@ fn stage() -> Arc<Stage> {
             std::fs::copy(source, dest).unwrap();
         }
     };
-    install(Path::new(env!("CARGO_BIN_EXE_ree")), &stage.ree());
+    install(Path::new(env!("CARGO_BIN_EXE_r-engine")), &stage.r_engine());
     if cfg!(windows) {
         let node = Command::new("node").args(["-p", "process.execPath"]).output().expect("Node.js runs");
         assert!(node.status.success(), "{}", describe(&node));
@@ -59,7 +59,7 @@ fn node(script: &str, args: &[&str], temp: &Path, stage: &Stage) -> Output {
         .arg(Path::new(env!("CARGO_MANIFEST_DIR")).join(script))
         .args(args)
         .env("TMPDIR", temp).env("TMP", temp).env("TEMP", temp)
-        .env("R_ENGINE_TEST_BINARY", env!("CARGO_BIN_EXE_ree"))
+        .env("R_ENGINE_TEST_BINARY", env!("CARGO_BIN_EXE_r-engine"))
         .env("R_ENGINE_TEST_STAGE", &stage.0)
         .output()
         .expect("Node.js runs the script")
@@ -86,23 +86,23 @@ fn report_deferred_cleanup(output: &Output) -> bool {
 // The only test here that reads or sets the default repo: both are once per process.
 #[test]
 fn a_host_can_replace_the_detected_checkout_with_its_own_repo() {
-    use roblox_engine_emulator::{Options, default_repo, set_default_repo};
-    let host = std::env::temp_dir().join("ree-host-checkout");
+    use r_engine::{Options, default_repo, set_default_repo};
+    let host = std::env::temp_dir().join("r-engine-host-checkout");
     set_default_repo(host.clone());
     assert_eq!(default_repo(), host);
     assert_eq!(Options::default().repo, host, "the options default to the host's repo");
-    let other = std::env::temp_dir().join("ree-other-host-checkout");
+    let other = std::env::temp_dir().join("r-engine-other-host-checkout");
     assert_eq!(Options { repo: other.clone(), ..Options::default() }.repo, other, "a host can still pass a repo per run");
 }
 
 #[test]
 fn an_installed_binary_and_its_service_use_only_the_redirected_user_cache() {
-    let temp = std::env::temp_dir().join(format!("ree-smoke-test-{}", std::process::id()));
+    let temp = std::env::temp_dir().join(format!("r-engine-smoke-test-{}", std::process::id()));
     std::fs::create_dir_all(&temp).unwrap();
     // the smoke compares the paths it made with the ones the binary reports, so the root must not be a link
     let temp = std::fs::canonicalize(temp).unwrap();
     let stage = stage();
-    let staged = stage.ree();
+    let staged = stage.r_engine();
     let binary = staged.to_str().unwrap();
 
     // a passing smoke removes its folder
@@ -134,7 +134,7 @@ fn asset_workers_keep_the_clients_paths_through_the_service() {
     let script = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/asset_worker.mjs");
     let stage = stage();
     let result = Command::new("node").arg("--test").arg(script)
-        .env("R_ENGINE_TEST_BINARY", env!("CARGO_BIN_EXE_ree"))
+        .env("R_ENGINE_TEST_BINARY", env!("CARGO_BIN_EXE_r-engine"))
         .env("R_ENGINE_TEST_STAGE", &stage.0)
         .output().expect("Node.js runs the asset worker tests");
     assert!(result.status.success(), "{}", describe(&result));
@@ -146,7 +146,7 @@ fn installed_jobs_keep_standalone_state_with_an_input_repo() {
     let script = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/service_cache.mjs");
     let stage = stage();
     let result = Command::new("node").arg("--test").arg(script)
-        .env("R_ENGINE_TEST_BINARY", env!("CARGO_BIN_EXE_ree"))
+        .env("R_ENGINE_TEST_BINARY", env!("CARGO_BIN_EXE_r-engine"))
         .env("R_ENGINE_TEST_STAGE", &stage.0)
         .output().expect("Node.js runs the service cache tests");
     assert!(result.status.success(), "{}", describe(&result));
@@ -157,7 +157,7 @@ fn installed_jobs_keep_standalone_state_with_an_input_repo() {
 fn standalone_checks_accept_linked_and_canonical_temporary_folders() {
     // Some systems reach their temporary folder through a link (macOS /var, a Windows junction). The checks build their
     // own paths in it and compare them with what the binary reports, so they must work when the folder is a link.
-    let root = std::env::temp_dir().join(format!("ree-linked-temp-{}", std::process::id()));
+    let root = std::env::temp_dir().join(format!("r-engine-linked-temp-{}", std::process::id()));
     let real = root.join("real");
     let linked = root.join("linked temp");
     std::fs::create_dir_all(&real).unwrap();
@@ -169,7 +169,7 @@ fn standalone_checks_accept_linked_and_canonical_temporary_folders() {
     let canonical = std::fs::canonicalize(&linked).unwrap();
 
     let stage = stage();
-    let staged = stage.ree();
+    let staged = stage.r_engine();
     let smoke_args = ["--binary", staged.to_str().unwrap(), "--version", env!("CARGO_PKG_VERSION")];
     // the longest first (the asset worker checks, then the service cache checks, then the smoke), so the runs that wait for a
     // free worker are the short ones; the asset worker needs the bundles feature
@@ -233,7 +233,7 @@ fn standalone_checks_accept_linked_and_canonical_temporary_folders() {
 
 #[test]
 fn run_batch_executes_jobs_in_parallel_and_reports_dependencies() {
-    let root = std::env::temp_dir().join(format!("ree-run-batch-{}", std::process::id()));
+    let root = std::env::temp_dir().join(format!("r-engine-run-batch-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&root);
     let source_dir = root.join("src").join("ReplicatedStorage");
     std::fs::create_dir_all(&source_dir).unwrap();
@@ -289,12 +289,12 @@ end
     // the user's ree cache), and the release smoke running beside this test fails when the checkout changes. The jobs'
     // module lists (record/<hash>.txt) go to this test's folder instead.
     let state = root.join("state");
-    let output = Command::new(env!("CARGO_BIN_EXE_ree"))
+    let output = Command::new(env!("CARGO_BIN_EXE_r-engine"))
         .args(["run", "--batch"])
         .arg(&batch_file)
         .env("R_INTERFACE_STATE_DIR", &state)
         .output()
-        .expect("ree run --batch executes");
+        .expect("r-engine run --batch executes");
     assert!(output.status.success(), "{}", describe(&output));
     let report: serde_json::Value = serde_json::from_slice(&output.stdout).expect("valid batch JSON");
     let results = report["results"].as_array().expect("results array");
@@ -328,7 +328,7 @@ end
 #[test]
 fn a_batch_reads_its_jobs_from_standard_input_and_a_jobs_harness_from_the_job() {
     use std::io::Write;
-    let root = std::env::temp_dir().join(format!("ree-run-batch-text-{}", std::process::id()));
+    let root = std::env::temp_dir().join(format!("r-engine-run-batch-text-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&root);
     let empty = root.join("empty");
     std::fs::create_dir_all(&empty).unwrap();
@@ -347,14 +347,14 @@ fn a_batch_reads_its_jobs_from_standard_input_and_a_jobs_harness_from_the_job() 
             { "id": "unnamed", "args": ["--roots", empty.to_str().unwrap(), "--run-context", "loopback", "--offline", "--seconds", "1"], "harness": prints },
         ]
     });
-    let mut batch = Command::new(env!("CARGO_BIN_EXE_ree"))
+    let mut batch = Command::new(env!("CARGO_BIN_EXE_r-engine"))
         .args(["run", "--batch", "-"])
         .env("R_INTERFACE_STATE_DIR", &state)
         .stdin(std::process::Stdio::piped())
         .stdout(std::process::Stdio::piped())
         .stderr(std::process::Stdio::piped())
         .spawn()
-        .expect("ree run --batch - starts");
+        .expect("r-engine run --batch - starts");
     batch.stdin.take().unwrap().write_all(serde_json::to_string(&spec).unwrap().as_bytes()).unwrap();
     let output = batch.wait_with_output().unwrap();
     assert!(output.status.success(), "{}", describe(&output));
@@ -367,7 +367,7 @@ fn a_batch_reads_its_jobs_from_standard_input_and_a_jobs_harness_from_the_job() 
     // The same texts as files at those paths, each in a `ree run` of its own
     for (index, (name, text)) in [("Named.luau", prints), ("Failing.luau", fails)].into_iter().enumerate() {
         std::fs::write(root.join(name), text).unwrap();
-        let alone = Command::new(env!("CARGO_BIN_EXE_ree")).arg("run").args(job_args(name)).env("R_INTERFACE_STATE_DIR", &state).output().expect("ree run executes");
+        let alone = Command::new(env!("CARGO_BIN_EXE_r-engine")).arg("run").args(job_args(name)).env("R_INTERFACE_STATE_DIR", &state).output().expect("r-engine run executes");
         let summary: serde_json::Value = serde_json::from_slice(String::from_utf8_lossy(&alone.stdout).trim().lines().last().unwrap_or_default().as_bytes()).unwrap_or_else(|_| panic!("{}", describe(&alone)));
         let job = &results[index];
         assert_eq!(job["code"].as_i64(), alone.status.code().map(i64::from), "{name}");
@@ -376,9 +376,9 @@ fn a_batch_reads_its_jobs_from_standard_input_and_a_jobs_harness_from_the_job() 
         }
     }
     let printed: Vec<&str> = results[0]["summary"]["output"].as_array().unwrap().iter().filter_map(|entry| entry["message"].as_str()).collect();
-    assert_eq!(printed, ["from ReplicatedStorage.RURFixtures.Named given", "ReplicatedStorage.RURFixtures.Named", "@done"]);
+    assert_eq!(printed, ["from ReplicatedStorage.RInterfaceFixtures.Named given", "ReplicatedStorage.RInterfaceFixtures.Named", "@done"]);
     assert_eq!(results[1]["summary"]["status"], "error");
-    assert!(results[1]["summary"]["failure"].as_str().is_some_and(|failure| failure.contains("ReplicatedStorage.RURFixtures.Failing:3: the harness failed")), "{}", results[1]["summary"]);
+    assert!(results[1]["summary"]["failure"].as_str().is_some_and(|failure| failure.contains("ReplicatedStorage.RInterfaceFixtures.Failing:3: the harness failed")), "{}", results[1]["summary"]);
     let _ = std::fs::remove_dir_all(&root);
 }
 
@@ -387,6 +387,6 @@ fn a_batch_reads_its_jobs_from_standard_input_and_a_jobs_harness_from_the_job() 
 #[test]
 fn the_parity_runner_reads_one_batch_as_it_reads_a_process_for_each_probe() {
     let script = Path::new(env!("CARGO_MANIFEST_DIR")).join("tools/parity/test.mjs");
-    let result = Command::new("node").arg("--test").arg(script).env("R_ENGINE_TEST_BINARY", env!("CARGO_BIN_EXE_ree")).output().expect("Node.js runs the parity runner's tests");
+    let result = Command::new("node").arg("--test").arg(script).env("R_ENGINE_TEST_BINARY", env!("CARGO_BIN_EXE_r-engine")).output().expect("Node.js runs the parity runner's tests");
     assert!(result.status.success(), "{}", describe(&result));
 }

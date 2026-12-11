@@ -4,9 +4,9 @@ How to install and verify prebuilt `ree` binaries, build from source, configure 
 
 ## Release binaries
 
-[GitHub Releases](https://github.com/Anime-Vanguards/roblox-engine-emulator/releases) ship one flat zip per platform named `ree-<version>-<os>-<arch>.zip`. Extract `ree.exe` (Windows) or `ree` (Linux/macOS) onto your `PATH`.
+[GitHub Releases](https://github.com/Anime-Vanguards/r-engine/releases) ship one flat zip per platform named `ree-<version>-<os>-<arch>.zip`. Extract `ree.exe` (Windows) or `ree` (Linux/macOS) onto your `PATH`.
 
-Between releases, the rolling [canary](https://github.com/Anime-Vanguards/roblox-engine-emulator/releases/tag/canary) prerelease publishes `ree-canary-<os>-<arch>.zip` with stable download URLs and `SHA256SUMS`. Canary builds are untested as releases and may break.
+Between releases, the rolling [canary](https://github.com/Anime-Vanguards/r-engine/releases/tag/canary) prerelease publishes `ree-canary-<os>-<arch>.zip` with stable download URLs and `SHA256SUMS`. Canary builds are untested as releases and may break.
 
 ### Platforms
 
@@ -36,7 +36,7 @@ Installed release binaries run strictly in standalone mode and never implicitly 
 - **Project & `--repo`:** The project resolves from `--project`, else the parent of the first `--roots` entry, else the current directory. In standalone mode, `--repo <dir>` supplies input data only (never placing caches in `<repo>/.cache` or adding implicit mounts). Relative `PATH`/`NODE_PATH` entries and known paths resolve in the client; other relative env values resolve against the worker's state directory. On Windows, a bare `R_ENGINE_ASSET_WORKER` name is also searched next to the `ree` executable.
 - **Service isolation:** Standalone services inherit their launcher's standalone mode and state directory and key on the full worker environment.
 - **Cache lookup & output paths:** `--version` and `--help` work without a cache folder. Commands that need state validate the cache before writing anything (asking for `R_INTERFACE_STATE_DIR` if unavailable). Unnamed profile, boundary, and what-if outputs write under `<state dir>` (default `<state dir>/ree-profile` for `profile diff` and `profile report`) and print their paths; explicit `--out` paths are used verbatim.
-- **Checkout builds vs. embedded hosts:** A `ree` binary compiled inside a checkout checks the unresolved launch path before the resolved executable path (so a symlinked or junctioned `target` directory keeps checkout mode directly and across `ree serve --source`), detects the nearest ancestor containing `Cargo.lock` + `Cargo.toml` for `roblox-engine-emulator`, and uses `<checkout>/.cache` (ignoring unrelated ancestor Cargo workspaces). Library hosts embedding the crate keep the standard `<repo>/.cache` default.
+- **Checkout builds vs. embedded hosts:** A `ree` binary compiled inside a checkout checks the unresolved launch path before the resolved executable path (so a symlinked or junctioned `target` directory keeps checkout mode directly and across `ree serve --source`), detects the nearest ancestor containing `Cargo.lock` + `Cargo.toml` for `r-engine`, and uses `<checkout>/.cache` (ignoring unrelated ancestor Cargo workspaces). Library hosts embedding the crate keep the standard `<repo>/.cache` default.
 
 ### How releases are built
 
@@ -53,7 +53,7 @@ Windows verifies `--version` immediately after compiling. Pushes to the main bra
 Verify archive checksums against `SHA256SUMS` (`sha256sum -c SHA256SUMS` or `Get-FileHash <zip> -Algorithm SHA256`), then check GitHub build provenance:
 
 ```sh
-gh attestation verify <zip> -R Anime-Vanguards/roblox-engine-emulator
+gh attestation verify <zip> -R Anime-Vanguards/r-engine
 ```
 
 Each archive includes GPL-3.0-or-later license terms, notices, crate license texts, and `SOURCE.md` linking the exact commit, pinned crates, vendored native sources, and rebuild commands (see `tools/release/README.md`).
@@ -62,7 +62,7 @@ Each archive includes GPL-3.0-or-later license terms, notices, crate license tex
 
 - **Rust 1.90+** (edition 2024).
 - **C++ toolchain** for compiling the Luau VM (Visual Studio MSVC Build Tools on Windows; `.cargo/config.toml` links Windows via `rust-lld`).
-- **Git** (for the `ror-mesh` dependency pulled from `roblox-object-renderer` under the `meshes` feature).
+- **Git** (for the `ror-mesh` dependency pulled from `r-object` under the `meshes` feature).
 - **Node.js 20+** (only needed for `tools/vendor.mjs`, parity scripts, and release/standalone smoke tests).
 
 ## Building from source
@@ -101,7 +101,7 @@ Useful `bump` flags: `--crate <version>` (switch `luau0-src` crate version if up
 4. Verify build, tests, and vendor integrity: `cargo build --release && cargo test --release && node tools/vendor.mjs --check`.
 5. Run differential parity probes: `node tools/parity/run.mjs --diff`.
 6. Check work-clock calibration in `tools/cost-parity/` and refit shifted prices without overfitting held-out rows.
-7. Update downstream pins (`roblox-engine-emulator`, `luau0-src`, `mlua-sys`) in dependent crates (`rur`) and run their checks.
+7. Update downstream pins (`r-engine`, `luau0-src`, `mlua-sys`) in dependent crates (`rur`) and run their checks.
 8. Update version entries in `THIRD_PARTY_NOTICES.md`.
 
 A daily GitHub Actions workflow (`.github/workflows/luau-upstream.yml` → `node tools/luau-release.mjs`) tracks upstream Luau and live Roblox client releases and keeps one open tracking issue with conflict diagnostics and this checklist (test locally with `node tools/luau-release.mjs --dry-run`).

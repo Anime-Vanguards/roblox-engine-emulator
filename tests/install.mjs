@@ -34,7 +34,7 @@ function stagedFile(name, source) {
 	if (file) return file;
 	file = process.env.R_ENGINE_TEST_STAGE && path.join(process.env.R_ENGINE_TEST_STAGE, name);
 	if (!file || !fs.existsSync(file)) {
-		stageDir ??= realPath(fs.mkdtempSync(path.join(os.tmpdir(), "ree-test-stage-")));
+		stageDir ??= realPath(fs.mkdtempSync(path.join(os.tmpdir(), "r-engine-test-stage-")));
 		file = path.join(stageDir, name);
 		linkOrCopy(source, file);
 		if (!WINDOWS) fs.chmodSync(file, 0o755);
@@ -44,8 +44,8 @@ function stagedFile(name, source) {
 }
 
 // The ree under test (R_ENGINE_TEST_BINARY) installed at `dest`
-export function installRee(dest) {
-	linkOrCopy(stagedFile(WINDOWS ? "ree.exe" : "ree", process.env.R_ENGINE_TEST_BINARY), dest);
+export function installREngine(dest) {
+	linkOrCopy(stagedFile(WINDOWS ? "r-engine.exe" : "r-engine", process.env.R_ENGINE_TEST_BINARY), dest);
 	if (!WINDOWS) fs.chmodSync(dest, 0o755);
 }
 

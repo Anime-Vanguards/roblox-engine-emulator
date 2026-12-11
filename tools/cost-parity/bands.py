@@ -1,11 +1,11 @@
-"""The work clock's error by component on the parity bench's rows (src/cost.rs BENCH_BANDS): each row's ree / client against its
+"""The work clock's error by component on the parity bench's rows (src/cost.rs BENCH_BANDS): each row's r-engine / client against its
 fastest kept session (reference/), rows in ns, by fit and held-out rows, and each component's held-out 10th to 90th percentile.
 
-    python -I tools/cost-parity/bands.py <ree side json>... [--priced] [--names-from=<ree side json>]
+    python -I tools/cost-parity/bands.py <r-engine side json>... [--priced] [--names-from=<r-engine side json>]
 
 --priced leaves out the rows whose work counts something priced at nothing (a large buffer's fresh memory, a buffer call's bytes
 past 64 KB: cost.rs LUAU_BUFFER_FRESH_BYTE), as BENCH_BANDS does; --names-from takes those rows from another side (one made by a
-ree that does not count them)."""
+r-engine that does not count them)."""
 import statistics
 import sys
 from pathlib import Path
@@ -39,14 +39,14 @@ def counts_unpriced_work(row):
     return any((work.get(counter) or 0) > 0 for counter in UNPRICED_COUNTERS)
 
 
-def compared_rows(ree_path):
-    """The ree side's rows compared with each row's fastest client session"""
-    ree_run = parity.load(ree_path)[0]
-    return parity.compare(ree_run, CLIENT_RUNS, fastest=True)
+def compared_rows(r_engine_path):
+    """The r-engine side's rows compared with each row's fastest client session"""
+    r_engine_run = parity.load(r_engine_path)[0]
+    return parity.compare(r_engine_run, CLIENT_RUNS, fastest=True)
 
 
-def unpriced_row_names(ree_path):
-    return {row["name"] for row in compared_rows(ree_path) if counts_unpriced_work(row)}
+def unpriced_row_names(r_engine_path):
+    return {row["name"] for row in compared_rows(r_engine_path) if counts_unpriced_work(row)}
 
 
 def percentiles(ratios):
@@ -95,8 +95,8 @@ def print_families(rows):
     print("  by family median |err| %:", families)
 
 
-def bands(ree_path, priced_only, names_from):
-    rows = [row for row in compared_rows(ree_path) if row["unit"] == "ns" and row["ratio"]]
+def bands(r_engine_path, priced_only, names_from):
+    rows = [row for row in compared_rows(r_engine_path) if row["unit"] == "ns" and row["ratio"]]
     if names_from:
         # rows another ree counted unpriced work in count it here too
         names = unpriced_row_names(names_from)
@@ -107,7 +107,7 @@ def bands(ree_path, priced_only, names_from):
     if priced_only:
         rows = [row for row in rows if not counts_unpriced_work(row)]
     with_or_without = "without" if priced_only else "with"
-    print(f"== {Path(ree_path).name}: {len(rows)} rows ({with_or_without} {len(left_out)} rows that count unpriced work: {', '.join(left_out)})")
+    print(f"== {Path(r_engine_path).name}: {len(rows)} rows ({with_or_without} {len(left_out)} rows that count unpriced work: {', '.join(left_out)})")
     print_fit_and_held_out(rows)
     print_components(rows)
     print_lowest_luau_rows(rows)

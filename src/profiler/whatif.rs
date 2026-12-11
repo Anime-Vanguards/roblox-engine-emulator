@@ -25,7 +25,7 @@ use super::{
 /// The harness every run of a comparison runs, written into its folder
 pub const HARNESS: &str = include_str!("whatif.luau");
 
-const USAGE: &str = "usage: ree profile try <file.luau> [--out <dir>] [--sizes a,b] [--variants a,b] [--frames <n>] [--rounds <n>]
+const USAGE: &str = "usage: r-engine profile try <file.luau> [--out <dir>] [--sizes a,b] [--variants a,b] [--frames <n>] [--rounds <n>]
                        [--max-rounds <n>] [--time-ms <ms>] [--jobs <n>] [--no-time] [--no-hw] [--no-check] [--keep-timed]
                        [--script-timeout <s>] [engine options: --roots, --project, --place, --mount, ...]
                        (docs/cli.md \"What-if comparisons\")";
@@ -125,13 +125,13 @@ fn shuffled<T: Copy>(items: &[T], seed: u64) -> Vec<T> {
 }
 /// The harness's file name, and its module as a profile names it (its frames are left out of a site)
 const HARNESS_MODULE: &str = "WhatIf";
-const HARNESS_CHUNK: &str = "ReplicatedStorage.RURFixtures.WhatIf";
+const HARNESS_CHUNK: &str = "ReplicatedStorage.RInterfaceFixtures.WhatIf";
 /// Where the variant file is mounted (and the versions, below Versions)
 const MOUNT: &str = "ReplicatedStorage.WhatIf";
 
 /// Frames of the harness and of the engine's own Luau, which a site or a hot list leaves out
 fn skipped_module(module: &str) -> bool {
-    module == HARNESS_CHUNK || module.starts_with("rur.") || module.starts_with("ree.")
+    module == HARNESS_CHUNK || module.starts_with("r-interface.") || module.starts_with("r-engine.")
 }
 
 /// A figure every run of a comparison can carry
@@ -158,7 +158,7 @@ const fn metric(key: &'static str, label: &'static str, unit: &'static str, bett
 pub const METRICS: &[Metric] = &[
     metric("work_ms", "work clock, first in frame", "ms", "lower", true, true, true, "the work clock of the variant's own code (the generated harness's left out), as its first call in a frame pays it: ms of a client's time (docs/engine.md \"Work clock\")"),
     metric("warm_ms", "work clock, hot in a loop", "ms", "lower", true, true, true, "the variant's work clock without any cold or first-use charge (tables, functions and their code, C and engine functions, instances, members and engine paths): what a call costs when a loop has run it already"),
-    metric("host_ms", "host time", "ms", "lower", false, true, true, "this machine's time a call took in ree's interpreter: the fastest of the timed rounds (whatever else runs on the machine only ever slows a round)"),
+    metric("host_ms", "host time", "ms", "lower", false, true, true, "this machine's time a call took in r-engine's interpreter: the fastest of the timed rounds (whatever else runs on the machine only ever slows a round)"),
     metric("host_ms_median", "host time, median round", "ms", "none", false, false, true, "the median of the timed rounds: above host time by what slowed the rounds"),
     metric("host_cycles", "host cycles", "count", "lower", false, false, true, "the run thread's CPU cycles a call took (reference cycles): the fastest of the timed rounds"),
     metric("insns", "instructions", "count", "lower", true, true, true, "Luau instructions dispatched"),
@@ -244,8 +244,8 @@ pub fn parse(args: &[String]) -> Result<Options, String> {
         check: true,
         keep_timed: false,
         passed: Vec::new(),
-        exe: std::env::current_exe().map_err(|error| format!("this ree: {error}"))?,
-        command: format!("ree profile try {}", args.join(" ")),
+        exe: std::env::current_exe().map_err(|error| format!("this r-engine: {error}"))?,
+        command: format!("r-engine profile try {}", args.join(" ")),
     };
     let mut index = 0;
     while index < args.len() {
@@ -390,14 +390,14 @@ impl Ran {
         let failure = self.summary["failure"].as_str().map(str::to_string);
         let tail: Vec<&str> = self.stderr.lines().filter(|line| !line.trim().is_empty()).collect();
         let tail = tail[tail.len().saturating_sub(4)..].join("\n");
-        Some(failure.unwrap_or_else(|| format!("ree run exited {}: {tail}", self.code.map_or("without a code".to_string(), |code| code.to_string()))))
+        Some(failure.unwrap_or_else(|| format!("r-engine run exited {}: {tail}", self.code.map_or("without a code".to_string(), |code| code.to_string()))))
     }
 }
 
 /// The runs' own environment: a profile asked for by the environment would profile every run alike
 const UNSET: [&str; 5] = ["R_ENGINE_PROFILE", "R_ENGINE_PROFILE_OUT", "R_ENGINE_PROFILE_COUNTERS", "R_INTERFACE_LUAU_PROFILE", "R_INTERFACE_LUAU_ALLOC_PROFILE"];
 
-fn ree_run(options: &Options, args: &[String], timed: bool) -> Ran {
+fn r_engine_run(options: &Options, args: &[String], timed: bool) -> Ran {
     let mut command = Command::new(&options.exe);
     command.arg("run").args(args).args(&options.passed);
     for variable in UNSET {
@@ -525,7 +525,7 @@ fn base_context<'a>(options: &Options, spec: Option<&Spec>, mode: &'static str) 
 /// The variant file's variants, sizes and options, as the harness reads them (`--variants`, `--sizes` and `--frames` applied)
 fn list(options: &Options) -> Result<Spec, String> {
     let context = base_context(options, None, "list");
-    let ran = ree_run(options, &run_args(&options.out, "list", &context, 4.0)?, false);
+    let ran = r_engine_run(options, &run_args(&options.out, "list", &context, 4.0)?, false);
     if let Some(failure) = ran.failure() {
         return Err(failure);
     }
@@ -1275,13 +1275,13 @@ fn ratio_text(ratio: Option<f64>) -> String {
 pub fn cli(args: &[String]) -> i32 {
     // checked here as well as in `parse`: a missing cache is an exit 1 without the usage text, as for a run
     if let Err(error) = crate::require_standalone_state(&crate::default_repo()) {
-        eprintln!("ree profile try: {error}");
+        eprintln!("r-engine profile try: {error}");
         return 1;
     }
     let options = match parse(args) {
         Ok(options) => options,
         Err(error) => {
-            eprintln!("ree profile try: {error}\n{USAGE}");
+            eprintln!("r-engine profile try: {error}\n{USAGE}");
             return 2;
         }
     };
@@ -1291,7 +1291,7 @@ pub fn cli(args: &[String]) -> i32 {
             if ok { 0 } else { 1 }
         }
         Err(error) => {
-            eprintln!("ree profile try: {error}");
+            eprintln!("r-engine profile try: {error}");
             1
         }
     }
@@ -1363,7 +1363,7 @@ pub fn compare(options: &Options) -> Result<(String, bool), String> {
         }
         paths
     };
-    eprintln!("ree profile try: {} variants ({}) at n = {}; profiling {} runs, {} at a time", variants.len(), variants.iter().map(|variant| variant.name.as_str()).collect::<Vec<_>>().join(", "), sizes.iter().map(|size| size_label(*size)).collect::<Vec<_>>().join(", "), variants.len() * sizes.len(), options.jobs);
+    eprintln!("r-engine profile try: {} variants ({}) at n = {}; profiling {} runs, {} at a time", variants.len(), variants.iter().map(|variant| variant.name.as_str()).collect::<Vec<_>>().join(", "), sizes.iter().map(|size| size_label(*size)).collect::<Vec<_>>().join(", "), variants.len() * sizes.len(), options.jobs);
 
     // the profiled runs: every variant at every size, in a fresh engine each
     let jobs: Vec<(usize, usize)> = (0..sizes.len()).flat_map(|size| (0..variants.len()).map(move |variant| (variant, size))).collect();
@@ -1387,7 +1387,7 @@ pub fn compare(options: &Options) -> Result<(String, bool), String> {
                 return run;
             }
         };
-        let ran = ree_run(options, &args, false);
+        let ran = r_engine_run(options, &args, false);
         if let Some((_, error)) = ran.lines.iter().find(|(kind, _)| kind == "error") {
             run.status = "error".into();
             run.error = Some(format!("{} raised: {}", error["phase"].as_str().unwrap_or("run"), error["message"].as_str().unwrap_or_default()));
@@ -1420,12 +1420,12 @@ pub fn compare(options: &Options) -> Result<(String, bool), String> {
     // (`ok` only when something was checked)
     let mut check = CheckReportJson::NotRan { failures: Vec::new(), ran: false };
     if options.check && spec.check {
-        eprintln!("ree profile try: checking every variant's result against {}'s", variants[0].name);
+        eprintln!("r-engine profile try: checking every variant's result against {}'s", variants[0].name);
         let mut context = base_context(options, Some(&spec), "check");
         context.Variants = Some(variants.iter().map(|variant| variant.name.as_str()).collect());
         context.Sizes = Some(sizes);
         let count = (variants.len() * sizes.len()) as f64;
-        let ran = run_args(&options.out, "check", &context, count + 8.0).map(|args| ree_run(options, &args, false));
+        let ran = run_args(&options.out, "check", &context, count + 8.0).map(|args| r_engine_run(options, &args, false));
         let mut failures = Vec::new();
         match ran {
             Ok(ran) => {
@@ -1492,7 +1492,7 @@ pub fn compare(options: &Options) -> Result<(String, bool), String> {
         let name = format!("time-{}-{}", variants[variant].slug, size_label(sizes[size]));
         let mut args = run_args(&options.out, &name, &context, 4.0)?;
         args.extend(["--profile".into(), profile.into(), "--profile-out".into(), dir.to_string_lossy().into_owned()]);
-        match ree_run(options, &args, true).failure() {
+        match r_engine_run(options, &args, true).failure() {
             Some(failure) => Err(failure),
             None => Ok(()),
         }
@@ -1519,7 +1519,7 @@ pub fn compare(options: &Options) -> Result<(String, bool), String> {
                     HwStatusJson::NotRead { read: false, why }
                 }
                 Ok(()) => {
-                    eprintln!("ree profile try: reading the hardware counters, {HW_ROUNDS} rounds of {} runs", arms.len());
+                    eprintln!("r-engine profile try: reading the hardware counters, {HW_ROUNDS} rounds of {} runs", arms.len());
                     let mut rates: FxHashMap<(usize, usize), Vec<f64>> = FxHashMap::default();
                     for run in runs.iter_mut() {
                         run.hw_rounds = FxHashMap::default();
@@ -1571,7 +1571,7 @@ pub fn compare(options: &Options) -> Result<(String, bool), String> {
                 }
             }
         }
-        eprintln!("ree profile try: timing {} rounds of {} runs, one at a time (up to {} rounds for pairs still undecided)", options.rounds, arms.len(), options.max_rounds);
+        eprintln!("r-engine profile try: timing {} rounds of {} runs, one at a time (up to {} rounds for pairs still undecided)", options.rounds, arms.len(), options.max_rounds);
         for run in runs.iter_mut() {
             run.host_ms.clear();
             run.host_cycles.clear();
@@ -1633,7 +1633,7 @@ pub fn compare(options: &Options) -> Result<(String, bool), String> {
             }
             let adding = ADDED_ROUNDS.min(options.max_rounds as usize - timing.rounds);
             eprintln!(
-                "ree profile try: {adding} more rounds of {} runs for {}",
+                "r-engine profile try: {adding} more rounds of {} runs for {}",
                 which.len(),
                 undecided.iter().map(|(size, a, b)| format!("{} and {} at n = {}", variants[*a].name, variants[*b].name, size_label(sizes[*size]))).collect::<Vec<_>>().join(", ")
             );
@@ -2548,7 +2548,7 @@ fn index<'a>(options: &'a Options, spec: &'a Spec, runs: &'a [Run], check: Check
             ns: MATERIAL_NS,
             per_frame: spec.per_frame,
         },
-        format: "ree-what-if",
+        format: "r-engine-what-if",
         frames: spec.frames,
         functions,
         host: timing.note.as_ref(),
@@ -2910,7 +2910,7 @@ fn text(options: &Options, spec: &Spec, runs: &[Run], report: &CompareReportJson
     let _ = writeln!(out, "{}", crate::cost::FIDELITY);
     let _ = writeln!(
         out,
-        "files in {}: compare.json, compare.txt, runs/<variant>/<n>/ (profiles: ree profile report|diff){} ({:.1} s)",
+        "files in {}: compare.json, compare.txt, runs/<variant>/<n>/ (profiles: r-engine profile report|diff){} ({:.1} s)",
         options.out.display(),
         if !report.diffs.is_empty() { ", diff/<variant>/ (the baseline's profile against each variant's at the largest n)" } else { "" },
         report.seconds

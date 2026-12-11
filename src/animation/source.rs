@@ -178,7 +178,7 @@ const STORED_CLIPS: Stored<Clip> = Stored { read: super::kept_clip::read, write:
 fn stored_clip_key(bytes: &[u8]) -> crate::lua::modules::store::EntryKey {
     use crate::lua::modules::store;
     let mut material = Vec::with_capacity(bytes.len() + 64);
-    material.extend_from_slice(b"ree animation clip\0");
+    material.extend_from_slice(b"r-engine animation clip\0");
     material.extend_from_slice(bytes);
     store::EntryKey { kind: store::KIND_CLIP, hash: store::sha256(&material), source_len: bytes.len() as u64 }
 }

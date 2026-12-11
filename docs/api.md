@@ -1,11 +1,11 @@
-# Rust API (`roblox_engine_emulator`)
+# Rust API (`r_engine`)
 
-Guide to embedding `roblox_engine_emulator` in a Rust host, extending it with custom layers (such as a GUI engine), and depending on the crate from Cargo. For the underlying behavioral contract, see [engine.md](engine.md).
+Guide to embedding `r_engine` in a Rust host, extending it with custom layers (such as a GUI engine), and depending on the crate from Cargo. For the underlying behavioral contract, see [engine.md](engine.md).
 
 ## Minimal example
 
 ```rust
-use roblox_engine_emulator::{Emulator, Engine, Options, mount::ProjectSpec};
+use r_engine::{Emulator, Engine, Options, mount::ProjectSpec};
 
 let engine = Engine::new(Options { mode: "play".into(), repo: my_checkout, ..Options::default() })?;
 let emulator = Emulator::start(engine, &ProjectSpec { roots: vec![shared_root, game_root], ..Default::default() })?;
@@ -34,14 +34,14 @@ for line in emulator.output() {
 - **Bundles (`src/project/model_assets.rs`):** Call `engine.set_bundle_source(Box<dyn BundleSource>)` to replace the default `AssetWorker`. `cached` reports pre-cached files for eager decoding; `shape` chooses between `BundleShape::Uploaded` (single root replaces placeholder) and the default `BundleShape::Members` (root's children mounted in a folder at the bundle path).
 - **Reusable model plans (`src/project/`):** `ModelPlan::new(&reflection, &dom, roots)` compiles a decoded model into compact `Send + Sync` flat arrays. Instantiate eagerly with `plan.instantiate(engine, parent)`, or lazily on script access with `plan.instantiate_lazy`, `instantiate_lazy_as`, or `instantiate_lazy_members` ([engine.md](engine.md)). Multi-engine hosts can share compiled bytecode (`lua::modules::reuse_compiled_modules`) and decoded bundles (`project::model_assets::keep_bundles`).
 - **Profiling (`src/profiler/`):** Build a `profiler::Config` (`from_args` or `new`) and call `profiler::Session::begin(config)` before engine startup, hook the VM with `luau_profile::install(&lua)`, mark phases with `luau_profile::set_phase`, collect before VM drop via `profiler::collect(&lua)`, and finish with `session.finish(Run { ... })`. Hosts can register custom caches via `profiler::caches::named` + `named_hit` / `named_miss` / `named_evicted`.
-- **Reusing `ree` CLI commands:** Supply a `launch::Host` (name, checkout, engine factory) to `record::run::cli(argv, &host, true)`. This is how `rur-native record` invokes `ree`'s recorder with `rur`'s GUI layer.
+- **Reusing `ree` CLI commands:** Supply a `launch::Host` (name, checkout, engine factory) to `record::run::cli(argv, &host, true)`. This is how `r-interface record` invokes `ree`'s recorder with `rur`'s GUI layer.
 
 ## Class, member and enum metadata
 
 `reflection::Reflection` is Studio's API as the engine knows it, readable on its own (no `Engine` needed) by an editor, a documentation generator or a linter. `Reflection::shared()` gives the compiled-in database (`data/reflection.json`, Studio 0.747's ReflectionService, merged over the database `rbx_reflection_database` bundles), loaded once per process.
 
 ```rust
-use roblox_engine_emulator::reflection::{Reflection, ReflectedMember};
+use r_engine::reflection::{Reflection, ReflectedMember};
 
 let reflection = Reflection::shared()?;
 let part = reflection.class_id("Part").unwrap();
@@ -80,13 +80,13 @@ The library calls no allocator's functions itself, so a program links it with wh
 
 ```toml
 [dependencies]
-roblox-engine-emulator = { git = "https://github.com/Anime-Vanguards/roblox-engine-emulator", rev = "<commit>" }
+r-engine = { git = "https://github.com/Anime-Vanguards/r-engine", rev = "<commit>" }
 
 # Cargo only applies [patch.crates-io] from the workspace root, so dependents must repeat
 # the patched Luau VM and mlua-sys pins at the exact same commit:
 [patch.crates-io]
-luau0-src = { git = "https://github.com/Anime-Vanguards/roblox-engine-emulator", rev = "<the same commit>" }
-mlua-sys = { git = "https://github.com/Anime-Vanguards/roblox-engine-emulator", rev = "<the same commit>" }
+luau0-src = { git = "https://github.com/Anime-Vanguards/r-engine", rev = "<the same commit>" }
+mlua-sys = { git = "https://github.com/Anime-Vanguards/r-engine", rev = "<the same commit>" }
 ```
 
 Take `mlua` and `mlua-sys` at the exact versions `Cargo.toml` here names (`=x.y.z`), with the `[patch.crates-io]` lines above: they bind the vendored VM's C API.
@@ -94,4 +94,4 @@ Take `mlua` and `mlua-sys` at the exact versions `Cargo.toml` here names (`=x.y.
 The engine turns on `rbx_reflection_database`'s `debug_always_use_bundled` feature, so your program's rbx-dom crates also read the database compiled into that crate, never a `database.msgpack` in the local data folder's `.rbxreflection` or the file `RBX_DATABASE` names.
 Releases and `Cargo.lock` carry the versions they were tested with, and a weekly CI job builds and tests the newest compatible ones.
 When developing against a local checkout of both repos, add a path patch in an untracked `.cargo/config.toml`:
-`[patch."https://github.com/Anime-Vanguards/roblox-engine-emulator"] roblox-engine-emulator = { path = "..." }`.
+`[patch."https://github.com/Anime-Vanguards/r-engine"] r-engine = { path = "..." }`.

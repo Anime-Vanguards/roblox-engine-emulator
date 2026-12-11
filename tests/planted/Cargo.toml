@@ -1,5 +1,5 @@
 [package]
-name = "ree-test-planted"
+name = "r-engine-test-planted"
 version = "0.1.0"
 edition = "2024"
 publish = false
@@ -9,6 +9,6 @@ name = "planted"
 path = "planted.rs"
 
 [dev-dependencies]
-ree-profile-view = { path = "../../profile-view" }
-roblox-engine-emulator = { path = "../.." }
+r-engine-profile-view = { path = "../../profile-view" }
+r-engine = { path = "../.." }
 serde_json = { version = "1.0.145", features = ["float_roundtrip"] }

@@ -9,7 +9,7 @@ import { WORKFLOW, pickDryRun, run } from "./dry-run.mjs";
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..");
 // The artifacts a release publishes: one zip per platform
-const ARTIFACTS = ["ree-windows-x86_64", "ree-linux-x86_64", "ree-macos-aarch64"];
+const ARTIFACTS = ["r-engine-windows-x86_64", "r-engine-linux-x86_64", "r-engine-macos-aarch64"];
 const SHA = "a".repeat(40);
 
 function dryRun(id, fields = {}) {
