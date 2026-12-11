@@ -1,6 +1,6 @@
 -- The GUI a server lays out, beside a client's: a 100 x 50 frame at (10, 20) with a label at half its size inside, in a
 -- ScreenGui in StarterGui, in a Folder of the Workspace, in ReplicatedStorage and held by nothing, read in the frame that made
--- it and a frame later; a list's and a grid's sizes. On a server only (a client's screen and text differ from ree's client by
+-- it and a frame later; a list's and a grid's sizes. On a server only (a client's screen and text differ from r-engine's client by
 -- design): the screen it lays out on, the text it does not measure, a BillboardGui, the Changed signals a read brings, and
 -- which trees it lays out at a frame with no read (a frame added to each, counted by its AbsolutePosition's Changed).
 local RunService = game:GetService("RunService")

@@ -3079,7 +3079,7 @@ print("OK")
     /// database 741 lists as None where 700 listed Unknown. The game's input code and its tools' tests read it.
     #[test]
     fn lune_enum_keycode_unknown_is_value_zero() {
-        let dir = std::env::temp_dir().join(format!("ree-lune-keycode-unknown-{}", std::process::id()));
+        let dir = std::env::temp_dir().join(format!("r-engine-lune-keycode-unknown-{}", std::process::id()));
         let _ = fs::create_dir_all(&dir);
         let script = dir.join("unknown.luau");
         fs::write(
@@ -3138,7 +3138,7 @@ print("OK")
             }
         }
         assert!(names.len() > 3000, "{} item names", names.len());
-        let dir = std::env::temp_dir().join(format!("ree-lune-enum-names-{}", std::process::id()));
+        let dir = std::env::temp_dir().join(format!("r-engine-lune-enum-names-{}", std::process::id()));
         let _ = fs::create_dir_all(&dir);
         let list = dir.join("names.json");
         fs::write(&list, Json::Array(names).to_string()).unwrap();
@@ -3234,7 +3234,7 @@ print(#model[1].Source, #place:GetService("ReplicatedStorage").Module.Source, da
     /// back has no ColorMap, and reading it raises as it did with rbx_binary 2 (Lune has no default for it).
     #[test]
     fn lune_serializes_a_property_rbx_binary_cannot_write_by_leaving_it_out() {
-        let dir = std::env::temp_dir().join(format!("ree-lune-unwritable-{}", std::process::id()));
+        let dir = std::env::temp_dir().join(format!("r-engine-lune-unwritable-{}", std::process::id()));
         let _ = fs::create_dir_all(&dir);
         let script = dir.join("unwritable.luau");
         fs::write(

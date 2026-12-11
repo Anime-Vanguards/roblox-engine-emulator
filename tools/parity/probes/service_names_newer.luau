@@ -1,5 +1,5 @@
 -- GetService and FindService of the names rbx-dom's database 741 lists that its database 700 did not: members' names (hidden
--- ones, Studio settings' and the newer engine's), none a service's. ree answers from the names a client knows
+-- ones, Studio settings' and the newer engine's), none a service's. r-engine answers from the names a client knows
 -- (Reflection::knows_name), so this holds which of them a 0.747 client knows: nil for a name it knows, a raise for one it
 -- does not (service_names.luau measures the rest).
 local function Outcome(Method, Name)

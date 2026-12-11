@@ -4273,7 +4273,7 @@ fn harness_lines_with(name: &str, harness: &str, children: &[(&str, &str)], serv
 
 /// The run summary [`harness_lines_with`] reads, as the run printed it
 fn harness_summary(name: &str, harness: &str, children: &[(&str, &str)], server: bool, extra: &[&str]) -> String {
-    let root = std::env::temp_dir().join(format!("ree-{name}-test-{}-{}", std::process::id(), std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_nanos()));
+    let root = std::env::temp_dir().join(format!("r-engine-{name}-test-{}-{}", std::process::id(), std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_nanos()));
     std::fs::create_dir_all(root.join("place")).unwrap();
     std::fs::write(root.join("Harness.luau"), harness).unwrap();
     if !children.is_empty() {
@@ -4947,7 +4947,7 @@ fn http_enabled_flag_lets_requests_reach_the_harness() {
 end
 "##;
     let snapshot = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/data/http-enabled.rbxlx").to_string_lossy().into_owned();
-    let projects = std::env::temp_dir().join(format!("ree-http-enabled-rojo-{}", std::process::id()));
+    let projects = std::env::temp_dir().join(format!("r-engine-http-enabled-rojo-{}", std::process::id()));
     std::fs::create_dir_all(&projects).unwrap();
     let project = |on: bool| {
         let file = projects.join(format!("{on}.project.json"));

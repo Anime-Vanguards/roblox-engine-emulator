@@ -77,7 +77,7 @@ do
 end
 if Server then
 	-- laid out by a frame of the tree, never read: a server lays a ScreenGui a read laid out at every frame (a client lays its
-	-- StarterGui out at every frame too, which ree's client does not yet: a server's line only)
+	-- StarterGui out at every frame too, which r-engine's client does not yet: a server's line only)
 	local L, Child = Setup(false)
 	L.Parent = nil
 	print("never read, detached", R(L), "child", R(Child))

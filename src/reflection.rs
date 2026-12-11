@@ -607,7 +607,7 @@ fn takes_dom_class(name: &str) -> bool {
 /// ([`Reflection::knows_name`]; measured with every name of the dump and of rbx-dom's database 700, a playing client and a
 /// server alike: tools/parity/probes/service_names.luau). Database 741 lists the others of database 700's no more
 /// (`DROPPED_NAMES` in the tests); of the 155 names it lists that 700 did not, a client knows all but two
-/// (tools/parity/probes/service_names_newer.luau, roblox-sim 0.747, 2026-12-11).
+/// (tools/parity/probes/service_names_newer.luau, Roblox 0.747, 2026-12-11).
 const GONE_NAMES: &[&str] = &[
     "DefaultRecordName", "FlushedTime", "LoadFailureBehavior", "LoadedTime", "ModifiedTime", "NewRecord", "PrimalPhysicsSolver",
     "Readable", "RecordName", "StepIdOffset", "Writable", "shap", "siz",

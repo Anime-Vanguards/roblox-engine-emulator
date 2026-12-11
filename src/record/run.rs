@@ -2451,7 +2451,7 @@ fn context_table(lua: &Lua, engine: &Rc<Engine>, checkpoint: &Rc<Checkpoint>, sp
         lua,
         engine,
         "local Replace = ... return function(Target, Method, Handler) local Spy, Problem = Replace(Target, Method, Handler) if Problem then error(Problem, 2) end return Spy end",
-        "=ree.replace",
+        "=r-engine.replace",
         None,
     )?;
     context.set("Replace", crate::cost::engine_luau(lua, chunk)?.call::<LuaFunction>(replace)?)?;
@@ -2472,7 +2472,7 @@ fn context_table(lua: &Lua, engine: &Rc<Engine>, checkpoint: &Rc<Checkpoint>, sp
     // what a request sends for one (lua/secret.rs)
     context.set("Secret", crate::lua::secret::make_function(lua)?)?;
     context.set("RevealSecret", crate::lua::secret::reveal_function(lua, engine)?)?;
-    // Context.HostCall(Request): the request (a string, any bytes) sent to the program that started ree, its reply's bytes the
+    // Context.HostCall(Request): the request (a string, any bytes) sent to the program that started r-engine, its reply's bytes the
     // string returned, when the launcher set R_ENGINE_HOST_CALL and R_ENGINE_HOST_TOKEN (hostcall.rs). The run's thread waits for it: no
     // thread resumes, no frame steps and the virtual clock stands, and the wait is no script work (the watchdog is given it back).
     // A failure raises at the harness's call, the Rust answering what went wrong, as ReadSource does; one the run's wall-clock cap

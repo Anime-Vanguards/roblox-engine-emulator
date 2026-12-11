@@ -74,7 +74,7 @@ fn raw(file: &[u8]) -> WeakDom {
 fn load(engine: &Engine, model: &WeakDom, top: rbx_dom_weak::types::Ref, tag: &str) -> (Vec<u8>, InstanceId) {
     let mut file = Vec::new();
     rbx_binary::Serializer::new().reflection_database(unmigrated()).serialize(&mut file, model, &[top]).unwrap();
-    let path = std::env::temp_dir().join(format!("ree-migration-{tag}-{}.rbxm", std::process::id()));
+    let path = std::env::temp_dir().join(format!("r-engine-migration-{tag}-{}.rbxm", std::process::id()));
     std::fs::write(&path, &file).unwrap();
     let loaded = super::project::load_model(engine, &path).expect("model");
     let _ = std::fs::remove_file(&path);

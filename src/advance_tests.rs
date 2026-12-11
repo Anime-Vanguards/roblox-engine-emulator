@@ -1,4 +1,4 @@
-//! Context.Advance (record/run.rs, scheduler.rs skip_idle) through `record::run` as `ree run` runs a server's harness: with the
+//! Context.Advance (record/run.rs, scheduler.rs skip_idle) through `record::run` as `r-engine run` runs a server's harness: with the
 //! frames that would do nothing skipped, the run prints what stepping each frame prints, at the same times, with a frozen clock and
 //! a running one. Only the harness's own thread may call it.
 
@@ -230,11 +230,11 @@ return function(Context)
 end
 "#;
 
-/// `ree run --run-context server --studio false --seconds 700` of `harness`, with REE_FROZEN_CLOCK as given: its output lines
+/// `r-engine run --run-context server --studio false --seconds 700` of `harness`, with R_ENGINE_FROZEN_CLOCK as given: its output lines
 /// (`time kind message`), its frame count, and how many frames it skipped
 fn run_server(name: &str, harness: &str, frozen: bool) -> (Vec<String>, u64, u64) {
     let nanos = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_nanos();
-    let dir = std::env::temp_dir().join(format!("ree-advance-{name}-{}-{nanos}", std::process::id()));
+    let dir = std::env::temp_dir().join(format!("r-engine-advance-{name}-{}-{nanos}", std::process::id()));
     std::fs::create_dir_all(dir.join("empty")).unwrap();
     let file = dir.join(format!("{name}.luau"));
     std::fs::write(&file, format!("{CLOCKS}{harness}")).unwrap();
@@ -242,7 +242,7 @@ fn run_server(name: &str, harness: &str, frozen: bool) -> (Vec<String>, u64, u64
         .iter()
         .map(|word| word.to_string())
         .collect();
-    let job = env_track::Job::new([("REE_FROZEN_CLOCK", frozen.then_some("1"))]).unwrap();
+    let job = env_track::Job::new([("R_ENGINE_FROZEN_CLOCK", frozen.then_some("1"))]).unwrap();
     let _job = env_track::enter(Some(job));
     let before = crate::scheduler::SKIPPED.with(std::cell::Cell::get);
     let summary = run::parse(&words, false).and_then(|args: RecordArgs| run::run_only(&args, &Host::default())).unwrap_or_else(|error| panic!("{error}"));

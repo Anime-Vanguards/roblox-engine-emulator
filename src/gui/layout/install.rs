@@ -319,7 +319,7 @@ fn frame_pass_idle(engine: &Engine) -> bool {
     layout.update_all_calm(structure_version, game)
 }
 
-/// Monotonic lifetime layout pass counters (unaffected by `RUR_LAYOUT_STATS=1` resets).
+/// Monotonic lifetime layout pass counters (unaffected by `R_INTERFACE_LAYOUT_STATS=1` resets).
 pub fn stats_snapshot(engine: &Engine) -> super::Stats {
     engine.layout().borrow().as_ref().map(|layout| layout.total_stats()).unwrap_or_default()
 }

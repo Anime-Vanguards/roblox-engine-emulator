@@ -123,7 +123,7 @@ fn a_clients_blobs_decode_and_encode_back_byte_for_byte() {
     let mut foreign = vec![1, 0, 0, 0, 1, 0, 0, 0, b'A', 0x7f];
     foreign.extend_from_slice(&[1, 2, 3]);
     assert!(codec::decode_table(&reflection, &foreign).is_empty());
-    // a model ree writes (a recording's scene) holds the transitions as the client's bytes (a BinaryString in rbx-dom's database
+    // a model r-engine writes (a recording's scene) holds the transitions as the client's bytes (a BinaryString in rbx-dom's database
     // 741). It leaves the rule's values out: rbx-dom files them as StyleRule.Properties, attributes it writes under the name
     // PropertiesSerialize, which the engine holds as the client's bytes (a BinaryString there would fail the whole file)
     let engine = Engine::new(Options::default()).expect("engine");

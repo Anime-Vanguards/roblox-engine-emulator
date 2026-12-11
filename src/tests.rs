@@ -14630,7 +14630,7 @@ fn place_content_gives_lighting_its_time_of_day() {
 /// project
 #[test]
 fn http_enabled_option_wins_over_place_content() {
-    let dir = std::env::temp_dir().join(format!("ree-place-http-{}", std::process::id()));
+    let dir = std::env::temp_dir().join(format!("r-engine-place-http-{}", std::process::id()));
     for (stored, option, expected) in [(true, None, "print: true"), (true, Some(false), "print: false"), (false, Some(true), "print: true")] {
         let _ = std::fs::remove_dir_all(&dir);
         let (project, repo) = (dir.join("project"), dir.join("repo"));
@@ -18563,7 +18563,7 @@ fn get_service_answers_nil_for_a_name_a_client_knows() {
 }
 
 /// The classes rbx-dom's database 741 describes that its database 700 did not (reflection.rs NEWER_CLASSES): GetService,
-/// FindService and Instance.new answer for each as they did on database 700 (each line is what ree printed then, the answers of
+/// FindService and Instance.new answer for each as they did on database 700 (each line is what r-engine printed then, the answers of
 /// data/reflection-security.json's measured classes): a service's name nil, another class's "is not a valid Service name", and
 /// Instance.new raising as for a class no script creates. Packages and PackageService, which the dump has, as before (no
 /// Packages yet in a test's game: a play run's has one).

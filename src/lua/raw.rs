@@ -784,18 +784,18 @@ pub fn registry_names(engine: &Engine) -> Vec<(c_int, &'static str)> {
     let Some(api) = api(engine) else { return Vec::new() };
     let refs = &api.refs;
     vec![
-        (refs.instances, "ree instance userdata cache"),
-        (refs.anchors, "ree anchors of instances in the DataModel"),
-        (refs.values, "ree children list cache"),
-        (refs.enums, "ree enums"),
-        (refs.enum_ids, "ree enum ids"),
-        (refs.signals, "ree signal objects"),
-        (refs.functions, "ree member functions"),
-        (refs.slow_index, "ree slow index"),
-        (refs.slow_newindex, "ree slow newindex"),
-        (refs.resolve_call, "ree resolve call"),
-        (refs.bridge, "ree bridge"),
-        (refs.replacements, "ree replaced methods"),
+        (refs.instances, "r-engine instance userdata cache"),
+        (refs.anchors, "r-engine anchors of instances in the DataModel"),
+        (refs.values, "r-engine children list cache"),
+        (refs.enums, "r-engine enums"),
+        (refs.enum_ids, "r-engine enum ids"),
+        (refs.signals, "r-engine signal objects"),
+        (refs.functions, "r-engine member functions"),
+        (refs.slow_index, "r-engine slow index"),
+        (refs.slow_newindex, "r-engine slow newindex"),
+        (refs.resolve_call, "r-engine resolve call"),
+        (refs.bridge, "r-engine bridge"),
+        (refs.replacements, "r-engine replaced methods"),
     ]
 }
 

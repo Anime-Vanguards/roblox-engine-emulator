@@ -511,16 +511,16 @@ mod query_memory {
 }
 
 mod run_memory {
-    use roblox_engine_emulator::{launch::Host, record::run};
+    use r_engine::{launch::Host, record::run};
 
     use super::peak_during;
 
-    /// A `ree run` holds nothing for the frames its `--seconds` could reach: one of 30 days (155,520,000 frames at 60 fps)
+    /// An `r-engine run` holds nothing for the frames its `--seconds` could reach: one of 30 days (155,520,000 frames at 60 fps)
     /// that a harness ends at once with `@done` takes the heap no higher than one of 30 seconds. A schedule that listed
     /// every frame's moment took 1.24 GB at 30 days.
     #[test]
     fn a_run_holds_no_memory_for_the_frames_its_seconds_could_reach() {
-        let dir = std::env::temp_dir().join(format!("ree-run-memory-{}", std::process::id()));
+        let dir = std::env::temp_dir().join(format!("r-engine-run-memory-{}", std::process::id()));
         let empty = dir.join("empty");
         std::fs::create_dir_all(&empty).unwrap();
         let harness = dir.join("Done.luau");

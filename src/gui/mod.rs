@@ -8,7 +8,7 @@
 //!
 //! Every engine has it ([`install`], at Engine.Start before the host's layers): a client and an edit engine lay their GUI out
 //! as a client does, a server only for its scripts' reads, with no text measured (layout/install.rs `install_server`), and
-//! `REE_GUI_LAYOUT=0` leaves it out (those members then keep their static values). A host that draws the GUI reads the layout's records (`Engine::layout`), lays
+//! `R_ENGINE_GUI_LAYOUT=0` leaves it out (those members then keep their static values). A host that draws the GUI reads the layout's records (`Engine::layout`), lays
 //! text out with its fonts ([`set_text_layouter`]) and hears of a script's reads of an object's rectangle
 //! ([`set_laid_out`]).
 
@@ -90,7 +90,7 @@ pub fn enabled() -> bool {
 
 /// Installs the GUI's layout in `engine` (Engine.Start, after the engine's own behaviours, before the host's layers): its
 /// state, invalidation hooks, getters, setters, methods and per-frame pass, and the LayerCollectors' order. Once: a later
-/// call does nothing (a host's layer installs it in an engine started with `REE_GUI_LAYOUT=0`). A server's layout has its
+/// call does nothing (a host's layer installs it in an engine started with `R_ENGINE_GUI_LAYOUT=0`). A server's layout has its
 /// getters, setters and methods only, and the rest from its scripts' first read ([`wake`]; layout/install.rs `install_server`).
 pub fn install(engine: &Rc<Engine>) {
     if engine.gui.layout.borrow().is_some() || engine.gui.sleeping.get() {

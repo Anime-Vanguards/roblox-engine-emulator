@@ -1,7 +1,7 @@
 -- A UIGridLayout's cell holding a UIAspectRatioConstraint or a UISizeConstraint: the item takes the constrained size and sits
 -- centred in its cell, whatever its own Size, Position and AnchorPoint; a list's item for comparison. Each row reads the items'
 -- AbsoluteSize and AbsolutePosition from the grid's frame. An item a constraint makes larger than its cell (a MinSize, a
--- ScaleWithParentSize ratio) takes a block of cells in Roblox and the grid packs around it; ree does not lay that out yet,
+-- ScaleWithParentSize ratio) takes a block of cells in Roblox and the grid packs around it; r-engine does not lay that out yet,
 -- so it is left out here.
 P.sync()
 local function V(Value)
