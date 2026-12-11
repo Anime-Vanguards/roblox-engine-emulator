@@ -1895,13 +1895,13 @@ impl<'a> Pass<'a> {
     /// Places a child: absolute rect from its unscaled size and the parent content rect. `offset`
     /// (children placed by a layout) is in unscaled local units from the content origin.
     /// `offset`: a layout's placement from the parent's content origin in its local units, instead of Position;
-    /// `centred`: that is the child's centre (AnchorPoint 0.5), as a UIGridLayout places its items.
+    /// `anchor`: the point of the child it places ((0.5, 0.5): its centre, as a UIGridLayout places its items; a root's kept one).
     #[allow(clippy::too_many_arguments)]
-    fn place_child(&mut self, id: InstanceId, parent: &Record, unscaled_w: f64, unscaled_h: f64, offset: Option<(f64, f64)>, centred: bool, base: Option<(f64, f64)>) -> Record {
+    fn place_child(&mut self, id: InstanceId, parent: &Record, unscaled_w: f64, unscaled_h: f64, offset: Option<(f64, f64)>, anchor: (f64, f64), base: Option<(f64, f64)>) -> Record {
         let own_scale = self.own_scale(id);
         let (_, auto_x, auto_y) = self.automatic_axes(id);
         let visible = self.visible(id);
-        self.place_child_resolved(id, parent, unscaled_w, unscaled_h, offset, centred, base, own_scale, auto_x || auto_y, visible)
+        self.place_child_resolved(id, parent, unscaled_w, unscaled_h, offset, anchor, base, own_scale, auto_x || auto_y, visible)
     }
 
     #[allow(clippy::too_many_arguments)]
@@ -1912,7 +1912,7 @@ impl<'a> Pass<'a> {
         unscaled_w: f64,
         unscaled_h: f64,
         offset: Option<(f64, f64)>,
-        centred: bool,
+        anchor: (f64, f64),
         base: Option<(f64, f64)>,
         own_scale: f64,
         is_automatic: bool,
@@ -1944,9 +1944,9 @@ impl<'a> Pass<'a> {
         let place = match offset {
             Some((offset_x, offset_y)) => [
                 f32r(offset_x * parent.scale),
-                if centred { f32r(f32r(0.5 * unscaled_w) * scale) } else { 0.0 },
+                if anchor.0 != 0.0 { f32r(f32r(anchor.0 * unscaled_w) * scale) } else { 0.0 },
                 f32r(offset_y * parent.scale),
-                if centred { f32r(f32r(0.5 * unscaled_h) * scale) } else { 0.0 },
+                if anchor.1 != 0.0 { f32r(f32r(anchor.1 * unscaled_h) * scale) } else { 0.0 },
                 f32r(start_x * scale),
                 f32r(start_y * scale),
             ],
@@ -2924,7 +2924,7 @@ impl<'a> Pass<'a> {
                 width,
                 height,
                 offset,
-                by_centre,
+                if by_centre { (0.5, 0.5) } else { (0.0, 0.0) },
                 Some((base_w, base_h)),
                 entry.own_scale,
                 entry.is_automatic,
@@ -3886,10 +3886,11 @@ impl<'a> Pass<'a> {
             // with no LayerCollector above it. Measured in Roblox 0.747, a playing client and a server (tools/parity/probes/
             // gui_roots.luau): a 5 x 1 frame at (1, 2) in a Folder of the Workspace, in the Workspace, a Model, a part,
             // ReplicatedStorage or StarterGui reads 5 x 1 at (0, 0), one anchored at 0.5 too, and its descendants are laid out from
-            // there. (A host's GUI held by nothing, `Layout::unheld_on_screen`, is placed by its Position.)
+            // there. One that was laid out in a GUI sits where its last placement there put it (`Layout::kept_placement`). (A
+            // host's GUI held by nothing, `Layout::unheld_on_screen`, is placed by its Position.)
             let on_screen = self.l.unheld_on_screen && self.state.dom.get(root).is_some_and(|instance| instance.parent.is_none());
-            let at = (!on_screen).then_some((0.0, 0.0));
-            let mut record = self.place_child(root, &parent, sized.w, sized.h, at, false, Some((sized.base_w, sized.base_h)));
+            let (at, anchor) = if on_screen { (None, (0.0, 0.0)) } else { self.l.kept_placement(root) };
+            let mut record = self.place_child(root, &parent, sized.w, sized.h, at, anchor, Some((sized.base_w, sized.base_h)));
             if let Some(start) = sized.start_y {
                 start_at(&mut record, start);
                 if let Some((_, Some(basis_h))) = sized.basis {

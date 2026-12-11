@@ -592,6 +592,9 @@ pub struct Layout {
     /// The LayerCollectors a server's scripts' reads laid out, laid out again at every frame while in the DataModel
     /// ([`Layout::read_on_server`])
     server_roots: Vec<InstanceId>,
+    /// Where GuiObjects taken out of a GUI were last placed there ([`Layout::kept_placement`]): the point in their parent's
+    /// content, in its local units, and the anchor it was placed by
+    kept: FxHashMap<InstanceId, [f32; 4]>,
 }
 
 impl Layout {
@@ -663,6 +666,62 @@ impl Layout {
             held_bounds: FxHashMap::default(),
             server,
             server_roots: Vec::new(),
+            kept: FxHashMap::default(),
+        }
+    }
+
+    /// Where a GuiObject root is placed (pass.rs `layout_root`): from the point its last placement in a GUI put it at, in its
+    /// parent's terms, by the anchor that placement used, its later Position and AnchorPoint aside; at (0, 0) when it was never
+    /// laid out in one. Measured in Roblox 0.747, a playing client and a server (tools/parity/probes/gui_detached.luau): a 5 x 1
+    /// label at (1, 2) laid out in a frame at (100, 50) reads (101, 52), then (1, 2) once its Parent is nil, a frame later, after
+    /// a new Position, once destroyed, and moved into a Folder of the Workspace; its child at (3, 4) reads (4, 6). The point is
+    /// from the parent's content corner in its own units: after UIPadding (10, 5) and a list's rows ((0, 23) under a 20 px item
+    /// and 3 px of padding), before its scroll ((1, 102) in a canvas scrolled by 40), UIScale (2) and rotation. A new Size
+    /// grows from it by the anchor of that placement: the object's own AnchorPoint then (a 10 x 10 frame anchored at 0.5 at
+    /// (20, 20) reads (15, 15), 30 x 30 (5, 5), with AnchorPoint 1 set after), 0.5 in a grid's cell, 0 in a list's row.
+    pub(crate) fn kept_placement(&self, id: InstanceId) -> (Option<(f64, f64)>, (f64, f64)) {
+        match self.kept.get(&id) {
+            Some(kept) => (Some((f64::from(kept[0]), f64::from(kept[1]))), (f64::from(kept[2]), f64::from(kept[3]))),
+            None => (Some((0.0, 0.0)), (0.0, 0.0)),
+        }
+    }
+
+    /// The GuiBase2d `start` is or is in through Folders: what lays a GuiObject held there out
+    fn gui_holder(&self, state: &State, reflection: &Reflection, start: Option<InstanceId>) -> Option<InstanceId> {
+        let mut current = start;
+        while let Some(node) = current {
+            let instance = state.dom.get(node)?;
+            if reflection.class(instance.class).is_a(self.ids.c.GuiBase2d) {
+                return Some(node);
+            }
+            if instance.class != self.ids.c.Folder {
+                return None;
+            }
+            current = instance.parent;
+        }
+        None
+    }
+
+    /// `id` left `old_parent`: the GuiObjects it took out of a GUI (itself, or those in it through Folders) keep where they
+    /// were last placed there ([`Layout::kept_placement`]), read from their records' placement terms
+    fn keep_placements(&mut self, state: &State, reflection: &Reflection, id: InstanceId, old_parent: Option<InstanceId>) {
+        let Some(holder) = self.gui_holder(state, reflection, old_parent) else { return };
+        let Some(instance) = state.dom.get(id) else { return };
+        if self.gui_holder(state, reflection, instance.parent).is_some() {
+            return;
+        }
+        let Some(parent_scale) = self.records.get(holder).map(|record| record.scale).filter(|scale| *scale > 0.0) else { return };
+        let mut pending = vec![id];
+        while let Some(node) = pending.pop() {
+            let Some(instance) = state.dom.get(node) else { continue };
+            if reflection.class(instance.class).is_a(self.ids.c.GuiObject) {
+                let Some((place, width, height)) = self.records.get(node).and_then(|record| record.place().map(|place| (place, record.w, record.h))) else { continue };
+                let anchor_x = if width != 0.0 { place[1] / width } else { 0.0 };
+                let anchor_y = if height != 0.0 { place[3] / height } else { 0.0 };
+                self.kept.insert(node, [(place[0] / parent_scale) as f32, (place[2] / parent_scale) as f32, anchor_x as f32, anchor_y as f32]);
+            } else if instance.class == self.ids.c.Folder {
+                pending.extend(instance.children.iter().copied());
+            }
         }
     }
 
@@ -1003,6 +1062,9 @@ impl Layout {
         if !self.server_roots.is_empty() {
             self.server_roots.retain(|&root| root != id);
         }
+        if !self.kept.is_empty() {
+            self.kept.remove(&id);
+        }
         if self.records.take(id).is_some() {
             self.geometry_version += 1;
         }
@@ -1038,6 +1100,9 @@ impl Layout {
 
     /// install.luau's HierarchyChanged hook.
     pub fn hierarchy_changed(&mut self, state: &State, reflection: &Reflection, id: InstanceId, old_parent: Option<InstanceId>) {
+        if old_parent.is_some() {
+            self.keep_placements(state, reflection, id, old_parent);
+        }
         if self.track_churn {
             if state.dom.get(id).and_then(|i| i.parent).is_some() {
                 self.dirty_sources.insert(id);

@@ -1,0 +1,52 @@
+# engine: Roblox Studio 0.747.0.7471481, a headless playing client (script identity 2; Workspace.SignalBehavior Deferred)
+# captured: 2026-12-11
+laid out 5 1 @ 101 52 child 10 3 @ 104 56
+detached at once 5 1 @ 1 2 child 10 3 @ 4 6
+detached a frame later 5 1 @ 1 2 child 10 3 @ 4 6
+detached, moved, at once 5 1 @ 1 2 child 10 3 @ 4 6
+detached, moved, a frame later 5 1 @ 1 2 child 10 3 @ 4 6
+detached, resized 9 9 @ 1 2 child 18 27 @ 4 6
+detached, child moved 9 9 @ 1 2 child 18 27 @ 6 7
+laid out 5 1 @ 101 52 child 10 3 @ 104 56
+the frame detached 300 200 @ 100 50 label 5 1 @ 101 52 child 10 3 @ 104 56
+the frame detached a frame later 300 200 @ 100 50 label 5 1 @ 101 52 child 10 3 @ 104 56
+laid out 5 1 @ 101 52 child 10 3 @ 104 56
+the folder detached 5 1 @ 1 2 child 10 3 @ 4 6
+laid out 5 1 @ 101 52 child 10 3 @ 104 56
+moved to a folder in the workspace 5 1 @ 1 2 child 10 3 @ 4 6
+a frame later 5 1 @ 1 2 child 10 3 @ 4 6
+laid out 5 1 @ 101 52 child 10 3 @ 104 56
+put back in the gui 5 1 @ 1 2 child 10 3 @ 4 6
+in a gui 300 200 @ 100 50 label 5 1 @ 101 52
+the gui detached 300 200 @ 100 50 label 5 1 @ 101 52
+never parented 5 1 @ 0 0
+never parented a frame later 5 1 @ 0 0
+held by nothing 5 1 @ 0 0
+then in the gui 5 1 @ 1 2
+out again 5 1 @ 1 2
+out, moved 5 1 @ 1 2
+laid out 5 1 @ 101 52 child 10 3 @ 104 56
+destroyed 5 1 @ 1 2
+in a folder 10 10 @ 0 0
+into the gui 10 10 @ 20 20
+back to the folder 10 10 @ 20 20
+moved and resized in the folder 9 9 @ 20 20
+padded frame | 5 1 @ 111 57 | detached 5 1 @ 1 2
+list item | 5 1 @ 100 73 | detached 5 1 @ 0 23
+scrolled | 5 1 @ 101 112 | detached 5 1 @ 1 102
+scale position | 5 1 @ 251 102 | detached 5 1 @ 151 52
+the frame moved | 5 1 @ 151 72 | detached 5 1 @ 1 2
+scaled frame | 10 2 @ 108 62 | detached 5 1 @ 4 6
+rotated frame | 5 1 @ 341 6 | detached 5 1 @ 4 6
+in a screen gui in a frame | 5 1 @ 4 6 | detached 5 1 @ 4 6
+anchored 10 10 @ 15 15
+anchored, detached 10 10 @ 15 15
+anchored, detached, anchor 1 10 10 @ 15 15
+anchored, detached, resized 30 30 @ 5 5
+anchored at 1 0 10 10 @ 40 5
+anchored at 1 0, detached, resized 4 4 @ 46 5
+grid 60 40 @ 100 100 | 60 40 @ 165 100
+grid, detached 10 10 @ 25 15 | 10 10 @ 90 15
+grid, detached, resized 4 4 @ 28 18 | 4 4 @ 93 18
+list 10 10 @ 195 100 | 10 10 @ 195 110
+list, detached, resized 4 4 @ 95 0 | 4 4 @ 95 10

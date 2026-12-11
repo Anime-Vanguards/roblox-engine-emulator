@@ -1606,3 +1606,56 @@ fn a_gui_object_with_no_layer_collector_above_it_sits_at_the_origin() {
         assert!(lines.contains(&"print: roots 5,1 0,0 0,0 3,4".to_string()), "{lines:#?}");
     }
 }
+
+/// A GuiObject taken out of a GUI keeps where its last placement there put it, in its parent's terms, and grows from that
+/// point by the anchor it was placed by; a later Position or AnchorPoint moves nothing; one never laid out in a GUI sits at
+/// (0, 0). Measured in Roblox 0.747, a playing client and a server (tools/parity/probes/gui_detached.luau).
+#[test]
+fn a_gui_object_taken_out_of_a_gui_keeps_its_last_placement() {
+    let source = r#"
+        local function V(Value) return `{Value.X},{Value.Y}` end
+        local Gui = Instance.new("ScreenGui")
+        Gui.Parent = game:GetService("StarterGui")
+        local Holder = Instance.new("Frame")
+        Holder.Size = UDim2.fromOffset(300, 200)
+        Holder.Position = UDim2.fromOffset(100, 50)
+        local Padding = Instance.new("UIPadding")
+        Padding.PaddingLeft = UDim.new(0, 10)
+        Padding.Parent = Holder
+        Holder.Parent = Gui
+        local Folder = Instance.new("Folder")
+        Folder.Parent = Holder
+        local Label = Instance.new("TextLabel")
+        Label.Size = UDim2.fromOffset(10, 10)
+        Label.Position = UDim2.fromOffset(20, 20)
+        Label.AnchorPoint = Vector2.new(0.5, 0.5)
+        Label.Parent = Folder
+        local Child = Instance.new("Frame")
+        Child.Position = UDim2.fromOffset(3, 4)
+        Child.Parent = Label
+        print("laid out", V(Label.AbsolutePosition), V(Child.AbsolutePosition))
+        Label.Parent = nil
+        print("detached", V(Label.AbsolutePosition), V(Child.AbsolutePosition))
+        Label.Position = UDim2.fromOffset(70, 80)
+        Label.AnchorPoint = Vector2.new(1, 1)
+        task.wait()
+        print("moved", V(Label.AbsolutePosition))
+        Label.Size = UDim2.fromOffset(30, 30)
+        print("resized", V(Label.AbsolutePosition))
+        local Other = Instance.new("Frame")
+        Other.Position = UDim2.fromOffset(1, 2)
+        Other.Parent = Holder
+        print("in the gui", V(Other.AbsolutePosition))
+        Other:Destroy()
+        print("destroyed", V(Other.AbsolutePosition))
+        local Loose = Instance.new("Frame")
+        Loose.Position = UDim2.fromOffset(1, 2)
+        print("never laid out", V(Loose.AbsolutePosition))
+    "#;
+    for options in [client_options(), server_options()] {
+        let (lines, _) = run_plain(options, source, 0.1);
+        for line in ["laid out 125,65 128,69", "detached 15,15 18,19", "moved 15,15", "resized 5,5", "in the gui 111,52", "destroyed 1,2", "never laid out 0,0"] {
+            assert!(lines.contains(&format!("print: {line}")), "{line}: {lines:#?}");
+        }
+    }
+}
