@@ -11,7 +11,7 @@ use super::{Layout, pass::Pass};
 use crate::{
     ClassId, Engine, InstanceId, NameId,
     lua::{convert, instance::set_property, none},
-    scheduler::Phase,
+    scheduler::{IdleHook, Phase},
     services::{GetterFn, MethodFn, SetterFn},
     value::Value,
 };
@@ -234,20 +234,13 @@ fn query_layout(engine: &Engine, query: ClassId) {
 
 /// `Layout.UpdateAll(Game)`: lays out every displayed root whose tree changed (the per-frame pass).
 pub fn update_all(engine: &Engine) {
-    let (game, structure_version) = {
-        let state = engine.state.borrow();
-        (state.collection.game.unwrap_or_else(|| engine.world().game), state.dom.structure_version)
-    };
+    let (game, structure_version) = frame_pass_key(engine);
     // Calm-frame fast path: nothing changed since the previous UpdateAll (no layout change, no tree
     // edit, no pending scroll, no held TextBounds, no ZIndex resort).
     {
         let Ok(guard) = engine.layout().try_borrow() else { return };
         let Some(layout) = guard.as_ref() else { return };
-        if layout.update_all_clean == Some((layout.clock, layout.generation, structure_version, game))
-            && layout.scrolled_is_empty()
-            && layout.held_bounds.is_empty()
-            && layout.resort_roots.is_empty()
-        {
+        if layout.update_all_calm(structure_version, game) {
             return;
         }
     }
@@ -308,6 +301,22 @@ pub fn update_all(engine: &Engine) {
             pass.l.stats = Default::default();
         }
     });
+}
+
+/// The DataModel and DOM structure the per-frame pass lays out at ([`update_all`], [`frame_pass_idle`])
+fn frame_pass_key(engine: &Engine) -> (InstanceId, u64) {
+    let state = engine.state.borrow();
+    (state.collection.game.unwrap_or_else(|| engine.world().game), state.dom.structure_version)
+}
+
+/// Whether the frame's [`update_all`] would do nothing: no layout (a server's before its scripts' first read, gui::wake), or one
+/// its calm-frame fast path returns from ([`Layout::update_all_calm`]). Context.Advance skips a frame only while this holds
+/// (scheduler.rs `frame_idle`).
+fn frame_pass_idle(engine: &Engine) -> bool {
+    let Ok(guard) = engine.layout().try_borrow() else { return false };
+    let Some(layout) = guard.as_ref() else { return true };
+    let (game, structure_version) = frame_pass_key(engine);
+    layout.update_all_calm(structure_version, game)
 }
 
 /// Monotonic lifetime layout pass counters (unaffected by `RUR_LAYOUT_STATS=1` resets).
@@ -794,7 +803,13 @@ fn install_members(engine: &Rc<Engine>) {
     // the style pass, RenderStepped and PreRender, where a client lays its changed GUIs out (measured, notes in
     // Layout::mark_frame_layout); then a client's StyleQueries take their sizes (query_layout)
     let query = reflection.class_id("StyleQuery").filter(|_| !engine.options.server());
-    engine.state.borrow_mut().sched.add_hook(
+    // (both hooks say when they would do nothing, so a server's Context.Advance skips its idle frames, scheduler.rs frame_idle: a
+    // layout not started, or one whose frame point is marked already and whose roots are laid out; a client's queries never idle)
+    let marked = IdleHook {
+        idle: Rc::new(move |engine| query.is_none() && engine.layout().try_borrow().is_ok_and(|guard| guard.as_ref().is_none_or(Layout::frame_layout_marked))),
+        skipped: None,
+    };
+    engine.state.borrow_mut().sched.add_idle_hook(
         Phase::Tween,
         Rc::new(move |_, engine, _| {
             if let Ok(mut guard) = engine.layout().try_borrow_mut() && let Some(layout) = guard.as_mut() {
@@ -806,12 +821,14 @@ fn install_members(engine: &Rc<Engine>) {
             }
             Ok(())
         }),
+        marked,
     );
-    engine.state.borrow_mut().sched.add_hook(
+    engine.state.borrow_mut().sched.add_idle_hook(
         Phase::Render,
         Rc::new(|_, engine, _| {
             update_all(engine);
             Ok(())
         }),
+        IdleHook { idle: Rc::new(frame_pass_idle), skipped: None },
     );
 }

@@ -880,6 +880,21 @@ impl Layout {
         self.owed.clear();
     }
 
+    /// Whether the frame's layout point stands where [`Self::mark_frame_layout`] would put it, which then changes nothing: no
+    /// change, scroll or owed pass since the last point (install.rs `install_members`, Context.Advance's idle check)
+    pub(crate) fn frame_layout_marked(&self) -> bool {
+        self.frame_layout_clock == self.clock && self.frame_scroll_seq == self.scroll_seq && self.owed.is_empty()
+    }
+
+    /// Whether the per-frame pass returns at once (install.rs `update_all`): every root it lays out was laid out at this layout
+    /// clock and generation, DOM structure and DataModel, and no scroll, held TextBounds or ZIndex re-sort waits for it
+    pub(crate) fn update_all_calm(&self, structure_version: u64, game: InstanceId) -> bool {
+        self.update_all_clean == Some((self.clock, self.generation, structure_version, game))
+            && self.scrolled_is_empty()
+            && self.held_bounds.is_empty()
+            && self.resort_roots.is_empty()
+    }
+
     /// Whether the pending scroll of `id` was made after the frame's layout point
     pub fn scrolled_after_frame_layout(&self, id: InstanceId) -> bool {
         self.scroll_marks.get(&id).is_some_and(|&seq| seq > self.frame_scroll_seq)
