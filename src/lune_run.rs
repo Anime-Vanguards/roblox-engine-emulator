@@ -1089,7 +1089,18 @@ fn bytes_from_lua(val: &LuaValue) -> LuaResult<Vec<u8>> {
     }
 }
 
+/// The value a 0.747 client gives the item `item_name` of `enum_name`: one of its items, or a legacy name it resolves to
+/// one (reflection.rs ITEM_ALIASES). Lune's Enum asks for the names rbx-dom's database does not list, so a script reads
+/// what a client does where the database renamed an item: database 741 lists KeyCode's value 0 as None, 700 as Unknown,
+/// and a client takes both (`lune_enum_answers_every_item_name_the_engine_does`).
+fn engine_item_value(enum_name: &str, item_name: &str) -> Option<u32> {
+    let reflection = crate::reflection::Reflection::shared().ok()?;
+    let value = reflection.enum_item_info(reflection.enum_item(enum_name, item_name)?).value;
+    (value.fract() == 0.0 && (0.0..=f64::from(u32::MAX)).contains(&value)).then_some(value as u32)
+}
+
 fn build_roblox_module(lua: &Lua) -> LuaResult<LuaTable> {
+    rbx_types::EnumItem::set_host_names(engine_item_value);
     let base = lune_roblox::module(lua.clone())?;
     let module = lua.create_table()?;
     for pair in base.pairs::<LuaValue, LuaValue>() {
@@ -3062,6 +3073,115 @@ print("OK")
         let _ = fs::remove_dir_all(&dir);
         assert_eq!(out.code, 0, "stderr/stdout: {}", out.output);
         assert_eq!(out.output.trim(), "OK");
+    }
+
+    /// Lune's Enum.KeyCode.Unknown reads as in a 0.747 client: the legacy name of KeyCode's value 0, None, which rbx-dom's
+    /// database 741 lists as None where 700 listed Unknown. The game's input code and its tools' tests read it.
+    #[test]
+    fn lune_enum_keycode_unknown_is_value_zero() {
+        let dir = std::env::temp_dir().join(format!("ree-lune-keycode-unknown-{}", std::process::id()));
+        let _ = fs::create_dir_all(&dir);
+        let script = dir.join("unknown.luau");
+        fs::write(
+            &script,
+            r#"
+local Enum = require("@lune/roblox").Enum
+local unknown = Enum.KeyCode.Unknown
+assert(unknown.Value == 0, `KeyCode.Unknown.Value {unknown.Value}`)
+assert(unknown == Enum.KeyCode.None and unknown.EnumType == Enum.KeyCode, "Unknown is None's legacy name")
+assert(unknown.Name == "None" and tostring(unknown) == "Enum.KeyCode.None", `{unknown.Name} {unknown}`)
+for _, item in Enum.KeyCode:GetEnumItems() do
+	assert(item.Name ~= "Unknown", "a legacy name is not enumerated")
+end
+assert(Enum.RaycastFilterType.Blacklist == Enum.RaycastFilterType.Exclude, "RaycastFilterType.Blacklist")
+local ok, err = pcall(function() return Enum.KeyCode.NoSuchKey end)
+assert(not ok and string.find(tostring(err), "The enum item 'NoSuchKey' does not exist for enum 'KeyCode'", 1, true), tostring(err))
+print("OK")
+"#,
+        )
+        .unwrap();
+        let out = run_one(&script.to_string_lossy(), Vec::new(), true, false, None);
+        let _ = fs::remove_dir_all(&dir);
+        assert_eq!(out.code, 0, "stderr/stdout: {}", out.output);
+        assert_eq!(out.output.trim(), "OK");
+    }
+
+    /// Lune's Enum answers every item name the engine's does (a 0.747 client's items and legacy names: data/reflection.json,
+    /// reflection.rs ITEM_ALIASES) with the engine's value, but for the enums and items newer than rbx-dom's database. An
+    /// update of the database that drops or renames an item a client still has fails here and names it, as 741 did
+    /// KeyCode.Unknown.
+    #[test]
+    fn lune_enum_answers_every_item_name_the_engine_does() {
+        /// The engine's enums rbx-dom's database (741) does not describe, and the items of the others whose value it lists
+        /// under no name: newer than the database, so Lune's Enum cannot make them.
+        #[rustfmt::skip]
+        const NEWER_THAN_DATABASE: &[&str] = &[
+            "AudioSortType", "AvatarEffectType", "AvatarSettingsTouchAndQueryDetectionMode", "ExperienceRatingResult",
+            "FeatureChannelEncoding", "FeatureMatchingSource", "FeatureNormalization", "FeatureSelectionMode", "FollowTwistBoneAxisMode",
+            "GameDownloadPhase", "GameDownloadResult", "GameDownloadStartResult", "GuiNavigationDirection", "MetadataFieldType",
+            "OrthographicMode", "ParticleEmitter2DEmissionMode", "PlayerDeviceTrustDecision", "PlayerDeviceTrustLevel", "ProjectionType",
+            "ReplicationMode", "RobuxTransferEligibility", "SerializationFormat", "TestCaseStatus", "TestRunStatus", "UIBlurStrength",
+            "VRPresentationMode",
+            // items
+            "AnimationValueNodeType.FeatureMatching", "AppShellActionType.CampaignPageLoaded", "AppShellActionType.TapCampaignPageTab",
+            "AssetType.AnimatedImage", "AssetType.ComputeFunction", "AssetType.SpawnEffect", "AvatarAssetType.SpawnEffect",
+            "AvatarSettingsHitAndTouchDetectionMode.UseHitbox", "EasingStyle.Bezier", "EasingStyle.Spring", "FriendsCallingEndReason.NoReason",
+            "ImageCombineType.Darken", "ImageCombineType.Difference", "ImageCombineType.HardLight", "ImageCombineType.Lighten",
+            "ImageCombineType.Overlay", "ImageCombineType.Screen", "ImageCombineType.SoftLight", "PartType.Capsule",
+            "PioneerSource.RobloxPioneerTest",
+        ];
+        let reflection = crate::reflection::Reflection::shared().unwrap();
+        let mut names = Vec::new();
+        for info in &reflection.enums {
+            for (item, &id) in &info.by_name {
+                names.push(json!([&*info.name, &**item, reflection.enum_item_info(id).value]));
+            }
+        }
+        assert!(names.len() > 3000, "{} item names", names.len());
+        let dir = std::env::temp_dir().join(format!("ree-lune-enum-names-{}", std::process::id()));
+        let _ = fs::create_dir_all(&dir);
+        let list = dir.join("names.json");
+        fs::write(&list, Json::Array(names).to_string()).unwrap();
+        let script = dir.join("names.luau");
+        fs::write(
+            &script,
+            r#"
+local fs = require("@lune/fs")
+local serde = require("@lune/serde")
+local process = require("@lune/process")
+local Enum = require("@lune/roblox").Enum
+local missing = {}
+for _, entry in serde.decode("json", fs.readFile(process.args[1])) do
+	local enumName, itemName, value = entry[1], entry[2], entry[3]
+	local enumOk, enum = pcall(function() return Enum[enumName] end)
+	if not enumOk then
+		missing[enumName] = true
+	else
+		local ok, item = pcall(function() return enum[itemName] end)
+		if not ok then
+			missing[`{enumName}.{itemName}`] = true
+		elseif item.Value ~= value then
+			missing[`{enumName}.{itemName} is {item.Value}, not {value}`] = true
+		end
+	end
+end
+for line in missing do
+	print(line)
+end
+"#,
+        )
+        .unwrap();
+        let out = run_one(&script.to_string_lossy(), vec![list.to_string_lossy().into_owned()], true, false, None);
+        let _ = fs::remove_dir_all(&dir);
+        assert_eq!(out.code, 0, "stderr/stdout: {}", out.output);
+        let mut missing: Vec<&str> = out.output.lines().map(str::trim).filter(|line| !line.is_empty()).collect();
+        missing.sort_unstable();
+        let mut newer = NEWER_THAN_DATABASE.to_vec();
+        newer.sort_unstable();
+        let unanswered: Vec<&str> = missing.iter().filter(|name| !newer.contains(name)).copied().collect();
+        assert!(unanswered.is_empty(), "Lune's Enum does not answer these names a client knows: {unanswered:?}");
+        let answered: Vec<&str> = newer.iter().filter(|name| !missing.contains(name)).copied().collect();
+        assert!(answered.is_empty(), "rbx-dom's database now has these; take them out of NEWER_THAN_DATABASE: {answered:?}");
     }
 
     /// roblox.deserializeModel and deserializePlace read a Roblox archive (.rbx) as the file it holds, with the values

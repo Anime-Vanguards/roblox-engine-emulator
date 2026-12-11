@@ -1,4 +1,5 @@
 use core::fmt;
+use std::sync::OnceLock;
 
 use mlua::prelude::*;
 use rbx_dom_weak::types::EnumItem as DomEnumItem;
@@ -17,10 +18,21 @@ pub struct EnumItem {
     pub(crate) value: u32,
 }
 
+/// The value the host's engine gives an item name of an enum (the enum's name, the item's), for the names rbx-dom's
+/// database does not list: the legacy names Roblox still resolves (`Enum.KeyCode.Unknown`, KeyCode.None's value 0) and a
+/// newer engine's name for a value the database names otherwise. Set once by the host ([`EnumItem::set_host_names`]).
+static HOST_ITEM_VALUE: OnceLock<fn(&str, &str) -> Option<u32>> = OnceLock::new();
+
 impl EnumItem {
+    /// Lets an item name the database does not list resolve to the item of the value `resolve` gives it, under the
+    /// database's name for that value (a legacy name reports the current one, as in Roblox). The first call wins.
+    pub fn set_host_names(resolve: fn(&str, &str) -> Option<u32>) {
+        let _ = HOST_ITEM_VALUE.set(resolve);
+    }
+
     pub(crate) fn from_enum_and_name(parent: &Enum, name: impl AsRef<str>) -> Option<Self> {
         let enum_name = name.as_ref();
-        parent.desc.items.iter().find_map(|(name, v)| {
+        let listed = parent.desc.items.iter().find_map(|(name, v)| {
             if *name == enum_name {
                 Some(Self {
                     parent: parent.clone(),
@@ -30,6 +42,10 @@ impl EnumItem {
             } else {
                 None
             }
+        });
+        listed.or_else(|| {
+            let value = HOST_ITEM_VALUE.get()?(parent.desc.name, enum_name)?;
+            Self::from_enum_and_value(parent, value)
         })
     }
 
