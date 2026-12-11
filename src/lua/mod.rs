@@ -27,6 +27,7 @@ pub mod normalize;
 pub mod raw;
 pub mod refs;
 pub mod shared_table;
+pub mod secret;
 pub(crate) mod sides;
 pub(crate) mod stand_ins;
 pub mod stubs;
