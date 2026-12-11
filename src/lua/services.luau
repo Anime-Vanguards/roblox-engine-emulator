@@ -1516,23 +1516,22 @@ end))
 -- Log(messageType, message, context): an EnumItem of MessageType, its name or its value (measured: "MessageInfo" and 1 are
 -- MessageInfo; another enum's item "Unable to cast Material to MessageType", 7 "Unable to cast double to MessageType")
 local LogKinds = { MessageOutput = "print", MessageInfo = "info", MessageWarning = "warn", MessageError = "error" }
-Method("LogService", "Log", Priced(function(Self, MessageType, Message, Context)
-	LogSelf(Self, "Log")
+local function LogType(MessageType)
 	if MessageType == nil then
 		error("Argument 2 missing or nil", 0)
 	end
-	local Item = nil
 	for _, Candidate in Enum.MessageType:GetEnumItems() do
 		if Candidate == MessageType or Candidate.Name == MessageType or Candidate.Value == MessageType then
-			Item = Candidate
-			break
+			return Candidate
 		end
 	end
-	if not Item then
-		local Type = typeof(MessageType)
-		local Name = if Type == "number" then "double" elseif Type == "EnumItem" then tostring(MessageType.EnumType) else Type
-		error(`Unable to cast {Name} to MessageType`, 0)
-	end
+	local Type = typeof(MessageType)
+	local Name = if Type == "number" then "double" elseif Type == "EnumItem" then tostring(MessageType.EnumType) else Type
+	error(`Unable to cast {Name} to MessageType`, 0)
+end
+Method("LogService", "Log", Priced(function(Self, MessageType, Message, Context)
+	LogSelf(Self, "Log")
+	local Item = LogType(MessageType)
 	if Item.Name == "MessageError" then
 		LogError(Message, Context, 3)
 	end
@@ -2239,56 +2238,164 @@ Method("CollectionService", "GetCollections", function(_, ...)
 end)
 
 -- LogService: ClearOutput clears a developer console ree has none of; GetLogHistoryAsync asks the web for a user's log (after its
--- casts it reports itself); GetLogger(name) answers one Logger for each name (typeof "Object", tostring "Logger"), whose Info,
--- Warn and Error log their message as MessageInfo, MessageWarning and MessageError (Error raises nothing), Log(messageType,
--- message) as that type, a number message as its text, further arguments ignored; its methods count the logger as their first
--- argument and cast from the first ("Argument 2 missing or nil", "Unable to cast string to MessageType").
+-- casts it reports itself); GetLogger: below.
 Method("LogService", "ClearOutput", function() end)
 Method("LogService", "GetLogHistoryAsync", function(_, User)
 	UserArg(User)
 	Missing("LogService", "GetLogHistoryAsync")
 	return {}
 end)
-local Loggers = {}
-local LoggerKinds = { Info = "info", Warn = "warn", Error = "error" }
-local LoggerTypes = { [Enum.MessageType.MessageOutput] = "print", [Enum.MessageType.MessageInfo] = "info", [Enum.MessageType.MessageWarning] = "warn", [Enum.MessageType.MessageError] = "error" }
-Method("LogService", "GetLogger", function(_, ...)
-	local Name = ... if type(Name) ~= "string" and type(Name) ~= "number" then -- (nil itself is "invalid argument", measured: argument_checks_emulated.luau)
-		error(if select("#", ...) == 0 then "missing argument #2 to 'GetLogger' (string expected)" else `invalid argument #2 to 'GetLogger' (string expected, got {typeof(Name)})`, ScriptLevel(2))
+-- GetLogger(name), LogService's and a Logger's: one Logger for each name under its parent (LogService, or the logger), typeof
+-- "Object", tostring "Logger". Measured on a 0.747 playing client and a server (tools/parity/probes/logger_members.luau):
+-- - a name is a string or a number's text: "" raises "Logger name cannot be empty", one with a "." "Logger name cannot contain
+--   '.'" (LogService's "a.b" too); a logger's FullPath is its parent logger's, a ".", its Name;
+-- - its members are Logger's and Object's: Name, FullPath, ClassName ("Logger"), Output, Info, Warn, Error, Log, GetLogger,
+--   MessageOut, IsA, GetPropertyChangedSignal and Changed, each also by its name with a lower-case first letter; another key
+--   raises "<key> is not a valid member of Logger"; a write to a property "Unable to assign property <name>. Property is read
+--   only", to anything else that first error;
+-- - Output, Info, Warn, Error and Log(messageType, message, context) log a line as LogService's do, but Error raises nothing; the
+--   line (its text, its MessageType and a copy of the context, an empty table without one) fires the logger's MessageOut and each
+--   of its parent loggers';
+-- - IsA(name) is true for "Logger" and "Object" (false for a name that is no string); GetPropertyChangedSignal(property) is a new
+--   value each call of the property's "<property>Changed" signal, which never fires, else "<name> is not a valid property name.";
+--   both raise "Argument 1 missing or nil" without an argument;
+-- - a method called with '.', or on anything but a logger, raises "Expected ':' not '.' calling member function <name>".
+local LoggerOf = setmetatable({}, { __mode = "k" }) -- (a logger's state: Name, FullPath, Parent, Children and its signals)
+local LoggerRoots = {} -- (LogService's loggers by name)
+local LoggerProperties = { Name = true, FullPath = true, ClassName = true }
+local LoggerLevels = { Output = "print", Info = "info", Warn = "warn", Error = "error" }
+local LoggerTypes = { print = "MessageOutput", info = "MessageInfo", warn = "MessageWarning", error = "MessageError" }
+local LoggerMethods = {}
+local NewLogger
+local function LoggerSelf(Self, Member)
+	local State = LoggerOf[Self]
+	if not State then
+		error(`Expected ':' not '.' calling member function {Member}`, 0)
 	end
+	return State
+end
+local function LoggerName(Name)
 	Name = tostring(Name)
-	local Found = Loggers[Name]
-	if Found then
-		return Found
+	if Name == "" then
+		error("Logger name cannot be empty", 0)
+	elseif string.find(Name, ".", 1, true) then
+		error("Logger name cannot contain '.'", 0)
 	end
-	local Logger = newproxy(true)
-	local Meta = getmetatable(Logger)
-	local Members = { Name = Name }
-	for Member, Kind in LoggerKinds do
-		Members[Member] = function(_, Message)
-			R.LogLine(Kind, StringParam.Read(Message, 2), nil)
-			Charge(Cost.LogCall)
+	return Name
+end
+-- (one line: logged as LogService's are, then the logger's MessageOut and its parents')
+local function LoggerLine(State, Kind, Message, Given, Position)
+	local Text, _, Context = LogLine(Kind, Message, Given, Position)
+	local Type = Enum.MessageType[LoggerTypes[Kind]]
+	while State do
+		R.FireSignal(State.MessageOut, Text, Type, if Context then LogContext(Context) else {})
+		State = State.Parent
+	end
+end
+for Member, Kind in LoggerLevels do
+	LoggerMethods[Member] = function(Self, Message, Context)
+		LoggerLine(LoggerSelf(Self, Member), Kind, Message, Context, 2)
+	end
+end
+function LoggerMethods.Log(Self, MessageType, Message, Context)
+	local State = LoggerSelf(Self, "Log")
+	local Item = LogType(MessageType)
+	LoggerLine(State, LogKinds[Item.Name], Message, Context, 3)
+end
+function LoggerMethods.GetLogger(Self, ...)
+	local State = LoggerSelf(Self, "GetLogger")
+	local Name = ...
+	if type(Name) ~= "string" and type(Name) ~= "number" then
+		error(if select("#", ...) == 0 then "missing argument #2 (string expected)" else `invalid argument #2 (string expected, got {typeof(Name)})`, 2)
+	end
+	Name = LoggerName(Name)
+	return State.Children[Name] or NewLogger(Name, State)
+end
+function LoggerMethods.IsA(Self, ...)
+	LoggerSelf(Self, "IsA")
+	local Class = ...
+	if Class == nil then
+		error("Argument 1 missing or nil", 0)
+	end
+	return Class == "Logger" or Class == "Object"
+end
+function LoggerMethods.GetPropertyChangedSignal(Self, ...)
+	local State = LoggerSelf(Self, "GetPropertyChangedSignal")
+	local Property = ...
+	if Property == nil then
+		error("Argument 1 missing or nil", 0)
+	elseif not LoggerProperties[Property] then
+		error(`{Property} is not a valid property name.`, 0)
+	end
+	local Signal = State.Signals[Property]
+	if not Signal then
+		Signal = R.NewSignal(Property .. "Changed")
+		State.Signals[Property] = Signal
+	end
+	return R.SignalCopy(Signal)
+end
+local function LoggerMember(State, Key)
+	if type(Key) ~= "string" then
+		return nil
+	elseif LoggerProperties[Key] then
+		return if Key == "ClassName" then "Logger" else State[Key]
+	elseif Key == "MessageOut" then
+		return State.MessageOut
+	elseif Key == "Changed" then
+		State.Changed = State.Changed or R.NewSignal("Changed")
+		return State.Changed
+	end
+	return LoggerMethods[Key]
+end
+local LoggerMeta = {
+	__index = function(Self, Key)
+		local State = LoggerOf[Self]
+		local Value = LoggerMember(State, Key)
+		if Value == nil and type(Key) == "string" then
+			Value = LoggerMember(State, string.upper(string.sub(Key, 1, 1)) .. string.sub(Key, 2))
 		end
-	end
-	Members.Log = function(_, Type, Message)
-		Type = CastEnum("MessageType", Type, 2)
-		R.LogLine(LoggerTypes[Type] or "print", StringParam.Read(Message, 3), nil)
-		Charge(Cost.LogCall)
-	end
-	Meta.__index = function(_, Key)
-		local Value = Members[Key]
 		if Value == nil then
 			error(`{Key} is not a valid member of Logger`, 0)
 		end
 		return Value
-	end
-	R.Register(Logger, "Object")
-	Meta.__tostring = function()
+	end,
+	__newindex = function(_, Key)
+		error(if LoggerProperties[Key] then `Unable to assign property {Key}. Property is read only` else `{Key} is not a valid member of Logger`, 0)
+	end,
+	__tostring = function()
 		return "Logger"
+	end,
+	__metatable = "The metatable is locked",
+}
+function NewLogger(Name, Parent)
+	local Logger = newproxy(true)
+	local Meta = getmetatable(Logger)
+	for Key, Value in LoggerMeta do
+		Meta[Key] = Value
 	end
-	Meta.__metatable = "The metatable is locked"
-	Loggers[Name] = Logger
+	local State = {
+		Name = Name,
+		FullPath = if Parent then `{Parent.FullPath}.{Name}` else Name,
+		Parent = Parent,
+		Children = {},
+		Signals = {},
+		MessageOut = R.NewSignal("MessageOut"),
+	}
+	LoggerOf[Logger] = State
+	R.Register(Logger, "Object")
+	if Parent then
+		Parent.Children[Name] = Logger
+	else
+		LoggerRoots[Name] = Logger
+	end
 	return Logger
+end
+Method("LogService", "GetLogger", function(_, ...)
+	local Name = ... if type(Name) ~= "string" and type(Name) ~= "number" then -- (nil itself is "invalid argument", measured: argument_checks_emulated.luau)
+		error(if select("#", ...) == 0 then "missing argument #2 to 'GetLogger' (string expected)" else `invalid argument #2 to 'GetLogger' (string expected, got {typeof(Name)})`, ScriptLevel(2))
+	end
+	Name = LoggerName(Name)
+	return LoggerRoots[Name] or NewLogger(Name, nil)
 end)
 
 -- Stats: every developer memory tag reads 0 on a playing client and a server; the total is the process's own figure, which ree

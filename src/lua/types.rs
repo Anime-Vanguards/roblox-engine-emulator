@@ -856,11 +856,21 @@ fn register_signals(lua: &Lua, engine: &Rc<Engine>) -> LuaResult<()> {
         })
     })?;
     let newindex = read_only(lua, engine)?;
+    // (two values of one signal are equal: one engine signal has one value, but a Logger's GetPropertyChangedSignal answers a new
+    // value of its signal each call, == to the last and not rawequal (measured: tools/parity/probes/logger_members.luau, R.SignalCopy))
+    let eq = super::create_boxed_val2(lua, Box::new(|_, a, b| {
+        let of = |value: &LuaValue| match value {
+            LuaValue::UserData(ud) => ud.borrow::<LSignal>().ok().map(|signal| (signal.0, signal.1)),
+            _ => None,
+        };
+        Ok(LuaValue::Boolean(matches!((of(&a), of(&b)), (Some(a), Some(b)) if a == b)))
+    }))?;
     lua.register_userdata_type::<LSignal>(|registry| {
         registry.add_meta_field("__type", "RBXScriptSignal");
         registry.add_meta_field("__index", index);
         registry.add_meta_field("__newindex", newindex.clone());
         registry.add_meta_field("__tostring", tostring);
+        registry.add_meta_field("__eq", eq);
     })?;
 
     let connection_members = lua.create_table()?;

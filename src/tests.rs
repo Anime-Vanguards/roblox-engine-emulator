@@ -12855,6 +12855,60 @@ fn an_edit_runs_message_out_and_script_errors_come_as_studios_edit_session_logs_
     }
 }
 
+/// Logger:Output and Logger:Log(MessageOutput) (LogService:GetLogger), as measured on roblox-sim 0.747 on a playing client and
+/// a server (out of tools/parity/probes/logger_members.luau, whose capture leaves out print lines the engine writes): each
+/// writes a print line, fires its logger's MessageOut and each parent logger's with MessageOutput and LogService.MessageOut;
+/// a context fills the message's {key}s; a number is written as its text.
+#[test]
+fn logger_output_lines_reach_message_out() {
+    for server in [false, true] {
+        let (lua, engine) = start_with(Options {
+            mode: "play".into(),
+            run_context: if server { super::RunContext::Server } else { super::RunContext::Client },
+            ..Options::default()
+        });
+        let output = run(
+            &lua,
+            &engine,
+            r##"
+            local LogService = game:GetService("LogService")
+            local Root = LogService:GetLogger("TestRoot")
+            local Child = Root:GetLogger("Kid")
+            local Seen = {}
+            LogService.MessageOut:Connect(function(Message, Type)
+                if string.find(Message, "LOGTEST", 1, true) then
+                    table.insert(Seen, "service " .. Type.Name .. "[" .. Message .. "]")
+                end
+            end)
+            Root.MessageOut:Connect(function(Message, Type)
+                table.insert(Seen, "root " .. Type.Name .. "[" .. tostring(Message) .. "]")
+            end)
+            Child.MessageOut:Connect(function(Message, Type)
+                table.insert(Seen, "child " .. Type.Name .. "[" .. tostring(Message) .. "]")
+            end)
+            Root:Output("LOGTEST root")
+            Child:Output("LOGTEST child")
+            Root:Log(Enum.MessageType.MessageOutput, "LOGTEST log")
+            Root:Output("LOGTEST {a} {b}", { a = 1, b = "two" })
+            Root:Output(5)
+            for _ = 1, 3 do
+                task.wait()
+            end
+            table.sort(Seen)
+            print("seen=" .. table.concat(Seen, "|"))
+            "##,
+        );
+        for line in ["LOGTEST root", "LOGTEST child", "LOGTEST log", "LOGTEST 1 two", "5"] {
+            assert!(output.contains(&format!("print: {line}")), "server={server} {line}\n{output:#?}");
+        }
+        let seen = "child MessageOutput[LOGTEST child]|root MessageOutput[5]|root MessageOutput[LOGTEST 1 two]|\
+            root MessageOutput[LOGTEST child]|root MessageOutput[LOGTEST log]|root MessageOutput[LOGTEST root]|\
+            service MessageOutput[LOGTEST 1 two]|service MessageOutput[LOGTEST child]|service MessageOutput[LOGTEST log]|\
+            service MessageOutput[LOGTEST root]";
+        assert!(output.contains(&format!("print: seen={seen}")), "server={server}\n{output:#?}");
+    }
+}
+
 #[test]
 fn play_runs_do_not_fire_script_context_error_for_engine_logged_errors() {
     // Measured in Roblox Studio 0.749.0.7491426 on a playing client and server (Deferred): engine-logged MessageError lines

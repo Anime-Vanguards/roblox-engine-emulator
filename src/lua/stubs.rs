@@ -758,6 +758,28 @@ pub fn load(lua: &Lua, engine: &Rc<Engine>) -> LuaResult<()> {
             signal_value(lua, &e, signal)
         })?,
     )?;
+    // A signal R.NewSignal made, fired with these values (a table as it is), and a new value of that signal, equal to it and not
+    // rawequal: services.luau's Logger, its MessageOut and its GetPropertyChangedSignal
+    let e = engine.clone();
+    r.set(
+        "FireSignal",
+        super::lua_fn(lua, move |_, (signal, values): (LuaAnyUserData, LuaMultiValue)| {
+            let signal = signal.borrow::<types::LSignal>()?.0;
+            let values = values.iter().map(convert::from_lua).collect();
+            core::fire(&mut e.state.borrow_mut(), signal, values);
+            Ok(())
+        })?,
+    )?;
+    r.set(
+        "SignalCopy",
+        super::lua_fn(lua, |lua, signal: LuaAnyUserData| {
+            let copy = {
+                let signal = signal.borrow::<types::LSignal>()?;
+                types::LSignal(signal.0, signal.1)
+            };
+            lua.create_any_userdata(copy)
+        })?,
+    )?;
     let e = engine.clone();
     r.set(
         "GetCallback",

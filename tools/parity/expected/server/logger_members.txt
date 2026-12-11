@@ -1,0 +1,110 @@
+# engine: Roblox Studio 0.747.0.7471481, the server of a headless play session (a Script in ServerScriptService, script identity 2; Workspace.SignalBehavior Deferred)
+# captured: 2026-12-10
+read ClassName: ok string Logger
+read className: ok string Logger
+read Changed: ok RBXScriptSignal Signal Changed
+read GetPropertyChangedSignal: ok function function: ADDR
+read getPropertyChangedSignal: ok function function: ADDR
+read IsA: ok function function: ADDR
+read isA: ok function function: ADDR
+read FullPath: ok string ParityRoot
+read Name: ok string ParityRoot
+read Error: ok function function: ADDR
+read GetLogger: ok function function: ADDR
+read Info: ok function function: ADDR
+read Log: ok function function: ADDR
+read Output: ok function function: ADDR
+read Warn: ok function function: ADDR
+read MessageOut: ok RBXScriptSignal Signal MessageOut
+read fullPath: ok string ParityRoot
+read name: ok string ParityRoot
+read getLogger: ok function function: ADDR
+read output: ok function function: ADDR
+read info: ok function function: ADDR
+read Parent: error Parent is not a valid member of Logger
+read Destroy: error Destroy is not a valid member of Logger
+read GetFullName: error GetFullName is not a valid member of Logger
+read Clone: error Clone is not a valid member of Logger
+read Archivable: error Archivable is not a valid member of Logger
+read Debug: error Debug is not a valid member of Logger
+read 5: error 5 is not a valid member of Logger
+root: ok Object Logger ParityRoot ParityRoot Logger
+write Name: error Unable to assign property Name. Property is read only
+write FullPath: error Unable to assign property FullPath. Property is read only
+write ClassName: error Unable to assign property ClassName. Property is read only
+write Info: error Info is not a valid member of Logger
+write Nope: error Nope is not a valid member of Logger
+IsA Logger: ok true
+IsA Object: ok true
+IsA Instance: ok false
+IsA Nope: ok false
+IsA logger: ok false
+isA Logger: ok true
+IsA(): error Argument 1 missing or nil
+IsA(5): ok false
+IsA no self: error Expected ':' not '.' calling member function IsA
+IsA on LogService: error Expected ':' not '.' calling member function IsA
+GetPropertyChangedSignal Name: ok RBXScriptSignal Signal NameChanged false true
+GetPropertyChangedSignal FullPath: ok RBXScriptSignal Signal FullPathChanged false true
+GetPropertyChangedSignal ClassName: ok RBXScriptSignal Signal ClassNameChanged false true
+GetPropertyChangedSignal Nope: error Nope is not a valid property name.
+GetPropertyChangedSignal Info: error Info is not a valid property name.
+GetPropertyChangedSignal(): error Argument 1 missing or nil
+Changed: ok RBXScriptSignal Signal Changed true
+child: ok Object Logger child ParityRoot.child Logger
+child again: ok true true
+child through LogService root: ok true
+LogService full path: error Logger name cannot contain '.'
+LogService child name: ok false
+grandchild: ok leaf ParityRoot.child.leaf true
+dotted child: error Logger name cannot contain '.'
+LogService dotted: error Logger name cannot contain '.'
+child name empty: error Logger name cannot be empty
+child name space: ok   ParityRoot.  false
+child name dot: error Logger name cannot contain '.'
+child name dots: error Logger name cannot contain '.'
+child name lead: error Logger name cannot contain '.'
+child name trail: error Logger name cannot contain '.'
+child name number: ok 5 ParityRoot.5 false
+child name float: error Logger name cannot contain '.'
+LogService empty name: error Logger name cannot be empty
+GetLogger(): error @147: missing argument #2 (string expected)
+GetLogger(nil): error @150: invalid argument #2 (string expected, got nil)
+GetLogger({}): error @153: invalid argument #2 (string expected, got table)
+GetLogger(true): error @156: invalid argument #2 (string expected, got boolean)
+GetLogger no self: error Expected ':' not '.' calling member function GetLogger
+GetLogger on LogService: error Expected ':' not '.' calling member function GetLogger
+Output no self: error Expected ':' not '.' calling member function Output
+Output(): error Argument 2 missing or nil
+root Info: ok 
+logged root Info 2
+  root Enum.MessageType.MessageInfo[PARITYLOG root Info] n=3 ctx={}
+  service MessageInfo[PARITYLOG root Info] n=3 ctx={}
+child Info: ok 
+logged child Info 3
+  child Enum.MessageType.MessageInfo[PARITYLOG child Info] n=3 ctx={}
+  root Enum.MessageType.MessageInfo[PARITYLOG child Info] n=3 ctx={}
+  service MessageInfo[PARITYLOG child Info] n=3 ctx={}
+root Warn: ok 
+logged root Warn 2
+  root Enum.MessageType.MessageWarning[PARITYLOG root Warn] n=3 ctx={}
+  service MessageWarning[PARITYLOG root Warn] n=3 ctx={}
+child Warn: ok 
+logged child Warn 3
+  child Enum.MessageType.MessageWarning[PARITYLOG child Warn] n=3 ctx={}
+  root Enum.MessageType.MessageWarning[PARITYLOG child Warn] n=3 ctx={}
+  service MessageWarning[PARITYLOG child Warn] n=3 ctx={}
+root Error: ok 
+logged root Error 2
+  root Enum.MessageType.MessageError[PARITYLOG root Error] n=3 ctx={}
+  service MessageError[PARITYLOG root Error] n=3 ctx={}
+child Error: ok 
+logged child Error 3
+  child Enum.MessageType.MessageError[PARITYLOG child Error] n=3 ctx={}
+  root Enum.MessageType.MessageError[PARITYLOG child Error] n=3 ctx={}
+  service MessageError[PARITYLOG child Error] n=3 ctx={}
+child Info with context: ok 
+logged child context 3
+  child Enum.MessageType.MessageInfo[PARITYLOG child true] n=3 ctx={k:string=boolean:true}
+  root Enum.MessageType.MessageInfo[PARITYLOG child true] n=3 ctx={k:string=boolean:true}
+  service MessageInfo[PARITYLOG child true] n=3 ctx={k:string=boolean:true}
