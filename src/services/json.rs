@@ -27,7 +27,9 @@
 //! Decoding is strict JSON (no trailing commas, leading zeros, `+`, `.5`, `5.`, NaN or Infinity; no raw control byte
 //! in a string, no lone surrogate escape), with other string bytes kept as they are, even when they are not UTF-8.
 //! Numbers are correctly rounded (an integer without fraction or exponent is never -0) and one that overflows is an
-//! error. `null` leaves a hole in an array and no key in an object; the last of duplicate keys wins. A syntax error,
+//! error. `null` leaves a hole in an array and no key in an object (an earlier entry of its key stays); the last of
+//! duplicate keys wins. An object whose first `"m"` is `null` is one of JSONEncode's typed objects, read back as its value
+//! ([`typed`]). A syntax error,
 //! or nesting past [`DECODE_PARSE_DEPTH`], is `Can't parse JSON`; a document nested past [`DECODE_CONVERT_DEPTH`] but
 //! parsed is `WebParser conversion stack overflow`.
 
@@ -435,32 +437,88 @@ fn decode_inner(lua: &Lua, text: &[u8], values: &mut u64) -> Result<LuaValue, St
     if parser.deepest > DECODE_CONVERT_DEPTH {
         return Err("WebParser conversion stack overflow".into());
     }
-    to_lua(lua, value, values).map_err(|error| error.to_string())
+    to_lua(lua, value, values)
 }
 
-fn to_lua(lua: &Lua, value: Json, values: &mut u64) -> LuaResult<LuaValue> {
+/// A value of a typed object ([`typed`])
+enum Typed {
+    Number(f64),
+    Buffer(Vec<u8>),
+}
+
+/// The value of one of the typed objects JSONEncode writes for what JSON cannot hold, read back; None for an object that is none.
+/// Measured on roblox-sim 0.747, a playing client and a server (tools/parity/probes/json_typed.luau): an object whose first `"m"`
+/// is `null` is one, whatever else it holds, and of each key it reads the first entry. Its `"t"` names the type, `"numeric"` or
+/// `"buffer"` (anything else, none or another case raises `Unknown engine type`); a numeric one's `"v"` is `"inf"`, `"-inf"` or
+/// `"nan"` (anything else, none or another spelling raises `Unknown numeric value`), a buffer's `"base64"` a string (else
+/// `invalid buffer node`) of padded standard base64 (else `invalid base64 data`). An object without that mark is a table, its
+/// `m`, `t` and `v` plain keys. The error ends the whole decode, wherever the object is.
+fn typed(entries: &[(Vec<u8>, Json)]) -> Option<Result<Typed, &'static str>> {
+    let first = |name: &[u8]| entries.iter().find(|(key, _)| key == name).map(|(_, value)| value);
+    if !matches!(first(b"m"), Some(Json::Null)) {
+        return None;
+    }
+    let text = |name: &[u8]| match first(name) {
+        Some(Json::String(text)) => Some(text.as_slice()),
+        _ => None,
+    };
+    Some(match text(b"t") {
+        Some(b"numeric") => match text(b"v") {
+            Some(b"inf") => Ok(Typed::Number(f64::INFINITY)),
+            Some(b"-inf") => Ok(Typed::Number(f64::NEG_INFINITY)),
+            Some(b"nan") => Ok(Typed::Number(f64::NAN)),
+            _ => Err("Unknown numeric value"),
+        },
+        Some(b"buffer") => match text(b"base64") {
+            Some(data) => base64_strict(data).map(Typed::Buffer).ok_or("invalid base64 data"),
+            None => Err("invalid buffer node"),
+        },
+        _ => Err("Unknown engine type"),
+    })
+}
+
+/// Padded standard base64 (`aGk=`), as a typed buffer's is read: no unpadded tail (`aGk`), no padding but at the end, nothing
+/// outside the alphabet (a space, `!`)
+fn base64_strict(data: &[u8]) -> Option<Vec<u8>> {
+    let body = data.strip_suffix(b"==").or_else(|| data.strip_suffix(b"=")).unwrap_or(data);
+    let alphabet = |byte: &u8| byte.is_ascii_alphanumeric() || matches!(byte, b'+' | b'/');
+    if !data.len().is_multiple_of(4) || !body.iter().all(alphabet) {
+        return None;
+    }
+    base64::decode(data).ok()
+}
+
+fn to_lua(lua: &Lua, value: Json, values: &mut u64) -> Result<LuaValue, String> {
+    let lua_error = |error: LuaError| error.to_string();
     *values += 1;
     Ok(match value {
         Json::Null => LuaValue::Nil,
         Json::Bool(flag) => LuaValue::Boolean(flag),
         Json::Number(number) => LuaValue::Number(number),
-        Json::String(bytes) => LuaValue::String(lua.create_string(&bytes)?),
+        Json::String(bytes) => LuaValue::String(lua.create_string(&bytes).map_err(lua_error)?),
         Json::Array(items) => {
-            let table = lua.create_table_with_capacity(items.len(), 0)?;
+            let table = lua.create_table_with_capacity(items.len(), 0).map_err(lua_error)?;
             for (index, item) in items.into_iter().enumerate() {
                 if !matches!(item, Json::Null) {
-                    table.raw_set(index + 1, to_lua(lua, item, values)?)?;
+                    table.raw_set(index + 1, to_lua(lua, item, values)?).map_err(lua_error)?;
                 }
             }
             LuaValue::Table(table)
         }
-        Json::Object(entries) => {
-            let table = lua.create_table_with_capacity(0, entries.len())?;
-            for (key, item) in entries {
-                table.raw_set(lua.create_string(&key)?, to_lua(lua, item, values)?)?;
+        Json::Object(entries) => match typed(&entries) {
+            Some(Ok(Typed::Number(number))) => LuaValue::Number(number),
+            Some(Ok(Typed::Buffer(bytes))) => LuaValue::Buffer(lua.create_buffer(&bytes[..]).map_err(lua_error)?),
+            Some(Err(message)) => return Err(message.into()),
+            None => {
+                let table = lua.create_table_with_capacity(0, entries.len()).map_err(lua_error)?;
+                for (key, item) in entries {
+                    if !matches!(item, Json::Null) {
+                        table.raw_set(lua.create_string(&key).map_err(lua_error)?, to_lua(lua, item, values)?).map_err(lua_error)?;
+                    }
+                }
+                LuaValue::Table(table)
             }
-            LuaValue::Table(table)
-        }
+        },
     })
 }
 
@@ -546,13 +604,8 @@ impl Parser<'_> {
                         }
                     }
                     Open::Object(entries, key) => {
-                        let key = std::mem::take(key);
-                        if matches!(done, Json::Null) {
-                            // a null removes an earlier entry of the same key, as setting nil in a table does
-                            entries.retain(|(existing, _)| existing != &key);
-                        } else {
-                            entries.push((key, done));
-                        }
+                        // (a null too: it makes no key, but marks a typed object: [`typed`])
+                        entries.push((std::mem::take(key), done));
                         match self.peek()? {
                             b',' => true,
                             b'}' => false,
@@ -727,6 +780,51 @@ mod tests {
         let totals_after = counts();
         assert_eq!(totals_after.bytes, totals_before.bytes);
         assert_eq!(totals_after.values, totals_before.values);
+    }
+
+    /// JSONEncode's typed objects read back as their values, an object marked by its first "m" alone, and the errors of a marked
+    /// one that names no value (tools/parity/probes/json_typed.luau)
+    #[test]
+    fn typed_objects_read_back_as_their_values() {
+        let lua = Lua::new();
+        let decode = |text: &str| decode_counted(&lua, text.as_bytes()).map(|decoded| decoded.result);
+        let number = |text: &str| match decode(text) {
+            Ok(LuaValue::Number(number)) => number,
+            other => panic!("{text}: {other:?}"),
+        };
+        assert_eq!(number(r#"{"m":null,"t":"numeric","v":"inf"}"#), f64::INFINITY);
+        assert_eq!(number(r#"{"v":"-inf","t":"numeric","m":null}"#), f64::NEG_INFINITY);
+        assert_eq!(number(r#"{"m":null,"t":"numeric","v":"nan"}"#).to_bits(), 0x7ff8000000000000);
+        assert_eq!(number(r#"{"m":null,"t":"numeric","v":"inf","v":"nan","x":1}"#), f64::INFINITY);
+        assert_eq!(number(r#"{"m":null,"m":1,"t":"numeric","v":"inf"}"#), f64::INFINITY);
+        match decode(r#"[{"m":null,"t":"buffer","base64":"aGkA/w=="}]"#) {
+            Ok(LuaValue::Table(table)) => match table.raw_get::<LuaValue>(1).unwrap() {
+                LuaValue::Buffer(buffer) => assert_eq!(buffer.to_vec(), b"hi\0\xff"),
+                other => panic!("{other:?}"),
+            },
+            other => panic!("{other:?}"),
+        }
+        // (unmarked, or marked by a later "m": a table, a null making no key and leaving an earlier entry of its key)
+        for text in [r#"{"t":"numeric","v":"inf"}"#, r#"{"m":1,"m":null,"t":"numeric","v":"inf"}"#, r#"{"m":false,"t":"numeric","v":"inf"}"#] {
+            assert!(matches!(decode(text), Ok(LuaValue::Table(_))), "{text}");
+        }
+        let Ok(LuaValue::Table(table)) = decode(r#"{"m":1,"m":null}"#) else { panic!() };
+        assert_eq!(table.raw_get::<f64>("m").unwrap(), 1.0);
+        for (text, error) in [
+            (r#"{"m":null,"t":"numeric","v":"INF"}"#, "Unknown numeric value"),
+            (r#"{"m":null,"t":"numeric"}"#, "Unknown numeric value"),
+            (r#"{"m":null,"t":"numeric","v":5}"#, "Unknown numeric value"),
+            (r#"{"m":null,"t":"Numeric","v":"inf"}"#, "Unknown engine type"),
+            (r#"{"m":null}"#, "Unknown engine type"),
+            (r#"[1,{"a":{"m":null,"t":"x"}}]"#, "Unknown engine type"),
+            (r#"{"m":null,"t":"buffer","base64":5}"#, "invalid buffer node"),
+            (r#"{"m":null,"t":"buffer"}"#, "invalid buffer node"),
+            (r#"{"m":null,"t":"buffer","base64":"aGk"}"#, "invalid base64 data"),
+            (r#"{"m":null,"t":"buffer","base64":"aGk=aGk="}"#, "invalid base64 data"),
+            (r#"{"m":null,"t":"buffer","base64":"aG k="}"#, "invalid base64 data"),
+        ] {
+            assert_eq!(decode(text).err().as_deref(), Some(error), "{text}");
+        }
     }
 
     fn text(value: f64) -> String {

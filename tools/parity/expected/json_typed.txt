@@ -1,0 +1,400 @@
+# engine: Roblox Studio 0.747.0.7471481, a headless playing client (script identity 2; Workspace.SignalBehavior Deferred)
+# captured: 2026-12-10
+{"m":null,"t":"numeric","v":"inf"}
+  alone: ok inf/7ff0000000000000
+  array: ok {1=1/3ff0000000000000,2=inf/7ff0000000000000,3=2/4000000000000000}
+  object: ok {k=inf/7ff0000000000000}
+{"m":null,"t":"numeric","v":"-inf"}
+  alone: ok -inf/fff0000000000000
+  array: ok {1=1/3ff0000000000000,2=-inf/fff0000000000000,3=2/4000000000000000}
+  object: ok {k=-inf/fff0000000000000}
+{"m":null,"t":"numeric","v":"nan"}
+  alone: ok nan/7ff8000000000000
+  array: ok {1=1/3ff0000000000000,2=nan/7ff8000000000000,3=2/4000000000000000}
+  object: ok {k=nan/7ff8000000000000}
+{"t":"numeric","v":"inf"}
+  alone: ok {t="numeric",v="inf"}
+  array: ok {1=1/3ff0000000000000,2={t="numeric",v="inf"},3=2/4000000000000000}
+  object: ok {k={t="numeric",v="inf"}}
+{"v":"-inf","t":"numeric","m":null}
+  alone: ok -inf/fff0000000000000
+  array: ok {1=1/3ff0000000000000,2=-inf/fff0000000000000,3=2/4000000000000000}
+  object: ok {k=-inf/fff0000000000000}
+{"m":null,"t":"numeric","v":"inf","x":1}
+  alone: ok inf/7ff0000000000000
+  array: ok {1=1/3ff0000000000000,2=inf/7ff0000000000000,3=2/4000000000000000}
+  object: ok {k=inf/7ff0000000000000}
+{"m":1,"t":"numeric","v":"inf"}
+  alone: ok {m=1/3ff0000000000000,t="numeric",v="inf"}
+  array: ok {1=1/3ff0000000000000,2={m=1/3ff0000000000000,t="numeric",v="inf"},3=2/4000000000000000}
+  object: ok {k={m=1/3ff0000000000000,t="numeric",v="inf"}}
+{"m":"x","t":"numeric","v":"inf"}
+  alone: ok {m="x",t="numeric",v="inf"}
+  array: ok {1=1/3ff0000000000000,2={m="x",t="numeric",v="inf"},3=2/4000000000000000}
+  object: ok {k={m="x",t="numeric",v="inf"}}
+{"m":{},"t":"numeric","v":"inf"}
+  alone: ok {m={},t="numeric",v="inf"}
+  array: ok {1=1/3ff0000000000000,2={m={},t="numeric",v="inf"},3=2/4000000000000000}
+  object: ok {k={m={},t="numeric",v="inf"}}
+{"t":"numeric","v":"inf","t":"numeric"}
+  alone: ok {t="numeric",v="inf"}
+  array: ok {1=1/3ff0000000000000,2={t="numeric",v="inf"},3=2/4000000000000000}
+  object: ok {k={t="numeric",v="inf"}}
+{"t":"numeric","v":"inf","v":"nan"}
+  alone: ok {t="numeric",v="nan"}
+  array: ok {1=1/3ff0000000000000,2={t="numeric",v="nan"},3=2/4000000000000000}
+  object: ok {k={t="numeric",v="nan"}}
+{"t":"numeric","v":"inf","t":"x"}
+  alone: ok {t="x",v="inf"}
+  array: ok {1=1/3ff0000000000000,2={t="x",v="inf"},3=2/4000000000000000}
+  object: ok {k={t="x",v="inf"}}
+{"t":"numeric","v":"INF"}
+  alone: ok {t="numeric",v="INF"}
+  array: ok {1=1/3ff0000000000000,2={t="numeric",v="INF"},3=2/4000000000000000}
+  object: ok {k={t="numeric",v="INF"}}
+{"t":"numeric","v":"Inf"}
+  alone: ok {t="numeric",v="Inf"}
+  array: ok {1=1/3ff0000000000000,2={t="numeric",v="Inf"},3=2/4000000000000000}
+  object: ok {k={t="numeric",v="Inf"}}
+{"t":"numeric","v":"infinity"}
+  alone: ok {t="numeric",v="infinity"}
+  array: ok {1=1/3ff0000000000000,2={t="numeric",v="infinity"},3=2/4000000000000000}
+  object: ok {k={t="numeric",v="infinity"}}
+{"t":"numeric","v":"Infinity"}
+  alone: ok {t="numeric",v="Infinity"}
+  array: ok {1=1/3ff0000000000000,2={t="numeric",v="Infinity"},3=2/4000000000000000}
+  object: ok {k={t="numeric",v="Infinity"}}
+{"t":"numeric","v":"+inf"}
+  alone: ok {t="numeric",v="+inf"}
+  array: ok {1=1/3ff0000000000000,2={t="numeric",v="+inf"},3=2/4000000000000000}
+  object: ok {k={t="numeric",v="+inf"}}
+{"t":"numeric","v":"-nan"}
+  alone: ok {t="numeric",v="-nan"}
+  array: ok {1=1/3ff0000000000000,2={t="numeric",v="-nan"},3=2/4000000000000000}
+  object: ok {k={t="numeric",v="-nan"}}
+{"t":"numeric","v":"NaN"}
+  alone: ok {t="numeric",v="NaN"}
+  array: ok {1=1/3ff0000000000000,2={t="numeric",v="NaN"},3=2/4000000000000000}
+  object: ok {k={t="numeric",v="NaN"}}
+{"t":"numeric","v":"nan(ind)"}
+  alone: ok {t="numeric",v="nan(ind)"}
+  array: ok {1=1/3ff0000000000000,2={t="numeric",v="nan(ind)"},3=2/4000000000000000}
+  object: ok {k={t="numeric",v="nan(ind)"}}
+{"t":"numeric","v":" inf"}
+  alone: ok {t="numeric",v=" inf"}
+  array: ok {1=1/3ff0000000000000,2={t="numeric",v=" inf"},3=2/4000000000000000}
+  object: ok {k={t="numeric",v=" inf"}}
+{"t":"numeric","v":"inf "}
+  alone: ok {t="numeric",v="inf "}
+  array: ok {1=1/3ff0000000000000,2={t="numeric",v="inf "},3=2/4000000000000000}
+  object: ok {k={t="numeric",v="inf "}}
+{"t":"numeric","v":"0"}
+  alone: ok {t="numeric",v="0"}
+  array: ok {1=1/3ff0000000000000,2={t="numeric",v="0"},3=2/4000000000000000}
+  object: ok {k={t="numeric",v="0"}}
+{"t":"numeric","v":"-0"}
+  alone: ok {t="numeric",v="-0"}
+  array: ok {1=1/3ff0000000000000,2={t="numeric",v="-0"},3=2/4000000000000000}
+  object: ok {k={t="numeric",v="-0"}}
+{"t":"numeric","v":"1.5"}
+  alone: ok {t="numeric",v="1.5"}
+  array: ok {1=1/3ff0000000000000,2={t="numeric",v="1.5"},3=2/4000000000000000}
+  object: ok {k={t="numeric",v="1.5"}}
+{"t":"numeric","v":"1e309"}
+  alone: ok {t="numeric",v="1e309"}
+  array: ok {1=1/3ff0000000000000,2={t="numeric",v="1e309"},3=2/4000000000000000}
+  object: ok {k={t="numeric",v="1e309"}}
+{"t":"numeric","v":"0x10"}
+  alone: ok {t="numeric",v="0x10"}
+  array: ok {1=1/3ff0000000000000,2={t="numeric",v="0x10"},3=2/4000000000000000}
+  object: ok {k={t="numeric",v="0x10"}}
+{"t":"numeric","v":""}
+  alone: ok {t="numeric",v=""}
+  array: ok {1=1/3ff0000000000000,2={t="numeric",v=""},3=2/4000000000000000}
+  object: ok {k={t="numeric",v=""}}
+{"t":"numeric","v":"abc"}
+  alone: ok {t="numeric",v="abc"}
+  array: ok {1=1/3ff0000000000000,2={t="numeric",v="abc"},3=2/4000000000000000}
+  object: ok {k={t="numeric",v="abc"}}
+{"t":"numeric","v":5}
+  alone: ok {t="numeric",v=5/4014000000000000}
+  array: ok {1=1/3ff0000000000000,2={t="numeric",v=5/4014000000000000},3=2/4000000000000000}
+  object: ok {k={t="numeric",v=5/4014000000000000}}
+{"t":"numeric","v":-1.25}
+  alone: ok {t="numeric",v=-1.25/bff4000000000000}
+  array: ok {1=1/3ff0000000000000,2={t="numeric",v=-1.25/bff4000000000000},3=2/4000000000000000}
+  object: ok {k={t="numeric",v=-1.25/bff4000000000000}}
+{"t":"numeric","v":null}
+  alone: ok {t="numeric"}
+  array: ok {1=1/3ff0000000000000,2={t="numeric"},3=2/4000000000000000}
+  object: ok {k={t="numeric"}}
+{"t":"numeric","v":true}
+  alone: ok {t="numeric",v=boolean:true}
+  array: ok {1=1/3ff0000000000000,2={t="numeric",v=boolean:true},3=2/4000000000000000}
+  object: ok {k={t="numeric",v=boolean:true}}
+{"t":"numeric","v":[]}
+  alone: ok {t="numeric",v={}}
+  array: ok {1=1/3ff0000000000000,2={t="numeric",v={}},3=2/4000000000000000}
+  object: ok {k={t="numeric",v={}}}
+{"t":"numeric","v":{}}
+  alone: ok {t="numeric",v={}}
+  array: ok {1=1/3ff0000000000000,2={t="numeric",v={}},3=2/4000000000000000}
+  object: ok {k={t="numeric",v={}}}
+{"t":"numeric"}
+  alone: ok {t="numeric"}
+  array: ok {1=1/3ff0000000000000,2={t="numeric"},3=2/4000000000000000}
+  object: ok {k={t="numeric"}}
+{"m":null,"t":"numeric"}
+  alone: error Unknown numeric value
+  array: error Unknown numeric value
+  object: error Unknown numeric value
+{"t":"Numeric","v":"inf"}
+  alone: ok {t="Numeric",v="inf"}
+  array: ok {1=1/3ff0000000000000,2={t="Numeric",v="inf"},3=2/4000000000000000}
+  object: ok {k={t="Numeric",v="inf"}}
+{"t":"NUMERIC","v":"inf"}
+  alone: ok {t="NUMERIC",v="inf"}
+  array: ok {1=1/3ff0000000000000,2={t="NUMERIC",v="inf"},3=2/4000000000000000}
+  object: ok {k={t="NUMERIC",v="inf"}}
+{"t":"numeric ","v":"inf"}
+  alone: ok {t="numeric ",v="inf"}
+  array: ok {1=1/3ff0000000000000,2={t="numeric ",v="inf"},3=2/4000000000000000}
+  object: ok {k={t="numeric ",v="inf"}}
+{"t":"number","v":"inf"}
+  alone: ok {t="number",v="inf"}
+  array: ok {1=1/3ff0000000000000,2={t="number",v="inf"},3=2/4000000000000000}
+  object: ok {k={t="number",v="inf"}}
+{"t":5,"v":"inf"}
+  alone: ok {t=5/4014000000000000,v="inf"}
+  array: ok {1=1/3ff0000000000000,2={t=5/4014000000000000,v="inf"},3=2/4000000000000000}
+  object: ok {k={t=5/4014000000000000,v="inf"}}
+{"t":null,"v":"inf"}
+  alone: ok {v="inf"}
+  array: ok {1=1/3ff0000000000000,2={v="inf"},3=2/4000000000000000}
+  object: ok {k={v="inf"}}
+{"t":true,"v":"inf"}
+  alone: ok {t=boolean:true,v="inf"}
+  array: ok {1=1/3ff0000000000000,2={t=boolean:true,v="inf"},3=2/4000000000000000}
+  object: ok {k={t=boolean:true,v="inf"}}
+{"T":"numeric","v":"inf"}
+  alone: ok {T="numeric",v="inf"}
+  array: ok {1=1/3ff0000000000000,2={T="numeric",v="inf"},3=2/4000000000000000}
+  object: ok {k={T="numeric",v="inf"}}
+{"t":"numeric","V":"inf"}
+  alone: ok {V="inf",t="numeric"}
+  array: ok {1=1/3ff0000000000000,2={V="inf",t="numeric"},3=2/4000000000000000}
+  object: ok {k={V="inf",t="numeric"}}
+{"m":null,"t":"buffer","base64":"AAEC/w=="}
+  alone: ok buffer(4)"\000\x01\x02\xFF"
+  array: ok {1=1/3ff0000000000000,2=buffer(4)"\000\x01\x02\xFF",3=2/4000000000000000}
+  object: ok {k=buffer(4)"\000\x01\x02\xFF"}
+{"t":"buffer","base64":"AAEC/w=="}
+  alone: ok {base64="AAEC/w==",t="buffer"}
+  array: ok {1=1/3ff0000000000000,2={base64="AAEC/w==",t="buffer"},3=2/4000000000000000}
+  object: ok {k={base64="AAEC/w==",t="buffer"}}
+{"m":1,"t":"buffer","base64":"AAEC/w=="}
+  alone: ok {base64="AAEC/w==",m=1/3ff0000000000000,t="buffer"}
+  array: ok {1=1/3ff0000000000000,2={base64="AAEC/w==",m=1/3ff0000000000000,t="buffer"},3=2/4000000000000000}
+  object: ok {k={base64="AAEC/w==",m=1/3ff0000000000000,t="buffer"}}
+{"t":"buffer","base64":"aGk="}
+  alone: ok {base64="aGk=",t="buffer"}
+  array: ok {1=1/3ff0000000000000,2={base64="aGk=",t="buffer"},3=2/4000000000000000}
+  object: ok {k={base64="aGk=",t="buffer"}}
+{"t":"buffer","base64":"aGk"}
+  alone: ok {base64="aGk",t="buffer"}
+  array: ok {1=1/3ff0000000000000,2={base64="aGk",t="buffer"},3=2/4000000000000000}
+  object: ok {k={base64="aGk",t="buffer"}}
+{"t":"buffer","base64":""}
+  alone: ok {base64="",t="buffer"}
+  array: ok {1=1/3ff0000000000000,2={base64="",t="buffer"},3=2/4000000000000000}
+  object: ok {k={base64="",t="buffer"}}
+{"t":"buffer","base64":"!!!!"}
+  alone: ok {base64="!!!!",t="buffer"}
+  array: ok {1=1/3ff0000000000000,2={base64="!!!!",t="buffer"},3=2/4000000000000000}
+  object: ok {k={base64="!!!!",t="buffer"}}
+{"t":"buffer","base64":"a"}
+  alone: ok {base64="a",t="buffer"}
+  array: ok {1=1/3ff0000000000000,2={base64="a",t="buffer"},3=2/4000000000000000}
+  object: ok {k={base64="a",t="buffer"}}
+{"t":"buffer","base64":"aGk=aGk="}
+  alone: ok {base64="aGk=aGk=",t="buffer"}
+  array: ok {1=1/3ff0000000000000,2={base64="aGk=aGk=",t="buffer"},3=2/4000000000000000}
+  object: ok {k={base64="aGk=aGk=",t="buffer"}}
+{"t":"buffer","base64":"aG k="}
+  alone: ok {base64="aG k=",t="buffer"}
+  array: ok {1=1/3ff0000000000000,2={base64="aG k=",t="buffer"},3=2/4000000000000000}
+  object: ok {k={base64="aG k=",t="buffer"}}
+{"t":"buffer","base64":5}
+  alone: ok {base64=5/4014000000000000,t="buffer"}
+  array: ok {1=1/3ff0000000000000,2={base64=5/4014000000000000,t="buffer"},3=2/4000000000000000}
+  object: ok {k={base64=5/4014000000000000,t="buffer"}}
+{"t":"buffer","base64":null}
+  alone: ok {t="buffer"}
+  array: ok {1=1/3ff0000000000000,2={t="buffer"},3=2/4000000000000000}
+  object: ok {k={t="buffer"}}
+{"t":"buffer"}
+  alone: ok {t="buffer"}
+  array: ok {1=1/3ff0000000000000,2={t="buffer"},3=2/4000000000000000}
+  object: ok {k={t="buffer"}}
+{"t":"buffer","v":"inf"}
+  alone: ok {t="buffer",v="inf"}
+  array: ok {1=1/3ff0000000000000,2={t="buffer",v="inf"},3=2/4000000000000000}
+  object: ok {k={t="buffer",v="inf"}}
+{"t":"buffer","base64":"aGk=","x":1}
+  alone: ok {base64="aGk=",t="buffer",x=1/3ff0000000000000}
+  array: ok {1=1/3ff0000000000000,2={base64="aGk=",t="buffer",x=1/3ff0000000000000},3=2/4000000000000000}
+  object: ok {k={base64="aGk=",t="buffer",x=1/3ff0000000000000}}
+{"t":"numeric","v":"inf","base64":"aGk="}
+  alone: ok {base64="aGk=",t="numeric",v="inf"}
+  array: ok {1=1/3ff0000000000000,2={base64="aGk=",t="numeric",v="inf"},3=2/4000000000000000}
+  object: ok {k={base64="aGk=",t="numeric",v="inf"}}
+{"t":"Buffer","base64":"aGk="}
+  alone: ok {base64="aGk=",t="Buffer"}
+  array: ok {1=1/3ff0000000000000,2={base64="aGk=",t="Buffer"},3=2/4000000000000000}
+  object: ok {k={base64="aGk=",t="Buffer"}}
+{"t":"","v":"inf"}
+  alone: ok {t="",v="inf"}
+  array: ok {1=1/3ff0000000000000,2={t="",v="inf"},3=2/4000000000000000}
+  object: ok {k={t="",v="inf"}}
+{"t":"string","v":"inf"}
+  alone: ok {t="string",v="inf"}
+  array: ok {1=1/3ff0000000000000,2={t="string",v="inf"},3=2/4000000000000000}
+  object: ok {k={t="string",v="inf"}}
+{"t":"boolean","v":"true"}
+  alone: ok {t="boolean",v="true"}
+  array: ok {1=1/3ff0000000000000,2={t="boolean",v="true"},3=2/4000000000000000}
+  object: ok {k={t="boolean",v="true"}}
+{"t":"nil"}
+  alone: ok {t="nil"}
+  array: ok {1=1/3ff0000000000000,2={t="nil"},3=2/4000000000000000}
+  object: ok {k={t="nil"}}
+{"t":"table","v":{}}
+  alone: ok {t="table",v={}}
+  array: ok {1=1/3ff0000000000000,2={t="table",v={}},3=2/4000000000000000}
+  object: ok {k={t="table",v={}}}
+{"t":"Vector3","v":"inf"}
+  alone: ok {t="Vector3",v="inf"}
+  array: ok {1=1/3ff0000000000000,2={t="Vector3",v="inf"},3=2/4000000000000000}
+  object: ok {k={t="Vector3",v="inf"}}
+{"t":"vector","x":1,"y":2,"z":3}
+  alone: ok {t="vector",x=1/3ff0000000000000,y=2/4000000000000000,z=3/4008000000000000}
+  array: ok {1=1/3ff0000000000000,2={t="vector",x=1/3ff0000000000000,y=2/4000000000000000,z=3/4008000000000000},3=2/4000000000000000}
+  object: ok {k={t="vector",x=1/3ff0000000000000,y=2/4000000000000000,z=3/4008000000000000}}
+{"t":"Color3","r":1,"g":0,"b":0}
+  alone: ok {b=0/0000000000000000,g=0/0000000000000000,r=1/3ff0000000000000,t="Color3"}
+  array: ok {1=1/3ff0000000000000,2={b=0/0000000000000000,g=0/0000000000000000,r=1/3ff0000000000000,t="Color3"},3=2/4000000000000000}
+  object: ok {k={b=0/0000000000000000,g=0/0000000000000000,r=1/3ff0000000000000,t="Color3"}}
+{"t":"Instance","v":"inf"}
+  alone: ok {t="Instance",v="inf"}
+  array: ok {1=1/3ff0000000000000,2={t="Instance",v="inf"},3=2/4000000000000000}
+  object: ok {k={t="Instance",v="inf"}}
+{"t":"EnumItem","v":"inf"}
+  alone: ok {t="EnumItem",v="inf"}
+  array: ok {1=1/3ff0000000000000,2={t="EnumItem",v="inf"},3=2/4000000000000000}
+  object: ok {k={t="EnumItem",v="inf"}}
+{"t":"int64","v":"5"}
+  alone: ok {t="int64",v="5"}
+  array: ok {1=1/3ff0000000000000,2={t="int64",v="5"},3=2/4000000000000000}
+  object: ok {k={t="int64",v="5"}}
+{"t":"numeric2","v":"inf"}
+  alone: ok {t="numeric2",v="inf"}
+  array: ok {1=1/3ff0000000000000,2={t="numeric2",v="inf"},3=2/4000000000000000}
+  object: ok {k={t="numeric2",v="inf"}}
+{"m":null}
+  alone: error Unknown engine type
+  array: error Unknown engine type
+  object: error Unknown engine type
+{"m":null,"v":"inf"}
+  alone: error Unknown engine type
+  array: error Unknown engine type
+  object: error Unknown engine type
+{"t":{"t":"numeric","v":"inf"}}
+  alone: ok {t={t="numeric",v="inf"}}
+  array: ok {1=1/3ff0000000000000,2={t={t="numeric",v="inf"}},3=2/4000000000000000}
+  object: ok {k={t={t="numeric",v="inf"}}}
+{"v":{"t":"numeric","v":"inf"}}
+  alone: ok {v={t="numeric",v="inf"}}
+  array: ok {1=1/3ff0000000000000,2={v={t="numeric",v="inf"}},3=2/4000000000000000}
+  object: ok {k={v={t="numeric",v="inf"}}}
+marked {"m":null,"t":"numeric","v":"inf"}: ok inf/7ff0000000000000
+marked {"m":null,"t":"numeric","v":"inf","t":"numeric"}: ok inf/7ff0000000000000
+marked {"m":null,"t":"numeric","v":"inf","v":"nan"}: ok inf/7ff0000000000000
+marked {"m":null,"t":"numeric","v":"inf","t":"x"}: ok inf/7ff0000000000000
+marked {"m":null,"t":"numeric","v":"INF"}: error Unknown numeric value
+marked {"m":null,"t":"numeric","v":"Inf"}: error Unknown numeric value
+marked {"m":null,"t":"numeric","v":"infinity"}: error Unknown numeric value
+marked {"m":null,"t":"numeric","v":"Infinity"}: error Unknown numeric value
+marked {"m":null,"t":"numeric","v":"+inf"}: error Unknown numeric value
+marked {"m":null,"t":"numeric","v":"-nan"}: error Unknown numeric value
+marked {"m":null,"t":"numeric","v":"NaN"}: error Unknown numeric value
+marked {"m":null,"t":"numeric","v":"nan(ind)"}: error Unknown numeric value
+marked {"m":null,"t":"numeric","v":" inf"}: error Unknown numeric value
+marked {"m":null,"t":"numeric","v":"inf "}: error Unknown numeric value
+marked {"m":null,"t":"numeric","v":"0"}: error Unknown numeric value
+marked {"m":null,"t":"numeric","v":"-0"}: error Unknown numeric value
+marked {"m":null,"t":"numeric","v":"1.5"}: error Unknown numeric value
+marked {"m":null,"t":"numeric","v":"1e309"}: error Unknown numeric value
+marked {"m":null,"t":"numeric","v":"0x10"}: error Unknown numeric value
+marked {"m":null,"t":"numeric","v":""}: error Unknown numeric value
+marked {"m":null,"t":"numeric","v":"abc"}: error Unknown numeric value
+marked {"m":null,"t":"numeric","v":5}: error Unknown numeric value
+marked {"m":null,"t":"numeric","v":-1.25}: error Unknown numeric value
+marked {"m":null,"t":"numeric","v":null}: error Unknown numeric value
+marked {"m":null,"t":"numeric","v":true}: error Unknown numeric value
+marked {"m":null,"t":"numeric","v":[]}: error Unknown numeric value
+marked {"m":null,"t":"numeric","v":{}}: error Unknown numeric value
+marked {"m":null,"t":"numeric"}: error Unknown numeric value
+marked {"m":null,"t":"Numeric","v":"inf"}: error Unknown engine type
+marked {"m":null,"t":"NUMERIC","v":"inf"}: error Unknown engine type
+marked {"m":null,"t":"numeric ","v":"inf"}: error Unknown engine type
+marked {"m":null,"t":"number","v":"inf"}: error Unknown engine type
+marked {"m":null,"t":5,"v":"inf"}: error Unknown engine type
+marked {"m":null,"t":null,"v":"inf"}: error Unknown engine type
+marked {"m":null,"t":true,"v":"inf"}: error Unknown engine type
+marked {"m":null,"T":"numeric","v":"inf"}: error Unknown engine type
+marked {"m":null,"t":"numeric","V":"inf"}: error Unknown numeric value
+marked {"m":null,"t":"buffer","base64":"AAEC/w=="}: ok buffer(4)"\000\x01\x02\xFF"
+marked {"m":null,"t":"buffer","base64":"aGk="}: ok buffer(2)"hi"
+marked {"m":null,"t":"buffer","base64":"aGk"}: error invalid base64 data
+marked {"m":null,"t":"buffer","base64":""}: ok buffer(0)""
+marked {"m":null,"t":"buffer","base64":"!!!!"}: error invalid base64 data
+marked {"m":null,"t":"buffer","base64":"a"}: error invalid base64 data
+marked {"m":null,"t":"buffer","base64":"aGk=aGk="}: error invalid base64 data
+marked {"m":null,"t":"buffer","base64":"aG k="}: error invalid base64 data
+marked {"m":null,"t":"buffer","base64":5}: error invalid buffer node
+marked {"m":null,"t":"buffer","base64":null}: error invalid buffer node
+marked {"m":null,"t":"buffer"}: error invalid buffer node
+marked {"m":null,"t":"buffer","v":"inf"}: error invalid buffer node
+marked {"m":null,"t":"buffer","base64":"aGk=","x":1}: ok buffer(2)"hi"
+marked {"m":null,"t":"numeric","v":"inf","base64":"aGk="}: ok inf/7ff0000000000000
+marked {"m":null,"t":"Buffer","base64":"aGk="}: error Unknown engine type
+marked {"m":null,"t":"","v":"inf"}: error Unknown engine type
+marked {"m":null,"t":"string","v":"inf"}: error Unknown engine type
+marked {"m":null,"t":"boolean","v":"true"}: error Unknown engine type
+marked {"m":null,"t":"nil"}: error Unknown engine type
+marked {"m":null,"t":"table","v":{}}: error Unknown engine type
+marked {"m":null,"t":"Vector3","v":"inf"}: error Unknown engine type
+marked {"m":null,"t":"vector","x":1,"y":2,"z":3}: error Unknown engine type
+marked {"m":null,"t":"Color3","r":1,"g":0,"b":0}: error Unknown engine type
+marked {"m":null,"t":"Instance","v":"inf"}: error Unknown engine type
+marked {"m":null,"t":"EnumItem","v":"inf"}: error Unknown engine type
+marked {"m":null,"t":"int64","v":"5"}: error Unknown engine type
+marked {"m":null,"t":"numeric2","v":"inf"}: error Unknown engine type
+marked {"m":null,"t":{"t":"numeric","v":"inf"}}: error Unknown engine type
+marked {"m":null,"v":{"t":"numeric","v":"inf"}}: error Unknown engine type
+mark {"m":false,"t":"numeric","v":"inf"}: ok {m=boolean:false,t="numeric",v="inf"}
+mark {"m":[],"t":"numeric","v":"inf"}: ok {m={},t="numeric",v="inf"}
+mark {"m":1,"m":null,"t":"numeric","v":"inf"}: ok {m=1/3ff0000000000000,t="numeric",v="inf"}
+mark {"m":null,"m":1,"t":"numeric","v":"inf"}: ok inf/7ff0000000000000
+mark {"M":null,"t":"numeric","v":"inf"}: ok {t="numeric",v="inf"}
+mark {"m":null,"t":"numeric","v":{"m":null,"t":"numeric","v":"inf"}}: error Unknown numeric value
+mark {"m":null,"t":"buffer","base64":"aGk=","v":"inf"}: ok buffer(2)"hi"
+mark {"m":null,"t":"numeric","v":"inf","base64":"aGk="}: ok inf/7ff0000000000000
+mark [{"m":null,"t":"numeric","v":"nan"},{"m":null}]: error Unknown engine type
+mark {"a":{"m":null,"t":"numeric","v":"inf"},"b":{"m":null,"t":"x"}}: error Unknown engine type
+encode huge: ok [{"m":null,"t":"numeric","v":"inf"},{"k":{"m":null,"t":"numeric","v":"inf"}}] {1=inf/7ff0000000000000,2={k=inf/7ff0000000000000}}
+encode -huge: ok [{"m":null,"t":"numeric","v":"-inf"},{"k":{"m":null,"t":"numeric","v":"-inf"}}] {1=-inf/fff0000000000000,2={k=-inf/fff0000000000000}}
+encode nan: ok [{"m":null,"t":"numeric","v":"nan"},{"k":{"m":null,"t":"numeric","v":"nan"}}] {1=nan/7ff8000000000000,2={k=nan/7ff8000000000000}}
+encode -nan: ok [{"m":null,"t":"numeric","v":"nan"},{"k":{"m":null,"t":"numeric","v":"nan"}}] {1=nan/7ff8000000000000,2={k=nan/7ff8000000000000}}
+encode buffer: ok [{"m":null,"t":"buffer","base64":"aGkA/w=="}] {1=buffer(4)"hi\000\xFF"}
+encode empty buffer: ok {"m":null,"t":"buffer","base64":""} buffer(0)""
