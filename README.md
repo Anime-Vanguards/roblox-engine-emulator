@@ -4,6 +4,8 @@
 
 All Luau executes inside an embedded, patched Luau VM (`mlua`) compiled directly into the Rust crate.
 
+Formerly roblox-engine-emulator (ree): [what was renamed](docs/renamed.md).
+
 Not affiliated with, endorsed by or sponsored by Roblox Corporation. Roblox is a trademark of Roblox Corporation.
 
 > [!NOTE]
