@@ -1530,3 +1530,45 @@ fn a_server_lays_out_nothing_until_a_script_reads_it() {
     assert!(lines.contains(&"print: never read 0 read once 1".to_string()), "{lines:#?}");
     assert!(lines.contains(&"print: out and back 0".to_string()), "{lines:#?}");
 }
+
+/// A UIGridLayout's item takes the size its UIAspectRatioConstraint or UISizeConstraint leaves it in the cell and sits centred
+/// there. Measured in Roblox 0.747, a playing client and a
+/// server (tools/parity/probes/gui_grid_constraints.luau).
+#[test]
+fn a_grid_item_takes_its_constraints_in_its_cell() {
+    let lines = run(
+        r#"
+        return function(Target)
+            local function V(Value) return `{Value.X},{Value.Y}` end
+            local Grid = Instance.new("Frame")
+            Grid.Size = UDim2.fromOffset(200, 400)
+            local Layout = Instance.new("UIGridLayout")
+            Layout.CellSize = UDim2.fromOffset(100, 80)
+            Layout.CellPadding = UDim2.fromOffset(0, 0)
+            Layout.Parent = Grid
+            local function Item(Constraint)
+                local Object = Instance.new("ImageButton")
+                Object.Size = UDim2.fromScale(1, 1)
+                Constraint.Parent = Object
+                Object.Parent = Grid
+                return Object
+            end
+            local Square = Instance.new("UIAspectRatioConstraint")
+            local Wide = Instance.new("UIAspectRatioConstraint")
+            Wide.AspectRatio = 2
+            local Small = Instance.new("UISizeConstraint")
+            Small.MaxSize = Vector2.new(50, 50)
+            local Items = { Item(Square), Item(Wide), Item(Small) }
+            Grid.Parent = Target
+            for _, Object in Items do
+                print("item", V(Object.AbsoluteSize), V(Object.AbsolutePosition - Grid.AbsolutePosition))
+            end
+        end
+        "#,
+        1.0,
+        0.1,
+    );
+    for line in ["item 80,80 10,0", "item 100,50 100,15", "item 50,50 25,95"] {
+        assert!(lines.contains(&format!("print: {line}")), "{line}: {lines:#?}");
+    }
+}

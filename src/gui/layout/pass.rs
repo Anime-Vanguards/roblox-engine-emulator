@@ -962,6 +962,24 @@ impl<'a> Pass<'a> {
         (width, height)
     }
 
+    /// A UIGridLayout item's size in its cell (`cell`, local units; `parent_w` x `parent_h` the grid's frame's): the cell's, cut by
+    /// the item's UISizeConstraint and then its UIAspectRatioConstraint where they leave it no larger than the cell on either
+    /// axis; placed by its centre, it is centred in the cell. Measured in Roblox 0.747, a playing client and a server
+    /// (tools/parity/probes/gui_grid_constraints.luau): a ratio-1 ImageButton in a 100 x 80 cell is 80 x 80 at (10, 0), a ratio-2
+    /// frame 100 x 50 at (0, 15), one with MaxSize 50 x 50 50 x 50 at (25, 15), whatever the item's Size, Position and
+    /// AnchorPoint. One a constraint makes larger than its cell (a MinSize, a ScaleWithParentSize ratio) takes a block of
+    /// ceil(size / cell) cells on each axis, centred in it, and the grid places the items after it around the block: not
+    /// emulated, such an item keeps the cell.
+    fn grid_item_size(&self, id: InstanceId, cell: (f64, f64), parent_w: f64, parent_h: f64) -> (f64, f64) {
+        let aspect = self.aspect_ratio(id).is_some();
+        if !aspect && !self.has_size_constraint(id) {
+            return cell;
+        }
+        let (width, height) = self.apply_size_constraint(id, cell.0, cell.1);
+        let (width, height) = if aspect { self.apply_aspect_ratio(id, width, height, parent_w, parent_h) } else { (width, height) };
+        if width <= cell.0 && height <= cell.1 { (width, height) } else { cell }
+    }
+
     /// The AspectRatio of the object's UIAspectRatioConstraint, if it has one that applies.
     fn aspect_ratio(&self, id: InstanceId) -> Option<f64> {
         let constraint = self.first_part_of(id, self.l.ids.c.UIAspectRatioConstraint)?;
@@ -2765,7 +2783,7 @@ impl<'a> Pass<'a> {
                 let mut by_centre = vec![false; count];
                 for (flow_at, &position) in flow_positions.iter().enumerate() {
                     offsets[position] = Some(plan.centres[flow_at]);
-                    forced[position] = Some(plan.size);
+                    forced[position] = Some(self.grid_item_size(items[position], plan.size, basis_w, basis_h));
                     by_centre[position] = true;
                 }
                 // Measured: invisible children get the cell size at the content origin.
