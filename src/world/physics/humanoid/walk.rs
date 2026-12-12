@@ -23,7 +23,8 @@ pub(super) struct Batch {
     pub(super) enabled: bool,
     packed: bool,
     per_slice: bool,
-    check: bool,
+    loose: bool,
+    pub(super) check: bool,
     pending: bool,
     ticks: tick::Ticks,
     pub(super) slices: slice::Slices,
@@ -58,6 +59,7 @@ impl Batch {
             enabled: mode.as_deref() != Some("0"),
             check: !cfg!(test) && mode.as_deref() == Some("check"),
             stats: (mode.as_deref() == Some("stats")).then(Coverage::default),
+            loose: crate::env_track::var(crate::env_track::Key::R_ENGINE_WALK_LOOSE).as_deref() != Some("0"),
             per_slice: crate::env_track::var(crate::env_track::Key::R_ENGINE_WALK_SLICES).as_deref() != Some("0"),
             packed: cfg!(target_arch = "x86_64") && crate::env_track::var(crate::env_track::Key::R_ENGINE_WALK_LANES).as_deref() != Some("0"),
             ..Self::default()
@@ -365,8 +367,12 @@ impl Step<'_> {
         let yaw = w.turning.speed(frame, angle, w.spin.y, H, v.y.abs() <= REST_SPEED, self.decay);
         let restore = motion::upright_speed(pose.rot.y_axis.cross(Vec3::Y), w.spin, true, H, self.decay[0]);
         w.spin = supported_spin(w.spin * self.decay[0], vertical, w.support, inv)?;
-        // Match integrate_pose_from's addition of the zero correction for signed zeros.
-        w.pose.pos += (w.linear + Vec3::ZERO) * H;
+        // A single tick leaves pose integration to the ordinary step. The
+        // sensor and the motor both need the pose at the start of that tick.
+        if !SINGLE {
+            // Match integrate_pose_from's addition of the zero correction for signed zeros.
+            w.pose.pos += (w.linear + Vec3::ZERO) * H;
+        }
         Some(restore.with_y(yaw))
     }
 

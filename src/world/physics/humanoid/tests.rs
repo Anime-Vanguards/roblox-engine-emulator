@@ -1427,6 +1427,72 @@ fn walking_batch_keeps_independent_rigs_beside_jumps_and_contacts() {
 }
 
 #[test]
+fn walking_batch_keeps_floor_and_contact_results_beside_loose_parts() {
+    let runs = [walking_scene(RunContext::Server), walking_scene(RunContext::Server)];
+    for (i, (engine, lua)) in runs.iter().enumerate() {
+        engine.state.borrow().humanoids.control.as_ref().unwrap().borrow_mut().walkers.enabled = i != 0;
+        run(lua, engine, &format!(r#"{RIG}
+            floor.Size = Vector3.new(512, 1, 512)
+            for i = 1, 7 do
+                local copy = model:Clone()
+                copy:PivotTo(CFrame.new(0, 3.05, i * 9))
+                copy.Parent = workspace
+                copy.Humanoid:Move(Vector3.xAxis)
+            end
+            h:Move(Vector3.xAxis)
+            part(workspace, "Falling", Vector3.new(2, 2, 2), Vector3.new(6, 19, 0), true)
+            part(workspace, "Tread", Vector3.new(7, 0.8, 5), Vector3.new(25, 0.4, 9), true)
+            part(workspace, "Crate", Vector3.new(2, 3, 2), Vector3.new(25, 1.5, 18), true)
+        "#));
+    }
+    let mut previous = 0;
+    for frame in 1..=144 {
+        for (engine, lua) in &runs { crate::scheduler::step(lua, engine, None).unwrap(); }
+        let a = runs[0].0.state.borrow();
+        let b = runs[1].0.state.borrow();
+        let (left, right) = (a.physics.as_ref().unwrap(), b.physics.as_ref().unwrap());
+        for i in 0..left.bodies.pos.len() {
+            use super::steady::BodyState;
+            assert_eq!(BodyState::read(&left.bodies, i).bits(), BodyState::read(&right.bodies, i).bits(), "frame {frame}, body {i}");
+            assert_eq!(left.bodies.meta[i].support, right.bodies.meta[i].support);
+            assert_eq!(left.sleep.sleeping(i), right.sleep.sleeping(i));
+        }
+        let controls = b.humanoids.control.as_ref().unwrap().borrow();
+        if frame == 40 { previous = controls.walkers.slices.count; }
+        if frame == 75 { assert!(controls.walkers.slices.count >= previous + 5 * 3 * 30); }
+    }
+}
+
+#[test]
+fn walking_batch_delivers_both_rest_and_wake_before_selecting_riders() {
+    let (engine, lua) = walking_scene(RunContext::Server);
+    run(&lua, &engine, &format!(r#"{RIG}
+        h:Move(Vector3.xAxis)
+        part(workspace, "Loose", Vector3.one, Vector3.new(0, 240, 40), true)
+    "#));
+    for _ in 0..24 { crate::scheduler::step(&lua, &engine, None).unwrap(); }
+    let handle = engine.state.borrow().humanoids.control.clone().unwrap();
+    let before = handle.borrow().walkers.slices.count;
+    {
+        let mut state = engine.state.borrow_mut();
+        let scene = state.physics.as_mut().unwrap();
+        assert_eq!(scene.bodies.awake.len(), 2);
+        // Preserve the order that the source sees if both changes arrive before
+        // it consumes the list. Neither body has been removed from awake yet.
+        for id in scene.bodies.awake.clone() {
+            scene.sleep.sleep_assembly(&mut scene.bodies, id);
+            assert!(scene.sleep.wake(&mut scene.bodies, id, &mut scene.events));
+        }
+        scene.sleep_changed = true;
+    }
+    crate::scheduler::step(&lua, &engine, None).unwrap();
+    let controls = handle.borrow();
+    assert_eq!(controls.activity.awake.len(), 1);
+    assert!(controls.walkers.slices.count > before);
+}
+
+
+#[test]
 fn walking_batch_keeps_an_open_lane_when_two_walkers_meet() {
     let runs = [walking_scene(RunContext::Server), walking_scene(RunContext::Server)];
     for (i, (engine, lua)) in runs.iter().enumerate() {

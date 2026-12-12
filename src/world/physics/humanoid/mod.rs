@@ -561,14 +561,23 @@ impl rows::Source for Motors {
         let start = rows.len();
         let mut controls = self.controls.borrow_mut();
         controls.bind(step);
-        let Controllers { names, rigs, slots, activity, changed, steady, translation, .. } = &mut *controls;
+        let Controllers { names, rigs, slots, activity, changed, steady, translation, walkers, .. } = &mut *controls;
         let trial = translation.enabled && translation.prepare(step, activity, slots, rigs);
         let first = steady.first_emission(step.state.sched.frame);
         let decay = motion::turn_decay(step.dt);
         for id in &activity.awake {
             let index = slots[id.index as usize];
             let r = &mut rigs[index];
-            let Some(body) = r.binding.body.filter(|&b| step.awake(b)) else { continue };
+            let Some(body) = r.binding.body else { continue };
+            if !step.awake(body) {
+                // A direct motor still counts as a drive and a support in emission
+                // order. Redundancy indices exist only for rows in the solver buffer.
+                if let Some(floor) = walkers.slices.floor(index) {
+                    count_drive(&mut self.uses, self.generation, body);
+                    self.supports.push((body, floor));
+                }
+                continue;
+            }
             if r.drive.driven() && !step.cadence(body).first_slice { continue; }
             let first_row = rows.len();
             count_drive(&mut self.uses, self.generation, body);
@@ -579,7 +588,20 @@ impl rows::Source for Motors {
             let (drive_v, drive_spin) = if incoming.is_some() { step.drive_velocities(body) } else { (v, spin) };
             let reach = drive.material_reach(true).max(drive.clearance);
             r.hold_parts(step, body);
+            let verify = walkers.check && r.first_observation.is_some() && r.material_frame == Some(step.state.sched.frame) && !step.next_generation;
             let (observation, ladder) = r.first_observation.take().unwrap_or_else(|| r.observe(step, body, pose));
+            if verify {
+                let (expected, climb) = r.observe(step, body, pose);
+                let bits = |s: floor::Surface| (s.body, s.part, s.point.to_array().map(f32::to_bits), s.height.to_bits(),
+                    s.normal.to_array().map(f32::to_bits), s.friction.to_bits(), s.material);
+                assert_eq!(observation.floor.map(bits), expected.floor.map(bits));
+                assert_eq!(observation.clear, expected.clear);
+                assert_eq!(observation.flat_margin.to_bits(), expected.flat_margin.to_bits());
+                assert_eq!(ladder.is_some(), climb.is_some());
+                assert_eq!(observation.wall_floor.map(f32::to_bits), expected.wall_floor.map(f32::to_bits));
+                assert_eq!(observation.possible_ladder, expected.possible_ladder);
+                assert_eq!(observation.walk_plane.is_some(), expected.walk_plane.is_some());
+            }
             let (support_y, walk_pairs) = if translation.enabled && let Some(track) = translation.rider(index) {
                 track.sample(step, body, r, trial.then_some(observation), pose, v)
             } else { (pose.pos.y, None) };
@@ -989,6 +1011,10 @@ impl rows::Source for Motors {
                 && let Some(s) = ground {
                 steady.riders.push(steady::Rider { body, root: drive.root, floor: s.part, size: drive.size, reach,
                     turning: (drive.rotates && heading != Vec3::ZERO).then_some(slots[id.index as usize]) });
+            }
+            if walkers.check && let Some(floor) = walkers.slices.floor(index) {
+                assert_eq!(self.uses[body], (self.generation, 1));
+                assert_eq!(self.supports.last(), Some(&(body, floor)));
             }
             for row in &mut rows[first_row..] { row.mechanism = Some(r.id); }
         }

@@ -112,7 +112,7 @@ const FINE_DT: f32 = 1.0 / 240.0;
 // A motion write needs a fresh first observation. Other changes can
 // invalidate the connections and geometry used throughout a frame.
 #[derive(PartialEq)]
-enum SceneEdits { None, Motion, Other }
+enum SceneEdits { None, Motion, Sleep, Other }
 
 #[derive(Clone, Copy)]
 struct Frame<'a> {
@@ -2122,9 +2122,12 @@ impl Physics {
                     if escaped && !winch_woke { self.gather(state, setup, remaining, true); }
                     if emit {
                         self.sources.notify(state, &mut self.bodies, &self.broad, schedule);
-                        // update_poses and the first ordinary tick have already observed any
-                        // CFrame and velocity writes. Test isolation again at the current pose.
-                        if !next_generation && edits != SceneEdits::Other { humanoid::walk::slice::stage(self, state, remaining); }
+                        // After a sleep change or a motion write the first ordinary tick has
+                        // updated poses, bindings, rates, shapes and contacts. Check isolation
+                        // again after any wake-ups in this tick's gather.
+                        if !next_generation && edits != SceneEdits::Other {
+                            humanoid::walk::slice::stage(self, state, remaining, edits == SceneEdits::Sleep);
+                        }
                         self.sources.emit(state, &self.bodies, &self.broad, schedule);
                         if self.row_endpoints() {
                             self.gather(state, setup, remaining, true);
@@ -2691,14 +2694,19 @@ fn simulate(engine: &Engine, delta: f64) -> (bool, bool) {
     if topology { scene.collect_topology(engine, &mut state); }
     let skipped = !scene.has_work();
     if !skipped {
+        // Sources::notify consumes the rest/wake notices before the first
+        // emission and again before each staged tick. Any change to the
+        // assembly itself still requires the ordinary step.
+        let rest_notices = scene.sleep_changed && scene.bodies.changes.iter()
+            .all(|change| matches!(change.kind, rows::BodyChangeKind::Slept | rows::BodyChangeKind::Woke));
         let steady_assemblies = !topology && !scene.masks_changed && scene.pending.items.is_empty()
-            && !scene.sleep_changed && scene.conveyors.items.is_empty() && scene.bodies.changes.is_empty() && !scene.sources.pending()
+            && scene.conveyors.items.is_empty() && (scene.bodies.changes.is_empty() || rest_notices) && !scene.sources.pending()
             && scene.registry_wakes_due.is_empty();
         let edits = if !steady_assemblies {
             SceneEdits::Other
         } else if !scene.reframed.is_empty() || scene.bodies.awake.iter().any(|&id| scene.bodies.meta[id].refresh) {
-            SceneEdits::Motion
-        } else { SceneEdits::None };
+            if scene.sleep_changed { SceneEdits::Other } else { SceneEdits::Motion }
+        } else if scene.sleep_changed { SceneEdits::Sleep } else { SceneEdits::None };
         scene.edits(engine, &mut state, &setup);
         scene.update_poses(engine, &mut state, &setup);
         scene.resolve_endpoints(engine, &mut state);
