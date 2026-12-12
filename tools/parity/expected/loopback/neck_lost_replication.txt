@@ -1,0 +1,50 @@
+# engine: Roblox Studio 0.747.0.7471481, a headless play session of one server and one client in processes of their own (the server's half a server Script from the server's start, the client's half a job in the client; script identity 2; Workspace.SignalBehavior Deferred; StarterPlayer.AvatarJointUpgrade Disabled; Roblox's web unreachable: every request the server and client make sent to a closed port, so it fails to connect)
+# captured: 2026-12-12
+server: server npc, health 0: Dead health 0 died 1, joints none, head true
+server: server npc, server neck gone: Dead health 0 died 1, joints none, head true
+server: server npc, client neck gone: Running health 100 died 0, joints all, head false
+server: server npc, server neck gone, taken back: Dead health 0 died 1, joints none, head true
+server: server npc, server neck gone, health 0 after: Dead health 0 died 1, joints none, head true
+server: server npc, client neck gone, health 0 after: Dead health 0 died 1, joints none, head true
+server: server npc, neck not needed, health 0: Dead health 0 died 1, joints all, head false
+server: server npc, neck not needed and gone, health 0: Dead health 0 died 1, joints all but one, head false
+server: client npc, health 0: Dead health 0 died 1, joints all, head false
+server: client npc, server neck gone: Dead health 0 died 1, joints all but one, head false
+server: client npc, client neck gone: Dead health 0 died 1, joints all, head false
+server: client npc, server neck gone, taken back: Dead health 0 died 1, joints none, head true
+server: client npc, server neck gone, health 0 after: Dead health 0 died 1, joints all but one, head false
+server: client npc, client neck gone, health 0 after: Dead health 0 died 1, joints all, head false
+server: client npc, neck not needed, health 0: Dead health 0 died 1, joints all, head false
+server: client npc, neck not needed and gone, health 0: Dead health 0 died 1, joints all but one, head false
+server: player, health 0: Dead health 0 died 1, joints none, head true
+server: player, server neck gone: Dead health 0 died 1, joints none, head true
+server: player, client neck gone: Dead health 0 died 1, joints none, head true
+server: player, server neck gone, taken back: Dead health 0 died 1, joints none, head true
+server: player, server neck gone, health 0 after: Dead health 0 died 1, joints none, head true
+server: player, client neck gone, health 0 after: Dead health 0 died 1, joints none, head true
+server: player, neck not needed, health 0: Dead health 0 died 1, joints all, head false
+server: player, neck not needed and gone, health 0: Dead health 0 died 1, joints all but one, head false
+client: server npc, health 0: Dead health 0 died 1, joints none, head true
+client: server npc, server neck gone: Dead health 0 died 1, joints none, head true
+client: server npc, client neck gone: Running health 100 died 0, joints all but one, head false
+client: server npc, server neck gone, taken back: Dead health 0 died 1, joints none, head true
+client: server npc, server neck gone, health 0 after: Dead health 0 died 1, joints none, head true
+client: server npc, client neck gone, health 0 after: Dead health 0 died 1, joints none, head true
+client: server npc, neck not needed, health 0: Dead health 0 died 1, joints all, head false
+client: server npc, neck not needed and gone, health 0: Dead health 0 died 1, joints all but one, head false
+client: client npc, health 0: Dead health 0 died 1, joints none, head true
+client: client npc, server neck gone: Dead health 0 died 1, joints none, head true
+client: client npc, client neck gone: Dead health 0 died 1, joints none, head true
+client: client npc, server neck gone, taken back: Dead health 0 died 1, joints none, head true
+client: client npc, server neck gone, health 0 after: Dead health 0 died 1, joints none, head true
+client: client npc, client neck gone, health 0 after: Dead health 0 died 1, joints none, head true
+client: client npc, neck not needed, health 0: Dead health 0 died 1, joints all, head false
+client: client npc, neck not needed and gone, health 0: Dead health 0 died 1, joints all but one, head false
+client: player, health 0: Dead health 0 died 1, joints none, head true
+client: player, server neck gone: Dead health 0 died 1, joints none, head true
+client: player, client neck gone: Dead health 0 died 1, joints none, head true
+client: player, server neck gone, taken back: Dead health 0 died 1, joints none, head true
+client: player, server neck gone, health 0 after: Dead health 0 died 1, joints none, head true
+client: player, client neck gone, health 0 after: Dead health 0 died 1, joints none, head true
+client: player, neck not needed, health 0: Dead health 0 died 1, joints all, head false
+client: player, neck not needed and gone, health 0: Dead health 0 died 1, joints all but one, head false

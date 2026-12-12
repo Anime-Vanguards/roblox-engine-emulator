@@ -227,6 +227,40 @@ fn a_corpse_breaks_its_joints_and_gives_its_current_head_its_collision_back() {
     }
 }
 
+/// Studio 0.747 and 0.749, a server and a client: measure-humanoid/limb-entry neck-*.
+#[test]
+fn a_death_breaks_the_joints_of_a_humanoid_that_had_its_neck() {
+    let case = r#"
+        local neck = torso.Neck
+        local old = model.Head
+        local function die() h.Health = 0 frames(3) assert(h:GetState() == Enum.HumanoidStateType.Dead) end
+        h.RequiresNeck = case == "needed" or case == "off after"
+        frames(2)
+        die()
+        local broken = case == "needed" or case == "off after"
+        assert((neck.Parent == nil) == broken, "joints")
+        if case == "off after" then h.RequiresNeck = false elseif case == "on after" then h.RequiresNeck = true end
+        frames(1)
+        old.CanCollide = false
+        local weld = Instance.new("WeldConstraint")
+        weld.Part0, weld.Part1, weld.Parent = torso, model["Left Arm"], torso
+        frames(3)
+        assert(old.CanCollide == (case == "needed"), "head")
+        assert((weld.Parent == nil) == (case == "needed"), "a joint made after")
+    "#;
+    for solver in [PhysicsSolver::Legacy, PhysicsSolver::NextGeneration] {
+        for context in [RunContext::Server, RunContext::Client] {
+            for name in ["needed", "not needed", "off after", "on after"] {
+                let engine = Engine::new(Options { physics: true, physics_solver: Some(solver), mode: "play".into(),
+                    run_context: context, local_player: false, ..Options::default() }).unwrap();
+                let lua = mlua::Lua::new();
+                lua::start(&lua, &engine).unwrap();
+                run(&lua, &engine, &format!("{RIG}\nframes(75)\nlocal case = '{name}'\n{case}"));
+            }
+        }
+    }
+}
+
 #[test]
 fn intact_dead_rig_retains_zero_planar_speed_on_level_feet() {
     check(RunContext::Server, r#"

@@ -169,6 +169,8 @@ struct Kept {
     lived: bool,
     /// Its neck was there at the last step
     neck: bool,
+    /// Its neck is there now or was at the step before, with RequiresNeck on: only then does a death break its joints
+    necked: bool,
     /// The root and the neck (torso, head, joint) last found, kept while they still are what they were
     root: Option<InstanceId>,
     joint: Option<[InstanceId; 3]>,
@@ -186,7 +188,7 @@ struct Kept {
 
 impl Default for Kept {
     fn default() -> Self {
-        Kept { placed: false, state: RUNNING, fresh: true, owned: false, healthy: [false; 2], asked: None, lived: false, neck: false, root: None, joint: None, unevaluated: None, disabled: 0, walk: None, jump: false, moving: false, move_fraction: 1.0 }
+        Kept { placed: false, state: RUNNING, fresh: true, owned: false, healthy: [false; 2], asked: None, lived: false, neck: false, necked: false, root: None, joint: None, unevaluated: None, disabled: 0, walk: None, jump: false, moving: false, move_fraction: 1.0 }
     }
 }
 
@@ -483,6 +485,7 @@ fn start_over(state: &mut State, node: InstanceId) {
     let humanoids = &mut state.humanoids;
     let kept = humanoids.kept.entry(node).or_default();
     (kept.state, kept.fresh, kept.owned, kept.healthy, kept.asked) = (RUNNING, true, false, [false; 2], None);
+    (kept.neck, kept.necked) = (false, false);
     if !kept.placed {
         kept.placed = true;
         humanoids.placed.push(node);
@@ -609,9 +612,9 @@ pub(crate) fn step(lua: &Lua, engine: &Rc<Engine>, delta: f64) -> LuaResult<()> 
 }
 
 /// Each step, a Humanoid that died in the Workspace breaks its model's joints again, those made since, and gives its head CanCollide
-/// back, with its Changed, while BreakJointsOnDeath and EvaluateStateMachine are on: the head joined or not, written or not, and
-/// from the step it dies in. One that came into the Workspace dead does neither (Studio 0.747 and 0.749:
-/// measure-humanoid/dead-head-collision, -triggers, -conditions and -edges).
+/// back, with its Changed, while BreakJointsOnDeath, RequiresNeck and EvaluateStateMachine are on: the head joined or not, written or
+/// not, and from the step it dies in. One that came into the Workspace dead does neither, nor one that had no neck to lose when it
+/// died (Studio 0.747 and 0.749: measure-humanoid/dead-head-collision, -triggers, -conditions and -edges, limb-entry neck-*).
 fn corpses(engine: &Rc<Engine>, names: &Names) {
     if engine.state.borrow().humanoids.corpses.is_empty() {
         return;
@@ -632,7 +635,7 @@ fn corpse_step(engine: &Rc<Engine>, names: &Names, corpse: &mut Corpse) -> bool 
         if state.dom.get(corpse.id).is_none() || !state.humanoids.kept.get(&corpse.id).is_some_and(|kept| kept.placed && kept.state == DEAD) {
             return false;
         }
-        if state.dom.boolean(corpse.id, names.evaluate) == Some(false) || state.dom.boolean(corpse.id, names.break_joints) == Some(false) {
+        if [names.evaluate, names.break_joints, names.requires_neck].into_iter().any(|switch| state.dom.boolean(corpse.id, switch) == Some(false)) {
             return true;
         }
         let model = rig_of(state, reflection, names, corpse.id);
@@ -776,6 +779,21 @@ enum Next {
 /// What a Humanoid's step does next, one move a step (module documentation).
 fn decide(state: &mut State, reflection: &Reflection, names: &Names, id: InstanceId, frame: &Frame) -> Next {
     let health = state.dom.number(id, K::Health as NameId).unwrap_or(100.0);
+    let requires = state.dom.boolean(id, names.requires_neck) != Some(false);
+    // (a neck once seen on a rig the other side moves stays noted below: nothing to look for again)
+    let noted = frame.remote && state.humanoids.kept.get(&id).is_some_and(|kept| kept.neck && kept.necked);
+    let has_neck = requires && !noted && frame.root.is_some() && neck(state, reflection, names, id);
+    let lost = state.humanoids.kept.get_mut(&id).is_some_and(|kept| {
+        if frame.remote {
+            // (a neck lost on a rig the other side moves is kept for the death that side sends, or for this side's own step once it
+            // has the rig: tools/parity/probes/loopback/neck_lost_replication.luau)
+            (kept.neck, kept.necked) = (requires && (has_neck || kept.neck), requires && (has_neck || kept.necked));
+            return false;
+        }
+        let lost = requires && !has_neck && kept.neck;
+        (kept.neck, kept.necked) = (has_neck, has_neck || lost);
+        lost
+    });
     if frame.remote {
         // The simulation owner supplies movement states. The server still owns health and respawning.
         // A newly granted character can step before its first movement-state packet.
@@ -803,8 +821,6 @@ fn decide(state: &mut State, reflection: &Reflection, names: &Names, id: Instanc
         Some(root) if !state.humanoids.kept.get(&id).is_some_and(|kept| kept.owned) => free(state, reflection, names, root),
         _ => false,
     };
-    let requires = state.dom.boolean(id, names.requires_neck) != Some(false);
-    let has_neck = requires && frame.root.is_some() && neck(state, reflection, names, id);
     let sit = state.dom.boolean(id, names.sit) == Some(true);
     let platform = state.dom.boolean(id, names.platform_stand) == Some(true);
     let mounted = frame.server && super::physics::humanoid::seat::part(state, id).is_some();
@@ -812,8 +828,6 @@ fn decide(state: &mut State, reflection: &Reflection, names: &Names, id: Instanc
     kept.owned |= free || mounted;
     kept.healthy = [frame.root.is_some() && health > 0.0, kept.healthy[0]];
     let moves = kept.owned && frame.root.is_some();
-    let lost = kept.neck && !has_neck && requires;
-    kept.neck = has_neck;
     let asked = kept.asked.take().filter(|_| moves).map(|asked| if matches!(asked, RUNNING_NO_PHYSICS | STRAFING_NO_PHYSICS) { RUNNING } else { asked });
     if frame.root.is_none() && kept.fresh {
         return Next::Stay;
@@ -885,7 +899,7 @@ fn go(engine: &Rc<Engine>, names: &Names, id: InstanceId, frame: &Frame, to: u8)
     let (from, breaks) = {
         let mut state = engine.state.borrow_mut();
         let Some(kept) = state.humanoids.kept.get_mut(&id) else { return };
-        (std::mem::replace(&mut kept.state, to), kept.owned && kept.healthy[1])
+        (std::mem::replace(&mut kept.state, to), kept.owned && kept.healthy[1] && kept.necked)
     };
     if !frame.remote {
         for (left, switch) in [(SEATED, names.sit), (PLATFORM_STANDING, names.platform_stand)] {
@@ -897,9 +911,11 @@ fn go(engine: &Rc<Engine>, names: &Names, id: InstanceId, frame: &Frame, to: u8)
     }
     if frame.server || !frame.remote {
         if to == DEAD {
+            // (the side that looks after the corpse breaks them, and the other keeps them: neck_lost_replication)
+            let decides = decides_corpse(engine, &mut engine.state.borrow_mut(), names, id);
             let holder = {
                 let state = engine.state.borrow();
-                let breaks = breaks && frame.root.is_some() && state.dom.boolean(id, names.break_joints) != Some(false);
+                let breaks = breaks && frame.root.is_some() && state.dom.boolean(id, names.break_joints) != Some(false) && decides;
                 state.dom.at(id).parent.filter(|_| breaks)
             };
             if let Some(holder) = holder {
