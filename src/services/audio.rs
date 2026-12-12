@@ -32,8 +32,11 @@
 //!   curve (linear between points, the first before them, the last after) in Custom mode, or with no points InverseTapered over 4 to
 //!   10,000 studs; the other modes take DistanceAttenuationBounds: 1 up to the minimum, 0 from the maximum, Inverse min/d, Linear
 //!   (max-d)/(max-min), LinearSquared that squared, InverseTapered the lesser of Inverse and LinearSquared. Where each is (its parent
-//!   part's CFrame, an Attachment's WorldCFrame, a Model's pivot, a Camera's CFrame; nowhere under anything else: 0) is read when it is
-//!   parented and at each frame's audio step, not when its part moves (PositionType Instance changed nothing measured).
+//!   part's CFrame, an Attachment's WorldCFrame, a Model's pivot, a Camera's CFrame; nowhere under anything else: 0) is read at each
+//!   frame's audio step, when it first comes into the DataModel, and when the emitter or listener itself changes: a property of its own
+//!   (Parent too), an attribute or a tag, its own place alone. Not when its part, a model above or a wire changes or moves, out of the
+//!   DataModel and back included (audio_near_writes.luau, audio_place_reads.luau, audio_place_entry.luau; PositionType Instance changed
+//!   nothing measured).
 //!   GetInteractingListeners / GetInteractingEmitters list the others in the DataModel with the same group.
 //! - **AudioPlayer.** It loads its asset (Asset, AssetId and AudioContent are one value) while in the DataModel, AutoLoad or asked to
 //!   play: IsReady and TimeLength at the next audio step, at once when a Sound in the DataModel holds the id loaded; an asset that does
@@ -276,6 +279,7 @@ type AudibilityFn = fn(&State, &Engine, InstanceId, InstanceId) -> f32;
 /// The audio graph's state (world/sound.rs Sounds::audio, made at install)
 pub(crate) struct Audio {
     names: Rc<Names>,
+    engine: Weak<Engine>,
     /// Wire, AudioPlayer, AudioEmitter, AudioListener: while the DOM has none of them, a move costs four counter reads ([`relevant`])
     classes: [ClassId; 4],
     /// AudioDeviceOutput, AudioFader and the effects' Bypass (what a recording's routes read: [`route`])
@@ -706,16 +710,37 @@ fn moved(state: &mut State, engine: &Engine, id: InstanceId) {
             player_moved(state, engine, &names, player, inside);
         }
     }
-    // the emitters and listeners: read where they are now
+    // the emitters and listeners: one that moved itself is read where it is now, one that came in with what is above it the first time
+    if !inside {
+        return;
+    }
     for class in [names.emitter, names.listener] {
         for node in all_of(state, class) {
-            if under(state, node) {
-                let place = if inside { place_of(state, engine, &names, node) } else { None };
-                if let Some(audio) = audio_mut(state) {
-                    audio.places.insert(node, place);
-                }
+            if under(state, node) && (node == id || !audio(state).is_some_and(|audio| audio.places.contains_key(&node))) {
+                read_place(state, engine, &names, node);
             }
         }
+    }
+}
+
+fn read_place(state: &mut State, engine: &Engine, names: &Names, node: InstanceId) {
+    let place = place_of(state, engine, names, node);
+    if let Some(audio) = audio_mut(state) {
+        audio.places.insert(node, place);
+    }
+}
+
+/// A property (Parent aside: [`moved`]), an attribute or a tag of `id` changed: an emitter or a listener is read where it is now.
+#[inline]
+pub(crate) fn touched(state: &mut State, id: InstanceId) {
+    let Some(audio) = audio(state) else { return };
+    let class = state.dom.at(id).class;
+    if class != audio.names.emitter && class != audio.names.listener || !in_data_model(state, id) {
+        return;
+    }
+    if let Some(engine) = audio.engine.upgrade() {
+        let names = audio.names.clone();
+        read_place(state, &engine, &names, id);
     }
 }
 
@@ -1251,9 +1276,8 @@ pub(crate) fn step(engine: &Rc<Engine>) -> bool {
     // where each emitter and listener is now
     for class in [names.emitter, names.listener] {
         for node in all_of(state, class) {
-            let place = if in_data_model(state, node) { place_of(state, engine, &names, node) } else { None };
-            if let Some(audio) = audio_mut(state) {
-                audio.places.insert(node, place);
+            if in_data_model(state, node) {
+                read_place(state, engine, &names, node);
             }
         }
     }
@@ -1509,6 +1533,7 @@ pub(crate) fn install(engine: &Rc<Engine>) {
         }
         state.sounds.audio = Some(Box::new(Audio {
             names: names.clone(),
+            engine: Rc::downgrade(engine),
             classes: [names.wire, names.player, names.emitter, names.listener],
             output: reflection.class_id("AudioDeviceOutput").unwrap_or(ClassId::MAX),
             fader: reflection.class_id("AudioFader").unwrap_or(ClassId::MAX),
@@ -1760,9 +1785,9 @@ pub(crate) fn install(engine: &Rc<Engine>) {
     // Moves into and out of the DataModel: Parent's property hook, which runs before the move's Changed("Parent")
     let weak: Weak<Engine> = Rc::downgrade(engine);
     let mut hooks = engine.hooks.borrow_mut();
-    // With no graph objects, relevant returns before touching the ancestor cache.
-    hooks.add_guarded_motion_hook(&[K::Parent as NameId], Box::new(move |state, id, _| {
-        if !relevant(state, id) {
+    // (neither looks at a part: a part's motion changes nothing here)
+    hooks.add_non_motion_hook(&[K::Parent as NameId], Box::new(move |state, id, name| {
+        if name != K::Parent as NameId || !relevant(state, id) {
             return;
         }
         if let Some(engine) = weak.upgrade() {
@@ -1771,6 +1796,19 @@ pub(crate) fn install(engine: &Rc<Engine>) {
         // (the chains above the graph changed)
         if let Some(audio) = audio_mut(state) {
             audio.near_stale = true;
+        }
+    }));
+    // The properties of the emitters and listeners themselves
+    let (emitter, listener) = (names.emitter, names.listener);
+    let mut own: Vec<NameId> = [emitter, listener].into_iter().flat_map(|class| reflection.class(class).properties.keys().copied()).collect();
+    own.retain(|&name| name != K::Parent as NameId);
+    own.sort_unstable();
+    own.dedup();
+    let watched = own.clone();
+    hooks.add_non_motion_hook(&own, Box::new(move |state, id, name| {
+        let class = state.dom.at(id).class;
+        if (class == emitter || class == listener) && watched.binary_search(&name).is_ok() {
+            touched(state, id);
         }
     }));
     hooks.instance_freed.push(Box::new(|state, id| {
@@ -1794,18 +1832,15 @@ pub(crate) fn install(engine: &Rc<Engine>) {
 /// (the hot path of every reparent: four counter reads in a game without the audio graph, and one set lookup more with it)
 #[inline]
 fn relevant(state: &mut State, id: InstanceId) -> bool {
-    let Some(counts) = graph_counts(state) else { return false };
-    let held = state.sounds.audio.as_deref().unwrap();
+    let Some(held) = state.sounds.audio.as_deref() else { return false };
+    let counts = held.classes.map(|class| state.dom.tracked_count(class));
+    if counts == [0; 4] {
+        return false;
+    }
     if held.near_stale || counts != held.near_counts {
         refresh_near(state, counts);
     }
     audio(state).is_some_and(|held| held.near.contains(&id))
-}
-
-pub(crate) fn graph_counts(state: &State) -> Option<[usize; 4]> {
-    let held = state.sounds.audio.as_deref()?;
-    let counts = held.classes.map(|class| state.dom.tracked_count(class));
-    (counts != [0; 4]).then_some(counts)
 }
 
 /// Works [`Audio::near`] out again

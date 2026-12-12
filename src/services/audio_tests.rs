@@ -7,6 +7,10 @@ use crate::{launch::Host, record::run};
 
 /// The printed lines of an `r-engine run` of `source` (a harness body) in `context`, and its `missing` members
 fn run_lines(name: &str, context: &str, source: &str) -> (Vec<String>, Vec<String>) {
+    run_with(name, context, source, "off")
+}
+
+fn run_with(name: &str, context: &str, source: &str, physics: &str) -> (Vec<String>, Vec<String>) {
     let nanos = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_nanos();
     let dir = std::env::temp_dir().join(format!("r-engine-audio-{name}-{}-{nanos}", std::process::id()));
     std::fs::create_dir_all(dir.join("empty")).unwrap();
@@ -19,7 +23,7 @@ fn run_lines(name: &str, context: &str, source: &str) -> (Vec<String>, Vec<Strin
     std::fs::write(&harness, format!("return function(Context)\n{source}\nend\n")).unwrap();
     let words: Vec<String> = [
         "--harness", &harness.to_string_lossy(), "--roots", &dir.join("empty").to_string_lossy(), "--repo", &dir.to_string_lossy(), "--offline",
-        "--seconds", "4", "--run-context", context,
+        "--seconds", "4", "--run-context", context, "--physics", physics,
     ]
     .iter()
     .map(|text| text.to_string())
@@ -324,4 +328,67 @@ fn an_audio_player_loads_plays_ends_and_takes_scheduled_actions() {
     let frames: u32 = stopped.split(' ').nth(2).unwrap().parse().unwrap();
     assert!((11..=14).contains(&frames) && stopped.ends_with("true"), "{stopped}");
     assert!(lines.contains(&"past nil true".to_string()), "{lines:#?}");
+}
+
+/// When an emitter's or a listener's place is read between two audio steps, with physics on and off: both parts move, one write
+/// follows (tools/parity/probes/audio_place_reads.luau, audio_place_entry.luau)
+#[test]
+fn places_are_read_when_the_emitter_or_listener_itself_changes() {
+    let source = r#"
+local function Holder(X, Parent)
+	local Part = Instance.new("Part")
+	Part.Anchored, Part.CFrame, Part.Parent = true, CFrame.new(X, 100, 0), Parent
+	return Part
+end
+local Model = Instance.new("Model")
+Model.Parent = workspace
+local EP, LP = Holder(0, workspace), Holder(20, Model)
+local E, Li = Instance.new("AudioEmitter"), Instance.new("AudioListener")
+E.Parent, Li.Parent = EP, LP
+local function Read()
+	local Heard = E:GetAudibilityFor(Li)
+	return if Heard == 0 then "silent" else tostring(math.round(4 / Heard))
+end
+local function Try(What, Write)
+	EP.CFrame, LP.CFrame = CFrame.new(0, 100, 0), CFrame.new(20, 100, 0)
+	task.wait()
+	task.wait()
+	EP.CFrame, LP.CFrame = CFrame.new(-20, 100, 0), CFrame.new(60, 100, 0)
+	Write()
+	local Now = Read()
+	task.wait()
+	print(What, Now, Read())
+end
+Try("nothing", function() end)
+Try("part Color", function() LP.Color = Color3.new(1, 0, 0) end)
+Try("part Name", function() LP.Name = "Ear" end)
+Try("model away and back", function() Model.Parent = nil Model.Parent = workspace end)
+Try("listener Name", function() Li.Name = "Ear" end)
+Try("listener Name again", function() Li.Name = "Ear" end)
+Try("listener attribute", function() Li:SetAttribute("A", 1) end)
+Try("listener tag", function() Li:AddTag("T") end)
+Try("listener Parent", function() Li.Parent = workspace Li.Parent = LP end)
+Try("emitter Name", function() E.Name = "Mouth" end)
+Try("emitter bounds", function() E.DistanceAttenuationBounds = NumberRange.new(4, 9999) end)
+Try("emitter curve", function() E:SetDistanceAttenuation({}) end)
+local New, Late = Holder(20), Instance.new("AudioListener")
+Late.Parent = New
+New.CFrame = CFrame.new(30, 100, 0)
+New.Parent = workspace
+Li = Late
+EP.CFrame = CFrame.new(0, 100, 0)
+E.Name = "Voice"
+print("came in", Read())
+"#;
+    let want = [
+        "nothing 20 80", "part Color 20 80", "part Name 20 80", "model away and back 20 80", "listener Name 60 80", "listener Name again 20 80",
+        "listener attribute 60 80", "listener tag 60 80", "listener Parent 60 80", "emitter Name 40 80", "emitter bounds 40 80",
+        "emitter curve 20 80", "came in 30",
+    ];
+    for context in ["server", "client"] {
+        for physics in ["on", "off"] {
+            let (lines, _) = run_with("places", context, source, physics);
+            assert_eq!(lines, want, "{context}, physics {physics}");
+        }
+    }
 }

@@ -1,0 +1,16 @@
+# engine: Roblox Studio 0.747.0.7471481, a headless playing client (script identity 2; Workspace.SignalBehavior Deferred)
+# captured: 2026-12-12
+0 outside silent
+0 in with its part 30
+0 moved 30
+0 next 40
+0 out silent
+0 back 40
+0 renamed 50
+2 outside silent
+2 in with its part 30
+2 moved 30
+2 next 40
+2 out silent
+2 back 40
+2 renamed 50

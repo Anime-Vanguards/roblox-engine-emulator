@@ -1,0 +1,38 @@
+# engine: Roblox Studio 0.747.0.7471481, the server of a headless play session (a Script in ServerScriptService, script identity 2; Workspace.SignalBehavior Deferred)
+# captured: 2026-12-12
+nothing neither neither next both
+listener Name neither listener next both
+listener Name same neither neither next both
+listener Archivable neither listener next both
+listener AudioInteractionGroup neither listener next both
+listener attribute neither listener next both
+listener tag neither listener next both
+listener SetDistanceAttenuation neither neither next both
+listener SetAngleAttenuation neither neither next both
+listener child neither neither next both
+listener Parent away and back neither listener next both
+listener Parent nil and back neither listener next both
+emitter Name neither emitter next both
+emitter Archivable neither emitter next both
+emitter AudioInteractionGroup neither emitter next both
+emitter attribute neither emitter next both
+emitter DistanceAttenuationMode neither emitter next both
+emitter DistanceAttenuationBounds neither emitter next both
+emitter SetDistanceAttenuation neither neither next both
+emitter Parent away and back neither emitter next both
+emitter Parent nil and back neither emitter next both
+listener part nil and back neither neither next both
+listener model nil and back neither neither next both
+listener model away and back neither neither next both
+emitter part nil and back neither neither next both
+emitter model away and back neither neither next both
+folder nil and back neither neither next both
+part CFrame alone neither neither next both
+part Anchored neither neither next both
+wire Name neither neither next both
+wire TargetName neither neither next both
+wire Parent nil and back neither neither next both
+player Volume neither neither next both
+player Parent nil and back neither neither next both
+GetInteractingListeners neither neither next both
+GetConnectedWires neither neither next both

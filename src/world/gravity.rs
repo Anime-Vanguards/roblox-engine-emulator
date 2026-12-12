@@ -2278,18 +2278,11 @@ pub(super) fn flight_steps<const RIGID: bool>(input: Input, body: Option<Body>,
         root_position }, initial_linear, initial_spin)
 }
 
-/// Valid only for consecutive quiet writes in one finish_frame. Ordered
-/// callbacks can change the audio graph or parentage, so
-/// refresh the guards after any assembly that could have called one.
+/// How the quiet writes of one finish_frame are told to the property hooks,
+/// worked out at the first: whether any hook has a use for a part's motion.
 #[derive(Default)]
 pub(super) struct Publication {
-    guards: Option<Guards>,
-}
-
-#[derive(Clone, Copy)]
-enum Guards {
-    Ordered,
-    Quiet { check_effects: bool },
+    dispatch: Option<Dispatch>,
 }
 
 #[derive(Clone, Copy, PartialEq)]
@@ -2308,26 +2301,22 @@ impl Publication {
     fn dispatch(&mut self, state: &State, hooks: &Hooks, setup: &Setup, mode: crate::MotionHooks) -> Dispatch {
         use crate::MotionHooks;
         static DENSE: std::sync::OnceLock<MotionHooks> = std::sync::OnceLock::new();
-        let guards = *self.guards.get_or_insert_with(|| {
+        let dispatch = *self.dispatch.get_or_insert_with(|| {
             let switch = crate::env_track::cached(crate::env_track::Key::R_ENGINE_DENSE_MOTION, &DENSE, |v| match v {
                 Some("0") => MotionHooks::All,
                 Some("check") => MotionHooks::Check,
                 _ => MotionHooks::Filtered,
             });
             let (Some(al), Some(aa), Some(rv)) = (setup.assembly_linear, setup.assembly_angular, setup.rot_velocity)
-                else { return Guards::Ordered };
+                else { return Dispatch::Ordered };
             if mode == MotionHooks::All || switch == MotionHooks::All
-                || !hooks.motion_is_guarded(state, [setup.cframe, setup.velocity, al, aa, rv])
-                || crate::services::audio::graph_counts(state).is_some() {
-                return Guards::Ordered;
+                || !hooks.motion_is_unobserved(state, [setup.cframe, setup.velocity, al, aa, rv]) {
+                return Dispatch::Ordered;
             }
-            Guards::Quiet {
-                check_effects: mode == MotionHooks::Check || switch == MotionHooks::Check,
-            }
+            if mode == MotionHooks::Check || switch == MotionHooks::Check { Dispatch::Check } else { Dispatch::Quiet }
         });
-        let Guards::Quiet { check_effects } = guards else { return Dispatch::Ordered };
-        debug_assert!(state.physics.is_none() && state.quiet_write && state.gravity.is_stepping());
-        if check_effects { Dispatch::Check } else { Dispatch::Quiet }
+        debug_assert!(dispatch == Dispatch::Ordered || state.physics.is_none() && state.quiet_write && state.gravity.is_stepping());
+        dispatch
     }
 }
 
@@ -2441,7 +2430,6 @@ fn publish_motion<const INVALID_ROTATION: bool>(state: &mut State, reflection: &
             }
         }
         if any_hooks && mask != 0 {
-            if dispatch == Dispatch::Check { assert!(crate::services::audio::graph_counts(state).is_none()); }
             if hook_cf && mask & crate::dom::MOTION_CFRAME != 0 {
                 hooks.publish_property(state, other, setup.cframe, mode);
             }

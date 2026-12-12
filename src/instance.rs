@@ -1934,6 +1934,7 @@ pub fn set_attribute(state: &mut State, reflection: &Reflection, id: InstanceId,
     }
     // (a rule's or a sheet's: a token, styles/mod.rs)
     crate::styles::attribute_changed(state, id);
+    crate::services::audio::touched(state, id);
 }
 
 pub fn add_tag(state: &mut State, id: InstanceId, tag: Str) {
@@ -1945,6 +1946,7 @@ pub fn add_tag(state: &mut State, id: InstanceId, tag: Str) {
     super::services::tag_added(state, id, &tag);
     super::services::collections::tag_changed(state, id);
     crate::styles::tag_changed(state, id);
+    crate::services::audio::touched(state, id);
     log_tag(state, id, &tag);
 }
 
@@ -1968,6 +1970,7 @@ pub fn remove_tag(state: &mut State, id: InstanceId, tag: &Str) {
     super::services::tag_removed(state, id, tag);
     super::services::collections::tag_changed(state, id);
     crate::styles::tag_changed(state, id);
+    crate::services::audio::touched(state, id);
     log_tag(state, id, tag);
 }
 
