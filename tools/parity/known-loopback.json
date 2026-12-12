@@ -1,19 +1,19 @@
 {
 	"neck_lost_replication": [
 		{
-			"line": "server: client npc, server neck gone: Dead health 0 died 1, joints all but one, head false",
+			"line": "server: client npc, server neck gone: Dead health 0 died 1",
 			"why": "a real client tells the server the state of every Humanoid it moves, so an NPC that dies on it of a lost neck is dead on the server too, its Health 0; r-engine's client sends the state of its own character alone"
 		},
 		{
-			"line": "server: client npc, client neck gone: Dead health 0 died 1, joints all, head false",
+			"line": "server: client npc, client neck gone: Dead health 0 died 1",
 			"why": "a real client tells the server the state of every Humanoid it moves, so an NPC that dies on it of a lost neck is dead on the server too, its Health 0; r-engine's client sends the state of its own character alone"
 		},
 		{
-			"line": "client: client npc, server neck gone: Dead health 0 died 1, joints none, head true",
+			"line": "client: client npc, server neck gone: Dead health 0 died 1",
 			"why": "a real client tells the server the state of every Humanoid it moves, so an NPC that dies on it of a lost neck is dead on the server too, its Health 0; r-engine's client sends the state of its own character alone"
 		},
 		{
-			"line": "client: client npc, client neck gone: Dead health 0 died 1, joints none, head true",
+			"line": "client: client npc, client neck gone: Dead health 0 died 1",
 			"why": "a real client tells the server the state of every Humanoid it moves, so an NPC that dies on it of a lost neck is dead on the server too, its Health 0; r-engine's client sends the state of its own character alone"
 		}
 	],

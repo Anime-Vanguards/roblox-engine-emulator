@@ -87,7 +87,9 @@ local function Run(Kind, Index, Case, Model)
 		Model.Head.CanCollide = false
 	end
 	Wait(40)
-	print(`{Kind}, {Case[1]}: {State} health {Health} died {Died}, joints {if After == Before then "all" elseif After == 0 then "none" elseif After == Before - 1 then "all but one" else After}, head {Model.Head.CanCollide}`)
+	-- (the death and what it did to the body apart: each is a rule of its own)
+	print(`{Kind}, {Case[1]}: {State} health {Health} died {Died}`)
+	print(`{Kind}, {Case[1]}, body: joints {if After == Before then "all" elseif After == 0 then "none" elseif After == Before - 1 then "all but one" else After}, head {Model.Head.CanCollide}`)
 	Conn:Disconnect()
 	P.meet(Tag .. "read")
 end
