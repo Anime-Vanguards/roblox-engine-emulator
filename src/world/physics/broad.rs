@@ -35,6 +35,21 @@ impl Bounds {
         bounds.finite().then_some(bounds)
     }
 
+    /// A CFrame write can leave a non-axis-aligned part in the body frame.
+    /// The current column still blocks its neighbours, even when that body
+    /// stays on the ordinary path. Use the same oriented box as Bounds::of.
+    pub fn walker_column(b: &Bodies, id: BodyId, pose: Pose) -> Option<Self> {
+        let mut bounds: Option<Self> = None;
+        for piece in &b.shapes[b.meta[id].shapes.clone()] {
+            if !piece.collidable { continue; }
+            if !matches!(piece.floor_geometry, FloorGeometry::Collider) { return None; }
+            let at = Self::at(pose.compose(piece.from_body), piece.centre, piece.half);
+            if !at.finite() { return None; }
+            bounds = Some(bounds.map_or(at, |all| all.join(at)));
+        }
+        bounds.map(|b| b.swept(Vec3::ZERO, super::solver::MARGIN))
+    }
+
     pub fn walker(self, radius: f32, pose: Pose, moved: Vec3, spin: Vec3, dt: f32) -> Option<Self> {
         const ROUNDING: f32 = 64.0 * f32::EPSILON;
         let scale = pose.pos.abs().max_element() + moved.abs().max_element() + radius;

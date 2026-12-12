@@ -4,6 +4,7 @@
 //! still hand independent motor blocks to the same impulse routines.
 mod angular;
 pub(in crate::world::physics) mod tick;
+pub(in crate::world::physics) mod slice;
 
 use glam::{Mat3, Quat, Vec3};
 use crate::{State, value::Value};
@@ -21,9 +22,11 @@ const EQUALITY_SWEEPS: usize = solver::SWEEPS - 1;
 pub(super) struct Batch {
     pub(super) enabled: bool,
     packed: bool,
+    per_slice: bool,
     check: bool,
     pending: bool,
     ticks: tick::Ticks,
+    pub(super) slices: slice::Slices,
     pub(super) direct_ticks: usize,
     pub(super) full_ticks: usize,
     rig_ticks: usize,
@@ -55,6 +58,7 @@ impl Batch {
             enabled: mode.as_deref() != Some("0"),
             check: !cfg!(test) && mode.as_deref() == Some("check"),
             stats: (mode.as_deref() == Some("stats")).then(Coverage::default),
+            per_slice: crate::env_track::var(crate::env_track::Key::R_ENGINE_WALK_SLICES).as_deref() != Some("0"),
             packed: cfg!(target_arch = "x86_64") && crate::env_track::var(crate::env_track::Key::R_ENGINE_WALK_LANES).as_deref() != Some("0"),
             ..Self::default()
         }
@@ -311,7 +315,7 @@ impl Step<'_> {
     // Both scalar and packed rotations take their targets here. Support, traction,
     // floor coverage and collision checks are identical for every group size.
     #[inline]
-    fn targets(&self, runner: &mut Runner, slice: usize) -> Option<Vec3> {
+    fn targets<const SINGLE: bool>(&self, runner: &mut Runner, slice: usize) -> Option<Vec3> {
         let Runner { drive: d, root, origin, half, reach, radius, heading, desired, acceleration, .. } = *runner;
         let w = &runner.motion;
         let (i, floor) = (w.body, w.floor);
@@ -334,7 +338,7 @@ impl Step<'_> {
         let sweep = runner.hull.walker(m.radius, w.pose, moved, spin, dt)?;
         if sweep.lo.y <= top { return None; }
         runner.region = runner.region.join(Bounds { lo: p - Vec3::new(radius, reach, radius), hi: p + Vec3::new(radius, half_size.y, radius) }).join(sweep);
-        if slice + 1 == count {
+        if SINGLE || slice + 1 == count {
             w.feedback.sampled = true;
             w.feedback.ground = true;
             w.feedback.airborne = 0.0;
@@ -371,7 +375,7 @@ impl Step<'_> {
         let i = runner.motion.body;
         let mut inverse = b.inv_inertia[i];
         for slice in self.frame.schedule.slice..self.frame.schedule.count {
-            let goal = self.targets(runner, slice)?;
+            let goal = self.targets::<false>(runner, slice)?;
             let w = &mut runner.motion;
             w.spin = torque(w.spin, inverse, goal);
             let turn = Quat::from_scaled_axis((w.spin + Vec3::ZERO) * H);
@@ -393,7 +397,7 @@ impl Step<'_> {
         let mut angular = angular::Group::new(self.b, group.each_ref().map(|r| r.motion.body));
         for slice in self.frame.schedule.slice..self.frame.schedule.count {
             let mut goals = [Vec3::ZERO; 4];
-            for (runner, target) in group.iter_mut().zip(&mut goals) { *target = self.targets(runner, slice)?; }
+            for (runner, target) in group.iter_mut().zip(&mut goals) { *target = self.targets::<false>(runner, slice)?; }
             let start = group.each_ref().map(|r| r.motion.spin);
             let solved = angular.advance(start, goals)?;
             for (runner, result) in group.iter_mut().zip(solved) {
@@ -618,23 +622,27 @@ pub(in crate::world::physics) fn advance(scene: &mut Physics, state: &State, fra
     true
 }
 
+fn record_control(r: &mut Rig, w: &Walk, number: u64) {
+    r.relative = w.relative;
+    r.turning = w.turning;
+    r.feedback = w.feedback;
+    r.support_speed = Some(w.support);
+    r.material_frame = Some(number);
+    r.parts_frame = Some(number);
+    r.walk_plane = None;
+    r.touchdown_brake = false;
+    r.impulse_lift = None;
+    r.floor_offset = w.offset;
+    r.floor_lag = Vec3::ZERO;
+    r.first_observation = None;
+}
+
 fn commit(b: &mut Bodies, batch: &mut Batch, rigs: &mut [Rig], frame: Frame<'_>, number: u64) {
     for runner in &batch.results {
         let r = &mut rigs[runner.index];
         let w = &runner.motion;
         let i = w.body;
-        r.relative = w.relative;
-        r.turning = w.turning;
-        r.feedback = w.feedback;
-        r.support_speed = Some(w.support);
-        r.material_frame = Some(number);
-        r.parts_frame = Some(number);
-        r.walk_plane = None;
-        r.touchdown_brake = false;
-        r.impulse_lift = None;
-        r.floor_offset = w.offset;
-        r.floor_lag = Vec3::ZERO;
-        r.first_observation = None;
+        record_control(r, w, number);
         let m = &mut b.meta[i];
         m.held = false;
         m.near = true;

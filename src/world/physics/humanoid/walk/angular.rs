@@ -95,6 +95,13 @@ impl Matrix {
     }
 }
 
+// A mixed tick keeps ordinary integration. Only its three angular rows
+// take the same packed solve as a full frame.
+pub(super) fn torques(inverse: [Mat3; 4], spin: [Vec3; 4], target: [Vec3; 4]) -> [Vec3; 4] {
+    let result = Matrix::pack(inverse).solve(Vector::pack(spin), Vector::pack(target));
+    std::array::from_fn(|i| result.at(i))
+}
+
 #[derive(Clone, Copy)]
 struct Rotation { x: Lane, y: Lane, z: Lane, w: Lane }
 

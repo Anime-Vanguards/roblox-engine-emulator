@@ -1383,6 +1383,108 @@ fn walking_batch_keeps_independent_rigs_beside_jumps_and_contacts() {
 }
 
 #[test]
+fn walking_batch_keeps_an_open_lane_when_two_walkers_meet() {
+    let runs = [walking_scene(RunContext::Server), walking_scene(RunContext::Server)];
+    for (i, (engine, lua)) in runs.iter().enumerate() {
+        engine.state.borrow().humanoids.control.as_ref().unwrap().borrow_mut().walkers.enabled = i != 0;
+        run(lua, engine, &format!(r#"{RIG}
+            floor.Size = Vector3.new(512, 1, 512)
+            for i = 0, 4 do
+                local copy = model:Clone()
+                copy:PivotTo(CFrame.new(6, 3.05, i * 6))
+                copy.Parent = workspace
+                if i == 0 then copy.Humanoid.WalkSpeed = 12 end
+                copy.Humanoid:Move(Vector3.xAxis)
+            end
+            h:Move(Vector3.xAxis)
+        "#));
+    }
+    let mut previous = 0;
+    for frame in 1..=144 {
+        for (engine, lua) in &runs { crate::scheduler::step(lua, engine, None).unwrap(); }
+        let a = runs[0].0.state.borrow();
+        let b = runs[1].0.state.borrow();
+        let (left, right) = (a.physics.as_ref().unwrap(), b.physics.as_ref().unwrap());
+        for i in 0..left.bodies.pos.len() {
+            use super::steady::BodyState;
+            assert_eq!(BodyState::read(&left.bodies, i).bits(), BodyState::read(&right.bodies, i).bits(), "frame {frame}, body {i}");
+            assert_eq!(left.bodies.meta[i].support, right.bodies.meta[i].support);
+        }
+        let controls = b.humanoids.control.as_ref().unwrap().borrow();
+        if frame == 85 { previous = controls.walkers.slices.count; }
+        if frame == 144 { assert!(controls.walkers.slices.count >= previous + 4 * 3 * 40, "only {} isolated ticks", controls.walkers.slices.count - previous); }
+    }
+}
+
+#[test]
+fn walking_batch_observes_script_writes_before_batching_later_ticks() {
+    let runs = [walking_scene(RunContext::Server), walking_scene(RunContext::Server)];
+    for (i, (engine, lua)) in runs.iter().enumerate() {
+        engine.state.borrow().humanoids.control.as_ref().unwrap().borrow_mut().walkers.enabled = i != 0;
+        run(lua, engine, &format!(r#"{RIG}
+            floor.Size = Vector3.new(512, 1, 512)
+            local roots = {{ root }}
+            for i = 1, 5 do
+                local copy = model:Clone()
+                copy:PivotTo(CFrame.new(0, 3.05, i * 6))
+                copy.Parent = workspace
+                copy.Humanoid:Move(Vector3.xAxis)
+                table.insert(roots, copy.PrimaryPart)
+            end
+            h:Move(Vector3.xAxis)
+            local f = 0
+            post:Connect(function()
+                f += 1
+                for index, p in roots do
+                    if index % 2 == 0 then p.CFrame += Vector3.new(0.001, 0, 0)
+                    else p.Velocity = Vector3.new(16, 0, 0) end
+                end
+                if f == 64 then roots[2].CFrame = root.CFrame + Vector3.xAxis * 0.75 end
+            end)
+        "#));
+    }
+    for frame in 1..=90 {
+        for (engine, lua) in &runs { crate::scheduler::step(lua, engine, None).unwrap(); }
+        let a = runs[0].0.state.borrow();
+        let b = runs[1].0.state.borrow();
+        let (left, right) = (a.physics.as_ref().unwrap(), b.physics.as_ref().unwrap());
+        for i in 0..left.bodies.pos.len() {
+            use super::steady::BodyState;
+            assert_eq!(BodyState::read(&left.bodies, i).bits(), BodyState::read(&right.bodies, i).bits(), "frame {frame}, body {i}");
+            assert_eq!(left.bodies.meta[i].support, right.bodies.meta[i].support);
+        }
+        if frame == 60 {
+            let controls = b.humanoids.control.as_ref().unwrap().borrow();
+            assert!(controls.walkers.slices.count > 0);
+        }
+    }
+}
+
+#[test]
+fn walking_batch_cannot_hide_a_free_body_behind_two_welded_rigs() {
+    let (engine, lua) = walking_scene(RunContext::Server);
+    run(&lua, &engine, &format!(r#"{RIG}
+        local partner
+        for i = 1, 4 do
+            local copy = model:Clone()
+            copy:PivotTo(CFrame.new(0, 3.05, i * 6))
+            copy.Parent = workspace
+            copy.Humanoid:Move(Vector3.xAxis)
+            if i == 1 then partner = copy.PrimaryPart end
+        end
+        local weld = Instance.new("WeldConstraint")
+        weld.Part0, weld.Part1, weld.Parent = root, partner, root
+        part(workspace, "Loose", Vector3.one, Vector3.new(-10, 50, 0), true)
+        h:Move(Vector3.xAxis)
+    "#));
+    for _ in 0..24 { crate::scheduler::step(&lua, &engine, None).unwrap(); }
+    let state = engine.state.borrow();
+    let controls = state.humanoids.control.as_ref().unwrap().borrow();
+    assert_eq!(controls.rigs.len(), state.physics.as_ref().unwrap().bodies.awake.len());
+    assert_eq!(controls.walkers.slices.count, 0);
+}
+
+#[test]
 fn walking_batch_exposes_only_finished_frames_between_ticks() {
     let (engine, lua) = walking_scene(RunContext::Server);
     run(&lua, &engine, &format!(r#"{RIG}

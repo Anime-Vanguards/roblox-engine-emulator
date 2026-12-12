@@ -73,9 +73,18 @@ pub(in crate::world::physics) fn solve(state: &State, b: &mut Bodies, rows: &mut
     ordinary: impl FnOnce(&mut Bodies, &mut [Row])) {
     let Some(handle) = &state.humanoids.control else { return ordinary(b, rows) };
     let mut controls = handle.borrow_mut();
-    let Controllers { rigs, steady, translation, walkers: batch, .. } = &mut *controls;
     #[cfg(test)]
-    if let Some((id, name, samples)) = &mut batch.reads { samples.push(state.dom.part_frame(*id, *name)); }
+    if let Some((id, name, samples)) = &mut controls.walkers.reads { samples.push(state.dom.part_frame(*id, *name)); }
+    solve_rows(&mut controls, b, rows, tick, ordinary);
+    let Controllers { rigs, walkers: batch, .. } = &mut *controls;
+    if !batch.slices.selected.is_empty() { batch.slices.finish(b, rigs, state.sched.frame, batch.check); }
+}
+
+// A staged body is held through emission and has no motor rows here. Other
+// rigs can still have independent rows, even if a script changed their pose.
+fn solve_rows(controls: &mut Controllers, b: &mut Bodies, rows: &mut [Row], tick: Substep,
+    ordinary: impl FnOnce(&mut Bodies, &mut [Row])) {
+    let Controllers { rigs, steady, translation, walkers: batch, .. } = controls;
     if !batch.enabled || rigs.is_empty() || rows.is_empty() || steady.ordinary_rows() || translation.enabled {
         return ordinary(b, rows);
     }

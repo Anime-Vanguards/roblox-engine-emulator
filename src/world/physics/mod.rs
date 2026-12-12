@@ -109,6 +109,11 @@ struct Names {
 // One fine tick of the physics clock (step-flight, Fixed).
 const FINE_DT: f32 = 1.0 / 240.0;
 
+// A motion write needs a fresh first observation. Other changes can
+// invalidate the connections and geometry used throughout a frame.
+#[derive(PartialEq)]
+enum SceneEdits { None, Motion, Other }
+
 #[derive(Clone, Copy)]
 struct Frame<'a> {
     reflection: &'a crate::Reflection,
@@ -1992,7 +1997,8 @@ impl Physics {
         self.sources.world_clock.reset(frame.fixed);
     }
 
-    fn advance(&mut self, engine: &Engine, state: &mut State, setup: &gravity::Setup, mut schedule: rows::Schedule, steady_scene: bool) {
+    fn advance(&mut self, engine: &Engine, state: &mut State, setup: &gravity::Setup, mut schedule: rows::Schedule, edits: SceneEdits) {
+        let steady_scene = edits == SceneEdits::None;
         let mut dt = schedule.frame_dt;
         let workspace = engine.world().workspace;
         if let Some(value) = state.dom.number(workspace, self.names.gravity).map(|g| g as f32).filter(|g| g.is_finite()) { self.gravity = value; }
@@ -2116,6 +2122,9 @@ impl Physics {
                     if escaped && !winch_woke { self.gather(state, setup, remaining, true); }
                     if emit {
                         self.sources.notify(state, &mut self.bodies, &self.broad, schedule);
+                        // update_poses and the first ordinary tick have already observed any
+                        // CFrame and velocity writes. Test isolation again at the current pose.
+                        if !next_generation && edits != SceneEdits::Other { humanoid::walk::slice::stage(self, state, remaining); }
                         self.sources.emit(state, &self.bodies, &self.broad, schedule);
                         if self.row_endpoints() {
                             self.gather(state, setup, remaining, true);
@@ -2680,16 +2689,20 @@ fn simulate(engine: &Engine, delta: f64) -> (bool, bool) {
     if topology { scene.collect_topology(engine, &mut state); }
     let skipped = !scene.has_work();
     if !skipped {
-        let steady_scene = !topology && !scene.masks_changed && scene.pending.items.is_empty() && scene.reframed.is_empty()
+        let steady_assemblies = !topology && !scene.masks_changed && scene.pending.items.is_empty()
             && !scene.sleep_changed && scene.conveyors.items.is_empty() && scene.bodies.changes.is_empty() && !scene.sources.pending()
-            && scene.registry_wakes_due.is_empty()
-            && !scene.bodies.awake.iter().any(|&id| scene.bodies.meta[id].refresh);
+            && scene.registry_wakes_due.is_empty();
+        let edits = if !steady_assemblies {
+            SceneEdits::Other
+        } else if !scene.reframed.is_empty() || scene.bodies.awake.iter().any(|&id| scene.bodies.meta[id].refresh) {
+            SceneEdits::Motion
+        } else { SceneEdits::None };
         scene.edits(engine, &mut state, &setup);
         scene.update_poses(engine, &mut state, &setup);
         scene.resolve_endpoints(engine, &mut state);
         if schedule.count > 0 {
             if !scene.conveyors.items.is_empty() { scene.keep_conveyor_motion(engine, &mut state, &setup); }
-            scene.advance(engine, &mut state, &setup, schedule, steady_scene);
+            scene.advance(engine, &mut state, &setup, schedule, edits);
             scene.sources.after_frame(&state, &scene.bodies, &scene.broad, schedule);
             scene.sources.end_frame(&mut state);
         }
