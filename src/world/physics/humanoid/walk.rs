@@ -107,6 +107,17 @@ fn suspension(speed: f32, goal: f32, inverse: f32) -> f32 {
     projected + inverse * delta as f32
 }
 
+// ExternalEquation::apply_response_packed adds the support row's zero
+// angular response before the first motor sweep. A positive impulse thus
+// clears -0. Later additions cannot turn +0 back into -0. If that first
+// impulse cannot settle the sign, leave the interleaved rows to the solver.
+#[inline]
+fn supported_spin(spin: Vec3, speed: f32, goal: f32, inverse: f32) -> Option<Vec3> {
+    if !spin.to_array().map(f32::to_bits).contains(&(-0.0f32).to_bits()) { return Some(spin); }
+    let impulse = (goal - speed) * inverse.recip();
+    (impulse.is_finite() && impulse > 0.0).then_some(spin + Vec3::ZERO)
+}
+
 // The angular rows form a dense 3×3 block in X, Z, yaw order. The support
 // equality is independent. Use the same lower triangle as ldl::coupling:
 // the other triangle can differ by one ulp in the rotated inertia tensor.
@@ -338,7 +349,8 @@ impl Step<'_> {
         let planar = v.with_y(0.0);
         let target = if planar == desired { planar } else { motion::drive_speed(planar, desired, acceleration, H) };
         w.linear += self.frame.gravity * H;
-        w.linear.y = suspension(w.linear.y, w.support, inv);
+        let vertical = w.linear.y;
+        w.linear.y = suspension(vertical, w.support, inv);
         if target != planar {
             let cap = mass * acceleration * H;
             w.linear.x = axis(v.x, target.x, inv, cap);
@@ -348,6 +360,7 @@ impl Step<'_> {
         let angle = if slice == 0 { forward.cross(heading).y.atan2(forward.dot(heading)) } else { 0.0 };
         let yaw = w.turning.speed(frame, angle, w.spin.y, H, v.y.abs() <= REST_SPEED, self.decay);
         let restore = motion::upright_speed(pose.rot.y_axis.cross(Vec3::Y), w.spin, true, H, self.decay[0]);
+        w.spin = supported_spin(w.spin * self.decay[0], vertical, w.support, inv)?;
         // Match integrate_pose_from's addition of the zero correction for signed zeros.
         w.pose.pos += (w.linear + Vec3::ZERO) * H;
         Some(restore.with_y(yaw))
@@ -360,7 +373,7 @@ impl Step<'_> {
         for slice in self.frame.schedule.slice..self.frame.schedule.count {
             let goal = self.targets(runner, slice)?;
             let w = &mut runner.motion;
-            w.spin = torque(w.spin * self.decay[0], inverse, goal);
+            w.spin = torque(w.spin, inverse, goal);
             let turn = Quat::from_scaled_axis((w.spin + Vec3::ZERO) * H);
             if turn != Quat::IDENTITY {
                 let axes = w.pose.rot;
@@ -381,7 +394,7 @@ impl Step<'_> {
         for slice in self.frame.schedule.slice..self.frame.schedule.count {
             let mut goals = [Vec3::ZERO; 4];
             for (runner, target) in group.iter_mut().zip(&mut goals) { *target = self.targets(runner, slice)?; }
-            let start = group.each_ref().map(|r| r.motion.spin * self.decay[0]);
+            let start = group.each_ref().map(|r| r.motion.spin);
             let solved = angular.advance(start, goals)?;
             for (runner, result) in group.iter_mut().zip(solved) {
                 let w = &mut runner.motion;

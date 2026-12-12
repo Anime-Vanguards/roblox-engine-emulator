@@ -4,7 +4,7 @@
 use glam::Vec3;
 use crate::State;
 use crate::world::physics::{Substep, body::{Bodies, BodyId}, rows::Row};
-use super::{Controllers, RUNNING, axis, suspension, torque};
+use super::{Controllers, RUNNING, axis, supported_spin, suspension, torque};
 
 #[derive(Default)]
 pub(super) struct Ticks {
@@ -38,6 +38,7 @@ impl Span {
         if b.meta[i].world != b.meta[support].world || b.meta[support].held || !b.meta[support].anchored || b.velocity.linear[support] != Vec3::ZERO || b.velocity.spin[support] != Vec3::ZERO
             || !inv.is_normal() || inv <= 0.0 || rig.floor_part.and_then(|id| b.find(id)) != Some(support) { return None; }
         let mut linear = b.velocity.linear[i];
+        let mut spin = b.velocity.spin[i];
         let mut target = Vec3::ZERO;
         let mut axes = 0;
         for (index, row) in block.iter().enumerate() {
@@ -48,6 +49,7 @@ impl Span {
                 let j = row.jacobian[1];
                 if axes != 0 || j.angular != Vec3::ZERO { return None; }
                 if index == 0 && j.linear == Vec3::Y && equality {
+                    spin = supported_spin(spin, linear.y, row.target, inv)?;
                     linear.y = suspension(linear.y, row.target, inv);
                 } else if row.max_impulse.is_finite() && row.min_impulse == -row.max_impulse {
                     if j.linear == Vec3::X { linear.x = axis(linear.x, row.target, inv, row.max_impulse); }
@@ -62,7 +64,7 @@ impl Span {
             } else { return None; }
         }
         if axes != 3 { return None; }
-        let spin = torque(b.velocity.spin[i], b.inv_inertia[i], target);
+        let spin = torque(spin, b.inv_inertia[i], target);
         (linear.is_finite() && spin.is_finite()).then_some(Solved { body: i, support, linear, spin })
     }
 }
