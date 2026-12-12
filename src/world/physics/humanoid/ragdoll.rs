@@ -44,14 +44,20 @@ pub(in crate::world) fn set_collisions(engine: &Engine, id: InstanceId, root: In
 pub(super) fn install(engine: &Rc<Engine>) {
     let r = engine.reflection.clone();
     let (Some(collide), Some(class)) = (r.name_id("CanCollide"), r.class_id("Humanoid")) else { return };
-    engine.hooks.borrow_mut().add_property_hook_for(&[collide], Box::new(move |state, part, _| {
-        let Some(p) = state.dom.get(part) else { return };
-        if p.name.as_bytes() == b"Head" && state.dom.boolean(part, collide) == Some(false)
-            && let Some(h) = p.parent.and_then(|m| state.dom.find_child_of_class(m, class))
-            && humanoid::state_now(state, &r, h) == Some(humanoid::DEAD) {
+    // Publication checks the same predicate before omitting a motion notification.
+    engine.hooks.borrow_mut().add_guarded_motion_hook(&[collide], Box::new(move |state, part, _| {
+        if let Some(h) = dead_head(state, &r, part, class, collide) {
             state.humanoids.detached_heads.push((h, part));
         }
     }));
+}
+
+pub(in crate::world) fn dead_head(state: &crate::State, reflection: &crate::Reflection, part: InstanceId,
+    class: crate::ClassId, collide: crate::NameId) -> Option<InstanceId> {
+    let p = state.dom.get(part)?;
+    if p.name.as_bytes() != b"Head" || state.dom.boolean(part, collide) != Some(false) { return None; }
+    let h = state.dom.find_child_of_class(p.parent?, class)?;
+    (humanoid::state_now(state, reflection, h) == Some(humanoid::DEAD)).then_some(h)
 }
 
 // Writing false to all broken members stayed observable on the write. Only the

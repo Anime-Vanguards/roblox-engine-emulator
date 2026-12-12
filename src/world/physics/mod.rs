@@ -2366,6 +2366,7 @@ impl Physics {
         self.events.finish(state, b, &self.sleep);
         let height = self.fallen.height(state, workspace);
         let hooks = engine.hooks.borrow();
+        let mut publication = gravity::Publication::default();
         let contact_drops_on_freeze = awake_drop_on_freeze(self.clock.origin);
         let by_check_tick = next_generation && self.slept_once && awake_check_tick();
         for index in 0..b.awake.len() {
@@ -2423,11 +2424,12 @@ impl Physics {
             if m.invalid_rotation {
                 // In events/fall-assembly-root and fall-visual-members each follower kept
                 // its last finite pose and velocities through removal and reparenting.
+                publication = gravity::Publication::default();
                 gravity::publish_invalid_rotation(state, &engine.reflection, &hooks, setup, m.root, motion);
                 m.valid = false;
                 self.pending.add(m.root);
             } else {
-                gravity::publish(state, &engine.reflection, &hooks, setup, parts, m.root, motion);
+                publication.publish(state, &engine.reflection, &hooks, setup, (m.root, parts), motion);
             }
             if m.first && !m.anchored {
                 self.fallen.departed.remove(&m.root);

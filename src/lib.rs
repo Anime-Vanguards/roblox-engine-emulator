@@ -1064,6 +1064,7 @@ pub struct Hooks {
     // order, before the first general observer. Some rely on that behavior.
     overflow: Vec<PropertyHook>,
     motion_observers: Vec<usize>,
+    guarded_motion_observers: usize,
     property_keys: [u32; NAMED_PROPERTY_SLOTS],
     property_masks: [u32; NAMED_PROPERTY_SLOTS],
     property_used: u8,
@@ -1107,6 +1108,7 @@ impl Default for Hooks {
             property_named: Vec::new(),
             overflow: Vec::new(),
             motion_observers: Vec::new(),
+            guarded_motion_observers: 0,
             property_keys: [EMPTY_PROPERTY_NAME; NAMED_PROPERTY_SLOTS],
             property_masks: [0; NAMED_PROPERTY_SLOTS],
             property_used: 0,
@@ -1139,6 +1141,19 @@ impl Hooks {
     /// filters a normal script write by the list of registered names.
     pub(crate) fn add_non_motion_hook(&mut self, names: &[NameId], hook: PropertyHook) {
         self.register_property_hook(names, hook, false);
+    }
+
+    /// Only the detached-head and audio graph callbacks have corresponding
+    /// guards in gravity::Publication. All other observers require ordered dispatch.
+    pub(crate) fn add_guarded_motion_hook(&mut self, names: &[NameId], hook: PropertyHook) {
+        let before = self.motion_observers.len();
+        self.add_property_hook_for(names, hook);
+        self.guarded_motion_observers += self.motion_observers.len() - before;
+    }
+
+    pub(crate) fn motion_is_guarded(&self, state: &State, names: [NameId; 5]) -> bool {
+        self.property_changed.is_empty() && self.guarded_motion_observers == self.motion_observers.len()
+            && names.into_iter().all(|n| self.active_property_mask(state, n) == 0)
     }
 
     fn register_property_hook(&mut self, names: &[NameId], hook: PropertyHook, observes_motion: bool) {
@@ -1803,9 +1818,12 @@ mod hooks_tests {
         // Like the mover registration, cross the table's load limit. All
         // subsequent hooks, even those registered for another name, run on 1.
         hooks.add_non_motion_hook(&[2; NAMED_PROPERTY_SLOTS], push(2));
-        hooks.add_property_hook_for(&[3], push(3));
+        hooks.add_guarded_motion_hook(&[3], push(3));
+        assert!(hooks.motion_is_guarded(&state, [8; 5]));
+        assert!(!hooks.motion_is_guarded(&state, [1; 5]));
         hooks.add_non_motion_hook(&[4], push(4));
         hooks.add_property_hook_for(&[5], push(5));
+        assert!(!hooks.motion_is_guarded(&state, [8; 5]));
         assert!(hooks.has_unkeyed_property_hooks());
         assert_eq!(hooks.motion_observers, [1, 3]);
         hooks.property_changed.push(push(6));

@@ -2278,18 +2278,80 @@ pub(super) fn flight_steps<const RIGID: bool>(input: Input, body: Option<Body>,
         root_position }, initial_linear, initial_spin)
 }
 
+/// Valid only for consecutive quiet writes in one finish_frame. Ordered
+/// callbacks can change the audio graph, parentage or Humanoid state, so
+/// refresh the guards after any assembly that could have called one.
+#[derive(Default)]
+pub(super) struct Publication {
+    guards: Option<Guards>,
+}
+
+#[derive(Clone, Copy)]
+enum Guards {
+    Ordered,
+    Quiet { check_heads: bool, check_effects: bool },
+}
+
+#[derive(Clone, Copy, PartialEq)]
+enum Dispatch {
+    Ordered,
+    Quiet,
+    Check,
+}
+
+impl Publication {
+    pub(super) fn publish(&mut self, state: &mut State, reflection: &Reflection, hooks: &Hooks,
+        setup: &Setup, assembly: (InstanceId, &[InstanceId]), motion: Motion) {
+        publish_motion::<false>(state, reflection, hooks, setup, assembly, motion, Some(self));
+    }
+
+    fn dispatch(&mut self, state: &State, reflection: &Reflection, hooks: &Hooks, setup: &Setup,
+        component: &[InstanceId], mode: crate::MotionHooks) -> Dispatch {
+        use crate::MotionHooks;
+        static DENSE: std::sync::OnceLock<MotionHooks> = std::sync::OnceLock::new();
+        let guards = *self.guards.get_or_insert_with(|| {
+            let switch = crate::env_track::cached(crate::env_track::Key::R_ENGINE_DENSE_MOTION, &DENSE, |v| match v {
+                Some("0") => MotionHooks::All,
+                Some("check") => MotionHooks::Check,
+                _ => MotionHooks::Filtered,
+            });
+            let (Some(al), Some(aa), Some(rv)) = (setup.assembly_linear, setup.assembly_angular, setup.rot_velocity)
+                else { return Guards::Ordered };
+            if mode == MotionHooks::All || switch == MotionHooks::All
+                || !hooks.motion_is_guarded(state, [setup.cframe, setup.velocity, al, aa, rv])
+                || crate::services::audio::graph_counts(state).is_some() {
+                return Guards::Ordered;
+            }
+            Guards::Quiet {
+                check_heads: super::humanoid::may_be_dead(state),
+                check_effects: mode == MotionHooks::Check || switch == MotionHooks::Check,
+            }
+        });
+        let Guards::Quiet { check_heads, check_effects } = guards else { return Dispatch::Ordered };
+        debug_assert!(state.physics.is_none() && state.quiet_write && state.gravity.is_stepping());
+        if check_heads && component.iter().any(|&p| {
+            setup.humanoid.is_none_or(|class| super::physics::humanoid::ragdoll::dead_head(
+                state, reflection, p, class, setup.can_collide).is_some())
+        }) {
+            self.guards = None;
+            return Dispatch::Ordered;
+        }
+        if check_effects { Dispatch::Check } else { Dispatch::Quiet }
+    }
+}
+
 pub(super) fn publish(state: &mut State, reflection: &Reflection, hooks: &Hooks, setup: &Setup,
     component: &[InstanceId], part: InstanceId, motion: Motion) {
-    publish_motion::<false>(state, reflection, hooks, setup, component, part, motion);
+    publish_motion::<false>(state, reflection, hooks, setup, (part, component), motion, None);
 }
 
 pub(super) fn publish_invalid_rotation(state: &mut State, reflection: &Reflection, hooks: &Hooks, setup: &Setup,
     root: InstanceId, motion: Motion) {
-    publish_motion::<true>(state, reflection, hooks, setup, std::slice::from_ref(&root), root, motion);
+    publish_motion::<true>(state, reflection, hooks, setup, (root, std::slice::from_ref(&root)), motion, None);
 }
 
 fn publish_motion<const INVALID_ROTATION: bool>(state: &mut State, reflection: &Reflection, hooks: &Hooks, setup: &Setup,
-    component: &[InstanceId], part: InstanceId, motion: Motion) {
+    (part, component): (InstanceId, &[InstanceId]), motion: Motion, publication: Option<&mut Publication>) {
     let Motion { mut linear, mut omega, moved, single_position, turn, centre, rotation, root_position } = motion;
     let rotation = rotation.filter(|_| !INVALID_ROTATION && component.len() == 1);
     // An assembly stepped from its root ([`FlightRules::root`]): the root takes its stepped position, every other part the
@@ -2313,11 +2375,13 @@ fn publish_motion<const INVALID_ROTATION: bool>(state: &mut State, reflection: &
             _ => MotionHooks::Filtered,
         })
     } else { MotionHooks::All };
-    let hook_cf = hooks.has_active_property_hooks(state, setup.cframe);
-    let hook_vel = hooks.has_active_property_hooks(state, setup.velocity);
-    let hook_al = setup.assembly_linear.is_some_and(|name| hooks.has_active_property_hooks(state, name));
-    let hook_aa = setup.assembly_angular.is_some_and(|name| hooks.has_active_property_hooks(state, name));
-    let hook_rv = setup.rot_velocity.is_some_and(|name| hooks.has_active_property_hooks(state, name));
+    let dispatch = publication.map_or(Dispatch::Ordered, |p| p.dispatch(state, reflection, hooks, setup, component, mode));
+    let observed = dispatch != Dispatch::Quiet;
+    let hook_cf = observed && hooks.has_active_property_hooks(state, setup.cframe);
+    let hook_vel = observed && hooks.has_active_property_hooks(state, setup.velocity);
+    let hook_al = observed && setup.assembly_linear.is_some_and(|name| hooks.has_active_property_hooks(state, name));
+    let hook_aa = observed && setup.assembly_angular.is_some_and(|name| hooks.has_active_property_hooks(state, name));
+    let hook_rv = observed && setup.rot_velocity.is_some_and(|name| hooks.has_active_property_hooks(state, name));
     let any_hooks = hook_cf || hook_vel || hook_al || hook_aa || hook_rv;
     let has_joints = state.joints.has_components();
     let placing_joints = has_joints && state.joints.is_placing();
@@ -2328,7 +2392,31 @@ fn publish_motion<const INVALID_ROTATION: bool>(state: &mut State, reflection: &
     let cache = crate::env_track::cached(crate::env_track::Key::R_ENGINE_MOTION_SLOTS, &SLOTS, |value| value != Some("0"));
     let mut previous_unit = None;
     let delta = centre.filter(|_| cache && component.len() > 1).map(|c| crate::dom::assembly_turn(c, moved, turn));
-    for &other in component {
+    let mut remaining = component;
+    if dispatch == Dispatch::Quiet && !placing_joints && moves && single_position.is_none()
+        && let (Some(transform), Some(c), Some(al), Some(aa), Some(rv)) =
+            (&delta, centre, setup.assembly_linear, setup.assembly_angular, setup.rot_velocity)
+    {
+        let names = [setup.cframe, setup.velocity, al, aa, rv];
+        // Scratch space for a batch of parts. Larger assemblies continue
+        // in order, and any unconverted suffix uses the general writer.
+        let mut results = [(0, Vec3::ZERO); 16];
+        while !remaining.is_empty() {
+            let count = state.dom.write_assembly(remaining, names, transform, (c, moved), (linear, omega), &mut results);
+            let (done, rest) = remaining.split_at(count);
+            for (&other, &(mask, velocity)) in done.iter().zip(&results) {
+                if mask & crate::dom::MOTION_CFRAME != 0 {
+                    if cframe_changed_count == 0 { first_cframe_changed = other; }
+                    cframe_changed_count += 1;
+                    super::broadphase::part_moved(state, other, setup.cframe, &mut previous_unit);
+                }
+                record_motion(state, other, velocity, linear, omega, true, true);
+            }
+            remaining = rest;
+            if count < results.len() { break; }
+        }
+    }
+    for &other in remaining {
         let place = placed.map(|(root_at, root_was)| if other == part { root_at } else { root_at + (stored_position(state, setup, other) - root_was) });
         let (mask, velocity) = state.dom.write_part_motion::<INVALID_ROTATION>(
             other,
@@ -2362,6 +2450,8 @@ fn publish_motion<const INVALID_ROTATION: bool>(state: &mut State, reflection: &
             }
         }
         if any_hooks && mask != 0 {
+            let queued = state.humanoids.detached_heads.len();
+            if dispatch == Dispatch::Check { assert!(crate::services::audio::graph_counts(state).is_none()); }
             if hook_cf && mask & crate::dom::MOTION_CFRAME != 0 {
                 hooks.publish_property(state, other, setup.cframe, mode);
             }
@@ -2377,16 +2467,9 @@ fn publish_motion<const INVALID_ROTATION: bool>(state: &mut State, reflection: &
             if hook_rv && mask & crate::dom::MOTION_ROT_VELOCITY != 0 && let Some(name) = setup.rot_velocity {
                 hooks.publish_property(state, other, name, mode);
             }
+            if dispatch == Dispatch::Check { assert_eq!(queued, state.humanoids.detached_heads.len()); }
         }
-        if cache && moves && state.gravity.repeat_move(other, velocity, linear, omega) { continue; }
-        state.gravity.record_flight(other, linear, omega);
-        set_body(state, other, velocity, omega);
-        state.gravity.moving.insert(other, ());
-        if moves {
-            state.gravity.stale.insert(other, STALE_STEP);
-        } else if !state.gravity.stale.is_empty() {
-            state.gravity.stale.remove(&other);
-        }
+        record_motion(state, other, velocity, linear, omega, cache, moves);
     }
     state.gravity.frame_spare = frame_spare;
     state.joints.motion = true;
@@ -2395,6 +2478,19 @@ fn publish_motion<const INVALID_ROTATION: bool>(state: &mut State, reflection: &
     // (the centres of mass read since the last step, worked out again where the step left the parts)
     if has_joints {
         joints::published_assembly(state, part, first_cframe_changed, cframe_changed_count);
+    }
+}
+
+#[inline]
+fn record_motion(state: &mut State, other: InstanceId, velocity: Vec3, linear: Vec3, omega: Vec3, cache: bool, moves: bool) {
+    if cache && moves && state.gravity.repeat_move(other, velocity, linear, omega) { return; }
+    state.gravity.record_flight(other, linear, omega);
+    set_body(state, other, velocity, omega);
+    state.gravity.moving.insert(other, ());
+    if moves {
+        state.gravity.stale.insert(other, STALE_STEP);
+    } else if !state.gravity.stale.is_empty() {
+        state.gravity.stale.remove(&other);
     }
 }
 

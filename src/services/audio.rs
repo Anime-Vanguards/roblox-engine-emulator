@@ -1760,7 +1760,8 @@ pub(crate) fn install(engine: &Rc<Engine>) {
     // Moves into and out of the DataModel: Parent's property hook, which runs before the move's Changed("Parent")
     let weak: Weak<Engine> = Rc::downgrade(engine);
     let mut hooks = engine.hooks.borrow_mut();
-    hooks.add_property_hook_for(&[K::Parent as NameId], Box::new(move |state, id, _| {
+    // With no graph objects, relevant returns before touching the ancestor cache.
+    hooks.add_guarded_motion_hook(&[K::Parent as NameId], Box::new(move |state, id, _| {
         if !relevant(state, id) {
             return;
         }
@@ -1793,15 +1794,18 @@ pub(crate) fn install(engine: &Rc<Engine>) {
 /// (the hot path of every reparent: four counter reads in a game without the audio graph, and one set lookup more with it)
 #[inline]
 fn relevant(state: &mut State, id: InstanceId) -> bool {
-    let Some(held) = state.sounds.audio.as_deref() else { return false };
-    let counts = held.classes.map(|class| state.dom.tracked_count(class));
-    if counts == [0; 4] {
-        return false;
-    }
+    let Some(counts) = graph_counts(state) else { return false };
+    let held = state.sounds.audio.as_deref().unwrap();
     if held.near_stale || counts != held.near_counts {
         refresh_near(state, counts);
     }
     audio(state).is_some_and(|held| held.near.contains(&id))
+}
+
+pub(crate) fn graph_counts(state: &State) -> Option<[usize; 4]> {
+    let held = state.sounds.audio.as_deref()?;
+    let counts = held.classes.map(|class| state.dom.tracked_count(class));
+    (counts != [0; 4]).then_some(counts)
 }
 
 /// Works [`Audio::near`] out again

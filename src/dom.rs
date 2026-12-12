@@ -2999,6 +2999,7 @@ pub(crate) fn assembly_turn(c: glam::Vec3, moved: glam::Vec3, turn: glam::Quat) 
     glam::Affine3A::from_translation(c + moved) * glam::Affine3A::from_quat(turn) * glam::Affine3A::from_translation(-c)
 }
 
+#[inline]
 fn turn_about(c: glam::Vec3, moved: glam::Vec3, delta: &glam::Affine3A, cur: glam::Affine3A) -> glam::Affine3A {
     static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
     let mut target = *delta * cur;
@@ -3013,6 +3014,7 @@ impl Dom {
     /// slot lookup, in-place `CFrame`/`Vector3` mutation when unshared, and a single version/log
     /// update. Preserves exact `Dom::exchange` + `Dom::bump_version_of` semantics.
     #[allow(clippy::too_many_arguments)]
+    #[inline]
     pub(crate) fn write_part_motion<const INVALID_ROTATION: bool>(
         &mut self,
         id: InstanceId,
@@ -3042,9 +3044,7 @@ impl Dom {
             && !INVALID_ROTATION && rotation.is_none() && single_position.is_none()
             && let Some(values) = instance.props.published([cframe_name, vel_name, al, aa, rv])
         {
-            let frame = turn_about(c, moved, transform, values.frame);
-            let velocity = linear + omega.cross(glam::Vec3::from(frame.translation) - (c + moved));
-            changed_mask = values.update(frame, velocity, linear, omega);
+            let (changed_mask, velocity) = values.place(transform, c, moved, linear, omega);
             self.motion_changed(id, changed_mask, [cframe_name, vel_name, al, aa, rv]);
             return (changed_mask, velocity);
         }
@@ -3245,6 +3245,7 @@ impl Dom {
         (changed_mask, part_velocity)
     }
 
+    #[inline]
     fn motion_changed(&mut self, id: InstanceId, changed_mask: u8, names: [NameId; 5]) {
         if changed_mask != 0 {
             let instance = self.at_mut(id);

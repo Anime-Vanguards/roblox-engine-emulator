@@ -441,6 +441,13 @@ fn read_state(state: &State, reflection: &Reflection, names: &Names, id: Instanc
     (kept.state, kept.owned && !matches!(kept.state, DEAD | PHYSICS | SEATED | PLATFORM_STANDING))
 }
 
+/// read_state can return DEAD only from one of these two fields. Even a
+/// zero-Health Humanoid without a kept entry reads as FallingDown, None or
+/// Running until its state is evaluated.
+pub(super) fn may_be_dead(state: &State) -> bool {
+    state.humanoids.kept.values().any(|k| k.state == DEAD || k.unevaluated == Some(DEAD))
+}
+
 fn fire(state: &mut State, id: InstanceId, event: NameId, args: Vec<Value>) {
     core::fire_event(state, id, event, args);
 }
