@@ -1,5 +1,5 @@
 # engine: Roblox Studio 0.747.0.7471481, a headless play session of one server and 2 clients (each running the client's half, users 1 to 2 joined in that order) in processes of their own (the server's half a server Script from the server's start, the client's half a job in the client; script identity 2; Workspace.SignalBehavior Deferred; the place with StarterPlayer's script folders and TextChatService's configurations, as Studio makes them)
-# captured: 2026-11-30
+# captured: 2026-12-12
 server: assets Success Success
 server: D1 C1 posed 13 placed true tracks 1
 server: D1 C1   Animation of Animation Animation 507766666 parent nil playing true looped true speed 1.000 target 1.000 time above 0 true

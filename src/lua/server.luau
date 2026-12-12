@@ -2171,7 +2171,7 @@ end
 		if Own.Animate then
 			local Animate = Own.Animate
 			if not Rigged6 then
-				Make("StringValue", "mood", Animate)
+				Rigs.Mood(Animate)
 			end
 			Make("NumberValue", "ScaleDampeningPercent", Animate, { Value = 1 })
 		else

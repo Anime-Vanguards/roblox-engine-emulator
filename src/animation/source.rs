@@ -244,8 +244,9 @@ enum Found {
 /// looks for are noted: files::note.)
 fn locate(engine: &Engine, uri: &str) -> Result<Found, String> {
     let found = locate_unnoted(engine, uri);
-    // (an id no client can read fails the same way every run)
-    if found.as_ref().is_err_and(|error| !error.starts_with(content_id::INVALID)) {
+    // (an id no client can read fails the same way every run, and so does one only the noted files could hold)
+    let files_alone = engine.options.offline && reads_without_clip(uri);
+    if !files_alone && found.as_ref().is_err_and(|error| !error.starts_with(content_id::INVALID)) {
         files::note_unchecked("an animation failed to load");
     }
     found
@@ -285,7 +286,7 @@ fn locate_unnoted(engine: &Engine, uri: &str) -> Result<Found, String> {
     if files::is_file(&cached) {
         return Ok(Found::File(cached));
     }
-    if !loading.download {
+    if !loading.download || engine.options.offline && reads_without_clip(uri) {
         return Err(format!("{uri}: not in {} or the --animations directories", cache.display()));
     }
     download(engine, slot, AssetRef::latest(id), &cache, &cached)?;
@@ -604,6 +605,13 @@ fn animation_clip_made(engine: &Engine, uri: &str) -> Result<InstanceId, String>
 /// Whether `uri` is an id this engine gave out: a registered clip's, or an `active://` one.
 pub(crate) fn is_registered(engine: &Engine, uri: &str) -> bool {
     uri.trim().starts_with("active://") || loader(engine).borrow().registered.contains_key(uri.trim())
+}
+
+/// Whether `uri` names the asset of a default character's mood (world/character_mood.rs), which every client with such a character
+/// plays: a track of it reads the same without its clip (Length 0, Looped false), so a run that cannot load it says nothing, and
+/// one that is offline does not start the worker for it.
+pub(crate) fn reads_without_clip(uri: &str) -> bool {
+    content_id::animation(uri).ok().flatten().is_some_and(crate::world::character_mood::is_default)
 }
 
 /// When the animation asset `uri` arrives in this engine: its first request starts its fetch

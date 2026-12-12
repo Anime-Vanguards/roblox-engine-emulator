@@ -1432,6 +1432,8 @@ pub(crate) fn joined(state: &mut State) {
     state.sounds.swept = false;
     // (the players' characters among them get their Sounds: world/character_sounds.rs)
     super::character_sounds::changed(state);
+    // (and the client's own its mood track: world/character_mood.rs)
+    super::character_mood::changed(state);
 }
 
 /// The TimePosition a copy of the Sound `original` takes (instance.rs's Clone, a loopback server's tree or join copy for its client):

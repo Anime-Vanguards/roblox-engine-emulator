@@ -24,6 +24,8 @@ pub(super) fn next_clip_id() -> u64 {
 
 /// Enum.AnimationPriority values (Core is the lowest priority despite its value).
 pub const PRIORITY_ACTION: u32 = 2;
+/// Enum.AnimationPriority.Core
+pub const PRIORITY_CORE: u32 = 1000;
 
 /// A priority's rank, lowest first: Core, Idle, Movement, Action, Action2, Action3, Action4.
 pub fn priority_rank(value: u32) -> u32 {

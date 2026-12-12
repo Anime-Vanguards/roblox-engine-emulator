@@ -1,0 +1,83 @@
+# engine: Roblox Studio 0.749.0.7491426, a headless play session of one server and one client in processes of their own (the server's half a server Script from the server's start, the client's half a job in the client; script identity 2; Workspace.SignalBehavior Deferred; the place with StarterPlayer's script folders and TextChatService's configurations, as Studio makes them; the clients running their core scripts)
+# captured: 2026-12-12
+client: warm true
+client: plain: played Animation1 676; playing 1 Animation1 676
+client: no FaceControls: stopped, destroyed; playing 0
+client: FaceControls renamed: played Animation1 676; playing 1 Animation1 676
+client: FaceControls in UpperTorso: stopped, destroyed; playing 0
+client: Folder FaceControls: nothing; playing 0
+client: no mood: nothing; playing 0
+client: empty mood: nothing; playing 0
+client: mood's Animation in a Folder: nothing; playing 0
+client: two Animations: played Animation1 676; playing 1 Animation1 676
+client: empty id: stopped, destroyed; playing 0
+client: empty id, after: played Animation1 666; playing 1 Animation1 666
+client: no Animator: stopped, destroyed; playing 0
+client: no Animator, after: played Animation1 676; playing 1 Animation1 676
+client: Animate a Folder: stopped, destroyed, played Animation1 676; playing 1 Animation1 676
+client: no Animate: stopped, destroyed; playing 0
+client: Humanoid renamed: played Animation1 676; playing 1 Animation1 676
+client: MoodsEnabled in the character: stopped, destroyed, played Animation1 676; playing 1 Animation1 676
+client: FaceControls comes: stopped, destroyed; playing 0
+client: FaceControls comes, after: played Animation1 676; playing 1 Animation1 676
+client: mood comes: stopped, destroyed; playing 0
+client: mood comes, after: played Animation1 676; playing 1 Animation1 676
+client: the Animation comes: stopped, destroyed; playing 0
+client: the Animation comes, after: played Animation1 676; playing 1 Animation1 676
+client: Animate comes: stopped, destroyed; playing 0
+client: Animate comes, after: played Animation1 676; playing 1 Animation1 676
+client: the Humanoid comes: stopped, destroyed; playing 0
+client: the Humanoid comes, after: nothing; playing 0
+client: id changed: played Animation1 676; playing 1 Animation1 676
+client: id changed, after: stopped, destroyed, played Animation1 666; playing 1 Animation1 666
+client: id emptied: stopped, destroyed, played Animation1 676; playing 1 Animation1 676
+client: id emptied, after: stopped, destroyed; playing 0
+client: Animation renamed: played Animation1 676; playing 1 Animation1 676
+client: Animation renamed, after: stopped, destroyed, played Other 676; playing 1 Other 676
+client: Animation replaced: stopped, destroyed, played Animation1 676; playing 1 Animation1 676
+client: Animation replaced, after: stopped, destroyed, played New 666, played New 666; playing 1 New 666
+client: Animation destroyed: stopped, destroyed, played Animation1 676; playing 1 Animation1 676
+client: Animation destroyed, after: stopped, destroyed, played Animation1 676; playing 1 Animation1 676
+client: Animation added: stopped, destroyed, played Animation1 676; playing 1 Animation1 676
+client: Animation added, after: stopped, destroyed, played Second 666; playing 1 Second 666
+client: Folder added: stopped, destroyed, played Animation1 676; playing 1 Animation1 676
+client: Folder added, after: nothing; playing 1 Animation1 676
+client: mood renamed: stopped, destroyed, played Animation1 676; playing 1 Animation1 676
+client: mood renamed, after: nothing; playing 1 Animation1 676
+client: mood's Value: stopped, destroyed, played Animation1 676; playing 1 Animation1 676
+client: mood's Value, after: nothing; playing 1 Animation1 676
+client: mood destroyed: stopped, destroyed, played Animation1 676; playing 1 Animation1 676
+client: mood destroyed, after: stopped, destroyed; playing 0
+client: Animate destroyed: played Animation1 676; playing 1 Animation1 676
+client: Animate destroyed, after: stopped, destroyed, played Animation1 676; playing 1 Animation1 676
+client: Animate taken out: stopped, destroyed, played Animation1 676; playing 1 Animation1 676
+client: Animate taken out, after: nothing; playing 1 Animation1 676
+client: FaceControls destroyed: stopped, destroyed, played Animation1 676; playing 1 Animation1 676
+client: FaceControls destroyed, after: nothing; playing 1 Animation1 676
+client: Head taken out: stopped, destroyed, played Animation1 676; playing 1 Animation1 676
+client: Head taken out, after: stopped, destroyed; playing 0
+client: Animator replaced: played Animation1 676; playing 1 Animation1 676
+client: Animator replaced, after: played Animation1 676; playing 1 Animation1 676
+client: dead: stopped, destroyed, played Animation1 676; playing 1 Animation1 676
+client: dead, after: nothing; playing 1 Animation1 676
+client: moved out of the Workspace: stopped, destroyed, played Animation1 676; playing 1 Animation1 676
+client: moved out of the Workspace, after: nothing; playing 1 Animation1 676
+client: client: id changed: stopped, destroyed, played Animation1 676; playing 1 Animation1 676
+client: client: id changed, after: stopped, destroyed, played Animation1 666; playing 1 Animation1 666
+client: client: mood out and in: stopped, destroyed, played Animation1 676; playing 1 Animation1 676
+client: client: mood out and in, after: stopped, destroyed, played Animation1 676; playing 1 Animation1 676
+client: client: Animation out and in: stopped, destroyed, played Animation1 676; playing 1 Animation1 676
+client: client: Animation out and in, after: stopped, destroyed, played Animation1 676, stopped, destroyed, played Animation1 676; playing 1 Animation1 676
+client: client: Animate out and in: stopped, destroyed, played Animation1 676; playing 1 Animation1 676
+client: client: Animate out and in, after: stopped, destroyed, played Animation1 676; playing 1 Animation1 676
+client: client: Animate destroyed: stopped, destroyed, played Animation1 676; playing 1 Animation1 676
+client: client: Animate destroyed, after: stopped, destroyed; playing 0
+client: client: every track stopped: played Animation1 676; playing 1 Animation1 676
+client: client: every track stopped, after: stopped; playing 0
+client: client: stopped, then id changed: destroyed, played Animation1 676; playing 1 Animation1 676
+client: client: stopped, then id changed, after: stopped, destroyed, played Animation1 666; playing 1 Animation1 666
+client: MoodsEnabled comes: stopped, destroyed, played Animation1 676; playing 1 Animation1 676
+client: MoodsEnabled comes, after: nothing; playing 1 Animation1 676
+client: plain after MoodsEnabled: stopped, destroyed; playing 0
+client: id changed after MoodsEnabled: nothing; playing 0
+client: id changed after MoodsEnabled, after: nothing; playing 0

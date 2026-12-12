@@ -507,6 +507,10 @@ pub(crate) fn set_character(state: &mut State, reflection: &Reflection, hooks: &
     // (a client's character sounds come and go with the Character: world/character_sounds.rs)
     if !state.collection.departures.server {
         crate::world::character_sounds::changed(state);
+        // (and the client's own character's mood track: world/character_mood.rs)
+        if crate::scripts::world_of(state).1 == Some(player) {
+            crate::world::character_mood::changed(state);
+        }
         // (and its camera takes its own character: world/camera.rs)
         if let Some(added) = added
             && crate::scripts::world_of(state).1 == Some(player)
@@ -788,7 +792,9 @@ pub(crate) fn network_step(lua: &Lua, engine: &Rc<Engine>) -> LuaResult<()> {
         super::starting::end_own_connection(lua, engine);
     }
     // (a client's character sounds, after what came in: world/character_sounds.rs)
-    crate::world::character_sounds::network_step(lua, engine)
+    crate::world::character_sounds::network_step(lua, engine)?;
+    // (and its own character's mood track: world/character_mood.rs)
+    crate::world::character_mood::network_step(lua, engine)
 }
 
 fn close_connections(lua: &Lua, engine: &Rc<Engine>) -> LuaResult<()> {

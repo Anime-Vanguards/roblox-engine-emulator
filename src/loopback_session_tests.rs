@@ -850,8 +850,15 @@ local function Swing(Rig)
 	Attack.AnimationId = "rbxassetid://77001"
 	Rig.Humanoid:WaitForChild("Animator", 2):LoadAnimation(Attack):Play(0)
 end
+-- (the attack's: B's client plays its own character's mood too, world/character_mood.rs)
 local function Tracks(Rig)
-	return #Rig.Humanoid:WaitForChild("Animator", 2):GetPlayingAnimationTracks()
+	local Count = 0
+	for _, Track in Rig.Humanoid:WaitForChild("Animator", 2):GetPlayingAnimationTracks() do
+		if Track.Animation.AnimationId == "rbxassetid://77001" then
+			Count += 1
+		end
+	end
+	return Count
 end
 return {
 	Server = function()
@@ -882,7 +889,7 @@ return {
     std::fs::create_dir_all(&empty).unwrap();
     let out = dir.join("out");
     let words: Vec<String> = [
-        "--harness", &harness.to_string_lossy(), "--roots", &empty.to_string_lossy(), "--seconds", "3", "--run-context", "loopback", "--out", &out.to_string_lossy(),
+        "--harness", &harness.to_string_lossy(), "--roots", &empty.to_string_lossy(), "--seconds", "3", "--run-context", "loopback", "--offline", "--out", &out.to_string_lossy(),
         "--animations", &animations.to_string_lossy(), "--client-profile", r#"[{"identity":{"userId":1,"name":"A"}},{"identity":{"userId":2,"name":"B"}}]"#, "--record-side", "client:1",
     ]
     .iter()

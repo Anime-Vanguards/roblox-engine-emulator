@@ -1009,6 +1009,8 @@ pub struct State {
     pub humanoids: world::humanoid::Humanoids,
     /// Sounds' loads and playback (world/sound.rs)
     pub sounds: world::sound::Sounds,
+    /// A client's own character's mood track (world/character_mood.rs; none until its Character changes)
+    pub(crate) mood: Option<Box<world::character_mood::Mood>>,
     /// The Terrain's voxels (world::terrain)
     pub terrain: world::terrain::Voxels,
     /// The spatial queries' indexes: each world's parts in a grid of its own (world::broadphase)
@@ -1431,6 +1433,7 @@ impl Engine {
                 cameras: Default::default(),
                 humanoids: Default::default(),
                 sounds: Default::default(),
+                mood: None,
                 terrain: Default::default(),
                 spatial: Default::default(),
                 localization: Default::default(),

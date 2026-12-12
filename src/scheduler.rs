@@ -3319,6 +3319,8 @@ fn heartbeat_handlers(lua: &Lua, engine: &Rc<Engine>, delta: f64) -> LuaResult<(
     flush_deferred(lua, engine)?;
     // (Heartbeat's parallel point, before the log's delivery: lua/actors.rs)
     super::lua::actors::parallel_point(lua, engine)?;
+    // (what the frame's scripts changed of a client's own character's mood: world/character_mood.rs)
+    crate::world::character_mood::frame_end(lua, engine);
     let point = engine.state.borrow_mut().sched.heartbeat_point.take();
     drop(point);
     // (a playing client's lines wait for its render step: `render`)

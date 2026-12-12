@@ -11,7 +11,7 @@ static DIRS: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0)
 
 /// Records harness `source` for `seconds` in a scratch repository whose roots hold `files` (path under the roots, text), offline,
 /// `extra` words after; returns events.json.
-fn record(name: &str, source: &str, files: &[(&str, &str)], seconds: f64, extra: &[&str]) -> Json {
+pub(crate) fn record(name: &str, source: &str, files: &[(&str, &str)], seconds: f64, extra: &[&str]) -> Json {
     let unique = DIRS.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
     let nanos = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_nanos();
     let dir: PathBuf = std::env::temp_dir().join(format!("r-engine-character-sounds-{name}-{}-{nanos}-{unique}", std::process::id()));
@@ -41,12 +41,12 @@ fn record(name: &str, source: &str, files: &[(&str, &str)], seconds: f64, extra:
 }
 
 /// The run's printed lines, in order
-fn printed(events: &Json) -> Vec<String> {
+pub(crate) fn printed(events: &Json) -> Vec<String> {
     events["output"].as_array().unwrap().iter().filter(|line| line["kind"] == "print").map(|line| line["message"].as_str().unwrap().to_string()).collect()
 }
 
 /// Its lines of every kind but print (errors, warnings, missing members)
-fn others(events: &Json) -> Vec<String> {
+pub(crate) fn others(events: &Json) -> Vec<String> {
     events["output"].as_array().unwrap().iter().filter(|line| line["kind"] != "print").map(|line| format!("{}: {}", line["kind"], line["message"])).collect()
 }
 

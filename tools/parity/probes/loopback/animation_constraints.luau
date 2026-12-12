@@ -53,6 +53,8 @@ Stub.Disabled = true
 Stub.Parent = StarterPlayer:FindFirstChildOfClass("StarterCharacterScripts")
 P.meet("ready")
 Me:LoadCharacter()
+-- (nor does its client play a mood: character_mood.luau)
+Me.Character.Animate.mood:Destroy()
 local C = Me.Character
 C.HumanoidRootPart.Anchored = true
 C.Archivable = true

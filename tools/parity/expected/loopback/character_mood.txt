@@ -1,0 +1,21 @@
+# engine: Roblox Studio 0.749.0.7491426, a headless play session of one server and 2 clients (each running the client's half, users 1 to 2 joined in that order) in processes of their own (the server's half a server Script from the server's start, the client's half a job in the client; script identity 2; Workspace.SignalBehavior Deferred; the place with StarterPlayer's script folders and TextChatService's configurations, as Studio makes them; the clients running their core scripts)
+# captured: 2026-12-12
+server: player 1 1: Animation priority Core looped false speed 1.000 target 1.000 weight 1.000 length 0.000 in nil
+server: player 2 1: Animation priority Core looped false speed 1.000 target 1.000 weight 1.000 length 0.000 in nil
+server: npc 0
+client1: first: character 1 added, mood tracks 0
+client1: first: 1 played Animation1, playing true, weight 0.000, 0.1 s after the character: true
+client1: player 1 1: Animation1 priority Core looped false speed 1.000 target 1.000 weight 1.000 length 0.000 in mood
+client1: player 2 1: Animation priority Core looped false speed 1.000 target 1.000 weight 1.000 length 0.000 in nil
+client1: npc 0
+client1: second: character 2 added, mood tracks 0
+client1: second: 1 stopped
+client1: second: 1 destroyed
+client1: second: 2 played Animation1, playing true, weight 0.000, 0.1 s after the character: true
+client1: unset: 2 stopped
+client1: unset: 2 destroyed
+client2: first: character 1 added, mood tracks 0
+client2: first: 1 played Animation1, playing true, weight 0.000, 0.1 s after the character: true
+client2: player 1 1: Animation priority Core looped false speed 1.000 target 1.000 weight 1.000 length 0.000 in nil
+client2: player 2 1: Animation1 priority Core looped false speed 1.000 target 1.000 weight 1.000 length 0.000 in mood
+client2: npc 0

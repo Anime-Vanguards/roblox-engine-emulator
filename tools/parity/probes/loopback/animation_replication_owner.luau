@@ -306,6 +306,8 @@ Ps[1]:LoadCharacter()
 Ps[2]:LoadCharacter()
 for Number, Player in Ps do
 	Player.Character.Name = "C" .. Number
+	-- (its client plays no mood beside the probe's tracks: character_mood.luau)
+	Player.Character.Animate.mood:Destroy()
 	Player.Character.HumanoidRootPart.Anchored = true
 	Player.Character:PivotTo(CFrame.new(Number * 10, 60, 30))
 end

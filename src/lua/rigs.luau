@@ -84,6 +84,17 @@ local function AnimateValues(Animate, List)
 	end
 end
 
+-- What a server puts into an R15 character's own Animate (StarterCharacterScripts'): the default mood in place of any it holds
+-- (measured, a 0.747 and a 0.749 server: loopback/character_own_animate.luau)
+function Rigs.Mood(Animate)
+	for _, Child in Animate:GetChildren() do
+		if Child.Name == "mood" then
+			Child:Destroy()
+		end
+	end
+	AnimateValues(Animate, { R15_ANIMATIONS[#R15_ANIMATIONS] })
+end
+
 local AnimateTemplates = {}
 function Rigs.Animate(Rigged6)
 	local Key = if Rigged6 then "R6" else "R15"

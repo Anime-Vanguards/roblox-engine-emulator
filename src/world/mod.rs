@@ -22,6 +22,7 @@ pub mod aero;
 mod box_cast;
 pub mod broadphase;
 pub mod camera;
+pub(crate) mod character_mood;
 pub(crate) mod character_sounds;
 mod convex;
 mod camera_fov;

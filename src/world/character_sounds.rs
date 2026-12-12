@@ -56,7 +56,7 @@ use crate::{
 
 #[cfg(test)]
 #[path = "character_sounds_tests.rs"]
-mod tests;
+pub(crate) mod tests;
 
 /// Enum.HumanoidStateType's values the rules read (world/humanoid.rs keeps the same)
 const FALLING_DOWN: u8 = 0;

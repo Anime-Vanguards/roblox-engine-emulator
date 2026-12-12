@@ -522,7 +522,7 @@ fn load_track(engine: &Rc<Engine>, shared: &Shared, names: &Names, animator: Ins
     let clip = match source::resolve(engine, &uri) {
         Ok(clip) => clip,
         Err(error) => {
-            if source::first_failure(engine, &uri) {
+            if !source::reads_without_clip(&uri) && source::first_failure(engine, &uri) {
                 engine.warn(format!("Failed to load animation {uri}: {error} (its tracks play without keyframes)"));
             }
             None
@@ -602,6 +602,42 @@ fn load_track(engine: &Rc<Engine>, shared: &Shared, names: &Names, animator: Ins
         stored_playing: false,
     });
     Ok(track)
+}
+
+/// A new track of `animator` for `animation` that the engine plays itself in a client script's place (world/character_mood.rs), its
+/// Priority written Core; None where LoadAnimation raises.
+pub(crate) fn load_engine_track(engine: &Rc<Engine>, animator: InstanceId, animation: InstanceId) -> Option<InstanceId> {
+    let (shared, names) = engine.extension::<AnimationExtension>()?.state.borrow().clone()?;
+    let track = load_track(engine, &shared, &names, animator, animation, Relay::Own).ok()?;
+    if let Some(core) = names.priority_item(clip::PRIORITY_CORE) {
+        write_flag(engine, &shared, &names, track, names.priority, Value::EnumItem(core));
+    }
+    Some(track)
+}
+
+/// AnimationTrack:Play() of an engine's track ([`load_engine_track`])
+pub(crate) fn play_engine_track(engine: &Rc<Engine>, track: InstanceId) {
+    let Some((shared, names)) = engine.extension::<AnimationExtension>().and_then(|found| found.state.borrow().clone()) else { return };
+    play(engine, &shared, &names, track, DEFAULT_FADE, 1.0, 1.0);
+}
+
+/// Its AnimationTrack:Stop()
+pub(crate) fn stop_engine_track(engine: &Rc<Engine>, track: InstanceId) {
+    let Some((shared, names)) = engine.extension::<AnimationExtension>().and_then(|found| found.state.borrow().clone()) else { return };
+    stop(engine, &shared, &names, track, DEFAULT_FADE);
+}
+
+/// Lets an engine's track go as it is: stepped no more, IsPlaying and its values as they were, no event (what a client's track of a
+/// destroyed Animator does: world/character_mood.rs).
+pub(crate) fn let_go_engine_track(engine: &Rc<Engine>, track: InstanceId) {
+    let Some((shared, _)) = engine.extension::<AnimationExtension>().and_then(|found| found.state.borrow().clone()) else { return };
+    let mut guard = shared.borrow_mut();
+    let animations = &mut *guard;
+    let Some(kept) = animations.tracks.get_mut(&track).filter(|kept| kept.active) else { return };
+    kept.active = false;
+    kept.prop_cached = false;
+    animations.active.retain(|&active| active != track);
+    engine.state.borrow_mut().dom.unpin(track);
 }
 
 fn playing_tracks(lua: &Lua, engine: &Rc<Engine>, shared: &Shared, names: &Names, owner: InstanceId) -> Result<LuaMultiValue, Flow> {
