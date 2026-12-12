@@ -26,6 +26,69 @@ pub(super) fn cholesky(a: &mut [f64], b: &mut [f64], n: usize) -> bool {
     true
 }
 
+/// In a per-body direct solve the three translation axes often have no
+/// coupling to one another or to rotation. Inspect the finished matrix so
+/// contact stiffness, distance terms and position corrections all count.
+#[derive(Clone, Copy, PartialEq)]
+pub(super) enum BodySolve { Dense, Split, Check }
+
+impl BodySolve {
+    pub fn mode() -> Self {
+        static MODE: std::sync::OnceLock<BodySolve> = std::sync::OnceLock::new();
+        crate::env_track::cached(crate::env_track::Key::R_ENGINE_NEXTGEN_WALK, &MODE, |value| match value {
+            Some("0") => Self::Dense,
+            Some("check") => Self::Check,
+            _ => Self::Split,
+        })
+    }
+
+    #[inline]
+    pub fn solve(self, matrix: &mut [f64], rhs: &mut [f64]) {
+        if self != Self::Dense && let Some(step) = split_body(matrix, rhs) {
+            if self == Self::Check {
+                assert!(cholesky(matrix, rhs, 6));
+                for (i, &x) in step.iter().enumerate() {
+                    assert_eq!(x.to_bits(), rhs[i].to_bits(), "body delta {i}");
+                }
+            }
+            rhs.copy_from_slice(&step);
+        } else if !cholesky(matrix, rhs, 6) {
+            rhs.fill(0.0);
+        }
+    }
+}
+
+#[inline]
+fn split_body(a: &[f64], rhs: &[f64]) -> Option<[f64; 6]> {
+    // Only the lower triangle is read by factor. The opposite triangle may
+    // differ by one ulp in a rotated inertia tensor.
+    if a[6] != 0.0 || a[12] != 0.0 || a[13] != 0.0
+        || a[18..21] != [0.0; 3] || a[24..27] != [0.0; 3] || a[30..33] != [0.0; 3] { return None; }
+    let diag = [a[0], a[7], a[14]];
+    if diag.iter().any(|&d| d <= 0.0 || !d.is_finite()) { return None; }
+    let root = diag.map(f64::sqrt);
+    let mut x = [0.0; 6];
+    x.copy_from_slice(rhs);
+    // Keep the two divisions by sqrt(d) and the zero products visited by
+    // substitute. Subtracting zero times a negative number can change -0.
+    for i in 0..3 {
+        for k in 0..i { x[i] -= 0.0 * x[k]; }
+        x[i] /= root[i];
+    }
+    for i in 3..6 {
+        for k in 0..3 { x[i] -= 0.0 * x[k]; }
+    }
+    let mut angular = [a[21], 0.0, 0.0, a[27], a[28], 0.0, a[33], a[34], a[35]];
+    if !cholesky(&mut angular, &mut x[3..], 3) { return None; }
+    for i in (0..3).rev() {
+        for k in i+1..6 { x[i] -= 0.0 * x[k]; }
+        x[i] /= root[i];
+    }
+    // Replay the untouched block if the dense substitution could propagate
+    // an infinity or NaN through an otherwise zero coupling.
+    x.iter().all(|v| v.is_finite()).then_some(x)
+}
+
 /// Factor `a` in place into its Cholesky factor L (lower triangle); false when it is not positive definite.
 fn factor(a: &mut [f64], n: usize) -> bool {
     for j in 0..n {
@@ -166,6 +229,65 @@ fn dot(a: &[f64], b: &[f64]) -> f64 {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn diagonal(values: [f64; 6]) -> [f64; 36] {
+        let mut a = [0.0; 36];
+        for i in 0..6 { a[7 * i] = values[i]; }
+        a
+    }
+
+    #[test]
+    fn walking_batch_only_splits_a_separate_linear_diagonal() {
+        let mut a = diagonal([2.0; 6]);
+        a[27] = 0.125;
+        a[33] = -0.75;
+        a[34] = 0.4;
+        let rhs = [-0.0, 0.5, -0.75, -0.0, 0.5, 0.75];
+        assert!(split_body(&a, &rhs).is_some());
+        for i in [6, 12, 13, 18, 19, 20, 24, 25, 26, 30, 31, 32] {
+            let mut coupled = a;
+            coupled[i] = f64::EPSILON;
+            assert!(split_body(&coupled, &rhs).is_none());
+        }
+        let mut actual = rhs;
+        BodySolve::Check.solve(&mut a, &mut actual);
+    }
+
+    #[test]
+    fn walking_batch_nonfinite_rhs_uses_the_original_six_components() {
+        for i in 0..6 {
+            let mut rhs = [1.0; 6];
+            rhs[i] = f64::INFINITY;
+            let mut a = diagonal([1.0; 6]);
+            assert!(split_body(&a, &rhs).is_none());
+            let mut reference = rhs;
+            let mut dense = a;
+            assert!(cholesky(&mut dense, &mut reference, 6));
+            BodySolve::Split.solve(&mut a, &mut rhs);
+            assert_eq!(rhs.map(f64::to_bits), reference.map(f64::to_bits));
+        }
+    }
+
+    #[test]
+    fn walking_batch_failed_pivot_only_zeros_its_own_body_in_a_rowless_group() {
+        use super::super::{Blocks, Local, NextGen};
+        let identity = [1.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 1.0];
+        let mut local = Local {
+            id: vec![0, 1, 2], m: vec![1.0; 3], inv_m: vec![1.0; 3],
+            inertia: vec![identity; 3], inv_inertia: vec![identity; 3],
+            v: vec![[0.0; 6]; 3], vt: vec![[1.0; 6], [2.0; 6], [3.0; 6]], ..Local::default()
+        };
+        let mut blocks = Blocks::default();
+        for angular in [false, true] {
+            local.m[1] = if angular { 1.0 } else { 0.0 };
+            local.inertia[1][8] = if angular { 0.0 } else { 1.0 };
+            blocks.prepare(&local, &[], 3);
+            let mut delta = Vec::new();
+            NextGen::newton(&local, &mut [], &[], &mut Vec::new(), &mut delta, &mut Vec::new(), &mut Vec::new(),
+                &mut Pcr::default(), &mut blocks, 3, 0, &[], 1.0, &[]);
+            assert_eq!(delta, [[1.0; 6], [0.0; 6], [3.0; 6]].concat());
+        }
+    }
 
     #[test]
     fn nextgen_backtracking_discards_an_unresolvable_direction() {

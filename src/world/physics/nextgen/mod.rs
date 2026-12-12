@@ -1991,7 +1991,9 @@ impl NextGen {
             for (l, g) in extra {
                 for (c, g) in g.iter().enumerate() { dense[(6 * l + c) * dof + 6 * l + c] += g; }
             }
-            if !linear::cholesky(dense, delta, dof) { delta.fill(0.0); }
+            if n == 1 {
+                linear::BodySolve::mode().solve(dense, delta);
+            } else if !linear::cholesky(dense, delta, dof) { delta.fill(0.0); }
             return (0, 0.0, gradient);
         }
         // Block-sparse Hessian: one 6x6 block per body and per coupled pair, assembled once per Newton step, so each PCR
@@ -2012,12 +2014,13 @@ impl NextGen {
         if blocks.pairs.is_empty() {
             // No row couples two solved bodies: Roblox switches to its per-body direct solve (Direct_BlockDiagonal)
             // whatever the group's size (NEXTGEN-MEASURE round 4; CORE s33 g2_fast120).
+            let method = linear::BodySolve::mode();
             for l in 0..n {
                 dense.clear();
                 dense.extend_from_slice(&blocks.diag[l]);
                 let x = &mut delta[6 * l..6 * l + 6];
                 x.copy_from_slice(&rhs[6 * l..6 * l + 6]);
-                if !linear::cholesky(dense, x, 6) { x.fill(0.0); }
+                method.solve(dense, x);
             }
             return (0, 0.0, gradient);
         }
