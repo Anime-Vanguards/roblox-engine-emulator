@@ -1082,7 +1082,8 @@ pub(in crate::world) fn install(engine: &Rc<Engine>) -> Option<Handle> {
     let hip_height = engine.reflection.name_id("HipHeight");
     let cache = controls.clone();
     let watched = properties.clone();
-    engine.hooks.borrow_mut().add_property_hook_for(&properties, Box::new(move |state, id, name| {
+    // Both rig observers reject quiet writes.
+    engine.hooks.borrow_mut().add_non_motion_hook(&properties, Box::new(move |state, id, name| {
         if state.quiet_write || !watched.contains(&name) { return; }
         let mut drivers = cache.borrow_mut();
         if name == gravity {
@@ -1109,7 +1110,8 @@ pub(in crate::world) fn install(engine: &Rc<Engine>) -> Option<Handle> {
     let watched: Vec<_> = ["Name", "Size", "CollisionGroup", "CollisionGroupId"]
         .iter().filter_map(|s| reflection.name_id(s)).collect();
     let property_names = watched.clone();
-    engine.hooks.borrow_mut().add_property_hook_for(&watched, Box::new(move |state, id, name| {
+    // A quiet write never invalidates the rig holder.
+    engine.hooks.borrow_mut().add_non_motion_hook(&watched, Box::new(move |state, id, name| {
         if !state.quiet_write && property_names.contains(&name)
             && let Some(obj) = state.dom.get(id) && reflection.class(obj.class).is_a(part) {
             cache.borrow_mut().invalidate_holder(state, obj.parent);

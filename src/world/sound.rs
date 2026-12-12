@@ -1966,7 +1966,8 @@ pub(super) fn install(engine: &Rc<Engine>) {
         names.volume, names.looped, names.regions_enabled, names.playback_region, names.loop_region, names.sound_group,
     ];
     let (n, weak) = (names.clone(), Rc::downgrade(engine));
-    hooks.add_property_hook_for(&watched, Box::new(move |state, id, name| {
+    // A moving BasePart cannot be a Sound.
+    hooks.add_non_motion_hook(&watched, Box::new(move |state, id, name| {
         let inst = state.dom.at(id);
         if inst.class != sound || state.sounds.writing {
             return;

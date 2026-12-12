@@ -1009,7 +1009,8 @@ pub(super) fn install(engine: &Rc<Engine>) {
     let wake = handle.clone();
     let names = watched.clone();
     let reflection = engine.reflection.clone();
-    hooks.add_property_hook_for(&watched, Box::new(move |state, id, name| {
+    // No controller can wake while simulate holds the scene.
+    hooks.add_non_motion_hook(&watched, Box::new(move |state, id, name| {
         if state.physics.is_none() || !names.contains(&name) { return; }
         let Some(obj) = state.dom.get(id) else { return };
         let controllers = wake.borrow();

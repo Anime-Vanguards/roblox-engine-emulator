@@ -2301,6 +2301,18 @@ fn publish_motion<const INVALID_ROTATION: bool>(state: &mut State, reflection: &
     let moves = INVALID_ROTATION || moved != Vec3::ZERO || turn != Quat::IDENTITY;
     state.gravity.stepping = true;
     state.quiet_write = true;
+    // simulate owns the scene through writeback. Without its installed
+    // Humanoid controller (including simple flight), keep ordinary dispatch.
+    // The local mode cannot escape this call, even on an early exit.
+    use crate::MotionHooks;
+    static MODE: std::sync::OnceLock<MotionHooks> = std::sync::OnceLock::new();
+    let mode = if state.physics.is_none() && state.humanoids.control.is_some() {
+        crate::env_track::cached(crate::env_track::Key::R_ENGINE_MOTION_HOOKS, &MODE, |value| match value {
+            Some("0") => MotionHooks::All,
+            Some("check") => MotionHooks::Check,
+            _ => MotionHooks::Filtered,
+        })
+    } else { MotionHooks::All };
     let hook_cf = hooks.has_active_property_hooks(state, setup.cframe);
     let hook_vel = hooks.has_active_property_hooks(state, setup.velocity);
     let hook_al = setup.assembly_linear.is_some_and(|name| hooks.has_active_property_hooks(state, name));
@@ -2351,19 +2363,19 @@ fn publish_motion<const INVALID_ROTATION: bool>(state: &mut State, reflection: &
         }
         if any_hooks && mask != 0 {
             if hook_cf && mask & crate::dom::MOTION_CFRAME != 0 {
-                hooks.run_property_changed(state, other, setup.cframe);
+                hooks.publish_property(state, other, setup.cframe, mode);
             }
             if hook_vel && mask & crate::dom::MOTION_VELOCITY != 0 {
-                hooks.run_property_changed(state, other, setup.velocity);
+                hooks.publish_property(state, other, setup.velocity, mode);
             }
             if hook_al && mask & crate::dom::MOTION_ASSEMBLY_LINEAR != 0 && let Some(name) = setup.assembly_linear {
-                hooks.run_property_changed(state, other, name);
+                hooks.publish_property(state, other, name, mode);
             }
             if hook_aa && mask & crate::dom::MOTION_ASSEMBLY_ANGULAR != 0 && let Some(name) = setup.assembly_angular {
-                hooks.run_property_changed(state, other, name);
+                hooks.publish_property(state, other, name, mode);
             }
             if hook_rv && mask & crate::dom::MOTION_ROT_VELOCITY != 0 && let Some(name) = setup.rot_velocity {
-                hooks.run_property_changed(state, other, name);
+                hooks.publish_property(state, other, name, mode);
             }
         }
         if cache && moves && state.gravity.repeat_move(other, velocity, linear, omega) { continue; }

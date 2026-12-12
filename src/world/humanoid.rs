@@ -1328,7 +1328,8 @@ pub(super) fn install(engine: &Rc<Engine>) {
     let mut hooks = engine.hooks.borrow_mut();
     let edit = engine.options.edit_mode();
     let watched = [names.cframe, K::Health as NameId, K::MaxHealth as NameId, K::WalkToPoint as NameId, names.jump];
-    hooks.add_property_hook_for(&watched, Box::new(move |state, id, name| property_changed(state, &reflection, &names, id, name, edit)));
+    // Quiet CFrame writes cannot end MoveTo. Velocity names are ignored.
+    hooks.add_non_motion_hook(&watched, Box::new(move |state, id, name| property_changed(state, &reflection, &names, id, name, edit)));
     hooks.instance_freed.push(Box::new(|state, id| {
         release_controller(state, id);
         let humanoids = &mut state.humanoids;

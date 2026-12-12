@@ -362,7 +362,8 @@ pub(super) fn install(engine: &Rc<Engine>) -> Option<Movers> {
     let group = movers.clone();
     let names = movers.borrow().layout.keys.inputs();
     let watched = names.clone();
-    hooks.add_property_hook_for(&names, Box::new(move |state, id, name| {
+    // The registry returns immediately while simulate holds the scene.
+    hooks.add_non_motion_hook(&names, Box::new(move |state, id, name| {
         if state.physics.is_none() { return; }
         let Some(obj) = state.dom.get(id) else { return };
         let mut registry = group.borrow_mut();

@@ -42,7 +42,8 @@ pub(super) fn install(engine: &Rc<Engine>) {
         reflection.name_id("Name"), reflection.name_id("AutomaticScalingEnabled"), reflection.name_id("RigType"),
     ) else { return };
     let mut hooks = engine.hooks.borrow_mut();
-    hooks.add_property_hook_for(&[value, name, enabled, rig_type], Box::new(move |state, id, prop| {
+    // Only scale settings, Name and Value can queue a resize.
+    hooks.add_non_motion_hook(&[value, name, enabled, rig_type], Box::new(move |state, id, prop| {
         let Some(obj) = state.dom.get(id) else { return };
         if obj.class == humanoid && (prop == enabled || prop == rig_type) && state.dom.find_child(id, b"BodyHeightScale").is_some() {
             state.humanoids.scales.add(id, false);

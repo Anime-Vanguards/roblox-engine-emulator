@@ -1046,11 +1046,22 @@ type ParentHook = Box<dyn Fn(&mut State, InstanceId, Option<InstanceId>, Option<
 type InstanceHook = Box<dyn Fn(&mut State, InstanceId)>;
 type WorldEventHook = Box<dyn Fn(&mut State, &world::WorldEvent)>;
 
+#[derive(Clone, Copy, PartialEq)]
+pub(crate) enum MotionHooks {
+    All,
+    Filtered,
+    Check,
+}
+
 /// Rust-side hooks (the Luau runtime's InstanceModule.Hooks that engine subsystems install).
 pub struct Hooks {
     /// Built-in hooks watching fixed property names (registered via [`Self::add_property_hook_for`]),
     /// dispatched in registration order before [`Self::property_changed`].
     property_named: Vec<PropertyHook>,
+    // Built-ins that didn't fit in the table still receive *every* write, in
+    // order, before the first general observer. Some rely on that behavior.
+    overflow: Vec<PropertyHook>,
+    motion_observers: Vec<usize>,
     property_keys: [u32; NAMED_PROPERTY_SLOTS],
     property_masks: [u32; NAMED_PROPERTY_SLOTS],
     property_used: u8,
@@ -1092,6 +1103,8 @@ impl Default for Hooks {
     fn default() -> Self {
         Hooks {
             property_named: Vec::new(),
+            overflow: Vec::new(),
+            motion_observers: Vec::new(),
             property_keys: [EMPTY_PROPERTY_NAME; NAMED_PROPERTY_SLOTS],
             property_masks: [0; NAMED_PROPERTY_SLOTS],
             property_used: 0,
@@ -1114,19 +1127,28 @@ impl Default for Hooks {
 }
 
 impl Hooks {
-    /// Registers a `property_changed` hook that only reacts to `names`. When no unkeyed hook has been
-    /// pushed yet and table capacity allows, stores it in the inline `NameId -> mask` dispatch table so
-    /// writes to unrelated properties make zero indirect calls; otherwise falls back to `property_changed`
-    /// to preserve exact registration order.
-    #[allow(clippy::type_complexity)]
-    pub(crate) fn add_property_hook_for(&mut self, names: &[NameId], hook: Box<dyn Fn(&mut State, InstanceId, NameId)>) {
-        if !self.property_changed.is_empty() || self.property_named.len() >= 32 || names.contains(&EMPTY_PROPERTY_NAME) {
+    /// Keep a full table or a previous general observer from changing registration order.
+    pub(crate) fn add_property_hook_for(&mut self, names: &[NameId], hook: PropertyHook) {
+        self.register_property_hook(names, hook, true);
+    }
+
+    /// The callback also rejects part motion during quiet physics writeback.
+    /// This promise only affects overflow dispatch. In particular it never
+    /// filters a normal script write by the list of registered names.
+    pub(crate) fn add_non_motion_hook(&mut self, names: &[NameId], hook: PropertyHook) {
+        self.register_property_hook(names, hook, false);
+    }
+
+    fn register_property_hook(&mut self, names: &[NameId], hook: PropertyHook, observes_motion: bool) {
+        if !self.property_changed.is_empty() {
             self.property_changed.push(hook);
             return;
         }
-        // Check worst-case load factor before mutating the table (keep <= 75% full for O(1) probes).
-        if usize::from(self.property_used) + names.len() > (NAMED_PROPERTY_SLOTS * 3) / 4 {
-            self.property_changed.push(hook);
+        // Keep the original worst-case 75% load cutoff, even for duplicate names.
+        if !self.overflow.is_empty() || self.property_named.len() >= 32 || names.contains(&EMPTY_PROPERTY_NAME)
+            || usize::from(self.property_used) + names.len() > (NAMED_PROPERTY_SLOTS * 3) / 4 {
+            if observes_motion { self.motion_observers.push(self.overflow.len()); }
+            self.overflow.push(hook);
             return;
         }
         let bit = 1u32 << self.property_named.len();
@@ -1222,7 +1244,7 @@ impl Hooks {
 
     #[inline]
     pub(crate) fn has_unkeyed_property_hooks(&self) -> bool {
-        !self.property_changed.is_empty()
+        !self.overflow.is_empty() || !self.property_changed.is_empty()
     }
 
     #[inline]
@@ -1250,20 +1272,48 @@ impl Hooks {
 
     #[inline]
     pub(crate) fn has_active_property_hooks(&self, state: &State, name: NameId) -> bool {
-        !self.property_changed.is_empty() || self.active_property_mask(state, name) != 0
+        self.has_unkeyed_property_hooks() || self.active_property_mask(state, name) != 0
     }
 
     #[inline]
     pub(crate) fn run_property_changed(&self, state: &mut State, id: InstanceId, name: NameId) {
+        self.run_named_hooks(state, id, name);
+        for hook in &self.overflow { hook(state, id, name); }
+        for hook in &self.property_changed { hook(state, id, name); }
+    }
+
+    #[inline]
+    fn run_named_hooks(&self, state: &mut State, id: InstanceId, name: NameId) {
         let mut mask = self.active_property_mask(state, name);
         while mask != 0 {
             let index = mask.trailing_zeros() as usize;
             mask &= mask - 1;
             (self.property_named[index])(state, id, name);
         }
-        for hook in &self.property_changed {
-            hook(state, id, name);
+    }
+
+    /// Called only by gravity::publish_motion for its five completed properties.
+    /// No state is installed on the engine, so nested writes use normal dispatch.
+    #[inline]
+    pub(crate) fn publish_property(&self, state: &mut State, id: InstanceId, name: NameId, mode: MotionHooks) {
+        if mode == MotionHooks::All || !state.quiet_write || !state.gravity.is_stepping() || state.physics.is_some() {
+            return self.run_property_changed(state, id, name);
         }
+        debug_assert!(state.physics.is_none() && state.quiet_write && state.gravity.is_stepping());
+        self.run_named_hooks(state, id, name);
+        if mode == MotionHooks::Check {
+            for (i, hook) in self.overflow.iter().enumerate() {
+                let versions = (state.dom.write_version, state.dom.structure_version);
+                hook(state, id, name);
+                if !self.motion_observers.contains(&i) {
+                    assert!(state.physics.is_none() && state.quiet_write && state.gravity.is_stepping());
+                    assert_eq!(versions, (state.dom.write_version, state.dom.structure_version), "motion hook {i}");
+                }
+            }
+        } else {
+            for &i in &self.motion_observers { self.overflow[i](state, id, name); }
+        }
+        for hook in &self.property_changed { hook(state, id, name); }
     }
 }
 
@@ -1734,6 +1784,36 @@ impl Engine {
 #[cfg(test)]
 mod hooks_tests {
     use super::*;
+
+    #[test]
+    fn walking_batch_overflow_preserves_general_observers_and_registration_order() {
+        let engine = Engine::new(Options::default()).unwrap();
+        let mut state = engine.state.borrow_mut();
+        let mut hooks = Hooks::default();
+        let log = Rc::new(RefCell::new(Vec::new()));
+        let push = |tag: u8| -> PropertyHook {
+            let log = log.clone();
+            Box::new(move |_, _, _| log.borrow_mut().push(tag))
+        };
+        let id = InstanceId { index: 0, generation: 0 };
+        hooks.add_property_hook_for(&[1], push(1));
+        // Like the mover registration, cross the table's load limit. All
+        // subsequent hooks, even those registered for another name, run on 1.
+        hooks.add_non_motion_hook(&[2; NAMED_PROPERTY_SLOTS], push(2));
+        hooks.add_property_hook_for(&[3], push(3));
+        hooks.add_non_motion_hook(&[4], push(4));
+        hooks.add_property_hook_for(&[5], push(5));
+        assert!(hooks.has_unkeyed_property_hooks());
+        assert_eq!(hooks.motion_observers, [1, 3]);
+        hooks.property_changed.push(push(6));
+        hooks.add_non_motion_hook(&[7], push(7));
+        hooks.run_property_changed(&mut state, id, 1);
+        assert_eq!(*log.borrow(), [1, 2, 3, 4, 5, 6, 7]);
+        log.borrow_mut().clear();
+        // Outside publication an opt-in cannot suppress a write.
+        hooks.publish_property(&mut state, id, 8, MotionHooks::Filtered);
+        assert_eq!(*log.borrow(), [2, 3, 4, 5, 6, 7]);
+    }
 
     #[test]
     fn named_property_hooks_preserve_registration_order() {

@@ -51,7 +51,8 @@ pub(in crate::world) fn install(engine: &Rc<Engine>) {
     for class in [n.seat, n.vehicle] { behaviors.add_method(class, sit, enter.clone()); }
     if engine.options.server() {
         let weak = Rc::downgrade(engine);
-        engine.hooks.borrow_mut().add_property_hook_for(&[n.disabled], Box::new(move |state, seat, name| {
+        // Only Disabled can dismount a seat.
+        engine.hooks.borrow_mut().add_non_motion_hook(&[n.disabled], Box::new(move |state, seat, name| {
             if name == n.disabled && state.dom.boolean(seat, name) == Some(true)
                 && state.humanoids.seats.as_ref().is_some_and(|s| s.mounted.iter().any(|m| m.seat == seat))
                 && let Some(engine) = weak.upgrade() {

@@ -46,6 +46,50 @@ fn check(context: RunContext, case: &str) {
 }
 
 #[test]
+fn walking_batch_dead_heads_still_recover_on_motion_after_detaching() {
+    // When the head is still joined the first restoration is dropped. A
+    // motion write after the neck breaks has to queue it again, including
+    // for a replacement already noncolliding when it enters the model.
+    let case = r#"
+        frames(4)
+        local old = model.Head
+        if scenario == 1 then old.CanCollide = false end
+        h.BreakJointsOnDeath = scenario ~= 2
+        h.Health = 0
+        frames(4)
+        assert(h:GetState() == Enum.HumanoidStateType.Dead)
+        local head = old
+        if scenario == 2 then
+            head.CanCollide = false
+            frames(2)
+            assert(not head.CanCollide)
+            model.Torso.Neck:Destroy()
+        elseif scenario == 3 or scenario == 4 then
+            head.CanCollide = false
+            if scenario == 4 then h:Destroy() end
+        elseif scenario == 5 then
+            old.Name = "Original"
+            head = part(model, "Head", Vector3.new(2,1,1), Vector3.new(10,4,0), false)
+        end
+        frames(3)
+        assert(head.CanCollide == (scenario ~= 4), tostring(scenario))
+    "#;
+    for solver in [PhysicsSolver::Legacy, PhysicsSolver::NextGeneration] {
+        for mode in ["0", "1", "check"] {
+            let job = crate::env_track::Job::new([("R_ENGINE_MOTION_HOOKS", Some(mode))]).unwrap();
+            let _here = crate::env_track::enter(Some(job));
+            for scenario in 1..=5 {
+                let engine = Engine::new(Options { physics: true, physics_solver: Some(solver), mode: "play".into(),
+                    run_context: RunContext::Server, local_player: false, ..Options::default() }).unwrap();
+                let lua = mlua::Lua::new();
+                lua::start(&lua, &engine).unwrap();
+                run(&lua, &engine, &format!("{RIG}\nlocal scenario = {scenario}\n{case}"));
+            }
+        }
+    }
+}
+
+#[test]
 fn intact_dead_rig_retains_zero_planar_speed_on_level_feet() {
     check(RunContext::Server, r#"
         h.BreakJointsOnDeath = false
