@@ -3107,6 +3107,14 @@ pub(super) fn part_joints(state: &mut State, reflection: &Reflection, part: Inst
         .collect()
 }
 
+/// How many joints were ever put in their parts' lists: the same count, no joint has come since.
+pub(super) fn listings(state: &mut State, reflection: &Reflection) -> u64 {
+    if let Some(setup) = setup_of(state) {
+        ensure_scanned(state, reflection, &setup);
+    }
+    state.joints.listings
+}
+
 /// Attachment:GetConstraints keeps disabled constraints and appends a reattached one (Studio 0.747 joint-membership).
 pub(super) fn naming_attachment(state: &mut State, reflection: &Reflection, attachment: InstanceId, game: InstanceId) -> Vec<InstanceId> {
     let Some(setup) = setup_of(state) else { return Vec::new() };

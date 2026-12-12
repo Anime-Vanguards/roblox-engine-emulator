@@ -93,7 +93,7 @@ fn walking_batch_dead_heads_still_recover_on_motion_after_detaching() {
 /// Studio 0.747 and 0.749 (NextGen), a server and a client: measure-humanoid/dead-head-collision, -triggers, -conditions and -edges,
 /// and limb-choice for which of several heads.
 #[test]
-fn a_corpse_gives_its_current_head_its_collision_back() {
+fn a_corpse_breaks_its_joints_and_gives_its_current_head_its_collision_back() {
     let case = r#"
         local function head(name, at)
             return part(model, name, Vector3.new(2,1,1), Vector3.new(at or 10,4,0), false)
@@ -137,6 +137,31 @@ fn a_corpse_gives_its_current_head_its_collision_back() {
             old.CanCollide = false
             frames(2)
             reads(old, true, "on the root")
+        elseif case == "joints made after" then
+            die()
+            local prop = part(workspace, "Prop", Vector3.one, torso.Position + Vector3.new(0,0,3), true)
+            local across, arm = Instance.new("WeldConstraint"), Instance.new("Weld")
+            across.Part0, across.Part1, across.Parent = torso, prop, workspace
+            arm.Part0, arm.Part1, arm.Parent = model["Left Arm"], root, root
+            frames(2)
+            assert(across.Parent == nil and arm.Parent == nil, "broken again")
+            h.BreakJointsOnDeath = false
+            across.Parent = workspace
+            frames(2)
+            assert(across.Parent == workspace, "kept with the setting off")
+            h.BreakJointsOnDeath = true
+            frames(2)
+            assert(across.Parent == nil, "broken with it on")
+        elseif case == "under the Workspace" then
+            die()
+            local other = model:Clone()
+            other.Humanoid:Destroy()
+            local a, b = part(workspace, "A", Vector3.one, Vector3.new(30,4,0), true), part(workspace, "HumanoidRootPart", Vector3.one, Vector3.new(32,4,0), true)
+            h.Parent = workspace
+            local weld = Instance.new("WeldConstraint")
+            weld.Part0, weld.Part1, weld.Parent = a, b, a
+            frames(3)
+            assert(weld.Parent == a, "a joint beside it")
         elseif case == "evaluation off" then
             die()
             h.EvaluateStateMachine = false
@@ -191,7 +216,7 @@ fn a_corpse_gives_its_current_head_its_collision_back() {
     "#;
     for solver in [PhysicsSolver::Legacy, PhysicsSolver::NextGeneration] {
         for context in [RunContext::Server, RunContext::Client] {
-            for name in ["before death", "joints kept", "no write", "joined", "evaluation off", "two heads", "nested", "came back dead", "came back living"] {
+            for name in ["before death", "joints kept", "no write", "joined", "joints made after", "under the Workspace", "evaluation off", "two heads", "nested", "came back dead", "came back living"] {
                 let engine = Engine::new(Options { physics: true, physics_solver: Some(solver), mode: "play".into(),
                     run_context: context, local_player: false, ..Options::default() }).unwrap();
                 let lua = mlua::Lua::new();

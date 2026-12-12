@@ -211,6 +211,8 @@ struct Corpse {
     head: Option<InstanceId>,
     /// A part of the model came, left or took another name since
     stale: bool,
+    /// The count of joints listed when its model's were last broken ([`joints::listings`])
+    joints: u64,
 }
 
 /// The engine's Humanoids (State.humanoids).
@@ -606,9 +608,10 @@ pub(crate) fn step(lua: &Lua, engine: &Rc<Engine>, delta: f64) -> LuaResult<()> 
     Ok(())
 }
 
-/// Each step, a Humanoid that died in the Workspace gives its head CanCollide back, with its Changed, while BreakJointsOnDeath and
-/// EvaluateStateMachine are on: joined or not, written or not, and from the step it dies in. One that came into the Workspace dead
-/// does not (Studio 0.747 and 0.749: measure-humanoid/dead-head-collision, -triggers, -conditions and -edges).
+/// Each step, a Humanoid that died in the Workspace breaks its model's joints again, those made since, and gives its head CanCollide
+/// back, with its Changed, while BreakJointsOnDeath and EvaluateStateMachine are on: the head joined or not, written or not, and
+/// from the step it dies in. One that came into the Workspace dead does neither (Studio 0.747 and 0.749:
+/// measure-humanoid/dead-head-collision, -triggers, -conditions and -edges).
 fn corpses(engine: &Rc<Engine>, names: &Names) {
     if engine.state.borrow().humanoids.corpses.is_empty() {
         return;
@@ -623,21 +626,31 @@ fn corpses(engine: &Rc<Engine>, names: &Names) {
 /// One corpse's step; whether it still is one.
 fn corpse_step(engine: &Rc<Engine>, names: &Names, corpse: &mut Corpse) -> bool {
     let reflection = &engine.reflection;
+    let (model, breaks) = {
+        let mut state = engine.state.borrow_mut();
+        let state = &mut *state;
+        if state.dom.get(corpse.id).is_none() || !state.humanoids.kept.get(&corpse.id).is_some_and(|kept| kept.placed && kept.state == DEAD) {
+            return false;
+        }
+        if state.dom.boolean(corpse.id, names.evaluate) == Some(false) || state.dom.boolean(corpse.id, names.break_joints) == Some(false) {
+            return true;
+        }
+        let model = rig_of(state, reflection, names, corpse.id);
+        let listed = joints::listings(state, reflection);
+        (model, (corpse.stale || corpse.holder != model || corpse.joints != listed) && decides_corpse(engine, state, names, corpse.id))
+    };
+    if breaks && let Some(model) = model {
+        parts::break_model_joints(engine, model);
+    }
     let mut state = engine.state.borrow_mut();
     let state = &mut *state;
-    if state.dom.get(corpse.id).is_none() || !state.humanoids.kept.get(&corpse.id).is_some_and(|kept| kept.placed && kept.state == DEAD) {
-        return false;
+    if breaks {
+        corpse.joints = joints::listings(state, reflection);
     }
-    if state.dom.boolean(corpse.id, names.evaluate) == Some(false) || state.dom.boolean(corpse.id, names.break_joints) == Some(false) {
-        return true;
-    }
-    let holder = state.dom.at(corpse.id).parent;
+    let holder = rig_of(state, reflection, names, corpse.id);
     if corpse.stale || corpse.holder != holder {
         (corpse.holder, corpse.stale) = (holder, false);
-        // (none without a root: a Humanoid right under the Workspace left a loose Head there alone, break-head-away beside
-        // break-humanoid-away)
-        corpse.head = holder.filter(|_| root_of(state, reflection, names, corpse.id).is_some())
-            .and_then(|holder| limb(state, reflection, names, holder, b"Head"));
+        corpse.head = holder.and_then(|holder| limb(state, reflection, names, holder, b"Head"));
     }
     if let Some(head) = corpse.head
         && state.dom.boolean(head, names.can_collide) == Some(false)
@@ -646,6 +659,15 @@ fn corpse_step(engine: &Rc<Engine>, names: &Names, corpse: &mut Corpse) -> bool 
         core::raw_set(state, reflection, &engine.hooks.borrow(), head, names.can_collide, Value::Bool(true));
     }
     true
+}
+
+/// The model whose joints and head a corpse looks after: its parent while a root is there, never the Workspace itself (a dead Humanoid
+/// right under it left a loose Head there and the rigs beside it alone: dead-head-conditions break-head-away and the keep rigs, beside
+/// break-humanoid-away).
+fn rig_of(state: &State, reflection: &Reflection, names: &Names, id: InstanceId) -> Option<InstanceId> {
+    let holder = state.dom.get(id)?.parent?;
+    let world = reflection.class(state.dom.at(holder).class).is_a(names.world_root);
+    (!world && root_of(state, reflection, names, id).is_some()).then_some(holder)
 }
 
 /// Whether this side looks after the corpse of Humanoid `id`: the side that simulates it, and for a player's character its server and
@@ -893,7 +915,7 @@ fn go(engine: &Rc<Engine>, names: &Names, id: InstanceId, frame: &Frame, to: u8)
             super::physics::humanoid::ragdoll::set_collisions(engine, id, root, r15, to);
         }
         if to == DEAD && breaks && engine.options.physics {
-            engine.state.borrow_mut().humanoids.corpses.push(Corpse { id, holder: None, head: None, stale: true });
+            engine.state.borrow_mut().humanoids.corpses.push(Corpse { id, holder: None, head: None, stale: true, joints: 0 });
         }
         // NextGen (HUMANOID-O, Studio 0.749 state-transitions ask-FallingDown/Physics/Swimming, disable-GettingUp): the
         // limbs collide from the first step in FallingDown, Physics and Swimming. The root fell one tick (g·h², 34.9965935)
