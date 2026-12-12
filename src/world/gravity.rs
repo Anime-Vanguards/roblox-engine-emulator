@@ -342,7 +342,7 @@ pub fn install(engine: &Rc<Engine>) {
                     note(state, &reflection_for_parent, &entered, node);
                 }
                 // (a Humanoid's state machine starts over)
-                super::humanoid::entered(state, &reflection_for_parent, node);
+                super::humanoid::entered(state, &reflection_for_parent, node, node != id);
             }
         }
     }));

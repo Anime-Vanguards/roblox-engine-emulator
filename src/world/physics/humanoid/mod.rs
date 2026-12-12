@@ -1146,6 +1146,7 @@ pub(in crate::world) fn install(engine: &Rc<Engine>) -> Option<Handle> {
         }
     }));
     let reflection = engine.reflection.clone();
+    let owner = Rc::downgrade(engine);
     let cache = controls.clone();
     engine.hooks.borrow_mut().hierarchy_changed.push(Box::new(move |state, id, old, new| {
         let Some(obj) = state.dom.get(id) else { return };
@@ -1159,7 +1160,12 @@ pub(in crate::world) fn install(engine: &Rc<Engine>) -> Option<Handle> {
             drivers.invalidate_holder(state, old);
             drivers.invalidate_holder(state, new);
             drop(drivers);
-            crate::world::humanoid::limb_moved(state, &reflection, id, old, new);
+            if let Some(engine) = owner.upgrade() {
+                crate::world::humanoid::limb_moved(&engine, state, id, old, new);
+            }
+        }
+        if let Some(engine) = owner.upgrade() {
+            crate::world::humanoid::take_limbs(&engine, state);
         }
     }));
     Some(controls)

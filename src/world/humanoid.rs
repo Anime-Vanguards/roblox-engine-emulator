@@ -70,7 +70,7 @@ use glam::{Affine3A, Vec3};
 use mlua::prelude::*;
 use rustc_hash::FxHashMap;
 
-use super::{camera, frame, joints, parts, physics::humanoid::WalkInput};
+use super::{camera, frame, joints, parts, physics::humanoid::{WalkInput, ragdoll}};
 use crate::{
     ClassId, Engine, InstanceId, K, NameId, Reflection, State, instance as core,
     lua::{Args, Flow, Ret, convert, enum_item_value, instance_value, none, raise, values},
@@ -225,6 +225,8 @@ pub struct Humanoids {
     pub(super) scales: super::physics::humanoid::scale::Changes,
     /// The Humanoids whose death broke their joints, while they stay dead in the Workspace ([`corpses`])
     corpses: Vec<Corpse>,
+    /// Those that came into the Workspace, with their model or into it, and whose limbs have no flags yet ([`take_limbs`])
+    arrived: Vec<(InstanceId, bool)>,
     /// Parts that came into a model beside an earlier child of the same limb name, and that model: the limb until a rename ([`limb`])
     newest: Vec<(InstanceId, InstanceId)>,
     names: Option<Rc<Names>>,
@@ -319,14 +321,31 @@ fn limb(state: &State, reflection: &Reflection, names: &Names, holder: InstanceI
 }
 
 /// The part `part` left `old` or came into `new` (physics/humanoid/mod.rs): beside an earlier part of its limb's name it is the limb.
-pub(super) fn limb_moved(state: &mut State, reflection: &Reflection, part: InstanceId, old: Option<InstanceId>, new: Option<InstanceId>) {
+pub(super) fn limb_moved(engine: &Engine, state: &mut State, part: InstanceId, old: Option<InstanceId>, new: Option<InstanceId>) {
+    let reflection = &engine.reflection;
     for holder in [old, new].into_iter().flatten() {
         look_again(state, holder);
     }
+    if !state.humanoids.newest.is_empty() {
+        state.humanoids.newest.retain(|&(_, other)| other != part);
+    }
     let Some(names) = state.humanoids.names.clone() else { return };
-    let Some(holder) = new.filter(|&holder| state.dom.get(holder).is_some() && state.dom.find_child_of_class(holder, names.humanoid).is_some()) else { return };
+    let Some(holder) = new.filter(|&holder| state.dom.get(holder).is_some()) else { return };
+    let Some(humanoid) = state.dom.find_child_of_class(holder, names.humanoid) else { return };
     let name = state.dom.at(part).name.clone();
-    if !super::physics::humanoid::ragdoll::is_limb(name.as_bytes()) || part_named(state, reflection, &names, holder, name.as_bytes()) == Some(part) {
+    if !ragdoll::is_limb(name.as_bytes()) {
+        return;
+    }
+    if state.dom.boolean(humanoid, names.evaluate) != Some(false) && let Some(all) = limb_flags(engine, state, &names, humanoid) {
+        ragdoll::flag_limb(engine, state, part, is_r15(state, &names, humanoid), all);
+    }
+    newest_limb(state, reflection, &names, holder, part);
+}
+
+/// Makes `part` the limb of its name in `holder`: listed only beside another of that name, so the list holds the doubled limbs alone.
+fn newest_limb(state: &mut State, reflection: &Reflection, names: &Names, holder: InstanceId, part: InstanceId) {
+    let name = state.dom.at(part).name.clone();
+    if part_named(state, reflection, names, holder, name.as_bytes()) == Some(part) && !doubled(state, holder, name.as_bytes()) {
         return;
     }
     let State { humanoids, dom, .. } = state;
@@ -334,6 +353,70 @@ pub(super) fn limb_moved(state: &mut State, reflection: &Reflection, part: Insta
         other != part && dom.get(other).is_some_and(|other| other.parent == Some(of) && (of != holder || other.name != name))
     });
     humanoids.newest.push((holder, part));
+}
+
+/// The parts listed as the limb beside an earlier one of their name.
+#[cfg(test)]
+pub(super) fn doubled_limbs(state: &State) -> Vec<InstanceId> {
+    state.humanoids.newest.iter().map(|&(_, part)| part).collect()
+}
+
+/// Whether a later part of the limb name `name` is listed for `holder` ([`Humanoids::newest`]).
+fn doubled(state: &State, holder: InstanceId, name: &[u8]) -> bool {
+    state.humanoids.newest.iter().any(|&(of, part)| {
+        of == holder && state.dom.get(part).is_some_and(|part| part.parent == Some(holder) && part.name.as_bytes() == name)
+    })
+}
+
+/// The collision flags a Humanoid in the Workspace gives its limbs where they stand: every limb's on (dead or in Ragdoll, and for
+/// NextGen in the states whose limbs collide) or the torso's alone. None: it gives none (outside, or another side's).
+fn limb_flags(engine: &Engine, state: &State, names: &Names, id: InstanceId) -> Option<bool> {
+    if !in_workspace(state, &engine.reflection, names, id) || crate::loopback::is_copy(engine, id) {
+        return None;
+    }
+    let now = state.humanoids.kept.get(&id).map_or(RUNNING, |kept| kept.state);
+    Some(matches!(now, DEAD | RAGDOLL) || matches!(now, FALLING_DOWN | PHYSICS | SWIMMING) && super::physics::humanoid::state_collisions(engine))
+}
+
+fn is_r15(state: &State, names: &Names, id: InstanceId) -> bool {
+    let rig = state.dom.raw_get(id, names.rig_type).and_then(Value::as_enum);
+    rig.is_some() && rig == names.r15
+}
+
+/// The Humanoids that came into the Workspace give their limbs the flags of their state, evaluated or not, unsignalled and inside the
+/// write that brought them. One that came with its model takes every part of a limb's name in turn, so the last is the limb; one that
+/// came into a model there takes the first (Studio 0.747 and 0.749: measure-humanoid/limb-entry, limb-choice limb-outside-world).
+pub(super) fn take_limbs(engine: &Engine, state: &mut State) {
+    if state.humanoids.arrived.is_empty() {
+        return;
+    }
+    let Some(names) = state.humanoids.names.clone() else { return };
+    for (id, with_model) in std::mem::take(&mut state.humanoids.arrived) {
+        let Some(holder) = state.dom.get(id).and_then(|humanoid| humanoid.parent) else { continue };
+        let Some(all) = limb_flags(engine, state, &names, id) else { continue };
+        let r15 = is_r15(state, &names, id);
+        if !with_model {
+            for &name in ragdoll::limbs(r15) {
+                if let Some(part) = part_named(state, &engine.reflection, &names, holder, name) {
+                    ragdoll::flag_limb(engine, state, part, r15, all);
+                }
+            }
+            continue;
+        }
+        let parts: Vec<InstanceId> = state.dom.children_of(holder).iter().copied().filter(|&child| {
+            let child = state.dom.at(child);
+            ragdoll::is_limb(child.name.as_bytes()) && engine.reflection.class(child.class).is_a(names.base_part)
+        }).collect();
+        for part in parts {
+            ragdoll::flag_limb(engine, state, part, r15, all);
+            newest_limb(state, &engine.reflection, &names, holder, part);
+        }
+    }
+}
+
+/// [`limb`] of Humanoid `id`.
+pub(super) fn limb_of(state: &State, reflection: &Reflection, id: InstanceId, name: &[u8]) -> Option<InstanceId> {
+    limb(state, reflection, state.humanoids.names.as_ref()?, state.dom.get(id)?.parent?, name)
 }
 
 /// The part `part` took another name: the first child of that name is the limb.
@@ -465,7 +548,7 @@ pub fn as_stored(engine: &Engine, id: InstanceId, name: NameId, value: Value) ->
 /// A node of a tree that came into the Workspace from outside it (gravity.rs, which walks it): a Humanoid starts over, stepped from
 /// the next step on, its Jump false.
 #[inline]
-pub(super) fn entered(state: &mut State, reflection: &Reflection, node: InstanceId) {
+pub(super) fn entered(state: &mut State, reflection: &Reflection, node: InstanceId, with_model: bool) {
     if Some(state.dom.at(node).class) != state.humanoids.class {
         return;
     }
@@ -477,11 +560,11 @@ pub(super) fn entered(state: &mut State, reflection: &Reflection, node: Instance
         state.dom.exchange(node, jump, Value::Bool(false));
         core::fire_computed_changed(state, reflection, node, jump);
     }
-    start_over(state, node);
+    start_over(state, node, with_model);
 }
 
 /// A Humanoid in the Workspace starts over, stepped from the next step on.
-fn start_over(state: &mut State, node: InstanceId) {
+fn start_over(state: &mut State, node: InstanceId, with_model: bool) {
     let humanoids = &mut state.humanoids;
     let kept = humanoids.kept.entry(node).or_default();
     (kept.state, kept.fresh, kept.owned, kept.healthy, kept.asked) = (RUNNING, true, false, [false; 2], None);
@@ -491,6 +574,7 @@ fn start_over(state: &mut State, node: InstanceId) {
         humanoids.placed.push(node);
     }
     humanoids.corpses.retain(|corpse| corpse.id != node);
+    humanoids.arrived.push((node, with_model));
     if let Some(holder) = state.dom.at(node).parent {
         limbs_reset(state, holder);
     }
@@ -499,7 +583,7 @@ fn start_over(state: &mut State, node: InstanceId) {
 /// Lists a Humanoid in the Workspace that came without a walk of its tree (a level of a lazily made plan) when something is asked of it.
 fn listed(state: &mut State, reflection: &Reflection, names: &Names, id: InstanceId) {
     if !state.humanoids.kept.get(&id).is_some_and(|kept| kept.placed) && in_workspace(state, reflection, names, id) {
-        start_over(state, id);
+        start_over(state, id, true);
     }
 }
 
@@ -591,10 +675,11 @@ pub(crate) fn step(lua: &Lua, engine: &Rc<Engine>, delta: f64) -> LuaResult<()> 
             for node in state.dom.descendants(workspace) {
                 let known = state.humanoids.kept.get(&node).is_some_and(|kept| kept.placed);
                 if !known && state.dom.at(node).class == names.humanoid && in_workspace(&state, &engine.reflection, &names, node) {
-                    start_over(&mut state, node);
+                    start_over(&mut state, node, true);
                 }
             }
         }
+        if engine.options.physics { take_limbs(engine, &mut state) } else { state.humanoids.arrived.clear() }
         if state.humanoids.placed.is_empty() {
             return Ok(());
         }
@@ -928,7 +1013,7 @@ fn go(engine: &Rc<Engine>, names: &Names, id: InstanceId, frame: &Frame, to: u8)
         if engine.options.physics && matches!((from, to), (_, DEAD | RAGDOLL) | (RAGDOLL, GETTING_UP) | (DEAD, RUNNING))
             && let Some(root) = frame.root {
             let r15 = engine.state.borrow().dom.raw_get(id, names.rig_type).and_then(Value::as_enum) == names.r15;
-            super::physics::humanoid::ragdoll::set_collisions(engine, id, root, r15, to);
+            ragdoll::set_collisions(engine, id, root, r15, to);
         }
         if to == DEAD && breaks && engine.options.physics {
             engine.state.borrow_mut().humanoids.corpses.push(Corpse { id, holder: None, head: None, stale: true, joints: 0 });
@@ -943,7 +1028,7 @@ fn go(engine: &Rc<Engine>, names: &Names, id: InstanceId, frame: &Frame, to: u8)
             let mask = if held(to) { Some(to) } else if held(from) && !matches!(to, DEAD | RAGDOLL) { Some(RUNNING) } else { None };
             if let Some(mask) = mask {
                 let r15 = engine.state.borrow().dom.raw_get(id, names.rig_type).and_then(Value::as_enum) == names.r15;
-                super::physics::humanoid::ragdoll::set_collisions(engine, id, root, r15, mask);
+                ragdoll::set_collisions(engine, id, root, r15, mask);
             }
         }
     }

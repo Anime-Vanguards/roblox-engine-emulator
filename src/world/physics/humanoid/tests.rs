@@ -261,6 +261,133 @@ fn a_death_breaks_the_joints_of_a_humanoid_that_had_its_neck() {
     }
 }
 
+/// Studio 0.747 and 0.749, a server and a client: measure-humanoid/limb-choice and limb-entry.
+#[test]
+fn a_part_that_becomes_a_limb_takes_the_limbs_collision_flag() {
+    let case = r#"
+        local fired = 0
+        local function limb(name, collide, parent)
+            local p = Instance.new("Part")
+            p.Name, p.CanCollide, p.Anchored, p.Position = name, collide, true, Vector3.new(10,8,0)
+            p:GetPropertyChangedSignal("CanCollide"):Connect(function() fired += 1 end)
+            p.Parent = parent or model
+            return p
+        end
+        h.RequiresNeck = false
+        if case == "added" then
+            assert(not limb("Left Arm", true).CanCollide and not limb("Right Leg", true).CanCollide, "arms and legs, in the call")
+            assert(limb("LeftHand", true).CanCollide and limb("Hat", true).CanCollide, "no limb of this rig")
+            assert(not limb("Head", false).CanCollide and limb("Head", true).CanCollide, "a head keeps its own")
+            assert(limb("Torso", false).CanCollide, "a torso")
+            local arm = model["Right Arm"]
+            arm.CanCollide = true
+            arm.Parent = workspace
+            arm.Parent = model
+            assert(not arm.CanCollide, "back in the model")
+            frames(1)
+            assert(fired == 0, "unsignalled")
+        elseif case == "renamed" then
+            local spare = limb("Spare", true)
+            spare.Name = "Left Arm"
+            assert(spare.CanCollide, "a rename keeps it")
+        elseif case == "dead" then
+            h.Health = 0
+            frames(3)
+            assert(limb("Left Arm", false).CanCollide and limb("Torso", false).CanCollide, "every limb's on")
+        elseif case == "unevaluated" then
+            h.EvaluateStateMachine = false
+            assert(limb("Left Arm", true).CanCollide, "added")
+            model.Parent = nil
+            model.Parent = workspace
+            assert(not model["Left Arm"].CanCollide, "brought in")
+        else
+            local arm, body = model["Left Arm"], torso
+            local rig = case == "humanoid in" and h or model
+            rig.Parent = nil
+            local second = case == "rig in" and limb("Left Arm", true)
+            arm.CanCollide, body.CanCollide = true, false
+            assert(arm.CanCollide and not body.CanCollide, "outside")
+            if case == "elsewhere" then
+                local world = Instance.new("WorldModel")
+                world.Parent = workspace
+                rig.Parent = world
+                assert(arm.CanCollide and not body.CanCollide, "in a WorldModel")
+                return
+            end
+            rig.Parent = if rig == h then model else workspace
+            assert(not arm.CanCollide and body.CanCollide and not (second and second.CanCollide), "in the call")
+        end
+    "#;
+    for solver in [PhysicsSolver::Legacy, PhysicsSolver::NextGeneration] {
+        for context in [RunContext::Server, RunContext::Client] {
+            for name in ["added", "renamed", "dead", "unevaluated", "rig in", "humanoid in", "elsewhere"] {
+                let engine = Engine::new(Options { physics: true, physics_solver: Some(solver), mode: "play".into(),
+                    run_context: context, local_player: false, ..Options::default() }).unwrap();
+                let lua = mlua::Lua::new();
+                lua::start(&lua, &engine).unwrap();
+                run(&lua, &engine, &format!("{RIG}\nframes(75)\nlocal case = '{name}'\n{case}"));
+            }
+        }
+    }
+}
+
+/// Only a part beside an earlier one of its limb's name is listed, however many rigs come after it, and it is let go when it leaves.
+#[test]
+fn only_doubled_limbs_are_listed() {
+    let (engine, lua) = scene(RunContext::Server);
+    let listed = |what: &str, want: &[&str]| {
+        let state = engine.state.borrow();
+        let mut names: Vec<String> = crate::world::humanoid::doubled_limbs(&state).into_iter()
+            .map(|part| { let p = state.dom.at(part); format!("{}.{}", state.dom.at(p.parent.unwrap()).name, p.name) }).collect();
+        names.sort();
+        assert_eq!(names, want, "{what}");
+    };
+    run(&lua, &engine, &format!("{RIG}\nmodel.Name = 'First'"));
+    listed("one rig", &[]);
+    run(&lua, &engine, r#"
+        local Rig = workspace.First
+        local function Make(parent, name)
+            local p = Instance.new("Part")
+            p.Name, p.Anchored, p.Position, p.Parent = name, true, Vector3.new(0, 9, 0), parent
+        end
+        Rig.Humanoid.RequiresNeck = false
+        Make(Rig, "Head")
+        local copy = Rig:Clone()
+        copy.Name = "Copy"
+        copy:FindFirstChild("Head"):Destroy()
+        copy.Parent = workspace
+        for i = 1, 20 do
+            local another = copy:Clone()
+            another.Name = "Rig" .. i
+            another.Parent = workspace
+            -- (limb by limb too)
+            for _, limb in {"Left Arm", "Torso", "Head"} do
+                local p = another[limb]
+                p.Parent = nil
+                p.Parent = another
+            end
+        end
+    "#);
+    listed("a second head, then rigs with none", &["First.Head"]);
+    run(&lua, &engine, r#"
+        local Rig = workspace.First
+        local function Make(parent, name)
+            local p = Instance.new("Part")
+            p.Name, p.Anchored, p.Position, p.Parent = name, true, Vector3.new(0, 9, 0), parent
+        end
+        Make(workspace.Rig3, "Left Arm")
+        Make(workspace.Rig3, "Left Arm")
+        Make(workspace.Rig4, "Hat")
+    "#);
+    listed("the last of three arms", &["First.Head", "Rig3.Left Arm"]);
+    run(&lua, &engine, r#"
+        local heads = {}
+        for _, p in workspace.First:GetChildren() do if p.Name == "Head" then table.insert(heads, p) end end
+        heads[2]:Destroy()
+    "#);
+    listed("the second head gone", &["Rig3.Left Arm"]);
+}
+
 #[test]
 fn intact_dead_rig_retains_zero_planar_speed_on_level_feet() {
     check(RunContext::Server, r#"
