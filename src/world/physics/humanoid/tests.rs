@@ -388,6 +388,48 @@ fn only_doubled_limbs_are_listed() {
     listed("the second head gone", &["Rig3.Left Arm"]);
 }
 
+/// Studio 0.747 and 0.749, a server and a client: measure-humanoid/limb-choice second-* and r6-*, r15-*.
+#[test]
+fn a_torso_or_head_without_a_neck_beside_the_first_kills() {
+    let case = r#"
+        local function lives(want, what) frames(4) assert((h:GetState() ~= Enum.HumanoidStateType.Dead) == want, case .. ": " .. what) end
+        local function second(name) return part(model, name, Vector3.one, Vector3.new(10,8,0), true) end
+        second(case):Destroy()
+        lives(true, "gone in the same frame")
+        local spare = second("Spare")
+        spare.Name = case
+        lives(true, "by a rename")
+        spare:Destroy()
+        local inner = Instance.new("Model")
+        inner.Name, inner.Parent = case, model
+        second("Spare").Parent = inner
+        lives(true, "no part of the model")
+        inner:Destroy()
+        local other = if case == "Torso" then model.Head else torso
+        local joined = second("Spare")
+        joined.CFrame = model[case].CFrame
+        local weld = Instance.new("WeldConstraint")
+        weld.Part0, weld.Part1, weld.Parent = other, joined, joined
+        joined.Parent = nil
+        joined.Name = case
+        joined.Parent = model
+        lives(true, "with a neck of its own")
+        second(case).Anchored = true
+        lives(false, "without one")
+    "#;
+    for solver in [PhysicsSolver::Legacy, PhysicsSolver::NextGeneration] {
+        for context in [RunContext::Server, RunContext::Client] {
+            for name in ["Torso", "Head"] {
+                let engine = Engine::new(Options { physics: true, physics_solver: Some(solver), mode: "play".into(),
+                    run_context: context, local_player: false, ..Options::default() }).unwrap();
+                let lua = mlua::Lua::new();
+                lua::start(&lua, &engine).unwrap();
+                run(&lua, &engine, &format!("{RIG}\nframes(75)\nlocal case = '{name}'\n{case}"));
+            }
+        }
+    }
+}
+
 #[test]
 fn intact_dead_rig_retains_zero_planar_speed_on_level_feet() {
     check(RunContext::Server, r#"

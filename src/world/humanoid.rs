@@ -475,7 +475,10 @@ fn stepped_root(state: &mut State, reflection: &Reflection, names: &Names, id: I
 fn neck(state: &mut State, reflection: &Reflection, names: &Names, id: InstanceId) -> bool {
     let Some(holder) = state.dom.at(id).parent else { return false };
     let torso = torso_name(state, names, id);
-    if let Some([torso_part, head, joint]) = state.humanoids.kept.get(&id).and_then(|kept| kept.joint) {
+    // (a torso or a head that came beside the first is the limb, and has a neck of its own or none: limb-choice second-Torso-*,
+    // second-Head-*, r6-* and r15-*)
+    let again = doubled(state, holder, torso) || doubled(state, holder, b"Head");
+    if !again && let Some([torso_part, head, joint]) = state.humanoids.kept.get(&id).and_then(|kept| kept.joint) {
         let named = |part: InstanceId, name: &[u8]| state.dom.get(part).is_some_and(|part| part.parent == Some(holder) && part.name.as_bytes() == name);
         if named(torso_part, torso) && named(head, b"Head") && state.dom.get(joint).is_some() {
             let pair = joints::listed_pair(state, reflection, joint);
@@ -484,7 +487,7 @@ fn neck(state: &mut State, reflection: &Reflection, names: &Names, id: InstanceI
             }
         }
     }
-    let found = part_named(state, reflection, names, holder, torso).zip(part_named(state, reflection, names, holder, b"Head")).and_then(|(torso, head)| {
+    let found = limb(state, reflection, names, holder, torso).zip(limb(state, reflection, names, holder, b"Head")).and_then(|(torso, head)| {
         joints::part_joints(state, reflection, torso).iter().find(|entry| entry.other == head).map(|entry| [torso, head, entry.joint])
     });
     if let Some(kept) = state.humanoids.kept.get_mut(&id) {
