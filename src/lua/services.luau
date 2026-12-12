@@ -1019,9 +1019,9 @@ Method("Player", "HasAppearanceLoaded", function()
 	return true
 end)
 -- RequestStreamAroundAsync returns immediately in a run with the whole place already loaded.
-for _, Name in { "Kick", "RequestStreamAroundAsync" } do
-	Method("Player", Name, function(Self) if Name == "RequestStreamAroundAsync" then return end Missing("Player", Name) end)
-end
+Method("Player", "RequestStreamAroundAsync", function() end)
+-- Player:Kick on a client: its own player's connection closes at once and the client goes on alone (loopback/mod.rs kicked_itself); another player is refused, and a message that is no string warns (measured: tools/parity/probes/loopback/own_kick.luau). A server's is server.luau's; an edit run's reports itself.
+Method("Player", "Kick", function(Self, Message) if R.Side ~= "client" then Missing("Player", "Kick") return end if not R.IsLocalPlayer(Self) then error("Cannot kick a non-local Player from a LocalScript", 0) end if Message ~= nil then StringParam.Read(Message, 1) end R.CloseConnection() end)
 Method("Player", "DistanceFromCharacter", function()
 	return 0
 end)

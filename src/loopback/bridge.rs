@@ -308,6 +308,9 @@ pub struct Bridge {
     /// The client is cut off (its server took its player out, or closed a kicked player's connection): nothing more passes
     /// either way, and the client steps on by itself ([`Bridge::cut_off`])
     pub cut: Cell<bool>,
+    /// The server has let go of the cut-off client: its calls waiting on it raised (loopback/mod.rs cut). A client that closed its
+    /// own connection ([`Bridge::close`]) is cut a few frames before that
+    pub let_go: Cell<bool>,
     pub leave_asked: Cell<bool>,
     /// The frame the player joined at (the pair's frames stepped before)
     pub joined_at: Cell<u64>,
@@ -363,6 +366,7 @@ impl Bridge {
             join_asked: Cell::new(false),
             left: Cell::new(false),
             cut: Cell::new(false),
+            let_go: Cell::new(false),
             leave_asked: Cell::new(false),
             joined_at: Cell::new(0),
             record_server: Cell::new(false),
@@ -407,6 +411,14 @@ impl Bridge {
             stream.open.clear();
             stream.unreliable.clear();
         }
+    }
+
+    /// The client closes its connection (its Kick of its own player): cut off at once, what its server has on the way to it
+    /// included. What the client sent in its earlier frames still arrives, its present frame's does not: that goes out at the
+    /// frame's end.
+    pub fn close(&self) {
+        self.cut_off();
+        self.streams[Side::Server.index()].borrow_mut().sealed.clear();
     }
 
     /// The sender's frame ended: what it sent goes out, due at the other side's frame `latency` frames after its last

@@ -63,6 +63,31 @@ fn printed(options: Options, source: &str, seconds: f64) -> Vec<String> {
     lines
 }
 
+/// A client run with no server: Kick of its own player returns nothing and takes away what stands for the connection, its
+/// ClientReplicator, at the next frame, looked for before or not; the player, its scripts and frames go on, and what it fires reached
+/// nobody before either. Another player is refused as in a session (tools/parity/probes/loopback/own_kick.luau, client_kick.luau).
+/// Kick reports itself in an edit run only.
+#[test]
+fn a_client_without_a_server_kicks_itself_and_goes_on() {
+    for look in ["print(#game:GetService('NetworkClient'):GetChildren())", "print(1)"] {
+        let lines = printed(
+            play(),
+            &format!(
+                "local Me = game:GetService('Players').LocalPlayer
+                {look}
+                print(select('#', Me:Kick('bye')), pcall(Me.Kick, Me))
+                task.wait()
+                print(#game:GetService('NetworkClient'):GetChildren(), Me.Parent, #game:GetService('Players'):GetPlayers())
+                print(game:GetService('Stats').Network:FindFirstChild('ServerStatsItem'))
+                task.wait(0.5)
+                print('on')"
+            ),
+            1.0,
+        );
+        assert_eq!(lines, ["1", "0 true", "0 Players 1", "nil", "on"]);
+    }
+}
+
 const TRY: &str = r#"
 local function try(f, ...)
     local ok, result = pcall(f, ...)

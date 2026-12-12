@@ -128,6 +128,20 @@ pub struct Starting {
     players: Vec<(InstanceId, InstanceId)>,
     /// A client's boot before its load: its ReplicatedFirst scripts' starts ([`begin_load`])
     loading: bool,
+    /// A client's connection to its server, which its Kick of its own player closes ([`close_own_connection`])
+    own: Own,
+}
+
+/// A client's connection to its server
+#[derive(Clone, Copy, Default, Debug, PartialEq)]
+enum Own {
+    #[default]
+    Open,
+    /// Closed in the frame of this time: what stands for it goes at a later frame's network step ([`end_own_connection`])
+    Closing(f64),
+    /// Its ClientReplicator is being destroyed, by the engine and no script
+    Ending(InstanceId),
+    Closed,
 }
 
 impl Starting {
@@ -138,7 +152,12 @@ impl Starting {
 
     /// Whether no player's connection waits to end at the next network step ([`end_connections`])
     pub(crate) fn idle(&self) -> bool {
-        self.left.is_empty()
+        self.left.is_empty() && !matches!(self.own, Own::Closing(_))
+    }
+
+    /// Whether the engine itself is destroying the replicator `id` (a script's Destroy of one is refused: instance.rs)
+    pub(crate) fn ends(&self, id: InstanceId) -> bool {
+        self.own == Own::Ending(id)
     }
 
     /// Whether `id` holds starting children that are not made yet ([`make`])
@@ -250,7 +269,7 @@ pub fn make(engine: &Engine, id: InstanceId) {
                 for at in 0..state.starting.connections.len() {
                     state.starting.connections[at].stats = connection_items(state, reflection, id);
                 }
-            } else {
+            } else if matches!(state.starting.own, Own::Open | Own::Closing(_)) {
                 connection_items(state, reflection, id);
             }
         }
@@ -263,6 +282,10 @@ pub fn make(engine: &Engine, id: InstanceId) {
         }
         class => {
             let Some((_, classes)) = CHILDREN.iter().find(|(holder, _)| *holder == class) else { return };
+            // (a client whose connection closed has no ClientReplicator any more)
+            if class == "NetworkClient" && state.starting.own == Own::Closed {
+                return;
+            }
             let mut children = Vec::with_capacity(classes.len());
             for class in *classes {
                 // (one a project made of another class under its name stands for it)
@@ -390,9 +413,10 @@ pub(super) fn left(state: &mut State, player: InstanceId) {
 }
 
 /// A server's network step, after its leaves: the connections of the players that left end (their ServerReplicators and Stats items go).
-pub(super) fn end_connections(state: &mut State, reflection: &Reflection, hooks: &Hooks) {
+/// Returns whether a client's own connection closed ([`end_own_connection`]).
+pub(super) fn end_connections(state: &mut State, reflection: &Reflection, hooks: &Hooks) -> bool {
     if state.starting.left.is_empty() {
-        return;
+        return own_closed(state);
     }
     for player in std::mem::take(&mut state.starting.left) {
         let Some(at) = state.starting.connections.iter().position(|connection| connection.player == player) else { continue };
@@ -405,6 +429,47 @@ pub(super) fn end_connections(state: &mut State, reflection: &Reflection, hooks:
         }
         drop(muted);
     }
+    own_closed(state)
+}
+
+/// Whether a client's own connection closed in an earlier frame, so that what stands for it goes now
+#[inline]
+fn own_closed(state: &State) -> bool {
+    matches!(state.starting.own, Own::Closing(at) if state.sched.now > at)
+}
+
+/// A client's Kick of its own player closed its connection: its ClientReplicator is still there in the call's frame
+pub(crate) fn close_own_connection(state: &mut State) {
+    if state.starting.own == Own::Open {
+        state.starting.own = Own::Closing(state.sched.now);
+    }
+}
+
+/// A client's network step, the frame after its Kick closed the connection: its ClientReplicator is destroyed (Destroying, then the
+/// NetworkClient's ChildRemoved, then AncestryChanged: measured at this frame's start, tools/parity/probes/loopback/own_kick.luau)
+/// and the connection's Stats items go (gone when read 3 s on). What nothing looked for yet is never made. No script pays for it.
+pub(super) fn end_own_connection(lua: &Lua, engine: &Rc<Engine>) {
+    let replicator = {
+        let mut state = engine.state.borrow_mut();
+        let state = &mut *state;
+        state.starting.own = Own::Closed;
+        let (reflection, game) = (&engine.reflection, engine.world().game);
+        let muted = Muted::raise(&state.sched.muted);
+        if let Some(stats) = child_of_class(state, reflection, game, "Stats").filter(|&stats| !state.starting.waits(stats))
+            && let Some(network) = state.dom.find_child(stats, b"Network")
+            && let Some(items) = state.dom.find_child(network, b"ServerStatsItem")
+        {
+            let _ = core::set_parent_unlocked(state, reflection, &engine.hooks.borrow(), items, None);
+        }
+        drop(muted);
+        child_of_class(state, reflection, game, "NetworkClient").filter(|&client| !state.starting.waits(client)).and_then(|client| child_of_class(state, reflection, client, "ClientReplicator"))
+    };
+    let Some(replicator) = replicator else { return };
+    engine.state.borrow_mut().starting.own = Own::Ending(replicator);
+    let muted = Muted::raise(&engine.state.borrow().sched.muted);
+    let _ = crate::lua::instance::destroy(lua, engine, replicator);
+    drop(muted);
+    engine.state.borrow_mut().starting.own = Own::Closed;
 }
 
 fn make_replicator(state: &mut State, reflection: &Reflection, at: usize) -> Option<InstanceId> {

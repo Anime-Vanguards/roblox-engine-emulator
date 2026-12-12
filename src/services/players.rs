@@ -69,6 +69,10 @@ const CHARACTER_LIFETIME: f64 = 1.0;
 const PLAYER_LIFETIME: f64 = 5.0;
 /// Kick: the server closes the player's connection at the first frame that starts more than this long after the call
 const KICK_DELAY: f64 = 1.0;
+/// A client's Kick of its own player: the server's frames from the one the closing reaches it in to the leave. What the client sent
+/// in the frame before the call still reaches the server; the leave came two or three frames after the one that took it, three in 5 of
+/// 6 kicks at 60 Hz and in 8 of 15 with 30 and 20 Hz (the client in a process of its own), so it counts frames and not time
+const OWN_KICK_FRAMES: u32 = 2;
 /// A joining player's character load starts this long after the join: the third frame on (measured in Roblox 0.747, two sessions
 /// of three joins each: CharacterAdded 2 to 4 frames after PlayerAdded for a StarterCharacter or without the avatar's appearance; with
 /// it the load waits for the appearance too, server.luau JOIN_APPEARANCE)
@@ -104,11 +108,16 @@ struct SpawnNames {
     reset_on_spawn: NameId,
 }
 
-/// A kicked player waiting to leave ([`kick`], [`network_step`]), or one whose client left ([`leave_soon`]: closed already)
+/// A kicked player waiting to leave ([`kick`], [`kicked_itself`], [`network_step`]), or one whose client left ([`leave_soon`]:
+/// closed already)
 struct Kick {
     player: InstanceId,
     /// The call's time and the delay: the first frame that starts after it closes the connection
     due: f64,
+    /// Its own client closed the connection: the network steps left before the one it leaves at (0: only the server kicked it)
+    frames: u32,
+    /// Its own client closed the connection (loopback/mod.rs let_go at the leave)
+    own: bool,
     /// The connection closed (in an earlier frame): the player leaves at this frame's network step
     closed: bool,
 }
@@ -668,7 +677,23 @@ pub(crate) fn kick(state: &mut State, player: InstanceId) {
         return;
     }
     let due = state.sched.now + KICK_DELAY;
-    state.collection.departures.kicks.push(Kick { player, due, closed: false });
+    state.collection.departures.kicks.push(Kick { player, due, frames: 0, own: false, closed: false });
+}
+
+/// A loopback client's Kick of its own player, on the server (loopback/mod.rs kicked_itself): the player leaves at the network step
+/// [`OWN_KICK_FRAMES`] after the frame the closing reaches the server in, `latency` frames from now, or sooner when a
+/// Kick of the server's own comes due first.
+pub(crate) fn kicked_itself(state: &mut State, player: InstanceId, latency: u32) {
+    if state.collection.departures.names.is_none() || !in_players(state, player) {
+        return;
+    }
+    let frames = latency + OWN_KICK_FRAMES - 1;
+    let kicks = &mut state.collection.departures.kicks;
+    match kicks.iter_mut().find(|kick| kick.player == player) {
+        Some(kick) if kick.closed => {}
+        Some(kick) => (kick.frames, kick.own) = (frames, true),
+        None => kicks.push(Kick { player, due: f64::INFINITY, frames, own: true, closed: false }),
+    }
 }
 
 /// A player a play run's harness lets in (Context.Join, record/run.rs): a new Player named and identified as `profile` gives
@@ -742,7 +767,7 @@ pub(crate) fn leave_soon(state: &mut State, player: InstanceId) -> bool {
     let kicks = &mut state.collection.departures.kicks;
     match kicks.iter_mut().find(|kick| kick.player == player) {
         Some(kick) => kick.closed = true,
-        None => kicks.push(Kick { player, due: now, closed: true }),
+        None => kicks.push(Kick { player, due: now, frames: 0, own: false, closed: true }),
     }
     true
 }
@@ -757,13 +782,17 @@ pub(crate) fn network_step(lua: &Lua, engine: &Rc<Engine>) -> LuaResult<()> {
     // (the characters the engine loads itself: a joined player's, a dead one's after RespawnTime)
     due_loads(lua, engine)?;
     // (the connections of the players that left: their ServerReplicators go after the leave's own events)
-    super::starting::end_connections(&mut engine.state.borrow_mut(), &engine.reflection, &engine.hooks.borrow());
+    let own_closed = super::starting::end_connections(&mut engine.state.borrow_mut(), &engine.reflection, &engine.hooks.borrow());
+    // (and a client's own, which its Kick closed)
+    if own_closed {
+        super::starting::end_own_connection(lua, engine);
+    }
     // (a client's character sounds, after what came in: world/character_sounds.rs)
     crate::world::character_sounds::network_step(lua, engine)
 }
 
 fn close_connections(lua: &Lua, engine: &Rc<Engine>) -> LuaResult<()> {
-    let (leaving, closing) = {
+    let (leaving, closing, own) = {
         let mut state = engine.state.borrow_mut();
         if state.collection.departures.kicks.is_empty() {
             return Ok(());
@@ -772,7 +801,7 @@ fn close_connections(lua: &Lua, engine: &Rc<Engine>) -> LuaResult<()> {
         // (the frames' times are sums of their durations: a frame on the second's edge counts as not past it)
         let now = state.sched.now - 1e-6;
         let kicks = std::mem::take(&mut state.collection.departures.kicks);
-        let (mut leaving, mut closing, mut kept) = (Vec::new(), Vec::new(), Vec::new());
+        let (mut leaving, mut closing, mut kept, mut own) = (Vec::new(), Vec::new(), Vec::new(), Vec::new());
         for kick in kicks {
             let present = state.dom.get(kick.player).and_then(|instance| instance.parent).is_some_and(|parent| state.dom.at(parent).class == names.players);
             if !present {
@@ -780,15 +809,21 @@ fn close_connections(lua: &Lua, engine: &Rc<Engine>) -> LuaResult<()> {
             }
             if kick.closed {
                 leaving.push(kick.player);
+                if kick.own {
+                    own.push(kick.player);
+                }
             } else if now > kick.due {
                 closing.push(kick.player);
                 kept.push(Kick { closed: true, ..kick });
+            } else if kick.frames > 0 {
+                // (its client closed the connection itself: nothing to cut off here)
+                kept.push(Kick { frames: kick.frames - 1, closed: kick.frames == 1, ..kick });
             } else {
                 kept.push(kick);
             }
         }
         state.collection.departures.kicks = kept;
-        (leaving, closing)
+        (leaving, closing, own)
     };
     for player in closing {
         crate::loopback::connection_closed(lua, engine, player)?;
@@ -799,6 +834,10 @@ fn close_connections(lua: &Lua, engine: &Rc<Engine>) -> LuaResult<()> {
             let _ = crate::lua::instance::set_parent(engine, player, None);
         }
         drop(muted);
+    }
+    // (the players whose own clients closed their connections: the calls waiting on them raise now)
+    for player in own {
+        crate::loopback::let_go(lua, engine, player)?;
     }
     Ok(())
 }

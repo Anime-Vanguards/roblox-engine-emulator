@@ -2014,7 +2014,10 @@ pub fn begin_destroy(
             // (and TextChatService's configurations and a connection's replicators likewise; a ScreenshotHud and a
             // BubbleChatConfiguration are destroyed, as a PlayerGui is: tools/parity/probes/starting_tree.luau, starting_place.luau)
             "StarterPlayerScripts" | "StarterCharacterScripts" | "ChannelTabsConfiguration" | "ChatInputBarConfiguration" | "ChatWindowConfiguration"
-            | "ClientReplicator" | "ServerReplicator" => {
+            | "ClientReplicator" | "ServerReplicator"
+                // (the engine's own, at the end of a client's connection: services/starting.rs end_own_connection)
+                if !state.starting.ends(id) =>
+            {
                 return Err(ScriptError::plain(format!("The Parent property of {} is locked", named(state, reflection, id))));
             }
             _ => {}

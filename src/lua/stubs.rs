@@ -457,6 +457,21 @@ pub fn load(lua: &Lua, engine: &Rc<Engine>) -> LuaResult<()> {
             Ok(())
         })?,
     )?;
+    // Player:Kick on a client (services.luau): whether the player is the client's own, and its connection closing
+    // (loopback/mod.rs kicked_itself)
+    let e = engine.clone();
+    r.set(
+        "IsLocalPlayer",
+        super::lua_fn(lua, move |_, player: LuaValue| Ok(super::instance_id(&player).is_some_and(|id| e.world().local_player == Some(id))))?,
+    )?;
+    let e = engine.clone();
+    r.set(
+        "CloseConnection",
+        super::lua_fn(lua, move |_, ()| {
+            crate::loopback::kicked_itself(&e);
+            Ok(())
+        })?,
+    )?;
     // Player:LoadCharacter on a server (server.luau): the built character becomes the player's, in a load's order of events
     // (services/players.rs load_character)
     let e = engine.clone();

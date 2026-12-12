@@ -4145,6 +4145,153 @@ return {
     assert!((58..=61).contains(&frame) && words.collect::<Vec<_>>() == ["false", "Players", "Body"], "{last}: {lines:?}");
 }
 
+/// A client's Kick of its own player (services.luau, loopback/mod.rs kicked_itself), as measured in real sessions
+/// (tools/parity/probes/loopback/own_kick.luau, client_kick.luau): the call returns nothing, a second one too, and a message that is
+/// no string only warns; what the client sent in the call's frame never reaches the server, what it sent the frame before does;
+/// it hears nothing more and its calls never return, while its scripts, its output and its view of Players go on; its
+/// ClientReplicator is destroyed the next frame; the server's PlayerRemoving fires three frames after the one that took its last
+/// event, and the InvokeClient waiting on it raises there, before the deferred handlers. Kick used to report itself missing on a client and do nothing.
+#[test]
+fn a_client_that_kicks_itself_is_cut_off_and_steps_on() {
+    for extra in [&["--seconds", "4"][..], &["--seconds", "4", "--latency", "3"][..]] {
+        let summary = run_pair(
+            "own-kick",
+            r##"
+local Players = game:GetService("Players")
+local Storage = game:GetService("ReplicatedStorage")
+local RunService = game:GetService("RunService")
+return {
+	Server = function(Context)
+		local Player = Context.Player
+		local Talk = Instance.new("RemoteEvent")
+		Talk.Name = "Talk"
+		local Call = Instance.new("RemoteFunction")
+		Call.Name = "Call"
+		local Value = Instance.new("IntValue")
+		Value.Name = "Value"
+		local Body = Instance.new("Model")
+		Body.Name = "Body"
+		Body.Parent = workspace
+		Player.Character = Body
+		local Frame, Last, LastFrame, Invoked = 0, 0, 0, 0
+		Talk.OnServerEvent:Connect(function(_, Label, N)
+			if Label == "stream" then Last, LastFrame = N, Frame else print("server heard", Label) end
+		end)
+		Call.OnServerInvoke = function(_, Label)
+			Invoked += 1
+			task.wait(0.2)
+			return Label
+		end
+		Players.PlayerRemoving:Connect(function(Who)
+			print("removing", Who == Player, "frames", Frame - LastFrame, "last", Last, "invoked", Invoked, "character", Player.Character)
+		end)
+		Call.Parent = Storage
+		Value.Parent = Storage
+		Talk.Parent = Storage
+		task.spawn(function()
+			task.wait(0.2)
+			local Ok, Error = pcall(Call.InvokeClient, Call, Player)
+			print("InvokeClient", Ok, Error, "frames", Frame - LastFrame)
+		end)
+		RunService.Heartbeat:Connect(function()
+			Frame += 1
+			Value.Value = Frame
+			Talk:FireAllClients(Frame)
+		end)
+	end,
+	Client = function(Context)
+		local Me = Players.LocalPlayer
+		local Talk, Call, Value = Storage:WaitForChild("Talk"), Storage:WaitForChild("Call"), Storage:WaitForChild("Value")
+		local Network = game:GetService("NetworkClient")
+		local Events, Heard, Sent, Kicked, Returned = {}, 0, 0, false, 0
+		Call.OnClientInvoke = function() task.wait(60) end
+		Network.ClientReplicator.Destroying:Connect(function() table.insert(Events, "Destroying") end)
+		Network.ChildRemoved:Connect(function(Child) table.insert(Events, "ChildRemoved " .. Child.ClassName) end)
+		Network.ClientReplicator.AncestryChanged:Connect(function(_, Parent) table.insert(Events, "AncestryChanged " .. tostring(Parent)) end)
+		Players.PlayerRemoving:Connect(function() table.insert(Events, "PlayerRemoving") end)
+		Me.AncestryChanged:Connect(function() table.insert(Events, "left Players") end)
+		Talk.OnClientEvent:Connect(function() Heard += 1 end)
+		RunService.PreSimulation:Connect(function()
+			if not Kicked then Sent += 1 Talk:FireServer("stream", Sent) end
+		end)
+		task.wait(0.3)
+		task.spawn(function() Call:InvokeServer("before") Returned += 1 end)
+		task.wait(0.1)
+		Talk:FireServer("same frame, before")
+		local First = table.pack(Me:Kick("bye"))
+		Kicked = true
+		local HeardThen, ValueThen = Heard, Value.Value
+		Talk:FireServer("same frame, after")
+		local Second, Third = table.pack(pcall(Me.Kick, Me)), table.pack(pcall(Me.Kick, Me, {}))
+		print("returned", First.n, Second.n, Second[1], Third.n, Third[1])
+		print("same frame", #Events, #Network:GetChildren())
+		task.spawn(function() Call:InvokeServer("after") Returned += 1 end)
+		task.wait()
+		print("next frame", table.concat(Events, ", "), #Network:GetChildren())
+		Talk:FireServer("later")
+		local Frames = 0
+		RunService.Heartbeat:Connect(function() Frames += 1 end)
+		task.wait(2)
+		print("later", Me.Parent, #Players:GetPlayers(), Me.Character, #Events, Heard - HeardThen, Value.Value - ValueThen, Returned, Frames > 100)
+		print("sent", Sent)
+		print("@done")
+	end,
+}
+"##,
+            None,
+            extra,
+        );
+        let lines = lines(&summary);
+        let sent: u32 = lines.iter().find_map(|line| line.strip_prefix("client print: sent ")).unwrap_or_else(|| panic!("{lines:?}")).parse().unwrap();
+        // (the call's frame had sent its own event before the call: that one is lost)
+        for wanted in [
+            "client print: returned 0 1 true 1 true",
+            "client print: same frame 0 1",
+            "client print: next frame Destroying, ChildRemoved ClientReplicator, AncestryChanged nil 0",
+            "client print: later Players 1 Body 3 0 0 0 true",
+            &format!("server print: removing true frames 3 last {} invoked 1 character nil", sent - 1),
+            "server print: InvokeClient false Player Player disconnected during remote call to ReplicatedStorage.Call frames 3",
+        ] {
+            assert!(has(&lines, wanted), "{wanted} {extra:?}: {lines:#?}");
+        }
+        assert!(!lines.iter().any(|line| line.contains("server heard") || line.contains("Player.Kick")), "{lines:#?}");
+        let at = |start: &str| lines.iter().position(|line| line.starts_with(start));
+        assert!(at("server print: InvokeClient") < at("server print: removing"), "{lines:#?}");
+        assert_eq!(lines.iter().filter(|line| line.contains("argument #1 expects a string, but table was passed")).count(), 1, "{lines:#?}");
+    }
+}
+
+/// Run twice, a session whose client kicks itself prints the same lines
+#[test]
+fn a_client_kicking_itself_is_the_same_every_run() {
+    let run = || {
+        lines(&run_pair(
+            "own-kick-twice",
+            r##"
+return {
+	Server = function(Context)
+		local Frame = 0
+		game:GetService("RunService").Heartbeat:Connect(function() Frame += 1 end)
+		game:GetService("Players").PlayerRemoving:Connect(function() print("removing", Frame, os.clock(), time()) end)
+	end,
+	Client = function(Context)
+		task.wait(0.2)
+		game:GetService("Players").LocalPlayer:Kick()
+		task.wait(0.5)
+		print("on", os.clock(), time())
+		print("@done")
+	end,
+}
+"##,
+            None,
+            &[],
+        ))
+    };
+    let first = run();
+    assert!(first.iter().any(|line| line.starts_with("server print: removing")), "{first:?}");
+    assert_eq!(first, run());
+}
+
 /// A lone client's copy coming back from ServerStorage takes the server's values before it enters (each changed one's Changed
 /// before its AncestryChanged) and the server's attributes in place of its own, with no AttributeChanged (measured in
 /// 0.747 sessions of two clients, tools/parity/probes/loopback/clients_private.luau)

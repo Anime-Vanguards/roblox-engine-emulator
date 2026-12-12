@@ -127,6 +127,7 @@ export const NETWORKING = [
 		'loopback/remote_function', 'loopback/remote_callback_errors', 'loopback/remote_callback_threads',
 		'loopback/remote_queue', 'loopback/remote_unreliable', 'loopback/remote_return_order', 'loopback/remote_phase',
 		'loopback/remote_time', 'loopback/remote_latency', 'loopback/clients_relay', 'loopback/clients_leave',
+		'loopback/own_kick', 'loopback/client_kick',
 		'loopback/server_time', 'loopback/distributed_game_time', 'loopback/long_frame_clocks',
 	] },
 	{ name: 'Replication', probes: [

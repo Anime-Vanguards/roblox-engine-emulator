@@ -646,7 +646,7 @@ pub fn leave(client_engine: &Rc<Engine>) -> Result<(), String> {
     }
     bridge.left.set(true);
     // (a client its server cut off: its player is gone there already)
-    if bridge.cut.get() {
+    if bridge.let_go.get() {
         return Ok(());
     }
     if let Some((server_player, _)) = bridge.player.get() {
@@ -733,7 +733,7 @@ fn step_both(lua: &Lua, client: &Rc<Engine>, server: Option<Option<f64>>, durati
                 bridge.seal(Side::Server);
             }
             // (the server took the player out in this frame: the client gets the frame, its own leave in it, then nothing more)
-            if stepping(bridge) && !bridge.cut.get() && player_gone(&link.server.engine, bridge) {
+            if stepping(bridge) && !bridge.let_go.get() && player_gone(&link.server.engine, bridge) {
                 cut(&link.server.lua, &link.server.engine, bridge)?;
             }
         }
@@ -773,11 +773,11 @@ fn step_both(lua: &Lua, client: &Rc<Engine>, server: Option<Option<f64>>, durati
     let gone_mask = {
         let server_state = link.server.engine.state.borrow();
         let mut mask = 0u64;
-        if stepping(bridge) && !bridge.cut.get() && player_gone_in(&server_state, bridge) {
+        if stepping(bridge) && !bridge.let_go.get() && player_gone_in(&server_state, bridge) {
             mask |= 1;
         }
         for (index, other_bridge) in link.other_bridges.iter().enumerate() {
-            if stepping(other_bridge) && !other_bridge.cut.get() && player_gone_in(&server_state, other_bridge) {
+            if stepping(other_bridge) && !other_bridge.let_go.get() && player_gone_in(&server_state, other_bridge) {
                 mask |= 1u64 << (index + 1);
             }
         }
@@ -825,10 +825,12 @@ fn player_gone_in(state: &crate::State, bridge: &Bridge) -> bool {
 /// on as before (clients_leave.luau).
 fn cut(server_lua: &Lua, server: &Rc<Engine>, bridge: &Bridge) -> LuaResult<()> {
     let Some(endpoint) = server.loopback() else { return Ok(()) };
-    if bridge.cut.get() {
+    if bridge.let_go.replace(true) {
         return Ok(());
     }
-    bridge.cut_off();
+    if !bridge.cut.get() {
+        bridge.cut_off();
+    }
     remotes::player_left(server_lua, server, &endpoint, bridge)
 }
 
@@ -841,6 +843,37 @@ pub(crate) fn connection_closed(lua: &Lua, server: &Rc<Engine>, player: Instance
     match link {
         Some(link) => cut(lua, server, &link),
         None => Ok(()),
+    }
+}
+
+/// A client that closed its own connection left the server's Players (services/players.rs network_step): the server lets go of it
+/// there, its calls waiting on that client raising at the leave: before its deferred PlayerRemoving handlers, after them in a place
+/// whose signals are Immediate (both measured)
+pub(crate) fn let_go(lua: &Lua, server: &Rc<Engine>, player: InstanceId) -> LuaResult<()> {
+    let Some(endpoint) = server.loopback() else { return Ok(()) };
+    let link = endpoint.links.borrow().iter().find(|link| link.player.get().is_some_and(|(id, _)| id == player)).cloned();
+    match link {
+        Some(link) if !link.let_go.replace(true) => remotes::player_left(lua, server, &endpoint, &link),
+        _ => Ok(()),
+    }
+}
+
+/// A client's Kick of its own player (services.luau; measured in sessions of one server and up to four clients in processes of
+/// their own, kicking from a resumed thread, a Heartbeat and an OnClientEvent handler): its connection closes at the call. Nothing
+/// it sent in the call's frame reaches the server, before the call or after, and it hears nothing more; its scripts and frames go
+/// on, its player still in Players as it sees it. The server takes the player out a few frames on (services/players.rs
+/// kicked_itself) and its InvokeClient calls waiting on it raise then ([`let_go`]). A client with no server loses
+/// the same connection: its ClientReplicator goes, and what it fires reached nobody before either.
+pub(crate) fn kicked_itself(client: &Engine) {
+    crate::services::starting::close_own_connection(&mut client.state.borrow_mut());
+    let Some(endpoint) = client.loopback().filter(|endpoint| endpoint.side == Side::Client) else { return };
+    let bridge = &endpoint.bridge;
+    if !bridge.joined.get() || bridge.left.get() || bridge.cut.get() {
+        return;
+    }
+    bridge.close();
+    if let (Some((player, _)), Some((_, server))) = (bridge.player.get(), client.peer_server()) {
+        crate::services::players::kicked_itself(&mut server.state.borrow_mut(), player, bridge.latency);
     }
 }
 

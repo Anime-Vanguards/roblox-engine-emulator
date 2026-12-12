@@ -80,6 +80,70 @@ return {
     assert_eq!(summary["loopback"]["replicated"]["created"].as_u64(), Some(created));
 }
 
+/// In a session of several clients a client's Kick of its own player cuts off that client alone, the first of the roster or
+/// another: the others hear the server and reach it as before and see the kicked player leave; the kicked one goes on seeing them all.
+/// Kicking another player raises and does nothing (measured: tools/parity/probes/loopback/client_kick.luau).
+#[test]
+fn a_client_kicking_itself_leaves_the_other_clients_connected() {
+    for kicked in [1, 2] {
+        let harness = r##"
+local Players = game:GetService("Players")
+local Storage = game:GetService("ReplicatedStorage")
+return {
+	Server = function(Context)
+		local Talk = Instance.new("RemoteEvent")
+		Talk.Name = "Talk"
+		Talk.OnServerEvent:Connect(function(Player, Label) print("heard", Player.UserId, Label) end)
+		Players.PlayerRemoving:Connect(function(Player) print("removing", Player.UserId, #Players:GetPlayers()) end)
+		Talk.Parent = Storage
+		task.wait(1)
+		Talk:FireAllClients()
+	end,
+	Client = function(Context)
+		local Me = Players.LocalPlayer
+		local Talk = Storage:WaitForChild("Talk")
+		local Heard, Seen = 0, {}
+		Talk.OnClientEvent:Connect(function() Heard += 1 end)
+		Players.PlayerRemoving:Connect(function(Player) table.insert(Seen, Player.UserId) end)
+		task.wait(0.2)
+		if Me.UserId == KICKED then
+			for _, Player in Players:GetPlayers() do
+				if Player ~= Me then print("other", pcall(Player.Kick, Player, "out")) break end
+			end
+			task.wait(0.2)
+			print("before", #Players:GetPlayers(), #Seen)
+			Me:Kick("bye")
+		end
+		task.wait(1.2)
+		Talk:FireServer("end")
+		print("end", Heard, #Players:GetPlayers(), table.concat(Seen, " "))
+		task.wait(0.2)
+		if Me.UserId == 3 then print("@done") end
+	end,
+}
+"##
+        .replace("KICKED", &kicked.to_string());
+        let summary = run_pair("own-kick-roster", &harness, None, &["--client-profile", r#"[{"identity":{"userId":1}},{"identity":{"userId":2}},{"identity":{"userId":3}}]"#]);
+        let lines = lines(&summary);
+        let staying: Vec<i32> = [1, 2, 3].into_iter().filter(|&id| id != kicked).collect();
+        let mut wanted = vec![
+            format!("client[{kicked}] print: other false Cannot kick a non-local Player from a LocalScript"),
+            format!("client[{kicked}] print: before 3 0"),
+            format!("client[{kicked}] print: end 0 3 "),
+            format!("server print: removing {kicked} 2"),
+        ];
+        for id in staying {
+            wanted.push(format!("client[{id}] print: end 1 2 {kicked}"));
+            wanted.push(format!("server print: heard {id} end"));
+        }
+        for wanted in wanted {
+            assert!(has(&lines, &wanted), "{wanted}: {lines:#?}");
+        }
+        assert!(!has(&lines, &format!("server print: heard {kicked} end")), "{lines:#?}");
+        assert_eq!(lines.iter().filter(|line| line.contains("removing")).count(), 1, "{lines:#?}");
+    }
+}
+
 /// A roster of one is a run of one client: its lines and summary keep their shape
 #[test]
 fn a_roster_of_one_keeps_a_lone_clients_shape() {
