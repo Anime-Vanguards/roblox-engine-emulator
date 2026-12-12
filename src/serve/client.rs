@@ -619,11 +619,24 @@ fn post(state_dir: &Path, info: &ServiceInfo, body: &[u8]) -> Result<serde_json:
 mod tests {
     use super::*;
 
+    fn test_process(exe: impl AsRef<std::ffi::OsStr>) -> std::process::Command {
+        let mut command = std::process::Command::new(exe);
+        command.stdin(std::process::Stdio::null()).stdout(std::process::Stdio::null()).stderr(std::process::Stdio::null());
+        // Redirecting the streams still opens a console when the runner has none.
+        #[cfg(windows)]
+        {
+            use std::os::windows::process::CommandExt;
+            const CREATE_NO_WINDOW: u32 = 0x0800_0000;
+            command.creation_flags(CREATE_NO_WINDOW);
+        }
+        command
+    }
+
     /// A record whose process is gone, or whose pid another program has now, names no service.
     #[test]
     fn a_dead_or_foreign_pid_is_no_service() {
         assert!(!alive(std::process::id()), "this test binary is not an r-engine binary");
-        let mut child = std::process::Command::new("cmd").args(["/C", "exit 0"]).spawn().unwrap();
+        let mut child = test_process("cmd").args(["/D", "/C", "exit 0"]).spawn().unwrap();
         let pid = child.id();
         child.wait().unwrap();
         assert!(!alive(pid), "an exited process");
@@ -780,7 +793,6 @@ mod tests {
     #[cfg(all(windows, feature = "bundles"))]
     #[test]
     fn a_binary_is_removed_and_built_again_while_a_service_runs_from_its_link() {
-        use std::process::Stdio;
         let state = std::env::temp_dir().join(format!("r-engine-service-link-{}-{}", std::process::id(), SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_nanos()));
         let install = state.join("install");
         std::fs::create_dir_all(&install).unwrap();
@@ -790,7 +802,7 @@ mod tests {
         std::fs::copy(ping, &exe).unwrap();
         let link = service_binary(&exe, &state.join("state"), "b", true).unwrap();
         assert!(crate::files::same_file(&link, &exe));
-        let mut service = std::process::Command::new(&link).args(["-n", "60", "127.0.0.1"]).stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::null()).spawn().unwrap();
+        let mut service = test_process(&link).args(["-n", "60", "127.0.0.1"]).spawn().unwrap();
         assert!(OpenOptions::new().write(true).open(&exe).is_err(), "a running program's file is not written over, under any of its names");
         std::fs::remove_file(&exe).expect("the binary's own name is removed while a service runs from the link");
         std::fs::write(&exe, "the next build").expect("and made again");
