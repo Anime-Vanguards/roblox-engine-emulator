@@ -1254,7 +1254,7 @@ checksum = "f8dcc9c7d52a811697d2151c701e0d08956f92b0e24136cf4cf27b57a6a0d9bf"
 
 [[package]]
 name = "r-engine"
-version = "0.26.0"
+version = "0.27.0"
 dependencies = [
  "base64",
  "cc",
@@ -1287,7 +1287,7 @@ dependencies = [
 
 [[package]]
 name = "r-engine-profile-view"
-version = "0.26.0"
+version = "0.27.0"
 dependencies = [
  "fontdue",
  "png",
