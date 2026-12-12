@@ -1438,6 +1438,18 @@ Each of the original 24 probes also runs on the playing client from `measure-con
 | [Client upright response](measure-humanoid/client/upright-response.luau) | Client pitch, roll and planar velocity in the free and supported posture controls. |
 | [Death collision properties](measure-humanoid/death-collision.luau) | Per-part collision flags and filtered physical contacts at death, in Ragdoll, and after Humanoid removal or an explicit write. |
 | [Passive feet after death](measure-humanoid/dead-passive-feet.luau) | Compare a connected dying R6 with unanchored passive clones that receive the same limb collision flags in the same standing pose. |
+| [Dead head](measure-humanoid/dead-head-collision.luau) | When a dead Humanoid's head, or one put in its place, gets CanCollide back, with and without a write. |
+| [Client dead head](measure-humanoid/client/dead-head-collision.luau) | The same on a client. |
+| [Dead head triggers](measure-humanoid/dead-head-triggers.luau) | Each property of a detached head, the Humanoid's own writes and the tree around it as the cause, and heads that are joined. |
+| [Client dead head triggers](measure-humanoid/client/dead-head-triggers.luau) | The same on a client. |
+| [Dead head conditions](measure-humanoid/dead-head-conditions.luau) | BreakJointsOnDeath, evaluation, joints broken or remade, models and Humanoids that leave, and several heads. |
+| [Client dead head conditions](measure-humanoid/client/dead-head-conditions.luau) | The same on a client. |
+| [Dead head edges](measure-humanoid/dead-head-edges.luau) | A head that stopped colliding before the death, a Humanoid that comes into the world dead, and joints made in a corpse. |
+| [Client dead head edges](measure-humanoid/client/dead-head-edges.luau) | The same on a client. |
+| [Limb choice](measure-humanoid/limb-choice.luau) | Which of two parts of a limb's name is the limb, whether a living Humanoid dies of it, and the collision flag the limb gets. |
+| [Client limb choice](measure-humanoid/client/limb-choice.luau) | The same on a client. |
+| [Limb entry](measure-humanoid/limb-entry.luau) | The flags a rig's limbs get as it comes into the world, two heads as it does, and RequiresNeck at the death. |
+| [Client limb entry](measure-humanoid/client/limb-entry.luau) | The same on a client. |
 | [Client death collision properties](measure-humanoid/client/death-collision.luau) | Client-local per-part contact and property changes on R6 and R15. |
 | [Collision mask phases](measure-humanoid/collision-mask-phases.luau) | Natural recovery with authored and script-written limb and torso flags, detached head correction, extra parts and accessory handles. |
 | [Client collision mask phases](measure-humanoid/client/collision-mask-phases.luau) | The same mask writes and state callbacks on locally simulated R6 and R15 bodies. |
