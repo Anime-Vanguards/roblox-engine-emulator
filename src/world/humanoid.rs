@@ -130,6 +130,7 @@ pub struct Names {
     rig_type: NameId,
     r15: Option<EnumItemId>,
     break_joints: NameId,
+    can_collide: NameId,
     requires_neck: NameId,
     evaluate: NameId,
     sit: NameId,
@@ -203,13 +204,25 @@ struct Walk {
     root: Option<InstanceId>,
 }
 
+/// A Humanoid that died in the Workspace, and the head its model had when last looked for.
+struct Corpse {
+    id: InstanceId,
+    holder: Option<InstanceId>,
+    head: Option<InstanceId>,
+    /// A part of the model came, left or took another name since
+    stale: bool,
+}
+
 /// The engine's Humanoids (State.humanoids).
 #[derive(Default)]
 pub struct Humanoids {
     pub(super) control: Option<super::physics::humanoid::Handle>,
     pub(super) seats: Option<super::physics::humanoid::seat::Seats>,
     pub(super) scales: super::physics::humanoid::scale::Changes,
-    pub(super) detached_heads: Vec<(InstanceId, InstanceId)>,
+    /// The Humanoids whose death broke their joints, while they stay dead in the Workspace ([`corpses`])
+    corpses: Vec<Corpse>,
+    /// Parts that came into a model beside an earlier child of the same limb name, and that model: the limb until a rename ([`limb`])
+    newest: Vec<(InstanceId, InstanceId)>,
     names: Option<Rc<Names>>,
     kept: FxHashMap<InstanceId, Kept>,
     /// Those in the Workspace, in the order they came
@@ -251,6 +264,7 @@ impl Names {
             rig_type: name("RigType")?,
             r15: reflection.enum_item("HumanoidRigType", "R15"),
             break_joints: name("BreakJointsOnDeath")?,
+            can_collide: name("CanCollide")?,
             requires_neck: name("RequiresNeck")?,
             evaluate: name("EvaluateStateMachine")?,
             sit: name("Sit")?,
@@ -288,6 +302,58 @@ fn part_named(state: &State, reflection: &Reflection, names: &Names, holder: Ins
         let child = state.dom.at(child);
         child.name.as_bytes() == name && reflection.class(child.class).is_a(names.base_part)
     })
+}
+
+/// The part a Humanoid takes for its limb `name` in the model `holder`: the one that came into the model last, until a part takes the
+/// name by a rename, which makes it the first child of that name again (Studio 0.747 and 0.749, a server and a client:
+/// measure-humanoid/limb-choice, and dead-head-conditions two-heads).
+fn limb(state: &State, reflection: &Reflection, names: &Names, holder: InstanceId, name: &[u8]) -> Option<InstanceId> {
+    let newest = state.humanoids.newest.iter().find(|&&(of, part)| {
+        of == holder && state.dom.get(part).is_some_and(|part| part.parent == Some(holder) && part.name.as_bytes() == name)
+    });
+    newest.map(|&(_, part)| part).or_else(|| part_named(state, reflection, names, holder, name))
+}
+
+/// The part `part` left `old` or came into `new` (physics/humanoid/mod.rs): beside an earlier part of its limb's name it is the limb.
+pub(super) fn limb_moved(state: &mut State, reflection: &Reflection, part: InstanceId, old: Option<InstanceId>, new: Option<InstanceId>) {
+    for holder in [old, new].into_iter().flatten() {
+        look_again(state, holder);
+    }
+    let Some(names) = state.humanoids.names.clone() else { return };
+    let Some(holder) = new.filter(|&holder| state.dom.get(holder).is_some() && state.dom.find_child_of_class(holder, names.humanoid).is_some()) else { return };
+    let name = state.dom.at(part).name.clone();
+    if !super::physics::humanoid::ragdoll::is_limb(name.as_bytes()) || part_named(state, reflection, &names, holder, name.as_bytes()) == Some(part) {
+        return;
+    }
+    let State { humanoids, dom, .. } = state;
+    humanoids.newest.retain(|&(of, other)| {
+        other != part && dom.get(other).is_some_and(|other| other.parent == Some(of) && (of != holder || other.name != name))
+    });
+    humanoids.newest.push((holder, part));
+}
+
+/// The part `part` took another name: the first child of that name is the limb.
+pub(super) fn limb_renamed(state: &mut State, part: InstanceId) {
+    let Some(holder) = state.dom.get(part).and_then(|instance| instance.parent) else { return };
+    look_again(state, holder);
+    if state.humanoids.newest.is_empty() {
+        return;
+    }
+    let State { humanoids, dom, .. } = state;
+    let name = dom.at(part).name.as_bytes();
+    humanoids.newest.retain(|&(of, other)| of != holder || other != part && dom.get(other).is_some_and(|other| other.name.as_bytes() != name));
+}
+
+/// The model `holder` got a Humanoid or lost it: its limbs are the first children of their names.
+pub(super) fn limbs_reset(state: &mut State, holder: InstanceId) {
+    state.humanoids.newest.retain(|&(of, _)| of != holder);
+    look_again(state, holder);
+}
+
+fn look_again(state: &mut State, holder: InstanceId) {
+    for corpse in &mut state.humanoids.corpses {
+        corpse.stale |= corpse.holder == Some(holder);
+    }
 }
 
 fn torso_name(state: &State, names: &Names, id: InstanceId) -> &'static [u8] {
@@ -419,6 +485,10 @@ fn start_over(state: &mut State, node: InstanceId) {
         kept.placed = true;
         humanoids.placed.push(node);
     }
+    humanoids.corpses.retain(|corpse| corpse.id != node);
+    if let Some(holder) = state.dom.at(node).parent {
+        limbs_reset(state, holder);
+    }
 }
 
 /// Lists a Humanoid in the Workspace that came without a walk of its tree (a level of a lazily made plan) when something is asked of it.
@@ -439,13 +509,6 @@ fn read_state(state: &State, reflection: &Reflection, names: &Names, id: Instanc
     }
     let Some(kept) = kept.filter(|kept| kept.placed) else { return (RUNNING, false) };
     (kept.state, kept.owned && !matches!(kept.state, DEAD | PHYSICS | SEATED | PLATFORM_STANDING))
-}
-
-/// read_state can return DEAD only from one of these two fields. Even a
-/// zero-Health Humanoid without a kept entry reads as FallingDown, None or
-/// Running until its state is evaluated.
-pub(super) fn may_be_dead(state: &State) -> bool {
-    state.humanoids.kept.values().any(|k| k.state == DEAD || k.unevaluated == Some(DEAD))
 }
 
 fn fire(state: &mut State, id: InstanceId, event: NameId, args: Vec<Value>) {
@@ -512,7 +575,6 @@ pub(crate) fn step(lua: &Lua, engine: &Rc<Engine>, delta: f64) -> LuaResult<()> 
     if engine.options.physics {
         super::ownership::update(engine);
         super::physics::humanoid::scale::apply(lua, engine)?;
-        super::physics::humanoid::ragdoll::restore_heads(engine);
         if engine.options.server() { super::physics::humanoid::seat::advance(engine); }
     }
     let (names, mut placed) = {
@@ -535,12 +597,76 @@ pub(crate) fn step(lua: &Lua, engine: &Rc<Engine>, delta: f64) -> LuaResult<()> 
     };
     let muted = Muted::raise(&engine.state.borrow().sched.muted);
     placed.retain(|&id| step_one(engine, &names, id, delta));
+    corpses(engine, &names);
     drop(muted);
     let mut state = engine.state.borrow_mut();
     // (nothing above runs a script: what came meanwhile is none of them)
     placed.append(&mut state.humanoids.placed);
     state.humanoids.placed = placed;
     Ok(())
+}
+
+/// Each step, a Humanoid that died in the Workspace gives its head CanCollide back, with its Changed, while BreakJointsOnDeath and
+/// EvaluateStateMachine are on: joined or not, written or not, and from the step it dies in. One that came into the Workspace dead
+/// does not (Studio 0.747 and 0.749: measure-humanoid/dead-head-collision, -triggers, -conditions and -edges).
+fn corpses(engine: &Rc<Engine>, names: &Names) {
+    if engine.state.borrow().humanoids.corpses.is_empty() {
+        return;
+    }
+    let mut corpses = std::mem::take(&mut engine.state.borrow_mut().humanoids.corpses);
+    corpses.retain_mut(|corpse| corpse_step(engine, names, corpse));
+    let mut state = engine.state.borrow_mut();
+    corpses.append(&mut state.humanoids.corpses);
+    state.humanoids.corpses = corpses;
+}
+
+/// One corpse's step; whether it still is one.
+fn corpse_step(engine: &Rc<Engine>, names: &Names, corpse: &mut Corpse) -> bool {
+    let reflection = &engine.reflection;
+    let mut state = engine.state.borrow_mut();
+    let state = &mut *state;
+    if state.dom.get(corpse.id).is_none() || !state.humanoids.kept.get(&corpse.id).is_some_and(|kept| kept.placed && kept.state == DEAD) {
+        return false;
+    }
+    if state.dom.boolean(corpse.id, names.evaluate) == Some(false) || state.dom.boolean(corpse.id, names.break_joints) == Some(false) {
+        return true;
+    }
+    let holder = state.dom.at(corpse.id).parent;
+    if corpse.stale || corpse.holder != holder {
+        (corpse.holder, corpse.stale) = (holder, false);
+        // (none without a root: a Humanoid right under the Workspace left a loose Head there alone, break-head-away beside
+        // break-humanoid-away)
+        corpse.head = holder.filter(|_| root_of(state, reflection, names, corpse.id).is_some())
+            .and_then(|holder| limb(state, reflection, names, holder, b"Head"));
+    }
+    if let Some(head) = corpse.head
+        && state.dom.boolean(head, names.can_collide) == Some(false)
+        && decides_corpse(engine, state, names, corpse.id)
+    {
+        core::raw_set(state, reflection, &engine.hooks.borrow(), head, names.can_collide, Value::Bool(true));
+    }
+    true
+}
+
+/// Whether this side looks after the corpse of Humanoid `id`: the side that simulates it, and for a player's character its server and
+/// that player's client, whoever simulates it (a play session's server and client, 0.747:
+/// tools/parity/probes/loopback/dead_head_replication.luau).
+fn decides_corpse(engine: &Engine, state: &mut State, names: &Names, id: InstanceId) -> bool {
+    let copied = crate::loopback::is_copy(engine, id);
+    if engine.loopback.borrow().is_none() {
+        return !copied;
+    }
+    let character = state.dom.at(id).parent.and_then(|holder| crate::services::players::of_character(state, holder));
+    if character.is_some_and(|player| engine.options.server() || Some(player) == engine.world().local_player) {
+        return true;
+    }
+    match root_of(state, &engine.reflection, names, id) {
+        Some(root) => {
+            let body = super::joints::grid_root(state, &engine.reflection, root);
+            !super::ownership::remote(engine, state, body)
+        }
+        None => !copied,
+    }
 }
 
 /// One Humanoid's step; whether it is still in the Workspace.
@@ -765,6 +891,9 @@ fn go(engine: &Rc<Engine>, names: &Names, id: InstanceId, frame: &Frame, to: u8)
             && let Some(root) = frame.root {
             let r15 = engine.state.borrow().dom.raw_get(id, names.rig_type).and_then(Value::as_enum) == names.r15;
             super::physics::humanoid::ragdoll::set_collisions(engine, id, root, r15, to);
+        }
+        if to == DEAD && breaks && engine.options.physics {
+            engine.state.borrow_mut().humanoids.corpses.push(Corpse { id, holder: None, head: None, stale: true });
         }
         // NextGen (HUMANOID-O, Studio 0.749 state-transitions ask-FallingDown/Physics/Swimming, disable-GettingUp): the
         // limbs collide from the first step in FallingDown, Physics and Swimming. The root fell one tick (g·h², 34.9965935)

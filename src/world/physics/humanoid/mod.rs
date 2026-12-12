@@ -1073,7 +1073,6 @@ fn contact_torque(rows: &mut Vec<Row>, step: &Step<'_>, body: BodyId, upright: V
 pub(in crate::world) fn install(engine: &Rc<Engine>) -> Option<Handle> {
     seat::install(engine);
     scale::install(engine);
-    ragdoll::install(engine);
     let controls = Rc::new(RefCell::new(Controllers { names: Names::new(&engine.reflection)?, rigs: Vec::new(), slots: Vec::new(),
         holders: Vec::new(), activity: activity::Activity::default(), changed: Vec::new(),
         walkers: walk::Batch::new(),
@@ -1141,6 +1140,9 @@ pub(in crate::world) fn install(engine: &Rc<Engine>) -> Option<Handle> {
         if !state.quiet_write && property_names.contains(&name)
             && let Some(obj) = state.dom.get(id) && reflection.class(obj.class).is_a(part) {
             cache.borrow_mut().invalidate_holder(state, obj.parent);
+            if name == crate::K::Name as NameId {
+                crate::world::humanoid::limb_renamed(state, id);
+            }
         }
     }));
     let reflection = engine.reflection.clone();
@@ -1149,10 +1151,15 @@ pub(in crate::world) fn install(engine: &Rc<Engine>) -> Option<Handle> {
         let Some(obj) = state.dom.get(id) else { return };
         if obj.class == humanoid && old.is_some() && old != new {
             cache.borrow_mut().release(state, id);
+            for holder in [old, new].into_iter().flatten() {
+                crate::world::humanoid::limbs_reset(state, holder);
+            }
         } else if reflection.class(obj.class).is_a(part) {
             let mut drivers = cache.borrow_mut();
             drivers.invalidate_holder(state, old);
             drivers.invalidate_holder(state, new);
+            drop(drivers);
+            crate::world::humanoid::limb_moved(state, &reflection, id, old, new);
         }
     }));
     Some(controls)

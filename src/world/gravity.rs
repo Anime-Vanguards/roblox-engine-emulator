@@ -2279,7 +2279,7 @@ pub(super) fn flight_steps<const RIGID: bool>(input: Input, body: Option<Body>,
 }
 
 /// Valid only for consecutive quiet writes in one finish_frame. Ordered
-/// callbacks can change the audio graph, parentage or Humanoid state, so
+/// callbacks can change the audio graph or parentage, so
 /// refresh the guards after any assembly that could have called one.
 #[derive(Default)]
 pub(super) struct Publication {
@@ -2289,7 +2289,7 @@ pub(super) struct Publication {
 #[derive(Clone, Copy)]
 enum Guards {
     Ordered,
-    Quiet { check_heads: bool, check_effects: bool },
+    Quiet { check_effects: bool },
 }
 
 #[derive(Clone, Copy, PartialEq)]
@@ -2305,8 +2305,7 @@ impl Publication {
         publish_motion::<false>(state, reflection, hooks, setup, assembly, motion, Some(self));
     }
 
-    fn dispatch(&mut self, state: &State, reflection: &Reflection, hooks: &Hooks, setup: &Setup,
-        component: &[InstanceId], mode: crate::MotionHooks) -> Dispatch {
+    fn dispatch(&mut self, state: &State, hooks: &Hooks, setup: &Setup, mode: crate::MotionHooks) -> Dispatch {
         use crate::MotionHooks;
         static DENSE: std::sync::OnceLock<MotionHooks> = std::sync::OnceLock::new();
         let guards = *self.guards.get_or_insert_with(|| {
@@ -2323,19 +2322,11 @@ impl Publication {
                 return Guards::Ordered;
             }
             Guards::Quiet {
-                check_heads: super::humanoid::may_be_dead(state),
                 check_effects: mode == MotionHooks::Check || switch == MotionHooks::Check,
             }
         });
-        let Guards::Quiet { check_heads, check_effects } = guards else { return Dispatch::Ordered };
+        let Guards::Quiet { check_effects } = guards else { return Dispatch::Ordered };
         debug_assert!(state.physics.is_none() && state.quiet_write && state.gravity.is_stepping());
-        if check_heads && component.iter().any(|&p| {
-            setup.humanoid.is_none_or(|class| super::physics::humanoid::ragdoll::dead_head(
-                state, reflection, p, class, setup.can_collide).is_some())
-        }) {
-            self.guards = None;
-            return Dispatch::Ordered;
-        }
         if check_effects { Dispatch::Check } else { Dispatch::Quiet }
     }
 }
@@ -2375,7 +2366,7 @@ fn publish_motion<const INVALID_ROTATION: bool>(state: &mut State, reflection: &
             _ => MotionHooks::Filtered,
         })
     } else { MotionHooks::All };
-    let dispatch = publication.map_or(Dispatch::Ordered, |p| p.dispatch(state, reflection, hooks, setup, component, mode));
+    let dispatch = publication.map_or(Dispatch::Ordered, |p| p.dispatch(state, hooks, setup, mode));
     let observed = dispatch != Dispatch::Quiet;
     let hook_cf = observed && hooks.has_active_property_hooks(state, setup.cframe);
     let hook_vel = observed && hooks.has_active_property_hooks(state, setup.velocity);
@@ -2450,7 +2441,6 @@ fn publish_motion<const INVALID_ROTATION: bool>(state: &mut State, reflection: &
             }
         }
         if any_hooks && mask != 0 {
-            let queued = state.humanoids.detached_heads.len();
             if dispatch == Dispatch::Check { assert!(crate::services::audio::graph_counts(state).is_none()); }
             if hook_cf && mask & crate::dom::MOTION_CFRAME != 0 {
                 hooks.publish_property(state, other, setup.cframe, mode);
@@ -2467,7 +2457,6 @@ fn publish_motion<const INVALID_ROTATION: bool>(state: &mut State, reflection: &
             if hook_rv && mask & crate::dom::MOTION_ROT_VELOCITY != 0 && let Some(name) = setup.rot_velocity {
                 hooks.publish_property(state, other, name, mode);
             }
-            if dispatch == Dispatch::Check { assert_eq!(queued, state.humanoids.detached_heads.len()); }
         }
         record_motion(state, other, velocity, linear, omega, cache, moves);
     }

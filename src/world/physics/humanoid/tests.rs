@@ -47,9 +47,10 @@ fn check(context: RunContext, case: &str) {
 
 #[test]
 fn walking_batch_dead_heads_still_recover_on_motion_after_detaching() {
-    // When the head is still joined the first restoration is dropped. A
-    // motion write after the neck breaks has to queue it again, including
-    // for a replacement already noncolliding when it enters the model.
+    // A death that broke the joints gives the model's head CanCollide back
+    // each step, a replacement's too. With BreakJointsOnDeath off it never
+    // does, neck or not (dead-head-triggers quiet-*, dead-head-conditions
+    // keep-*), nor once the Humanoid is gone.
     let case = r#"
         frames(4)
         local old = model.Head
@@ -72,7 +73,7 @@ fn walking_batch_dead_heads_still_recover_on_motion_after_detaching() {
             head = part(model, "Head", Vector3.new(2,1,1), Vector3.new(10,4,0), false)
         end
         frames(3)
-        assert(head.CanCollide == (scenario ~= 4), tostring(scenario))
+        assert(head.CanCollide == (scenario ~= 2 and scenario ~= 4), tostring(scenario))
     "#;
     for solver in [PhysicsSolver::Legacy, PhysicsSolver::NextGeneration] {
         for mode in ["0", "1", "check"] {
@@ -84,6 +85,118 @@ fn walking_batch_dead_heads_still_recover_on_motion_after_detaching() {
                 let lua = mlua::Lua::new();
                 lua::start(&lua, &engine).unwrap();
                 run(&lua, &engine, &format!("{RIG}\nlocal scenario = {scenario}\n{case}"));
+            }
+        }
+    }
+}
+
+/// Studio 0.747 and 0.749 (NextGen), a server and a client: measure-humanoid/dead-head-collision, -triggers, -conditions and -edges,
+/// and limb-choice for which of several heads.
+#[test]
+fn a_corpse_gives_its_current_head_its_collision_back() {
+    let case = r#"
+        local function head(name, at)
+            return part(model, name, Vector3.new(2,1,1), Vector3.new(at or 10,4,0), false)
+        end
+        local old = model.Head
+        local fired = 0
+        old:GetPropertyChangedSignal("CanCollide"):Connect(function() fired += 1 end)
+        local function die() h.Health = 0 frames(3) assert(h:GetState() == Enum.HumanoidStateType.Dead) end
+        local function reads(p, want, what) assert(p.CanCollide == want, case .. ": " .. what) end
+        if case == "before death" then
+            old.CanCollide = false
+            die()
+            reads(old, true, "broken joints")
+            assert(fired == 2, "its Changed: " .. fired)
+        elseif case == "joints kept" then
+            h.BreakJointsOnDeath = false
+            old.CanCollide = false
+            die()
+            reads(old, false, "at death")
+            model.Torso.Neck:Destroy()
+            old.Color = Color3.new(1, 0, 0)
+            old.CanCollide = true
+            old.CanCollide = false
+            frames(3)
+            reads(old, false, "neck gone and written")
+            h.BreakJointsOnDeath = true
+            frames(2)
+            reads(old, true, "the setting back on")
+        elseif case == "no write" then
+            die()
+            old.Name = "Original"
+            local new = head("Head")
+            new.Anchored = true
+            reads(new, false, "inside the call")
+            frames(2)
+            reads(new, true, "a still replacement")
+        elseif case == "joined" then
+            die()
+            local weld = Instance.new("WeldConstraint")
+            weld.Part0, weld.Part1, weld.Parent = root, old, old
+            old.CanCollide = false
+            frames(2)
+            reads(old, true, "on the root")
+        elseif case == "evaluation off" then
+            die()
+            h.EvaluateStateMachine = false
+            old.CanCollide = false
+            frames(2)
+            reads(old, false, "off")
+            h.EvaluateStateMachine = true
+            frames(2)
+            reads(old, true, "on")
+        elseif case == "two heads" then
+            die()
+            local new = head("Head")
+            old.CanCollide = false
+            frames(2)
+            reads(new, true, "the newer")
+            reads(old, false, "the older")
+            new.Name = "Spare"
+            frames(2)
+            reads(old, true, "the one left")
+            new.CanCollide = false
+            new.Name = "Head"
+            frames(2)
+            reads(new, false, "a name taken by a rename")
+        elseif case == "nested" then
+            die()
+            old.Name = "Original"
+            local inner = Instance.new("Model")
+            inner.Parent = model
+            local new = part(inner, "Head", Vector3.new(2,1,1), Vector3.new(10,4,0), false)
+            frames(2)
+            reads(new, false, "in a model of the model")
+        elseif case == "came back dead" then
+            die()
+            model.Parent = nil
+            frames(2)
+            model.Parent = workspace
+            frames(2)
+            old.CanCollide = false
+            frames(2)
+            assert(h:GetState() == Enum.HumanoidStateType.Dead)
+            reads(old, false, "another life")
+        elseif case == "came back living" then
+            model.Parent = nil
+            frames(2)
+            model.Parent = workspace
+            frames(4)
+            die()
+            old.CanCollide = false
+            frames(2)
+            reads(old, true, "died here")
+        end
+    "#;
+    for solver in [PhysicsSolver::Legacy, PhysicsSolver::NextGeneration] {
+        for context in [RunContext::Server, RunContext::Client] {
+            for name in ["before death", "joints kept", "no write", "joined", "evaluation off", "two heads", "nested", "came back dead", "came back living"] {
+                let engine = Engine::new(Options { physics: true, physics_solver: Some(solver), mode: "play".into(),
+                    run_context: context, local_player: false, ..Options::default() }).unwrap();
+                let lua = mlua::Lua::new();
+                lua::start(&lua, &engine).unwrap();
+                run(&lua, &engine, &format!("{RIG}\nframes(75)\nlocal case = '{name}'\n{case}"));
             }
         }
     }

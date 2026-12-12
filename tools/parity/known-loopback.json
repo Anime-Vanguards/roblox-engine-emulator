@@ -1,4 +1,10 @@
 {
+	"dead_head_replication": [
+		{
+			"line": "server: player, dead: root server, head server",
+			"why": "a real server takes a player's character back from its client when it dies and simulates the corpse; r-engine leaves it with the client. Which side gives the head its CanCollide back follows the real engine either way"
+		}
+	],
 	"replicated_model_moves": [
 		{
 			"line": "client: heard Inner WorldPivot",

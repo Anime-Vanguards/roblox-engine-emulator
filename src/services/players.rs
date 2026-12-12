@@ -376,6 +376,15 @@ pub(crate) fn joined(state: &mut State, player: InstanceId) {
     state.collection.departures.loads.push(Load { player, due, after: None });
 }
 
+/// The player whose Character is `character`.
+pub(crate) fn of_character(state: &State, character: InstanceId) -> Option<InstanceId> {
+    let names = state.collection.departures.names?;
+    let players = state.collection.game.and_then(|game| state.dom.find_child_of_class(game, names.players))?;
+    state.dom.at(players).children.iter().copied().find(|&child| {
+        state.dom.at(child).class == names.player && matches!(state.dom.at(child).stored(names.character), Some(Value::Instance(held)) if *held == character)
+    })
+}
+
 /// A Humanoid a server's step killed (world/humanoid.rs): when it is a player's character's and Players.CharacterAutoLoads is on at
 /// the death, the player's character loads again at the first frame that starts more than Players.RespawnTime after it (61 frames
 /// for 1 s at 60 Hz, measured), unless its Character is another by then. CharacterAutoLoads switched on after the death loads nothing.
@@ -384,11 +393,7 @@ pub(crate) fn humanoid_died(state: &mut State, humanoid: InstanceId) {
     let (Some(names), true) = (departures.names, departures.server) else { return };
     let Some(character) = state.dom.at(humanoid).parent else { return };
     let Some(players) = state.collection.game.and_then(|game| state.dom.find_child_of_class(game, names.players)) else { return };
-    let Some(player) = state.dom.at(players).children.iter().copied().find(|&child| {
-        state.dom.at(child).class == names.player && matches!(state.dom.at(child).stored(names.character), Some(Value::Instance(held)) if *held == character)
-    }) else {
-        return;
-    };
+    let Some(player) = of_character(state, character) else { return };
     let on = names.auto_loads.is_none_or(|name| state.dom.boolean(players, name) != Some(false));
     if !on || state.collection.departures.loads.iter().any(|load| load.player == player && load.after == Some(character)) {
         return;

@@ -1143,8 +1143,8 @@ impl Hooks {
         self.register_property_hook(names, hook, false);
     }
 
-    /// Only the detached-head and audio graph callbacks have corresponding
-    /// guards in gravity::Publication. All other observers require ordered dispatch.
+    /// Only the audio graph callback has a corresponding
+    /// guard in gravity::Publication. All other observers require ordered dispatch.
     pub(crate) fn add_guarded_motion_hook(&mut self, names: &[NameId], hook: PropertyHook) {
         let before = self.motion_observers.len();
         self.add_property_hook_for(names, hook);

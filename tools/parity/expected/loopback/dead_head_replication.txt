@@ -1,0 +1,41 @@
+# engine: Roblox Studio 0.747.0.7471481, a headless play session of one server and one client in processes of their own (the server's half a server Script from the server's start, the client's half a job in the client; script identity 2; Workspace.SignalBehavior Deferred; Roblox's web unreachable: every request the server and client make sent to a closed port, so it fails to connect)
+# captured: 2026-12-12
+server: server npc, dead: root server, head server
+server: server npc, server false before: dead head1 true fired 2, end head1 true fired 2; Dead
+server: server npc, client false before: dead head1 true fired 0, end head1 true fired 0; Dead
+server: server npc, server false after: dead head1 true fired 0, end head1 true fired 2; Dead
+server: server npc, client false after: dead head1 true fired 0, end head1 true fired 0; Dead
+server: server npc, server new head: dead head1 true fired 0, end head1 true fired 0, end head2 true; Dead
+server: server npc, client new head: dead head1 true fired 0, end head1 true fired 0; Dead
+server: client npc, dead: root client, head client
+server: client npc, server false before: dead head1 false fired 1, end head1 false fired 1; Dead
+server: client npc, client false before: dead head1 true fired 0, end head1 true fired 0; Dead
+server: client npc, server false after: dead head1 true fired 0, end head1 false fired 1; Dead
+server: client npc, client false after: dead head1 true fired 0, end head1 true fired 0; Dead
+server: client npc, server new head: dead head1 true fired 0, end head1 true fired 0, end head2 false; Dead
+server: client npc, client new head: dead head1 true fired 0, end head1 true fired 0; Dead
+server: player, dead: root server, head server
+server: player, server false before: dead head1 true fired 2, end head1 true fired 2; Dead
+server: player, client false before: dead head1 true fired 0, end head1 true fired 0; Dead
+server: player, server false after: dead head1 true fired 0, end head1 true fired 2; Dead
+server: player, client false after: dead head1 true fired 0, end head1 true fired 0; Dead
+server: player, server new head: dead head1 true fired 0, end head1 true fired 0, end head2 true; Dead
+server: player, client new head: dead head1 true fired 0, end head1 true fired 0; Dead
+client: server npc, server false before: dead head1 true fired 2, end head1 true fired 2; Dead
+client: server npc, client false before: dead head1 false fired 1, end head1 false fired 1; Dead
+client: server npc, server false after: dead head1 true fired 0, end head1 true fired 2; Dead
+client: server npc, client false after: dead head1 true fired 0, end head1 false fired 1; Dead
+client: server npc, server new head: dead head1 true fired 0, end head1 true fired 0, end head2 true; Dead
+client: server npc, client new head: dead head1 true fired 0, end head1 true fired 0, end head2 false; Dead
+client: client npc, server false before: dead head1 true fired 2, end head1 true fired 2; Dead
+client: client npc, client false before: dead head1 true fired 2, end head1 true fired 2; Dead
+client: client npc, server false after: dead head1 true fired 0, end head1 true fired 2; Dead
+client: client npc, client false after: dead head1 true fired 0, end head1 true fired 2; Dead
+client: client npc, server new head: dead head1 true fired 0, end head1 true fired 0, end head2 true; Dead
+client: client npc, client new head: dead head1 true fired 0, end head1 true fired 0, end head2 true; Dead
+client: player, server false before: dead head1 true fired 2, end head1 true fired 2; Dead
+client: player, client false before: dead head1 true fired 2, end head1 true fired 2; Dead
+client: player, server false after: dead head1 true fired 0, end head1 true fired 2; Dead
+client: player, client false after: dead head1 true fired 0, end head1 true fired 2; Dead
+client: player, server new head: dead head1 true fired 0, end head1 true fired 0, end head2 true; Dead
+client: player, client new head: dead head1 true fired 0, end head1 true fired 0, end head2 true; Dead
