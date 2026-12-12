@@ -1856,6 +1856,11 @@ impl AssetWorker {
     }
 
     fn start(&self) -> Result<Worker, String> {
+        // (the crate's own unit tests run as on a machine without a worker, wherever they run: a test that needs an asset brings its
+        // own file, or fails on every machine)
+        if cfg!(test) {
+            return Err(worker_not_named());
+        }
         let standalone = crate::is_standalone(&self.repo);
         let executable = Self::executable(&self.repo)?;
         let args = Self::worker_args(&executable, standalone)?;

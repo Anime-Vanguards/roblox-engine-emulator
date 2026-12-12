@@ -61,8 +61,11 @@ local function Watch(C)
 end
 "#;
 
+/// The stand-in clips of the parity runs: IDLE's among them, as no test fetches an asset
+const ANIMATIONS: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/tools/parity/animations");
+
 fn lines(name: &str, body: &str) -> Vec<String> {
-    let events = record(name, &format!("{CHARACTER}\nreturn function(Context)\n{body}\nend\n"), &[], 4.0, &[]);
+    let events = record(name, &format!("{CHARACTER}\nreturn function(Context)\n{body}\nend\n"), &[], 4.0, &["--animations", ANIMATIONS]);
     let others = others(&events);
     assert!(others.iter().all(|line| !line.contains("animation") && !line.contains("error")), "{others:?}");
     printed(&events)
