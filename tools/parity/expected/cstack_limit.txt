@@ -1,0 +1,140 @@
+# engine: Roblox Studio 0.747.0.7471481, a headless playing client (script identity 2; Workspace.SignalBehavior Deferred)
+# captured: 2026-12-12
+unpack-one 7996 | ok 7996
+unpack-one 7997 | ok 7997
+unpack-one 7998 | ok 7998
+unpack-one 7999 | ok 7999
+unpack-one 8000 | err @43: too many results to unpack
+unpack-one 8001 | err @43: too many results to unpack
+unpack-range 7996 | ok 7996
+unpack-range 7997 | ok 7997
+unpack-range 7998 | err @44: too many results to unpack
+unpack-range 7999 | err @44: too many results to unpack
+unpack-range 8000 | err @44: too many results to unpack
+unpack-range 8001 | err @44: too many results to unpack
+unpack-pcall 7996 | ok 7996
+unpack-pcall 7997 | ok 7997
+unpack-pcall 7998 | ok 7998
+unpack-pcall 7999 | ok 7999
+unpack-pcall 8000 | err too many results to unpack
+unpack-pcall 8001 | err too many results to unpack
+unpack-pack 7996 | ok 7996
+unpack-pack 7997 | ok 7997
+unpack-pack 7998 | ok 7998
+unpack-pack 7999 | ok 7999
+unpack-pack 8000 | err @49: too many results to unpack
+unpack-pack 8001 | err @49: too many results to unpack
+byte-range 7996 | ok 7996
+byte-range 7997 | ok 7997
+byte-range 7998 | err @52: stack overflow (string slice too long)
+byte-range 7999 | err @52: stack overflow (string slice too long)
+byte-range 8000 | err @52: stack overflow (string slice too long)
+byte-range 8001 | err @52: stack overflow (string slice too long)
+byte-all 7996 | ok 7996
+byte-all 7997 | ok 7997
+byte-all 7998 | err @53: stack overflow (string slice too long)
+byte-all 7999 | err @53: stack overflow (string slice too long)
+byte-all 8000 | err @53: stack overflow (string slice too long)
+byte-all 8001 | err @53: stack overflow (string slice too long)
+codepoint-range 7996 | ok 7996
+codepoint-range 7997 | ok 7997
+codepoint-range 7998 | err @54: stack overflow (string slice too long)
+codepoint-range 7999 | err @54: stack overflow (string slice too long)
+codepoint-range 8000 | err @54: stack overflow (string slice too long)
+codepoint-range 8001 | err @54: stack overflow (string slice too long)
+select-args 7996 | ok 7996
+select-args 7997 | ok 7997
+select-args 7998 | ok 7998
+select-args 7999 | ok 7999
+select-args 8000 | ok 8000
+select-args 8001 | ok 8001
+char-args 7996 | ok 7996
+char-args 7997 | ok 7997
+char-args 7998 | ok 7998
+char-args 7999 | ok 7999
+char-args 8000 | ok 8000
+char-args 8001 | ok 8001
+pass-luau 7996 | ok 7996
+pass-luau 7997 | ok 7997
+pass-luau 7998 | ok 7998
+pass-luau 7999 | ok 7999
+pass-luau 8000 | ok 8000
+pass-luau 8001 | ok 8001
+pass-pcall 7996 | ok 7996
+pass-pcall 7997 | ok 7997
+pass-pcall 7998 | ok 7998
+pass-pcall 7999 | ok 7999
+pass-pcall 8000 | ok 8000
+pass-pcall 8001 | ok 8001
+pass-wrap 7996 | ok 7996
+pass-wrap 7997 | ok 7997
+pass-wrap 7998 | ok 7998
+pass-wrap 7999 | ok 7999
+pass-wrap 8000 | err @63: too many arguments to resume
+pass-wrap 8001 | err @63: too many arguments to resume
+resume-args 7996 | ok 7996
+resume-args 7997 | ok 7997
+resume-args 7998 | ok 7998
+resume-args 7999 | ok 7999
+resume-args 8000 | err @67: too many arguments to resume
+resume-args 8001 | err @67: too many arguments to resume
+resume-results 7996 | ok 7996
+resume-results 7997 | ok 7997
+resume-results 7998 | ok 7998
+resume-results 7999 | err @71: too many results to resume
+resume-results 8000 | err @71: too many results to resume
+resume-results 8001 | err @71: too many results to resume
+resume-yield 7996 | ok 7996
+resume-yield 7997 | ok 7997
+resume-yield 7998 | ok 7998
+resume-yield 7999 | err @75: too many results to resume
+resume-yield 8000 | err @75: too many results to resume
+resume-yield 8001 | err @75: too many results to resume
+resume-into-yield 7996 | ok 7996
+resume-into-yield 7997 | ok 7997
+resume-into-yield 7998 | ok 7998
+resume-into-yield 7999 | ok 7999
+resume-into-yield 8000 | ok 8000
+resume-into-yield 8001 | err @81: too many arguments to resume
+wrap-yield 7996 | ok 7996
+wrap-yield 7997 | ok 7997
+wrap-yield 7998 | ok 7998
+wrap-yield 7999 | ok 7999
+wrap-yield 8000 | err @85: too many results to resume
+wrap-yield 8001 | err @85: too many results to resume
+xpcall-args 7996 | ok 7996
+xpcall-args 7997 | ok 7997
+xpcall-args 7998 | ok 7998
+xpcall-args 7999 | ok 7999
+xpcall-args 8000 | ok 8000
+xpcall-args 8001 | ok 8001
+spawn-args 7996 | ok 7996
+spawn-args 7997 | ok 7997
+spawn-args 7998 | ok 7998
+spawn-args 7999 | ok 7999
+spawn-args 8000 | err @95: stack overflow (too many arguments)
+spawn-args 8001 | err @95: stack overflow (too many arguments)
+spawn-thread 7996 | ok 7996
+spawn-thread 7997 | ok 7997
+spawn-thread 7998 | ok 7998
+spawn-thread 7999 | ok 7999
+spawn-thread 8000 | err @100: stack overflow (too many arguments)
+spawn-thread 8001 | err @100: stack overflow (too many arguments)
+spawn-yielded 7996 | ok 7996
+spawn-yielded 7997 | ok 7997
+spawn-yielded 7998 | ok 7998
+spawn-yielded 7999 | ok 7999
+spawn-yielded 8000 | ok 8000
+spawn-yielded 8001 | err @107: stack overflow (too many arguments)
+defer-args 7996 | ok 7996
+defer-args 7997 | ok 7997
+defer-args 7998 | ok 7998
+defer-args 7999 | ok 7999
+defer-args 8000 | err @112: stack overflow (too many arguments)
+defer-args 8001 | err @112: stack overflow (too many arguments)
+delay-args 7996 | ok 7996
+delay-args 7997 | ok 7997
+delay-args 7998 | ok 7998
+delay-args 7999 | ok 7999
+delay-args 8000 | err @119: stack overflow (too many arguments)
+delay-args 8001 | err @119: stack overflow (too many arguments)

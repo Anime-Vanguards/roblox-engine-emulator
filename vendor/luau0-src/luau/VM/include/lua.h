@@ -16,9 +16,9 @@
 /*
 ** pseudo-indices
 */
-#define LUA_REGISTRYINDEX (-LUAI_MAXCSTACK - 2000)
-#define LUA_ENVIRONINDEX (-LUAI_MAXCSTACK - 2001)
-#define LUA_GLOBALSINDEX (-LUAI_MAXCSTACK - 2002)
+#define LUA_REGISTRYINDEX (-LUAI_MAXHOSTCSTACK - 2000)
+#define LUA_ENVIRONINDEX (-LUAI_MAXHOSTCSTACK - 2001)
+#define LUA_GLOBALSINDEX (-LUAI_MAXHOSTCSTACK - 2002)
 #define lua_upvalueindex(i) (LUA_GLOBALSINDEX - (i))
 #define lua_ispseudo(i) ((i) <= LUA_REGISTRYINDEX)
 
@@ -147,6 +147,7 @@ LUA_API void lua_remove(lua_State* L, int idx);
 LUA_API void lua_insert(lua_State* L, int idx);
 LUA_API void lua_replace(lua_State* L, int idx);
 LUA_API int lua_checkstack(lua_State* L, int sz);
+LUA_API int lua_hostcheckstack(lua_State* L, int sz); // lua_checkstack up to LUAI_MAXHOSTCSTACK slots
 LUA_API void lua_rawcheckstack(lua_State* L, int sz); // allows for unlimited stack frames
 
 LUA_API void lua_xmove(lua_State* from, lua_State* to, int n);

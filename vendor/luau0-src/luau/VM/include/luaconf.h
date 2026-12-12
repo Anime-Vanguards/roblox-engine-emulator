@@ -81,6 +81,12 @@
 #define LUAI_MAXCSTACK 8000
 #endif
 
+// LUAI_MAXHOSTCSTACK limits the stack slots the host can reserve with lua_hostcheckstack (a thread it keeps values in can
+// hold more than a C function may use); the pseudo-indices lie past it
+#ifndef LUAI_MAXHOSTCSTACK
+#define LUAI_MAXHOSTCSTACK LUAI_MAXCSTACK
+#endif
+
 // LUAI_MAXCALLS limits the number of nested calls
 #ifndef LUAI_MAXCALLS
 #define LUAI_MAXCALLS 20000

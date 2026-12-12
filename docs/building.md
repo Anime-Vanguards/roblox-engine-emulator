@@ -96,7 +96,7 @@ Useful `bump` flags: `--crate <version>` (switch `luau0-src` crate version if up
 
 **Post-bump checklist** (clean rebases don't guarantee that new upstream code paths are covered by topic hooks):
 1. Audit upstream diffs touching any file patched by a topic (new call opcodes, allocations, table lookups, or free paths often need corresponding counters/hooks; every new non-opcode `lua_WorkCounters` write must set its bit in `global_State::workdirty`, `27-profile-dirty-mask`; a new entry into the interpreter or a new place that catches errors needs the float mode's set and restore, `19-float-mode`).
-2. If Luau's C API or type tags changed (e.g., Luau 0.747 removing the integer type tag), update `mlua` and `mlua-sys` pins in `Cargo.toml` / `tools/vendor.mjs` (or temporarily bridge with `patches/mlua-sys.patch`).
+2. If Luau's C API or type tags changed (e.g., Luau 0.747 removing the integer type tag), update `mlua` and `mlua-sys` pins in `Cargo.toml` / `tools/vendor.mjs` (or temporarily bridge with `patches/mlua-sys.patch`). Keep the stack limits: the VM is built with Luau's own `LUAI_MAXCSTACK` (8,000) and a larger `LUAI_MAXHOSTCSTACK` for the host, both numbers come from `luau0-src` alone, and `mlua-sys` binds the ones the VM was built with (its pseudo-indices and `lua_checkstack`, which is `lua_hostcheckstack`).
 3. Refresh live Roblox client Luau FFlags (`data/luau-flags.json`) and re-vendor: `node tools/luau-flags.mjs`.
 4. Verify build, tests, and vendor integrity: `cargo build --release && cargo test --release && node tools/vendor.mjs --check`.
 5. Run differential parity probes: `node tools/parity/run.mjs --diff`.

@@ -112,6 +112,78 @@ fn release_750_wrapped_coroutine_discards_finalizers() -> Result<()> {
     Ok(())
 }
 
+/// A C function's values stop at Luau's own 8,000 stack slots, its arguments among them, as in a Roblox client
+/// (patches/luau/39-host-stack-limit.patch; the client's edges: tools/parity/expected/cstack_limit.txt): table.unpack, its
+/// builtin fast path, string.byte and coroutine.resume raise their errors one value past the edge. Interpreted, and in
+/// native code when the CPU supports it.
+#[test]
+fn c_functions_stop_at_luaus_8000_stack_slots() -> Result<()> {
+    for jit in [false, true] {
+        let lua = Lua::new();
+        lua.enable_jit(jit && codegen_supported());
+        let report: String = lua
+            .load(r##"
+                local Big = table.create(9000, 0)
+                local Text = string.rep("a", 9000)
+                local function Edge(Function)
+                    local Parts = {}
+                    for _, Count in { 7997, 7998, 7999, 8000 } do
+                        local Ok, Result = pcall(Function, Count)
+                        table.insert(Parts, if Ok then tostring(Result) else (string.gsub(Result, "^[^:]*:%d+: ", "")))
+                    end
+                    return table.concat(Parts, ",")
+                end
+                return table.concat({
+                    Edge(function(Count) return select("#", table.unpack(table.create(Count, 0))) end),
+                    Edge(function(Count) return select("#", table.unpack(Big, 1, Count)) end),
+                    Edge(function(Count) return select("#", string.byte(Text, 1, Count)) end),
+                    Edge(function(Count)
+                        local Ok, Result = coroutine.resume(coroutine.create(function(...) return select("#", ...) end), 0, 0, table.unpack(table.create(Count - 2, 0)))
+                        return if Ok then Result else error(Result, 0)
+                    end),
+                }, "\n")
+            "##)
+            .set_name("cstack")
+            .eval()?;
+        assert_eq!(
+            report,
+            "7997,7998,7999,too many results to unpack\n\
+             7997,too many results to unpack,too many results to unpack,too many results to unpack\n\
+             7997,stack overflow (string slice too long),stack overflow (string slice too long),stack overflow (string slice too long)\n\
+             7997,7998,7999,too many arguments to resume",
+            "jit {jit}"
+        );
+    }
+    Ok(())
+}
+
+/// The host keeps its own stack limit (patches/luau/39-host-stack-limit.patch), above the 8,000 slots a C function may
+/// use: mlua holds every value Rust keeps on one thread's stack, and a Rust function may return more than a library
+/// function can. The Rust pseudo-indices are the C ones (mlua-sys takes both limits from the build): the registry and the
+/// globals read through them.
+#[test]
+fn the_host_keeps_its_own_stack_limit_past_luaus() -> Result<()> {
+    assert_eq!(mlua::ffi::LUAI_MAXCSTACK, 8000);
+    assert_eq!(mlua::ffi::LUAI_MAXHOSTCSTACK, 1_000_000);
+    assert_eq!(mlua::ffi::LUA_REGISTRYINDEX, -mlua::ffi::LUAI_MAXHOSTCSTACK - 2000);
+    let lua = Lua::new();
+    let held = (0..20_000).map(|index| lua.create_table_from([(1, index)])).collect::<Result<Vec<Table>>>()?;
+    assert_eq!(held[19_999].get::<i64>(1)?, 19_999);
+    let many = lua.create_function(|_, count: usize| Ok(mlua::Variadic::from_iter(std::iter::repeat_n(0, count))))?;
+    lua.globals().set("many", many)?;
+    assert_eq!(lua.load("return select('#', many(20000))").eval::<i64>()?, 20_000);
+    lua.set_named_registry_value("stack_limit_probe", 42)?;
+    let (globals, registered): (Table, i64) = unsafe {
+        lua.exec_raw((), |state| {
+            mlua::ffi::lua_pushvalue(state, mlua::ffi::LUA_GLOBALSINDEX);
+            mlua::ffi::lua_getfield(state, mlua::ffi::LUA_REGISTRYINDEX, c"stack_limit_probe".as_ptr());
+        })?
+    };
+    assert_eq!(globals, lua.globals());
+    assert_eq!(registered, 42);
+    Ok(())
+}
+
 /// Lune's `Luau.load` with `environment` and `injectGlobals = false`: a fresh environment table
 /// carrying the custom environment's metatable and raw fields. JIT is off because the environment
 /// changed (as in Lune).

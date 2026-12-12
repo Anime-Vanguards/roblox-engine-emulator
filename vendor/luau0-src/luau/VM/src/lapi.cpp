@@ -177,12 +177,14 @@ void luaA_pushclass(lua_State* L, LuauClass* lco)
     api_incr_top(L);
 }
 
-int lua_checkstack(lua_State* L, int size)
+static_assert(LUAI_MAXHOSTCSTACK >= LUAI_MAXCSTACK, "the host may reserve at least what a C function may use");
+
+static int checkstack(lua_State* L, int size, int limit)
 {
     api_check(L, size >= 0);
 
     int res = 1;
-    if (size > LUAI_MAXCSTACK || (L->top - L->base + size) > LUAI_MAXCSTACK)
+    if (size > limit || (L->top - L->base + size) > limit)
         res = 0; // stack overflow
     else if (size > 0)
     {
@@ -212,6 +214,16 @@ int lua_checkstack(lua_State* L, int size)
         expandstacklimit(L, L->top + size);
     }
     return res;
+}
+
+int lua_checkstack(lua_State* L, int size)
+{
+    return checkstack(L, size, LUAI_MAXCSTACK);
+}
+
+int lua_hostcheckstack(lua_State* L, int size)
+{
+    return checkstack(L, size, LUAI_MAXHOSTCSTACK);
 }
 
 void lua_rawcheckstack(lua_State* L, int size)

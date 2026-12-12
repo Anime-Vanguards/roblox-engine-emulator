@@ -305,6 +305,20 @@ fn refuse_arguments(lua: &Lua, engine: &Engine, is_thread: bool, has_extra: bool
     Ok(())
 }
 
+/// task.spawn, task.defer and task.delay refuse more arguments than `thread`'s stack takes, `stack overflow (too many
+/// arguments)` at the caller's line, as a client's luaL_checkstack on the thread does: Luau's 8,000 slots a C function may use
+/// (LUAI_MAXCSTACK), less what the thread holds (a new thread its function: 7,999 arguments; one waiting in a yield none:
+/// 8,000). Measured in a 0.747 playing client: tools/parity/probes/cstack_limit.luau.
+#[inline]
+fn refuse_too_many_arguments(thread: &LuaThread, count: usize) -> Result<(), Flow> {
+    // SAFETY: `thread` is a live thread of the VM; lua_gettop only reads it
+    let held = unsafe { mlua::ffi::lua_gettop(thread.state()) }.max(0) as usize;
+    if held + count > mlua::ffi::LUAI_MAXCSTACK as usize {
+        return super::raise_at_caller("stack overflow (too many arguments)");
+    }
+    Ok(())
+}
+
 /// The thread the legacy spawn / delay run: a function's own, or a new thread with the value itself at its bottom, which the
 /// resumption calls as any value is called. Measured in a 0.747 playing client and a server (tools/parity/probes/
 /// legacy_spawn_args.luau): the call takes any value; when it is due, a table with `__call` gets itself and the two numbers a
@@ -508,6 +522,7 @@ fn load_prelude(lua: &Lua, engine: &Rc<Engine>) -> LuaResult<()> {
                     scheduler::refused_resume(lua, engine, &thread);
                     return Ok(values([LuaValue::Thread(thread)]));
                 }
+                refuse_too_many_arguments(&thread, args.0.len().saturating_sub(1))?;
                 let caller_script = unsafe { super::script_of_thread(lua.state()) };
                 {
                     let mut state = engine.state.borrow_mut();
@@ -530,6 +545,7 @@ fn load_prelude(lua: &Lua, engine: &Rc<Engine>) -> LuaResult<()> {
                 refs::admit(engine, Hold::Work, "task.defer")?;
                 let has_extra = args.0.len() > 1;
                 refuse_arguments(lua, engine, is_thread, has_extra, &thread, "defer")?;
+                refuse_too_many_arguments(&thread, args.0.len().saturating_sub(1))?;
                 let caller_script = unsafe { super::script_of_thread(lua.state()) };
                 let rest: Vec<Value> = if has_extra { args.0.iter().skip(1).map(super::convert::from_lua).collect() } else { Vec::new() };
                 let overflow = {
@@ -569,6 +585,7 @@ fn load_prelude(lua: &Lua, engine: &Rc<Engine>) -> LuaResult<()> {
                 refs::admit(engine, Hold::Work, "task.delay")?;
                 let has_extra = args.0.len() > 2;
                 refuse_arguments(lua, engine, is_thread, has_extra, &thread, "delay")?;
+                refuse_too_many_arguments(&thread, args.0.len().saturating_sub(2))?;
                 let caller_script = unsafe { super::script_of_thread(lua.state()) };
                 let rest: Vec<Value> = if has_extra { args.0.iter().skip(2).map(super::convert::from_lua).collect() } else { Vec::new() };
                 let mut state = engine.state.borrow_mut();

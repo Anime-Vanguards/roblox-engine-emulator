@@ -39,4 +39,8 @@ fn main() {
         #[cfg(not(feature = "module"))]
         find::probe_lua();
     }
+
+    // (Luau built by another crate: src/luau/lua.rs takes luau0-src's default stack limits)
+    #[cfg(all(feature = "luau", any(feature = "external", feature = "module")))]
+    find::write_stack_limits(luau0_src::MAX_CSTACK_SIZE, luau0_src::MAX_HOST_CSTACK_SIZE);
 }

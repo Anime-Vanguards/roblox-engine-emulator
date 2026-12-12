@@ -1,8 +1,8 @@
 //! Room for the Lua values the engine holds for scripts.
 //!
 //! mlua keeps every Lua value Rust holds (a queued, delayed or waiting thread, a deferred job's table or function argument,
-//! a timer's thread) in one auxiliary thread's stack, which Luau caps at LUAI_MAXCSTACK slots (a million, [`SLOTS`]). Past
-//! it mlua panics ("cannot create a Lua reference, out of auxiliary stack space") and, from a resumption that no Luau pcall
+//! a timer's thread) in one auxiliary thread's stack, which the host may grow to LUAI_MAXHOSTCSTACK slots (a million,
+//! [`SLOTS`]; a script's C function calls stay within Luau's own 8,000, LUAI_MAXCSTACK, as in Roblox). Past it mlua panics ("cannot create a Lua reference, out of auxiliary stack space") and, from a resumption that no Luau pcall
 //! wraps (a PlayerAdded handler, a Heartbeat handler), the panic ended the run: exit 101 and no summary. Measured
 //! 2026-10-30 on a server script that queued a task.defer per hit in a loop that never yielded. Roblox holds threads in memory with no
 //! fixed count, so such a loop runs there until its script timeout; here the slots run out first, so the engine turns them
@@ -30,9 +30,8 @@ use mlua::{ffi, prelude::*};
 use super::{Flow, raise_at_caller};
 use crate::Engine;
 
-/// mlua's slots for held values: Luau's LUAI_MAXCSTACK as mlua-sys builds it (its LUA_REGISTRYINDEX is
-/// -LUAI_MAXCSTACK - 2000)
-pub const SLOTS: c_int = -(ffi::LUA_REGISTRYINDEX + 2000);
+/// mlua's slots for held values: the host's stack limit, LUAI_MAXHOSTCSTACK, as the vendored Luau is built with it
+pub const SLOTS: c_int = ffi::LUAI_MAXHOSTCSTACK;
 
 /// Held slots past which a call that holds more for later is refused
 pub const WORK_LIMIT: c_int = SLOTS / 10 * 9;

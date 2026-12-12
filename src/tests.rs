@@ -13282,11 +13282,20 @@ fn a_runaway_of_waiting_coroutines_is_refused_at_its_wait() {
     assert!(output.contains(&"print: done true true".to_string()), "{output:?}");
 }
 
-/// What still runs mlua's reference stack full (a call with a million string arguments: mlua makes a slot of each before
-/// the engine sees them) errors in the thread that made the call, with its traceback and ScriptContext.Error, and its spawner goes on.
+/// A Rust function's million strings, past what a script can make (a C function's 8,000 stack slots, Luau's LUAI_MAXCSTACK, stop
+/// table.unpack), for a script to pass on as the arguments of one call.
+fn million_strings(lua: &Lua, engine: &Engine) {
+    let strings = lua.create_function(|_, ()| Ok(mlua::Variadic::from_iter((1..=999_950).map(|index| index.to_string())))).expect("strings");
+    engine.lua.borrow().shared.clone().expect("shared globals").raw_set("__Strings", strings).expect("__Strings");
+}
+
+/// What still runs mlua's reference stack full (a call with a million string arguments, here from a Rust function: mlua makes a
+/// slot of each before the engine sees them) errors in the thread that made the call, with its traceback and ScriptContext.Error,
+/// and its spawner goes on.
 #[test]
 fn a_full_reference_stack_is_the_resumed_threads_error() {
     let (lua, engine) = start();
+    million_strings(&lua, &engine);
     run(
         &lua,
         &engine,
@@ -13295,12 +13304,12 @@ fn a_full_reference_stack_is_the_resumed_threads_error() {
         game:GetService("ScriptContext").Error:Connect(function(Message, Trace, Script)
             table.insert(Seen, { Message = Message, Trace = Trace, HasScript = typeof(Script) == "Instance" })
         end)
-        local Strings = table.create(999950, "")
-        for Index = 1, #Strings do
-            Strings[Index] = tostring(Index)
-        end
+        -- (the million strings: __Strings, a Rust function's)
+        --
+        --
+        --
         task.spawn(function()
-            task.cancel(table.unpack(Strings))
+            task.cancel(__Strings())
             print("never")
         end)
         task.wait()
@@ -13331,6 +13340,7 @@ fn a_full_reference_stack_names_its_script_without_running_environment_metametho
     let stubs: LuaTable = lua.named_registry_value("r-engine.stubs").expect("stubs");
     let shared = engine.lua.borrow().shared.clone().expect("shared globals");
     shared.raw_set("__RunAs", stubs.raw_get::<LuaFunction>("RunAs").expect("RunAs")).expect("__RunAs");
+    million_strings(&lua, &engine);
     run(
         &lua,
         &engine,
@@ -13344,12 +13354,12 @@ fn a_full_reference_stack_names_its_script_without_running_environment_metametho
         __setSource(Mod, "return { Call = function(F, ...) F(...) end }")
         Mod.Parent = workspace
         local Outer = require(Mod)
-        local Strings = table.create(999950, "")
-        for Index = 1, #Strings do
-            Strings[Index] = tostring(Index)
-        end
-        local Cancel, Unpack, RunAs, Me = task.cancel, table.unpack, __RunAs, coroutine.running()
-        local function Exhausting() Cancel(Unpack(Strings)) end
+        -- (the million strings: __Strings, a Rust function's)
+        --
+        --
+        --
+        local Cancel, Strings, RunAs, Me = task.cancel, __Strings, __RunAs, coroutine.running()
+        local function Exhausting() Cancel(Strings()) end
         setfenv(Exhausting, setmetatable({}, { __index = function() Calls += 1 error("index ran", 0) end }))
         task.spawn(Outer.Call, Exhausting)
         task.wait()

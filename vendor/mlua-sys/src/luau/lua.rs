@@ -8,8 +8,9 @@ use std::{mem, ptr};
 // Option for multiple returns in 'lua_pcall' and 'lua_call'
 pub const LUA_MULTRET: c_int = -1;
 
-// Max number of Lua stack slots
-const LUAI_MAXCSTACK: c_int = 1000000;
+// Max number of Lua stack slots: LUAI_MAXCSTACK (a C function's) and LUAI_MAXHOSTCSTACK (the host's), the numbers the
+// vendored Luau was built with (build/find_vendored.rs writes them), so the pseudo-indices below are always the C ones
+include!(concat!(env!("OUT_DIR"), "/luau_stack_limits.rs"));
 
 // Number of valid Lua userdata tags
 pub const LUA_UTAG_LIMIT: c_int = 128;
@@ -20,9 +21,9 @@ pub const LUA_LUTAG_LIMIT: c_int = 128;
 //
 // Pseudo-indices
 //
-pub const LUA_REGISTRYINDEX: c_int = -LUAI_MAXCSTACK - 2000;
-pub const LUA_ENVIRONINDEX: c_int = -LUAI_MAXCSTACK - 2001;
-pub const LUA_GLOBALSINDEX: c_int = -LUAI_MAXCSTACK - 2002;
+pub const LUA_REGISTRYINDEX: c_int = -LUAI_MAXHOSTCSTACK - 2000;
+pub const LUA_ENVIRONINDEX: c_int = -LUAI_MAXHOSTCSTACK - 2001;
+pub const LUA_GLOBALSINDEX: c_int = -LUAI_MAXHOSTCSTACK - 2002;
 
 pub const fn lua_upvalueindex(i: c_int) -> c_int {
     LUA_GLOBALSINDEX - i
@@ -130,6 +131,8 @@ unsafe extern "C-unwind" {
     pub fn lua_remove(L: *mut lua_State, idx: c_int);
     pub fn lua_insert(L: *mut lua_State, idx: c_int);
     pub fn lua_replace(L: *mut lua_State, idx: c_int);
+    // (Rust reserves up to the host's limit, LUAI_MAXHOSTCSTACK; Luau's own libraries check LUAI_MAXCSTACK)
+    #[link_name = "lua_hostcheckstack"]
     pub fn lua_checkstack(L: *mut lua_State, sz: c_int) -> c_int;
     pub fn lua_rawcheckstack(L: *mut lua_State, sz: c_int);
 
