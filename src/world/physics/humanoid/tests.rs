@@ -1233,6 +1233,229 @@ fn humanoid_optional_rows_and_steady_motion_match_the_ordinary_solver() {
     }
 }
 
+fn walking_scene(context: RunContext) -> (Rc<Engine>, mlua::Lua) {
+    let engine = Engine::new(Options {
+        physics: true, mode: "play".into(), run_context: context, local_player: false,
+        physics_solver: Some(PhysicsSolver::Legacy), ..Options::default()
+    }).unwrap();
+    let lua = mlua::Lua::new();
+    lua::start(&lua, &engine).unwrap();
+    (engine, lua)
+}
+
+#[test]
+fn walking_batch_matches_ordinary_turns_and_returns_to_contacts() {
+    let runs = [walking_scene(RunContext::Server), walking_scene(RunContext::Server)];
+    for (i, (engine, lua)) in runs.iter().enumerate() {
+        engine.state.borrow().humanoids.control.as_ref().unwrap().borrow_mut().walkers.enabled = i != 0;
+        run(lua, engine, &format!(r#"{RIG}
+            floor.Size = Vector3.new(512, 1, 512)
+            local rigs = {{model}}
+            for i = 1, 5 do
+                local copy = model:Clone()
+                copy:PivotTo(CFrame.new(i * 0.125, 3.05, i * 6))
+                copy.Parent = workspace
+                table.insert(rigs, copy)
+            end
+            for _, rig in rigs do rig.Humanoid:Move(Vector3.xAxis) end
+            local f = 0
+            game:GetService("RunService").PreSimulation:Connect(function()
+                f += 1
+                if f == 110 then
+                    for _, rig in rigs do rig.Humanoid:Move(Vector3.new(-1, 0, 0.25)) end
+                elseif f == 145 then
+                    root.Transparency = 0.25
+                    model.Head.CustomPhysicalProperties = PhysicalProperties.new(2, 0.3, 0)
+                elseif f == 157 then
+                    local block = part(workspace, "Block", Vector3.new(1, 4, 3), root.Position - Vector3.xAxis * 3, true)
+                    block.Anchored = true
+                elseif f == 185 then
+                    floor.Position -= Vector3.yAxis * 5
+                end
+            end)
+        "#));
+    }
+    for frame in 1..=195 {
+        for (engine, lua) in &runs { crate::scheduler::step(lua, engine, None).unwrap(); }
+        let a = runs[0].0.state.borrow();
+        let b = runs[1].0.state.borrow();
+        let (left, right) = (a.physics.as_ref().unwrap(), b.physics.as_ref().unwrap());
+        assert_eq!(left.bodies.pos.len(), right.bodies.pos.len());
+        for i in 0..left.bodies.pos.len() {
+            use super::steady::BodyState;
+            let actual = BodyState::read(&right.bodies, i);
+            assert_eq!(BodyState::read(&left.bodies, i).bits(), actual.bits(), "frame {frame}, body {i}");
+            assert_eq!(left.bodies.meta[i].support, right.bodies.meta[i].support, "support at {frame}");
+            assert_eq!(left.sleep.sleeping(i), right.sleep.sleeping(i));
+        }
+        let left = a.humanoids.control.as_ref().unwrap().borrow();
+        let right = b.humanoids.control.as_ref().unwrap().borrow();
+        for (l, r) in left.rigs.iter().zip(&right.rigs) {
+            assert_eq!((l.floor, l.floor_part, l.support_speed, l.feedback.ground), (r.floor, r.floor_part, r.support_speed, r.feedback.ground));
+        }
+        if frame == 105 {
+            assert_eq!(left.walkers.frames, 0);
+            assert!(right.walkers.frames > 80, "only {} independent frames", right.walkers.frames);
+        }
+    }
+}
+
+#[test]
+fn walking_batch_keeps_coarse_movers_separate_and_publishes_before_queries() {
+    let runs = [walking_scene(RunContext::Server), walking_scene(RunContext::Server)];
+    for (i, (engine, lua)) in runs.iter().enumerate() {
+        engine.state.borrow().humanoids.control.as_ref().unwrap().borrow_mut().walkers.enabled = i != 0;
+        run(lua, engine, &format!(r#"{RIG}
+            local other = part(workspace, "Other", Vector3.one * 2, Vector3.new(0, 100, -90), true)
+            local velocity = Instance.new("LinearVelocity")
+            velocity.Attachment0 = Instance.new("Attachment", other)
+            velocity.MaxForce, velocity.VectorVelocity, velocity.Parent = math.huge, Vector3.zAxis, other
+            h:Move(Vector3.xAxis)
+            local last, old = root.CFrame, root.CFrame
+            game:GetService("RunService").PreSimulation:Connect(function()
+                assert(root.CFrame == last)
+                old = root.CFrame
+            end)
+            post:Connect(function()
+                last = root.CFrame
+                assert(last.X >= old.X)
+                local seen = workspace:GetPartBoundsInBox(last, Vector3.one)
+                assert(table.find(seen, torso))
+            end)
+        "#));
+    }
+    for tick in 1..=90 {
+        for (engine, lua) in &runs { crate::scheduler::step(lua, engine, None).unwrap(); }
+        let a = runs[0].0.state.borrow();
+        let b = runs[1].0.state.borrow();
+        let (left, right) = (a.physics.as_ref().unwrap(), b.physics.as_ref().unwrap());
+        for i in 0..left.bodies.pos.len() {
+            use super::steady::BodyState;
+            assert_eq!(BodyState::read(&left.bodies, i).bits(), BodyState::read(&right.bodies, i).bits(), "frame {tick}, body {i}");
+        }
+        if tick == 90 { assert!(b.humanoids.control.as_ref().unwrap().borrow().walkers.frames > 60); }
+    }
+}
+
+#[test]
+fn walking_batch_keeps_independent_rigs_beside_jumps_and_contacts() {
+    let runs = [walking_scene(RunContext::Server), walking_scene(RunContext::Server)];
+    for (i, (engine, lua)) in runs.iter().enumerate() {
+        engine.state.borrow().humanoids.control.as_ref().unwrap().borrow_mut().walkers.enabled = i != 0;
+        run(lua, engine, &format!(r#"{RIG}
+            floor.Size = Vector3.new(512, 1, 512)
+            for i = 1, 4 do
+                local copy = model:Clone()
+                copy:PivotTo(CFrame.new(8, 3.05, i * 6))
+                copy.Parent = workspace
+                copy.Humanoid:Move(Vector3.xAxis)
+            end
+            local f = 0
+            post:Connect(function()
+                f += 1
+                if f == 25 then h.Jump = true end
+                if f == 85 then
+                    part(workspace, "Crate", Vector3.one * 2, Vector3.new(-20, 1, 0), true)
+                    part(workspace, "Load", Vector3.one * 2, Vector3.new(-20, 3, 0), true)
+                end
+            end)
+        "#));
+    }
+    let mut direct = 0;
+    for frame in 1..=104 {
+        for (engine, lua) in &runs { crate::scheduler::step(lua, engine, None).unwrap(); }
+        let a = runs[0].0.state.borrow();
+        let b = runs[1].0.state.borrow();
+        let (left, right) = (a.physics.as_ref().unwrap(), b.physics.as_ref().unwrap());
+        for i in 0..left.bodies.pos.len() {
+            use super::steady::BodyState;
+            assert_eq!(BodyState::read(&left.bodies, i).bits(), BodyState::read(&right.bodies, i).bits(), "frame {frame}, body {i}");
+            assert_eq!(left.bodies.meta[i].support, right.bodies.meta[i].support, "support at {frame}");
+            assert_eq!(left.sleep.sleeping(i), right.sleep.sleeping(i));
+        }
+        let controls = b.humanoids.control.as_ref().unwrap().borrow();
+        if frame == 84 {
+            assert!(controls.walkers.full_ticks >= 4 * 4 * 55, "{} full ticks", controls.walkers.full_ticks);
+            direct = controls.walkers.direct_ticks;
+        }
+        if frame == 104 { assert!(controls.walkers.direct_ticks > direct, "no independent solves beside contacts"); }
+    }
+}
+
+#[test]
+fn walking_batch_exposes_only_finished_frames_between_ticks() {
+    let (engine, lua) = walking_scene(RunContext::Server);
+    run(&lua, &engine, &format!(r#"{RIG}
+        h:Move(Vector3.xAxis)
+        part(workspace, "Crate", Vector3.one * 2, Vector3.new(-20, 1, 0), true)
+    "#));
+    for _ in 0..10 { crate::scheduler::step(&lua, &engine, None).unwrap(); }
+    let cf = engine.reflection.name_id("CFrame").unwrap();
+    let (root, before) = {
+        let state = engine.state.borrow();
+        let mut controls = state.humanoids.control.as_ref().unwrap().borrow_mut();
+        let id = controls.rigs[0].drive.root;
+        controls.walkers.reads = Some((id, cf, Vec::new()));
+        (id, state.dom.part_frame(id, cf))
+    };
+    crate::scheduler::step(&lua, &engine, None).unwrap();
+    let state = engine.state.borrow();
+    let controls = state.humanoids.control.as_ref().unwrap().borrow();
+    let samples = &controls.walkers.reads.as_ref().unwrap().2;
+    assert!(samples.len() > 1);
+    assert!(samples.iter().all(|&sample| sample == before));
+    assert_ne!(state.dom.part_frame(root, cf), before);
+}
+
+#[test]
+fn walking_batch_publishes_all_parts_on_every_client_frame() {
+    use crate::world::frame;
+    let runs = [walking_scene(RunContext::Client), walking_scene(RunContext::Client)];
+    for (i, (engine, lua)) in runs.iter().enumerate() {
+        engine.state.borrow().humanoids.control.as_ref().unwrap().borrow_mut().walkers.enabled = i != 0;
+        run(lua, engine, &format!(r#"{RIG}
+            floor.Size = Vector3.new(512, 1, 512)
+            model:PivotTo(CFrame.new(0, 3.05, 0))
+            for i = 1, 9 do
+                local copy = model:Clone()
+                copy:PivotTo(CFrame.new(i * 3, 3.05, i * 6))
+                copy.Parent = workspace
+                if i == 9 then copy.Humanoid.WalkSpeed = 12 end
+                copy.Humanoid:Move(if i % 4 == 0 then -Vector3.xAxis else Vector3.xAxis)
+            end
+            h:Move(Vector3.xAxis)
+            local f = 0
+            game:GetService("RunService").PreSimulation:Connect(function()
+                f += 1
+                if f == 180 then
+                    model.Head.Transparency = 0.3
+                    root.AssemblyLinearVelocity = Vector3.new(7, 2, 0)
+                elseif f == 185 then
+                    model.Torso.Neck:Destroy()
+                elseif f == 189 then
+                    floor.Position -= Vector3.yAxis * 6
+                end
+            end)
+        "#));
+    }
+    for tick in 1..=195 {
+        for (engine, lua) in &runs { crate::scheduler::step(lua, engine, None).unwrap(); }
+        let a = runs[0].0.state.borrow();
+        let b = runs[1].0.state.borrow();
+        let scene = b.physics.as_ref().unwrap();
+        if tick == 156 { assert!(b.humanoids.control.as_ref().unwrap().borrow().walkers.frames > 120); }
+        let name = |s| runs[0].0.reflection.name_id(s).unwrap();
+        for &id in &scene.bodies.parts {
+            let at = |state: &crate::State| frame::affine_of(state.dom.raw_get(id, name("CFrame"))).to_cols_array().map(f32::to_bits);
+            assert_eq!(at(&a), at(&b), "CFrame at {tick}, part {id:?}");
+            for key in ["Velocity", "RotVelocity", "AssemblyLinearVelocity", "AssemblyAngularVelocity"] {
+                let v = |state: &crate::State| state.dom.raw_get(id, name(key)).and_then(frame::vector_of).map(|v| v.to_array().map(f32::to_bits));
+                assert_eq!(v(&a), v(&b), "{key} at {tick}, part {id:?}");
+            }
+        }
+    }
+}
+
 #[test]
 fn humanoid_support_walking_jump_and_conveyor() {
     check(RunContext::Server, r#"

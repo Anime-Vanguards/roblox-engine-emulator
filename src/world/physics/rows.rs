@@ -394,6 +394,8 @@ pub(super) struct DriveSamples {
 }
 
 impl DriveSamples {
+    pub fn is_empty(&self) -> bool { self.active.is_empty() }
+
     fn remove(&mut self, index: usize) {
         let removed = self.active.swap_remove(index);
         self.by_body[removed.body] = usize::MAX;
@@ -748,7 +750,7 @@ impl<'a> Step<'a> {
     #[allow(clippy::too_many_arguments)]
     pub(super) fn new(state: &'a State, bodies: &'a Bodies, broad: &'a Broad, world_clock: &'a WorldClock, distances: &'a RefCell<Vec<(usize, DistanceGeometry)>>,
         invalid_rotations: &'a RefCell<Vec<BodyId>>, schedule: Schedule, next_generation: bool) -> Self {
-        Self { state, bodies, broad, world_clock, distances, invalid_rotations, schedule, frame_dt: schedule.frame_dt, dt: 1.0 / 240.0, geometry_ready: OnceCell::new(), sole_source: false, next_generation }
+        Self { state, bodies, broad, world_clock, distances, invalid_rotations, schedule, frame_dt: schedule.frame_dt, dt: super::FINE_DT, geometry_ready: OnceCell::new(), sole_source: false, next_generation }
     }
 
     /// Associate an axial row with the two attachments used by its velocity derivative.
@@ -1006,6 +1008,10 @@ pub(super) struct Sources {
 }
 
 impl Sources {
+    pub fn active_count(&self) -> usize { self.list.iter().filter(|s| s.active()).count() }
+
+    pub fn only_source(&self) -> bool { self.list.iter().filter(|s| s.active()).take(2).count() == 1 }
+
     pub fn clear_rows(&mut self) {
         self.speeds_live = false;
         self.rows.clear();
@@ -1071,7 +1077,7 @@ impl Sources {
     pub fn emit(&mut self, state: &State, bodies: &Bodies, broad: &Broad, schedule: Schedule) {
         self.clear_rows();
         self.ends.clear();
-        let sole_source = self.list.iter().filter(|source| source.active()).take(2).count() == 1;
+        let sole_source = self.only_source();
         let mut step = Step::new(state, bodies, broad, &self.world_clock, &self.distances, &self.invalid_rotations, schedule, self.next_generation);
         step.sole_source = sole_source;
         for source in &mut self.list {

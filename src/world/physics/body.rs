@@ -537,6 +537,10 @@ fn clean_mat3(m: Mat3) -> bool {
     clean_vec3(m.x_axis) && clean_vec3(m.y_axis) && clean_vec3(m.z_axis)
 }
 
+// integrate_pose_from switches to the trapezoidal turn above this squared
+// deflection. Walkers hand that case back to the full integrator.
+pub(super) const TRAPEZOID: f32 = 1e-12;
+
 impl Bodies {
     pub fn notice(&mut self, body: BodyId, kind: super::rows::BodyChangeKind) {
         if self.observed {
@@ -747,6 +751,8 @@ impl Bodies {
         let diagonal = Mat3::from_diagonal(Vec3::new(local.x_axis.x, local.y_axis.y, local.z_axis.z));
         frame * (diagonal * (frame.transpose() * delta_world_spin))
     }
+    pub fn local_inverse(&self, id: BodyId) -> Mat3 { self.local_inverse[id] }
+
     /// The body-frame inertia (its principal moments for a single part).
     pub fn local_inertia(&self, id: BodyId) -> Mat3 { self.local_inertia[id] }
 
@@ -865,7 +871,7 @@ impl Bodies {
             if self.meta[id].constrained && !self.meta[id].contact {
                 if self.correction.spin[id] == Vec3::ZERO {
                     let deflection = self.inv_inertia[id] * spin.cross(momentum) * (0.5 * dt * dt);
-                    if deflection.length_squared() > 1e-12 {
+                    if deflection.length_squared() > TRAPEZOID {
                         let corrections = if self.next_generation { 8 } else { 2 };
                         turn = if self.turn_dt > dt {
                             let whole = Quat::from_scaled_axis(spin * self.turn_dt);

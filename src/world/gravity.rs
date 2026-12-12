@@ -693,6 +693,23 @@ pub fn step(engine: &Engine, delta: f64) {
 }
 
 impl Gravity {
+    /// Repeated publication often sees all four tables in the same insertion
+    /// order. Match every full id first: placed reads remove stale entries,
+    /// and a slot can be reused after a destruction.
+    #[inline]
+    fn repeat_move(&mut self, part: InstanceId, velocity: Vec3, linear: Vec3, spin: Vec3) -> bool {
+        if spin == Vec3::ZERO && velocity == Vec3::ZERO { return false; }
+        let Some(i) = self.flight.index(&part) else { return false };
+        let Some((id, body)) = self.bodies.rows.get_mut(i) else { return false };
+        if *id != part || self.moving.rows.get(i) != Some(&(part, ())) { return false; }
+        let Some((id, bits)) = self.stale.rows.get_mut(i) else { return false };
+        if *id != part { return false; }
+        self.flight.rows[i].1 = (linear, if spin == Vec3::ZERO { Vec3::ZERO } else { spin });
+        *body = (velocity, spin);
+        *bits = STALE_STEP;
+        true
+    }
+
     fn record_flight(&mut self, part: InstanceId, linear: Vec3, spin: Vec3) {
         self.flight.insert(part, (linear, if spin == Vec3::ZERO { Vec3::ZERO } else { spin }));
     }
@@ -986,7 +1003,7 @@ pub(super) fn body_for_blast(state: &State, setup: &Setup, assembly: &[InstanceI
 
 pub(super) fn body_with_scratch(state: &State, setup: &Setup, assembly: &[InstanceId], parts: &mut MassParts,
     local: impl Fn(usize, InstanceId) -> LocalMass) -> Body {
-    let sample = |i, part| mass_part(frame::affine_of(state.dom.raw_get(part, setup.cframe)), local(i, part));
+    let sample = |i, part| mass_part(state.dom.part_frame(part, setup.cframe), local(i, part));
     if let [root] = assembly { return body_properties::<false>(state, &[sample(0, *root)]); }
     parts.clear();
     parts.extend(assembly.iter().enumerate().map(|(i, &part)| sample(i, part)));
@@ -2295,6 +2312,10 @@ fn publish_motion<const INVALID_ROTATION: bool>(state: &mut State, reflection: &
     let mut cframe_changed_count = 0u32;
     let mut first_cframe_changed = part;
     let mut frame_spare = state.gravity.frame_spare.take();
+    static SLOTS: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    let cache = crate::env_track::cached(crate::env_track::Key::R_ENGINE_MOTION_SLOTS, &SLOTS, |value| value != Some("0"));
+    let mut previous_unit = None;
+    let delta = centre.filter(|_| cache && component.len() > 1).map(|c| crate::dom::assembly_turn(c, moved, turn));
     for &other in component {
         let place = placed.map(|(root_at, root_was)| if other == part { root_at } else { root_at + (stored_position(state, setup, other) - root_was) });
         let (mask, velocity) = state.dom.write_part_motion::<INVALID_ROTATION>(
@@ -2312,13 +2333,18 @@ fn publish_motion<const INVALID_ROTATION: bool>(state: &mut State, reflection: &
             linear,
             omega,
             &mut frame_spare,
+            delta.as_ref(),
         );
         if mask & crate::dom::MOTION_CFRAME != 0 {
             if cframe_changed_count == 0 {
                 first_cframe_changed = other;
             }
             cframe_changed_count += 1;
-            super::broadphase::stored(state, reflection, other, setup.cframe);
+            if cache && !any_hooks && !placing_joints {
+                super::broadphase::part_moved(state, other, setup.cframe, &mut previous_unit);
+            } else {
+                super::broadphase::stored(state, reflection, other, setup.cframe);
+            }
             if placing_joints {
                 joints::stored(state, other, setup.cframe, None);
             }
@@ -2340,6 +2366,7 @@ fn publish_motion<const INVALID_ROTATION: bool>(state: &mut State, reflection: &
                 hooks.run_property_changed(state, other, name);
             }
         }
+        if cache && moves && state.gravity.repeat_move(other, velocity, linear, omega) { continue; }
         state.gravity.record_flight(other, linear, omega);
         set_body(state, other, velocity, omega);
         state.gravity.moving.insert(other, ());

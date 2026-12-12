@@ -3,12 +3,50 @@ use glam::Vec3;
 use super::{body::{Bodies, BodyId, Collider, FloorGeometry}, collide::Pose, events::Exclusions, parallel, sleep::Sleep};
 
 #[derive(Clone, Copy, Default, PartialEq)]
-struct Bounds { lo: Vec3, hi: Vec3 }
+pub(super) struct Bounds { pub lo: Vec3, pub hi: Vec3 }
 
 impl Bounds {
+    pub fn disjoint(regions: &mut [Self]) -> bool {
+        regions.sort_unstable_by(|a, b| a.lo.x.total_cmp(&b.lo.x));
+        for (i, &a) in regions.iter().enumerate() {
+            for &b in &regions[i + 1..] {
+                if b.lo.x > a.hi.x { break; }
+                if a.overlaps(b) { return false; }
+            }
+        }
+        true
+    }
+
+    /// One local box encloses every collidable piece, at every orientation.
+    /// Include the rounding of the two pose compositions and world-space AABB.
+    /// A corner traverses fewer than 32 multiply/adds. Twice that allowance
+    /// covers outward rounding of both the hull and each enclosed shape.
+    pub fn walker_hull(b: &Bodies, id: BodyId) -> Option<Self> {
+        let m = &b.meta[id];
+        let mut bounds: Option<Self> = None;
+        for piece in &b.shapes[m.shapes.clone()] {
+            if !piece.collidable { continue; }
+            if !matches!(piece.floor_geometry, FloorGeometry::Collider) || piece.centre != Vec3::ZERO
+                || piece.from_body.rot != glam::Mat3::IDENTITY { return None; }
+            let at = Self { lo: piece.from_body.pos - piece.half, hi: piece.from_body.pos + piece.half };
+            bounds = Some(bounds.map_or(at, |all| all.join(at)));
+        }
+        let bounds = bounds?;
+        bounds.finite().then_some(bounds)
+    }
+
+    pub fn walker(self, radius: f32, pose: Pose, moved: Vec3, spin: Vec3, dt: f32) -> Option<Self> {
+        const ROUNDING: f32 = 64.0 * f32::EPSILON;
+        let scale = pose.pos.abs().max_element() + moved.abs().max_element() + radius;
+        let pad = super::solver::MARGIN + radius * (spin.length() * dt).min(2.0) + ROUNDING * scale;
+        let bounds = Self::at(pose, (self.lo + self.hi) * 0.5, (self.hi - self.lo) * 0.5);
+        let swept = bounds.swept(moved, pad);
+        swept.finite().then_some(swept)
+    }
+
     fn finite(self) -> bool { self.lo.is_finite() && self.hi.is_finite() }
     fn area(self) -> f32 { let d = self.hi - self.lo; d.x * d.y + d.x * d.z + d.y * d.z }
-    fn join(self, other: Self) -> Self { Self { lo: self.lo.min(other.lo), hi: self.hi.max(other.hi) } }
+    pub fn join(self, other: Self) -> Self { Self { lo: self.lo.min(other.lo), hi: self.hi.max(other.hi) } }
     fn overlaps(self, b: Self) -> bool { self.lo.cmple(b.hi).all() && b.lo.cmple(self.hi).all() }
     fn shares_contact_cell(self, other: Self) -> bool {
         // Studio 0.749 retains one old support start when the expanded bounds touch
@@ -373,6 +411,17 @@ impl MovingGeometry {
 }
 
 impl Broad {
+    pub fn isolated(&self, region: Bounds, floor: usize) -> bool {
+        let mut supported = false;
+        let mut clear = true;
+        self.fixed.overlaps(region, |index| {
+            if index == floor { supported = true; } else { clear = false; }
+        });
+        self.resting.overlaps(region, |_| clear = false);
+        self.moving_geometry.borrow().mesh_floors.overlaps(region, |_| clear = false);
+        clear && supported
+    }
+
     pub fn prepare_geometry(&self, bodies: &Bodies) { self.moving_geometry.borrow_mut().prepare(bodies); }
 
     pub fn geometry_bounds(&self, bodies: &Bodies, owner: BodyId) -> Option<(Vec3, Vec3)> {

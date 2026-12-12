@@ -524,6 +524,8 @@ impl Instance {
     }
 }
 
+mod published;
+
 /// An instance's explicitly stored properties, sorted by name: its own, or, for an instance made of a
 /// lazily imported model plan's node and its unchanged copies, the node's, read through the import
 /// ([`crate::project::PlanProps`]) until the first write copies them (a bundle's made instances held a
@@ -531,6 +533,13 @@ impl Instance {
 pub enum Props {
     Own(Vec<(NameId, Value)>),
     Plan(Rc<crate::project::PlanProps>, u32),
+    Published(Box<published::Published>),
+    // A write outside the assembly publisher unpacked this part. Keep its
+    // normal property vector on subsequent steps to avoid repeated repacking.
+    // A second inline Vec would grow Props and every Instance by eight
+    // bytes. Box only the vector of a part unpacked by a script write.
+    #[allow(clippy::box_collection)]
+    Edited(Box<Vec<(NameId, Value)>>),
 }
 
 impl Default for Props {
@@ -555,9 +564,12 @@ impl Props {
     /// The stored value of property `name`.
     #[inline]
     pub fn get(&self, name: NameId) -> Option<&Value> {
+        let lookup = |props: &[(NameId, Value)]| props.binary_search_by_key(&name, |(n, _)| *n).ok();
         match self {
-            Props::Own(props) => props.binary_search_by_key(&name, |(n, _)| *n).ok().map(|index| &props[index].1),
+            Props::Own(props) => lookup(props).map(|index| &props[index].1),
+            Props::Edited(props) => lookup(props).map(|index| &props[index].1),
             Props::Plan(table, node) => table.get(*node, name),
+            Props::Published(p) => p.get(name),
         }
     }
 
@@ -565,14 +577,18 @@ impl Props {
     pub fn iter(&self) -> PropsIter<'_> {
         match self {
             Props::Own(props) => PropsIter::Own(props.iter()),
+            Props::Edited(props) => PropsIter::Own(props.iter()),
             Props::Plan(table, node) => PropsIter::Plan(table.iter(*node)),
+            Props::Published(p) => PropsIter::Published(p, 0),
         }
     }
 
     pub fn len(&self) -> usize {
         match self {
             Props::Own(props) => props.len(),
+            Props::Edited(props) => props.len(),
             Props::Plan(..) => self.iter().count(),
+            Props::Published(p) => p.properties.len(),
         }
     }
 
@@ -584,19 +600,25 @@ impl Props {
     pub fn capacity(&self) -> usize {
         match self {
             Props::Own(props) => props.capacity(),
+            Props::Edited(props) => props.capacity(),
             Props::Plan(..) => 0,
+            Props::Published(p) => p.properties.capacity(),
         }
     }
 
     /// The properties as a vector of its own, to change (a plan node's are copied first).
     pub fn own_mut(&mut self) -> &mut Vec<(NameId, Value)> {
+        if let Props::Published(p) = self {
+            *self = Props::Edited(Box::new(p.unpack()));
+        }
         if let Props::Plan(..) = self {
             let own: Vec<(NameId, Value)> = self.iter().map(|(name, value)| (name, value.clone())).collect();
             *self = Props::Own(own);
         }
         match self {
             Props::Own(props) => props,
-            Props::Plan(..) => unreachable!(),
+            Props::Edited(props) => props,
+            Props::Plan(..) | Props::Published(..) => unreachable!(),
         }
     }
 
@@ -622,6 +644,7 @@ impl<'a> IntoIterator for &'a Props {
 pub enum PropsIter<'a> {
     Own(std::slice::Iter<'a, (NameId, Value)>),
     Plan(crate::project::PlanPropsIter<'a>),
+    Published(&'a published::Published, usize),
 }
 
 impl<'a> Iterator for PropsIter<'a> {
@@ -632,6 +655,12 @@ impl<'a> Iterator for PropsIter<'a> {
         match self {
             PropsIter::Own(iter) => iter.next().map(|(name, value)| (*name, value)),
             PropsIter::Plan(iter) => iter.next(),
+            PropsIter::Published(p, index) => {
+                let name = p.properties.get(*index)?.0;
+                let value = p.at(*index);
+                *index += 1;
+                Some((name, value))
+            }
         }
     }
 }
@@ -2965,12 +2994,14 @@ fn cframe_bits_eq(a: &rbx_dom_weak::types::CFrame, b: &rbx_dom_weak::types::CFra
 /// the centre of mass lands on the integrated centre exactly, as in Studio (fuzz-reduce-c1/r1218-block); composing the
 /// affine about the world-space centre cancels two terms of size |c| and left pz 119 ulp off at f1, 16 studs up. Parts
 /// off the centre keep the affine composition (the turned offset left welded rows worse). Kill switch R_ENGINE_TURN_ABOUT_OFFSET=0.
-fn turn_about(c: glam::Vec3, moved: glam::Vec3, turn: glam::Quat, cur: glam::Affine3A) -> glam::Affine3A {
+pub(crate) fn assembly_turn(c: glam::Vec3, moved: glam::Vec3, turn: glam::Quat) -> glam::Affine3A {
+    // Keep the affine products in this order for float32 rounding at large world positions.
+    glam::Affine3A::from_translation(c + moved) * glam::Affine3A::from_quat(turn) * glam::Affine3A::from_translation(-c)
+}
+
+fn turn_about(c: glam::Vec3, moved: glam::Vec3, delta: &glam::Affine3A, cur: glam::Affine3A) -> glam::Affine3A {
     static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
-    let mut target = glam::Affine3A::from_translation(c + moved)
-        * glam::Affine3A::from_quat(turn)
-        * glam::Affine3A::from_translation(-c)
-        * cur;
+    let mut target = *delta * cur;
     if glam::Vec3::from(cur.translation) == c && crate::env_track::cached(crate::env_track::Key::R_ENGINE_TURN_ABOUT_OFFSET, &ON, |value| value != Some("0")) {
         target.translation = (c + moved).into();
     }
@@ -2998,6 +3029,7 @@ impl Dom {
         linear: glam::Vec3,
         omega: glam::Vec3,
         frame_spare: &mut Option<Rc<rbx_dom_weak::types::Variant>>,
+        prepared: Option<&glam::Affine3A>,
     ) -> (u8, glam::Vec3) {
         use rbx_dom_weak::types::{self as dom, Variant};
 
@@ -3005,8 +3037,18 @@ impl Dom {
         assert!(slot.generation == id.generation, "stale instance id");
         let instance = slot.instance.as_mut().expect("stale instance id");
         let class = instance.class;
-        let props = instance.props.own_mut();
         let mut changed_mask = 0u8;
+        if let (Some(transform), Some(c), Some(al), Some(aa), Some(rv)) = (prepared, centre, asm_lin, asm_ang, rot_vel)
+            && !INVALID_ROTATION && rotation.is_none() && single_position.is_none()
+            && let Some(values) = instance.props.published([cframe_name, vel_name, al, aa, rv])
+        {
+            let frame = turn_about(c, moved, transform, values.frame);
+            let velocity = linear + omega.cross(glam::Vec3::from(frame.translation) - (c + moved));
+            changed_mask = values.update(frame, velocity, linear, omega);
+            self.motion_changed(id, changed_mask, [cframe_name, vel_name, al, aa, rv]);
+            return (changed_mask, velocity);
+        }
+        let props = instance.props.own_mut();
 
         // 1. CFrame update (in-place when Rc::strong_count == 1, 3-add translation fast path when !centre)
         let final_frame = |mut cf: dom::CFrame| {
@@ -3021,7 +3063,12 @@ impl Dom {
         };
         // A turn about `c`. A single part whose step left its exact stored rotation takes it; the turn still places it.
         let turned = |c: glam::Vec3, cur: glam::Affine3A| {
-            let mut target = turn_about(c, moved, turn, cur);
+            let computed;
+            let transform = match prepared {
+                Some(delta) => delta,
+                None => { computed = assembly_turn(c, moved, turn); &computed }
+            };
+            let mut target = turn_about(c, moved, transform, cur);
             if let Some((rotation, stepped)) = rotation {
                 target.matrix3 = rotation.into();
                 // A stepped frame places the origin too: the centre of mass less the frame times the part's centre offset
@@ -3193,32 +3240,22 @@ impl Dom {
             write_vec3(name, omega, MOTION_ROT_VELOCITY);
         }
 
+        // An absent property never sets its mask bit, so the placeholder name is never visited.
+        self.motion_changed(id, changed_mask, [cframe_name, vel_name, asm_lin.unwrap_or(vel_name), asm_ang.unwrap_or(vel_name), rot_vel.unwrap_or(vel_name)]);
+        (changed_mask, part_velocity)
+    }
+
+    fn motion_changed(&mut self, id: InstanceId, changed_mask: u8, names: [NameId; 5]) {
         if changed_mask != 0 {
+            let instance = self.at_mut(id);
+            let class = instance.class;
             let changes = changed_mask.count_ones();
             instance.version = instance.version.wrapping_add(changes);
             let indexed = instance.flags & flags::INDEXED != 0;
             self.write_version = self.write_version.wrapping_add(u64::from(changes));
             if !self.rig_watch.is_empty() {
-                if changed_mask & MOTION_CFRAME != 0 {
-                    self.touch_rigs_for_property(id, cframe_name);
-                }
-                if changed_mask & MOTION_VELOCITY != 0 {
-                    self.touch_rigs_for_property(id, vel_name);
-                }
-                if changed_mask & MOTION_ASSEMBLY_LINEAR != 0
-                    && let Some(name) = asm_lin
-                {
-                    self.touch_rigs_for_property(id, name);
-                }
-                if changed_mask & MOTION_ASSEMBLY_ANGULAR != 0
-                    && let Some(name) = asm_ang
-                {
-                    self.touch_rigs_for_property(id, name);
-                }
-                if changed_mask & MOTION_ROT_VELOCITY != 0
-                    && let Some(name) = rot_vel
-                {
-                    self.touch_rigs_for_property(id, name);
+                for (i, name) in names.into_iter().enumerate() {
+                    if changed_mask & (1 << i) != 0 { self.touch_rigs_for_property(id, name); }
                 }
             }
             if indexed {
@@ -3229,8 +3266,6 @@ impl Dom {
                 self.log_world(home, id, true);
             }
         }
-
-        (changed_mask, part_velocity)
     }
 }
 
@@ -3967,7 +4002,7 @@ mod tests {
         let moved = glam::Vec3::new(0.0, -0.0368061, 0.008333334);
         let cur = glam::Affine3A::from_rotation_translation(glam::Quat::from_euler(glam::EulerRot::XYZ, -0.785398, -0.261799, 0.0), c);
         let turn = glam::Quat::from_scaled_axis(glam::Vec3::new(0.2, 0.004, -0.003));
-        let target = turn_about(c, moved, turn, cur);
+        let target = turn_about(c, moved, &assembly_turn(c, moved, turn), cur);
         assert_eq!(glam::Vec3::from(target.translation).to_array().map(f32::to_bits), (c + moved).to_array().map(f32::to_bits));
         let old = glam::Affine3A::from_translation(c + moved) * glam::Affine3A::from_quat(turn) * glam::Affine3A::from_translation(-c) * cur;
         assert_eq!(target.matrix3.to_cols_array().map(f32::to_bits), old.matrix3.to_cols_array().map(f32::to_bits));
@@ -4033,6 +4068,7 @@ mod tests {
                     glam::Vec3::ZERO,
                     glam::Vec3::ZERO,
                     &mut spare,
+                    None,
                 );
                 let expected = crate::world::frame::from_affine(
                     &(glam::Affine3A::from_translation(moved) * crate::world::frame::to_affine(&input)),

@@ -60,6 +60,18 @@ const SAMPLES: [(f32, f32); 7] = [(0.0, 0.0), (0.0, -0.8), (0.0, 0.8),
 const WALK_OFFSETS: [f32; 5] = [-1.0, -0.5, 0.0, 0.5, 1.0];
 
 impl Footprint {
+    // All yaw angles fit in the sum of half-extents. The five walk rays
+    // extend 0.8 full root depths to either side (slope-seam-dimensions).
+    pub(super) fn radius(half: Vec3) -> f32 { (half.x + half.z).max(1.6 * half.z) }
+
+    // step-dimensions: the support sensor starts at 80% of the root half-height.
+    pub(super) fn min_depth(half_height: f32) -> f32 { half_height * 0.8 }
+
+    // The box fast case in sense includes the lower boundary within one epsilon.
+    pub(super) fn within_box(depth: f32, minimum: f32, reach: f32) -> bool {
+        depth >= minimum - f32::EPSILON && depth < reach
+    }
+
     pub fn from_pose(pose: super::super::collide::Pose, size: Vec3, reach: f32, front: f32) -> Self {
         let back = Vec3::new(pose.rot.z_axis.x, 0.0, pose.rot.z_axis.z).normalize_or(Vec3::Z);
         Self { centre: pose.pos, right: Vec3::Y.cross(back), back, half: size * 0.5, reach, front }
@@ -87,7 +99,7 @@ impl Footprint {
         let mut clear = true;
         // step-dimensions: a four-stud standing height allowed a 3.2-stud step
         // with a two-stud root, and a 2.4-stud step with a four-stud root.
-        let min_depth = self.half.y * 0.8;
+        let min_depth = Self::min_depth(self.half.y);
         step.visit_floor_geometry(owner, lo, hi, |piece| {
             if clear {
                 let (lo, hi) = step.collider_bounds(piece);
@@ -108,13 +120,13 @@ impl Footprint {
                 let depth = local.y - half.y;
                 let extent = (x.abs() + z.abs()) * 0.8;
                 if local.x.abs() + extent.x < half.x && local.z.abs() + extent.z < half.z
-                    && depth >= min_depth - f32::EPSILON && depth < self.reach {
+                    && Self::within_box(depth, min_depth, self.reach) {
                     // All samples meet the same plane. Resolve a wide floor once per rig.
                     let point = self.centre - Vec3::Y * depth;
                     if flat.is_none_or(|s| s.height < point.y || s.height == point.y && level < flat_level) {
                         flat_level = level;
                         if sensor.pair_margin {
-                            let radius = (self.half.x + self.half.z).max(1.6 * self.half.z);
+                            let radius = Self::radius(self.half);
                             flat_margin = (half.x - local.x.abs()).min(half.z - local.z.abs()) - radius;
                         }
                         flat = Some(Surface { body: piece.body, part: piece.part, point, height: point.y, normal: Vec3::Y,
@@ -235,7 +247,7 @@ fn tie_level(step: &Step<'_>, piece: &Collider) -> u8 {
     crate::world::grid::part_level(hi - lo + Vec3::splat(2.0 * crate::world::grid::MARGIN))
 }
 
-fn walking_friction(floor: Material) -> f32 {
+pub(super) fn walking_friction(floor: Material) -> f32 {
     // traction-law: giving every body part friction 0.05 or 1 gave the same
     // acceleration. The moving side contributed friction 0.3 at unit weight.
     let walking = Material::from_properties([0.0, 0.3, 0.0, 1.0, 0.0, 0.0]);

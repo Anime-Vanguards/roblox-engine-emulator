@@ -106,6 +106,9 @@ struct Names {
     skateboard: Option<skateboard::Names>,
 }
 
+// One fine tick of the physics clock (step-flight, Fixed).
+const FINE_DT: f32 = 1.0 / 240.0;
+
 #[derive(Clone, Copy)]
 struct Frame<'a> {
     reflection: &'a crate::Reflection,
@@ -2043,7 +2046,7 @@ impl Physics {
         self.nextgen.frame = state.sched.frame;
         self.nextgen.frame_first = schedule.first;
         self.nextgen.world_phase = self.clock.origin;
-        let h: f32 = 1.0 / 240.0;
+        let h = FINE_DT;
         let air = self.names.fluid.air(state, workspace);
         let frame = Frame { reflection: &engine.reflection, workspace, gravity: g, stream, dt, fixed, schedule, air };
         if next_generation { self.apply_rate_writes(schedule.first); }
@@ -2051,6 +2054,11 @@ impl Physics {
         self.prepare(state, setup, frame, false);
         self.sources.notify(state, &mut self.bodies, &self.broad, schedule);
         self.sources.clear_rows();
+        if !next_generation { humanoid::walk::begin(state, steps); }
+        if !next_generation && steady_scene && humanoid::walk::advance(self, state, frame) {
+            self.finish_frame(engine, state, setup, frame, false);
+            return;
+        }
         self.sources.connect(state, &self.bodies, &self.broad, schedule);
         let parallel_step = parallel::begin_step();
         self.gather(state, setup, frame, false);
@@ -2177,7 +2185,9 @@ impl Physics {
                         self.sources.world_clock.reset(false);
                     }
                 } else {
-                    self.solver.step(b, &mut self.contacts, &mut self.islands, &mut self.sources.rows, &self.sources.point_starts, tick);
+                    humanoid::walk::tick::solve(state, b, &mut self.sources.rows, tick, |b, rows| {
+                        self.solver.step(b, &mut self.contacts, &mut self.islands, rows, &self.sources.point_starts, tick);
+                    });
                 }
                 if emit || substep == 0 { self.sources.solved(); }
                 // Studio 0.749 fuzz-reduce-c1/r1382-nocontact (CONSTRAINTS-B-O): a TorsionSpring joins two free cubes. In
@@ -2279,11 +2289,23 @@ impl Physics {
                     self.sources.world_clock.reset(false);
                 }
                 if !next_generation && steady_scene && !escaped && humanoid::steady::after_substep(state, b, &self.broad, h, substep, steps) { break; }
+                if !next_generation && steady_scene && substep == 0 && !escaped
+                    && humanoid::walk::advance(self, state, Frame { schedule: rows::Schedule { slice: 1, ..schedule }, ..frame }) {
+                    for slice in 1..steps { self.driven_starts(rows::Schedule { slice, ..schedule }); }
+                    break;
+                }
             }
         }
         // Release warm physics workers before free-flight finalization, sleep, and single-threaded DOM write-back.
         drop(parallel_step);
+        self.finish_frame(engine, state, setup, frame, steps > 0);
+    }
+
+    fn finish_frame(&mut self, engine: &Engine, state: &mut State, setup: &gravity::Setup, frame: Frame<'_>, emitted: bool) {
+        let Frame { gravity: g, workspace, schedule, dt, .. } = frame;
+        let next_generation = self.next_generation();
         let b = &mut self.bodies;
+        if !next_generation { humanoid::walk::finish(state, b, frame); }
         if next_generation { self.cell_trim.apply(b, &self.broad.exclusions, schedule.first + schedule.count); }
         for i in 0..b.awake.len() {
             let id = b.awake[i];
@@ -2326,7 +2348,7 @@ impl Physics {
             b.meta[id].recheck = false;
             b.meta[id].quiet = 0.0;
         }
-        if steps > 0 { self.sources.record_support(b); }
+        if emitted { self.sources.record_support(b); }
         self.sleep_changed |= if next_generation {
             self.nextgen_sleep.finish(&mut self.sleep, b, schedule, self.gravity)
         } else {

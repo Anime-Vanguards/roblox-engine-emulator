@@ -29,7 +29,7 @@ pub(super) const SLOP: f32 = 0.05;
 const RECOVERY: f32 = 1.0 - 0.335;
 // Ten ordinary 60 Hz impacts in two seed/ball-drop takes recovered this fraction of the excess.
 const COARSE_RECOVERY: f32 = 0.942305;
-const SWEEPS: usize = 12;
+pub(super) const SWEEPS: usize = 12;
 const POSITION_SWEEPS: usize = 4;
 // Studio 0.747 rebound-threshold: at four elasticities a ball against a face rebounds at 1.000, never at 0.999 studs/s.
 const BOUNCE_SPEED: f32 = 1.0;

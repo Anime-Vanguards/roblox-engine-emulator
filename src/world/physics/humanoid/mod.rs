@@ -8,6 +8,7 @@ pub(in crate::world) mod ragdoll;
 pub(in crate::world) mod scale;
 pub(in crate::world) mod seat;
 pub(super) mod steady;
+pub(super) mod walk;
 pub(super) mod translation;
 #[cfg(test)]
 mod tests;
@@ -279,6 +280,7 @@ pub(in crate::world) struct Controllers {
     holders: Vec<usize>,
     activity: activity::Activity,
     steady: steady::Steady,
+    walkers: walk::Batch,
     translation: translation::Groups,
     changed: Vec<InstanceId>,
     /// Humanoids with EvaluateStateMachine off and their root parts (NextGen: their assemblies step 2-tick pairs).
@@ -507,7 +509,7 @@ impl rows::Source for Motors {
                 let v = step.drive_velocities(body).0.y - floor_v.y;
                 let fall = (r.drive.gravity * step.frame_dt - v).max(0.0) * step.frame_dt;
                 let gap = pose.pos.y - s.height;
-                gap <= r.drive.clearance + fall + 0.00001 || r.lowering == Some(s.part)
+                gap <= r.drive.clearance + fall + motion::SUPPORT_SLOP || r.lowering == Some(s.part)
                     || r.drive.state == RUNNING && gap <= r.drive.material_reach(r.in_range)
             });
             let partner = ladder.filter(|_| r.drive.state == CLIMBING).map(|l| l.body)
@@ -562,7 +564,7 @@ impl rows::Source for Motors {
         let Controllers { names, rigs, slots, activity, changed, steady, translation, .. } = &mut *controls;
         let trial = translation.enabled && translation.prepare(step, activity, slots, rigs);
         let first = steady.first_emission(step.state.sched.frame);
-        let decay = [(-0.051295 * step.dt).exp(), (-0.051295 * 2.0 * step.dt).exp()];
+        let decay = motion::turn_decay(step.dt);
         for id in &activity.awake {
             let index = slots[id.index as usize];
             let r = &mut rigs[index];
@@ -647,7 +649,7 @@ impl rows::Source for Motors {
             // ticks), no contact candidate (a loaded spring can still push up beside a contact: walking/other), and the
             // support's deadband (a rig at rest within 1e-5 of its target stays supported).
             let returns = step.next_generation && motion::return_rule_enabled() && drive.state == RUNNING && still_anchored_floor
-                && incoming.is_none() && !step.has_contact_candidate(body) && lift < -0.00001;
+                && incoming.is_none() && !step.has_contact_candidate(body) && lift < -motion::SUPPORT_SLOP;
             let above_target = (isolated_floor || returns) && sensed && lift < 0.0;
             // A HipHeight drop or spawn above the target keeps its lowering under the NextGen rule.
             let lowering = if above_target { returns && lowering || motion::pulls_down(lift, drive_relative.y, drive.clearance, step.dt) } else { lowering };
@@ -661,12 +663,12 @@ impl rows::Source for Motors {
             // below 1.7 studs of clearance. The other two disabled-state controls
             // settled at three studs in Running or Landed on the same catch floor.
             let suspended = if above_target { lowering } else {
-                drive.can_support && floor.is_some() && (lift >= -0.00001 || lowering || retained && loaded) && !r.launch_pending && drive.state != JUMPING
+                drive.can_support && floor.is_some() && (lift >= -motion::SUPPORT_SLOP || lowering || retained && loaded) && !r.launch_pending && drive.state != JUMPING
                     // NextGen (HUMANOID-O): a standing rig asked into Freefall or GettingUp fell free for that frame, four ticks
                     // (state-transitions ask-Freefall/ask-GettingUp f40, ask-Swimming/ask-Ragdoll's GettingUp f41: vy -3.27),
                     // and Landed or Running caught it on the next. Swimming held it on its legs at g·h² (ask-Swimming f40).
                     && !(step.next_generation && motion::states_enabled() && matches!(drive.state, FREEFALL | GETTING_UP | SWIMMING))
-                    && (loaded || drive_relative.y <= 0.0001 || r.support_speed.is_some_and(|last| drive_relative.y <= last + 0.0001) || lowering && r.onset)
+                    && (loaded || drive_relative.y <= motion::REST_SPEED || r.support_speed.is_some_and(|last| drive_relative.y <= last + motion::REST_SPEED) || lowering && r.onset)
             };
             // In rig-comparison both roles expose the material for the root's
             // starting height on the frame, including on the way up through a jump.
@@ -687,7 +689,7 @@ impl rows::Source for Motors {
             if previous_floor != r.floor && !r.changed { changed.push(r.id); r.changed = true; }
             r.feedback.sampled = true;
             r.feedback.seat = floor.filter(|s| suspended && [names.seat, names.vehicle_seat].contains(&step.state.dom.at(s.part).class)).map(|s| s.part);
-            r.feedback.ground = sensed && (suspended || r.relative.y <= 0.0001);
+            r.feedback.ground = sensed && (suspended || r.relative.y <= motion::REST_SPEED);
             // external-forces/impulse-ledge lost Concrete at PH51 and entered
             // Freefall at PH57. Its spring had already let go at PH49.
             r.feedback.airborne = if sensed || suspended { 0.0 } else { r.feedback.airborne + step.dt };
@@ -740,7 +742,7 @@ impl rows::Source for Motors {
                     // Reacquiring the truss in the air braked the inward speed from
                     // -16 to -13.617 and -11.829 over four and three ticks (143/s).
                     let planar = Vec3::new(relative.x, 0.0, relative.z);
-                    let acceleration = floor.filter(|_| sensed).map_or(motion::AIR_ACCELERATION, |s| s.friction * mass * 196.2);
+                    let acceleration = floor.filter(|_| sensed).map_or(motion::AIR_ACCELERATION, |s| motion::traction(s.friction, mass));
                     let target = motion::drive_speed(planar, Vec3::ZERO, acceleration, step.dt);
                     for axis in [Vec3::X, Vec3::Z] {
                         let effort = (target - planar).dot(axis) * mass;
@@ -888,7 +890,7 @@ impl rows::Source for Motors {
                 else if drive.state == RUNNING { r.floor_target.unwrap_or(walk_target) } else { walk_target };
             // traction-inertia: horizontal acceleration scales with assembly mass and
             // mixed friction, with the same coefficient at all three Workspace gravities.
-            let acceleration = traction.map_or(motion::AIR_ACCELERATION, |s| s.friction * mass * 196.2);
+            let acceleration = traction.map_or(motion::AIR_ACCELERATION, |s| motion::traction(s.friction, mass));
             let once = motion::drive_speed(current, flat, acceleration, step.dt);
             let target = if paired_step { motion::drive_speed(once, flat, acceleration, step.dt) } else { once };
             let cap = mass * acceleration * step.dt * if paired_step { 2.0 } else { 1.0 };
@@ -957,7 +959,7 @@ impl rows::Source for Motors {
                 // NextGen (L4-HUMANOID): on the pair cadence the turn takes the rig's own rate (walking-rate-endpoints
                 // r6-turn-1 f3: two 2-tick pairs give Studio's -3.6048269 rad/s; four single ticks gave -3.2786462).
                 let paired = if step.next_generation && motion::pairs_enabled() { paired_step }
-                    else { walk_pairs.unwrap_or(drive.state == RUNNING && level && r.relative.y.abs() <= 0.0001 && !r.onset) };
+                    else { walk_pairs.unwrap_or(drive.state == RUNNING && level && r.relative.y.abs() <= motion::REST_SPEED && !r.onset) };
                 let once = r.turning.speed(step.state.sched.frame, angle, drive_spin.y, step.dt, paired, decay);
                 // On a paired turn the second call returns the held 2·dt speed (Turning::paired_speed), so a pair gets one
                 // update; a sharp (fine) turn gets two single updates.
@@ -981,7 +983,7 @@ impl rows::Source for Motors {
             }
             if first && !trial && r.input_frame != step.state.sched.frame && drive.state == RUNNING
                 && upright && yaw_rest && spin == Vec3::ZERO && pose.rot.y_axis == Vec3::Y
-                && current == flat && r.relative.y.abs() <= 0.0001 && r.floor_velocity == Vec3::ZERO
+                && current == flat && r.relative.y.abs() <= motion::REST_SPEED && r.floor_velocity == Vec3::ZERO
                 && r.support_speed.is_some() && r.lowering.is_none() && !r.onset && r.pair_speed.is_none()
                 && r.feedback.seat.is_none() && ladder.is_none()
                 && let Some(s) = ground {
@@ -1048,6 +1050,7 @@ pub(in crate::world) fn install(engine: &Rc<Engine>) -> Option<Handle> {
     ragdoll::install(engine);
     let controls = Rc::new(RefCell::new(Controllers { names: Names::new(&engine.reflection)?, rigs: Vec::new(), slots: Vec::new(),
         holders: Vec::new(), activity: activity::Activity::default(), changed: Vec::new(),
+        walkers: walk::Batch::new(),
         steady: steady::Steady::new(), translation: translation::Groups::from_environment(),
         unevaluated: Vec::new(),
     }));

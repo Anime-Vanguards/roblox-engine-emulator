@@ -740,6 +740,18 @@ pub fn stored(state: &mut State, reflection: &crate::Reflection, id: InstanceId,
     }
 }
 
+/// The Geometry case of stored during an uninterrupted assembly publication.
+/// Clearing a hold and marking dirty are idempotent on a unit. Retain the
+/// first occurrence in order and recheck each part's current unit membership.
+pub(super) fn part_moved(state: &mut State, part: InstanceId, name: NameId, previous: &mut Option<(u32, u32)>) {
+    if state.spatial.watched.get(name as usize) != Some(&WATCH_GEOMETRY) { return; }
+    let Some((world, unit)) = state.spatial.unit_of(part) else { return };
+    if *previous == Some((world, unit)) { return; }
+    *previous = Some((world, unit));
+    if !state.joints.bulk_moving_to() { state.spatial.release_hold(world, unit); }
+    state.spatial.mark_dirty(world, unit);
+}
+
 /// ApplyMesh can move the collision bounds across cells while Size stays unchanged.
 pub(crate) fn mesh_bounds_changed(state: &mut State, part: InstanceId) {
     if let Some((world, entry)) = state.spatial.holder(part) {

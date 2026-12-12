@@ -8,6 +8,21 @@ pub(super) fn clearance(root_height: f32, hip: f32, legs: [f32; 2]) -> f32 {
     root_height * 0.5 + legs[0].max(legs[1]) + hip
 }
 
+// Motors::emit uses this measured deadband for retaining suspension and
+// this vertical speed for pairing yaw on a level support (yaw-height-cadence).
+pub(super) const SUPPORT_SLOP: f32 = 0.00001;
+pub(super) const REST_SPEED: f32 = 0.0001;
+
+// traction-inertia: the measured coefficient was unchanged at all three
+// Workspace gravities. Traction always uses the standard gravitational scale.
+const TRACTION_GRAVITY: f32 = 196.2;
+
+pub(super) fn traction(friction: f32, mass: f32) -> f32 { friction * mass * TRACTION_GRAVITY }
+
+pub(super) fn turn_decay(dt: f32) -> [f32; 2] {
+    [dt, 2.0 * dt].map(crate::world::gravity::physical_spin_damping)
+}
+
 /// standing-height: after the first moving sample, this spring fits the 1-, 2- and
 /// 4-stud raises within 0.000006 stud per recorded interval (four 0.747 traces).
 pub(super) fn support_speed(error: f32, relative: f32, dt: f32) -> f32 {
@@ -46,7 +61,7 @@ pub(super) const AIR_ACCELERATION: f32 = 143.0;
 /// rig-comparison and both corner walks: AutoRotate holds the signed error for a
 /// scheduler frame. On a level floor a 90-degree turn used 120 Hz and the
 /// 122–180-degree turns used 240 Hz for at least 60 fine ticks in the high-turn sweeps.
-#[derive(Default)]
+#[derive(Clone, Copy, Default)]
 pub(super) struct Turning {
     frame: Option<u64>,
     error: f32,
